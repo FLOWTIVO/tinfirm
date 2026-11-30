@@ -936,12 +936,12 @@ limitations under the License.
 Apache License 2.0 (Apache-2.0)
 
 Used by:
-  agent-client-protocol-derive 5.1.0 <https://github.com/agentclientprotocol/rust-sdk>
-  agent-client-protocol-schema 1.16.0 <https://github.com/agentclientprotocol/agent-client-protocol>
-  agent-client-protocol 5.1.0 <https://github.com/agentclientprotocol/rust-sdk>
+  agent-client-protocol-derive 5.6.0 <https://github.com/agentclientprotocol/rust-sdk>
+  agent-client-protocol-schema 1.22.0 <https://github.com/agentclientprotocol/agent-client-protocol>
+  agent-client-protocol 5.6.0 <https://github.com/agentclientprotocol/rust-sdk>
   bollard-stubs 1.53.1-rc.29.3.1
   constant_time_eq 0.6.1 <https://codeberg.org/cesarb/constant_time_eq>
-  rpassword 7.5.4 <https://github.com/conradkleinespel/rpassword>
+  rpassword 7.5.5 <https://github.com/conradkleinespel/rpassword>
   rtoolbox 0.0.6 <https://github.com/conradkleinespel/rtoolbox>
   ryu 1.0.23 <https://github.com/dtolnay/ryu>
 
@@ -1812,7 +1812,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  form_urlencoded 1.2.2 <https://github.com/servo/rust-url>
+  form_urlencoded 1.2.3 <https://github.com/servo/rust-url>
 
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -1847,7 +1847,7 @@ MIT License (MIT)
 Used by:
   idna 1.1.0 <https://github.com/servo/rust-url/>
   percent-encoding 2.3.2 <https://github.com/servo/rust-url/>
-  url 2.5.8 <https://github.com/servo/rust-url>
+  url 2.5.9 <https://github.com/servo/rust-url>
 
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -2015,7 +2015,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  uuid 1.29.2 <https://github.com/uuid-rs/uuid>
+  uuid 1.29.3 <https://github.com/uuid-rs/uuid>
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -2082,7 +2082,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  hyper 1.12.0 <https://github.com/hyperium/hyper>
+  hyper 1.13.0 <https://github.com/hyperium/hyper>
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -3846,9 +3846,9 @@ Used by:
   anstyle-query 1.1.5 <https://github.com/rust-cli/anstyle.git>
   anstyle-wincon 3.0.11 <https://github.com/rust-cli/anstyle.git>
   anstyle 1.0.14 <https://github.com/rust-cli/anstyle.git>
-  clap 4.6.7 <https://github.com/clap-rs/clap>
+  clap 4.6.9 <https://github.com/clap-rs/clap>
   clap_builder 4.6.7 <https://github.com/clap-rs/clap>
-  clap_derive 4.6.7 <https://github.com/clap-rs/clap>
+  clap_derive 4.6.9 <https://github.com/clap-rs/clap>
   clap_lex 1.1.1 <https://github.com/clap-rs/clap>
   colorchoice 1.0.5 <https://github.com/rust-cli/anstyle.git>
   is_terminal_polyfill 1.70.2 <https://github.com/polyfill-rs/is_terminal_polyfill>
@@ -4282,7 +4282,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License (MIT)
 
 Used by:
-  landlock 0.4.7 <https://github.com/landlock-lsm/rust-landlock>
+  landlock 0.4.8 <https://github.com/landlock-lsm/rust-landlock>
 
 MIT License
 
@@ -4590,7 +4590,7 @@ MIT License (MIT)
 
 Used by:
   adler2 2.0.1 <https://github.com/oyvindln/adler2>
-  anyhow 1.0.104 <https://github.com/dtolnay/anyhow>
+  anyhow 1.0.105 <https://github.com/dtolnay/anyhow>
   atomic-waker 1.1.2 <https://github.com/smol-rs/atomic-waker>
   displaydoc 0.2.7 <https://github.com/yaahc/displaydoc>
   fastrand 2.5.0 <https://github.com/smol-rs/fastrand>
@@ -4604,7 +4604,7 @@ Used by:
   pin-project 1.1.13 <https://github.com/taiki-e/pin-project>
   proc-macro2 1.0.107 <https://github.com/dtolnay/proc-macro2>
   quote 1.0.47 <https://github.com/dtolnay/quote>
-  rustix 1.1.5 <https://github.com/bytecodealliance/rustix>
+  rustix 1.1.6 <https://github.com/bytecodealliance/rustix>
   rustversion 1.0.23 <https://github.com/dtolnay/rustversion>
   semver 1.0.28 <https://github.com/dtolnay/semver>
   serde 1.0.229 <https://github.com/serde-rs/serde>
@@ -4613,7 +4613,7 @@ Used by:
   serde_json 1.0.154 <https://github.com/serde-rs/json>
   serde_repr 0.1.21 <https://github.com/dtolnay/serde-repr>
   syn 2.0.119 <https://github.com/dtolnay/syn>
-  syn 3.0.6 <https://github.com/dtolnay/syn>
+  syn 3.0.10 <https://github.com/dtolnay/syn>
   thiserror-impl 2.0.21 <https://github.com/dtolnay/thiserror>
   thiserror 2.0.21 <https://github.com/dtolnay/thiserror>
   typed-path 0.13.0 <https://github.com/chipsenkbeil/typed-path>
@@ -4650,7 +4650,7 @@ MIT License (MIT)
 
 Used by:
   tracing-core 0.1.36 <https://github.com/tokio-rs/tracing>
-  zip 9.5.1 <https://github.com/zip-rs/zip2>
+  zip 9.8.2 <https://github.com/zip-rs/zip2>
 
 The MIT License (MIT)
 
