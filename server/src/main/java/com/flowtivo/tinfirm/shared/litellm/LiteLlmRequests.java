@@ -32,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code mock_response}, {@code litellm_*}, {@code user_config}, {@code extra_headers}, {@code extra_body};</li>
  * <li>{@code guardrail_config}, {@code policies} and {@code include_guardrail_response}, which LiteLLM's proxy takes
  * from the body for the request's guardrails;</li>
- * <li>the other parameters LiteLLM v1.109.1 takes as its own from a request ({@code all_litellm_params} in
+ * <li>the other parameters LiteLLM 1.110.4 takes as its own from a request ({@code all_litellm_params} in
  * {@code litellm/types/utils.py}: routing, retries, fallbacks, caching, credentials of Azure, AWS and Vertex, the
  * workload identity federation of Anthropic and OpenAI, the OAuth token exchange (whose {@code token_exchange_endpoint}
  * would receive the caller's token), GitHub Copilot's per-user connection, the callbacks' keys and hosts, the custom
@@ -40,7 +40,11 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code langfuse_}, {@code token_exchange_}, {@code github_copilot_}, ...) and the prices' shapes
  * ({@code *_cost_per_*}, {@code *_cost}); the test resource {@code litellm/all-litellm-params.txt} lists them all;</li>
  * <li>{@code user_provider_credentials} and {@code user_provider_credentials_user_id}, the per-user provider
- * credentials LiteLLM's proxy keeps for a caller, which v1.109.1's proxy refuses in a body;</li>
+ * credentials LiteLLM's proxy keeps for a caller, which 1.110.4's proxy refuses in a body;</li>
+ * <li>the other fields that LiteLLM's proxy itself refuses in a body ({@code _BANNED_REQUEST_BODY_PARAMS} of
+ * {@code litellm/proxy/auth/auth_utils.py}, 1.110.4) and that no name or prefix above covers: SageMaker's base URL,
+ * SAP's deployment URL, legacy cloud file ids, Bedrock AgentCore's session, NVIDIA's function and Riva's mode, TLS
+ * turned off, and Anthropic's workspace;</li>
  * <li>LiteLLM's other controls of a request: {@code disable_fallbacks}, {@code deployment_id}, {@code api_type},
  * {@code timeout}, {@code secret_key}, {@code access_token}.</li>
  * </ul>
@@ -79,11 +83,11 @@ public final class LiteLlmRequests {
             // The contract's list.
             "api_base", "base_url", "api_key", "api_version", "custom_llm_provider", "organization", "metadata",
             "tags", "user", "mock_response", "user_config", "extra_headers", "extra_body",
-            // all_litellm_params of v1.109.1 that no prefix below covers.
+            // all_litellm_params of the pinned LiteLLM (1.110.4) that no prefix below covers.
             "max_agentic_loops", "keepalive_seconds", "allow_client_keepalive_override", "guardrails", "acompletion",
             // A timeout per service tier, for the request and for its stream.
             "timeout_by_service_tier", "stream_timeout_by_service_tier",
-            // Not in all_litellm_params, but v1.109.1's proxy takes them from the body for the request's guardrails
+            // Not in all_litellm_params, but 1.110.4's proxy takes them from the body for the request's guardrails
             // (litellm_pre_call_utils.py): their configuration, the policies that choose them, and whether the answer
             // carries their findings.
             "guardrail_config", "policies", "include_guardrail_response",
@@ -115,8 +119,17 @@ public final class LiteLlmRequests {
             // the prompt template's first value (as final_prompt_value) and where Gemini's thought signature travels.
             "rpd", "tpd", "daily_reset_time", "responses_api_version", "chatgpt_auth_file",
             "kubernetes_pod_discovery", "initial_prompt_value", "thought_signature_in_tool_call_id",
+            // 1.110.4: a price multiplier for FedRAMP deployments and the switchyard router's configuration.
+            "fedramp_uplift_multiplier", "switchyard_router_config",
+            // Not in all_litellm_params: what 1.110.4's proxy itself refuses in a body (_BANNED_REQUEST_BODY_PARAMS,
+            // auth_utils.py) and no other name or prefix here covers. SageMaker's base URL and SAP's deployment URL
+            // redirect the request as api_base does; legacy cloud file ids, Bedrock AgentCore's session, NVIDIA's
+            // function and Riva's mode, TLS turned off and Anthropic's workspace are the proxy's to set.
+            "sagemaker_base_url", "deployment_url", "allow_legacy_cloud_file_ids", "agentcore_runtime_session_id",
+            "nvcf_function_id", "riva_offline", "use_ssl", "workspace_id", "anthropic_workspace_id",
+            "anthropic-workspace-id",
             // Not in all_litellm_params: a caller's per-user provider credentials (GitHub Copilot's connection), which
-            // v1.109.1's proxy fills from its own secret_fields and refuses in a body (auth_utils.py).
+            // 1.110.4's proxy fills from its own secret_fields and refuses in a body (auth_utils.py).
             "user_provider_credentials", "user_provider_credentials_user_id",
             // The workload identity federation of Anthropic and OpenAI (v1.106.6), and Fireworks' user forwarding.
             // LiteLLM's proxy refuses them in a body too (auth_utils.py; Fireworks' one unless an admin opts in), but
