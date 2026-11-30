@@ -17,7 +17,7 @@ The third release candidate of 1.0.0. It contains everything listed under 1.0.0 
 - The runner protocol's model access `baseUrl` may be plain http on loopback (`localhost`, `127.0.0.1`, `[::1]`), for a server on the runner host's own machine.
 - Release images carry their version, commit and build time in their labels, and the server's `/api/system/info` names its commit.
 - Toasts are announced by the toaster's live region, which exists before the first toast; an important toast interrupts.
-- Dependencies: Angular 22.3, spartan 1.10.1, Playwright 1.65.1, the runner host's crates (agent-client-protocol 5.6.0, zip 9.8.2, hyper 1.13.0, landlock 0.4.8), the server's base image, and the release's actions setup-java 6.3.0 and create-github-app-token 3.4.0.
+- Dependencies: Spring Boot 4.2.0 with Spring Security 7.2.0, Spring AI 2.1.0, Spring Modulith 2.2.0, the AWS SDK 2.59, Angular 22.3, spartan 1.10.1, Playwright 1.65.1, the runner host's crates (agent-client-protocol 5.6.0, zip 9.8.2, hyper 1.13.0, landlock 0.4.8), the server's base image, and the release's actions setup-java 6.3.0 and create-github-app-token 3.4.0.
 
 ### Fixed
 
