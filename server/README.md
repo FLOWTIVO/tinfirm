@@ -1,6 +1,6 @@
 # tinfirm-server
 
-The Tinfirm control-plane server: a Spring Boot 4.1 app on Java 25. It serves the JSON API (`/api/**`), the OIDC login flow and the SPA, and also the runner hosts' WebSocket endpoint with the model relay, each company's MCP endpoint for people's AI clients, and Tinfirm's own OAuth 2.1 authorization server.
+The Tinfirm control-plane server: a Spring Boot 4.2 app on Java 25. It serves the JSON API (`/api/**`), the OIDC login flow and the SPA, and also the runner hosts' WebSocket endpoint with the model relay, each company's MCP endpoint for people's AI clients, and Tinfirm's own OAuth 2.1 authorization server.
 The binding contracts are [`docs/CONVENTIONS.md`](../docs/CONVENTIONS.md) and [`api/openapi.yaml`](../api/openapi.yaml).
 
 ## Build and test
