@@ -2427,9 +2427,12 @@ mod tests {
     }
 
     async fn an_unreachable_upstream_is_a_bad_gateway(mode: Mode) {
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // A port bound but never listened on, and held until the end: connecting to it is refused,
+        // and no other test's server can take it meanwhile. A listener's port dropped before the
+        // request could be, and another test's upstream then answered 404 instead (seen in a front).
+        let closed = tokio::net::TcpSocket::new_v4().unwrap();
+        closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let url = format!("http://{}/acme/widgets.git", closed.local_addr().unwrap());
-        drop(closed);
         let proxy = proxy_in(mode).await;
         let route = proxy
             .register(Uuid::new_v4(), &url, None, "agent/TEST-1")
