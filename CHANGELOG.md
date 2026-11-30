@@ -6,6 +6,34 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [1.0.0-rc.3] - unreleased
+
+The third release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.
+
+### Changed
+
+- The bundled LiteLLM is 1.110.4, in the Compose files and in the chart.
+- The model relay also removes the request fields that LiteLLM's proxy itself refuses in a body, such as SageMaker's base URL and SAP's deployment URL, and the new request fields of LiteLLM 1.110.4.
+- The runner protocol's model access `baseUrl` may be plain http on loopback (`localhost`, `127.0.0.1`, `[::1]`), for a server on the runner host's own machine.
+- Release images carry their version, commit and build time in their labels, and the server's `/api/system/info` names its commit.
+- Toasts are announced by the toaster's live region, which exists before the first toast; an important toast interrupts.
+- Dependencies: Angular 22.3, spartan 1.10.1, Playwright 1.65.1, the runner host's crates (agent-client-protocol 5.6.0, zip 9.8.2, hyper 1.13.0, landlock 0.4.8), the server's base image, and the release's actions setup-java 6.3.0 and create-github-app-token 3.4.0.
+
+### Fixed
+
+**Runs and runner hosts**
+
+- A runner host logged in at a plain-http server on its own machine, as the Quick Start has it (`http://localhost:8080`), rejected every run: "the model access base URL must be an https URL". It now reaches that server's model relay over plain http on loopback, at exactly the address it logged in to; every other plain-http gateway stays refused.
+- A control host whose sandbox nodes all stopped answering reported no slot while not draining, which the server refused (`BAD_MESSAGE`), so the host's card kept its earlier number. The host now reports one slot, takes no run, and reports that its VM driver can make no VM.
+
+**Server**
+
+- Two sign-ins of one user at the same moment could answer `500` to one of them. A local, OIDC or SAML sign-in now runs again on the user as committed, up to three times.
+
+**Documentation**
+
+- The Quick Start now sets up model access before it connects the runner host. Without it, every conversation was refused.
+
 ## [1.0.0-rc.2] - 2026-11-27
 
 The second release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes since 1.0.0-rc.1. Install 1.0.0, not this candidate.
@@ -137,4 +165,5 @@ An installation that followed the development channel (images `sha-<commit>`, a 
 13. **Tell people that personal access tokens now expire** after 90 days, existing tokens included. A password change revokes them.
 14. **On instances with several companies,** review SCIM-provisioned users who never signed in and belong to more than one company.
 
+[1.0.0-rc.2]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.1
