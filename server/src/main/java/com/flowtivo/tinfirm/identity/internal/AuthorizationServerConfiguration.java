@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.identity.internal;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -24,6 +25,7 @@ import org.springframework.security.oauth2.server.authorization.JdbcOAuth2Author
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationConsentAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -152,6 +154,11 @@ class AuthorizationServerConfiguration {
         // McpAuthorizationServerConfigurer takes the generator from here instead of building one that gives public
         // clients no refresh token.
         http.setSharedObject(OAuth2TokenGenerator.class, tokens);
+        // Spring Security 7.2 checks an authorization request in the endpoint's pre-validation filter, with the
+        // endpoint configurer's validator, and the provider checks only a request that filter did not. MCP Security
+        // sets its validator on the provider alone, so both are given this one.
+        Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> requestValidator =
+                OAuthRequestValidators.authorizationRequest(resources, access);
 
         http.securityMatcher(chain)
             .securityContext(context -> context.securityContextRepository(securityContextRepository))
@@ -168,13 +175,14 @@ class AuthorizationServerConfiguration {
             .headers(headers -> SecurityConfiguration.securityHeaders(headers, tinfirm))
             .with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> mcp.cimd(true)
                 .dynamicClientRegistration(false)
-                .authorizationCodeRequestValidator(OAuthRequestValidators.authorizationRequest(resources, access))
+                .authorizationCodeRequestValidator(requestValidator)
                 .authorizationServer(authorizationServer -> authorizationServer.registeredClientRepository(clients)
                     .authorizationService(authorizations)
                     .authorizationConsentService(new RememberNoConsentService(consents))
                     .authorizationServerSettings(settings)
                     .authorizationEndpoint(endpoint -> endpoint
                         .authorizationRequestConverters(ScopeWideningRequestConverter::wrap)
+                        .authorizationCodeRequestAuthenticationValidator(requestValidator)
                         .consentPage(tinfirm.publicBaseUrl() + CONSENT_PAGE)
                         .authorizationResponseHandler(responses)
                         .errorResponseHandler(responses))
