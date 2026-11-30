@@ -45,6 +45,12 @@ class LiteLlmRequestsTest {
                 "github_copilot_user_session", "github_copilot_auth_type", "github_copilot_anything",
                 "user_provider_credentials", "user_provider_credentials_user_id"))
             .allSatisfy(name -> assertThat(LiteLlmRequests.liteLlmField(name)).as(name).isTrue());
+        // 1.110.4: what its proxy itself refuses in a body (_BANNED_REQUEST_BODY_PARAMS of auth_utils.py), which is
+        // not in all_litellm_params: provider endpoint overrides and the proxy's own settings.
+        assertThat(List.of("sagemaker_base_url", "deployment_url", "allow_legacy_cloud_file_ids", "s3_bucket_name",
+                "s3_output_bucket_name", "s3_endpoint_url", "agentcore_runtime_session_id", "nvcf_function_id",
+                "riva_offline", "use_ssl", "workspace_id", "anthropic_workspace_id", "anthropic-workspace-id"))
+            .allSatisfy(name -> assertThat(LiteLlmRequests.liteLlmField(name)).as(name).isTrue());
         // What the model's API takes passes: chat, messages, responses and embeddings alike.
         assertThat(List.of("model", "messages", "max_tokens", "temperature", "stream", "tools", "reasoning_effort",
                 "input", "encoding_format", "dimensions", "system", "instructions"))

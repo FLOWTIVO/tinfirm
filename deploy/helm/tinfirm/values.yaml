@@ -400,8 +400,8 @@ litellm:
     # Standard and OpenShift's restricted-v2 SCC.
     repository: ghcr.io/berriai/litellm-non_root
     # Pinned; bump tag and digest together (and deploy/compose/compose.yaml).
-    tag: v1.109.1
-    digest: sha256:e9e15fe17b66fc8cda6ff7e18914e1d452785ca404fa20336ec447152f86daba
+    tag: 1.110.4
+    digest: sha256:c626bac46847bc539118c252a63c430728088e1cd0707ca39ff4ed5f7868057a
     pullPolicy: IfNotPresent
   # One replica: without a shared Redis, which the chart does not run, several LiteLLM
   # replicas count request limits and recent spend each on their own.

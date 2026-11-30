@@ -1,4 +1,4 @@
-# all_litellm_params of the pinned LiteLLM, v1.109.1 (litellm/types/utils.py): the request fields
+# all_litellm_params of the pinned LiteLLM, 1.110.4 (litellm/types/utils.py): the request fields
 # LiteLLM takes as its own, which LiteLlmRequests removes. On a LiteLLM bump, list the new version's anew.
 _agentic_loop_api_surface
 _agentic_loop_depth
@@ -13,6 +13,7 @@ _encrypted_content_affinity_pinned
 _headroom_interception_converted_stream
 _headroom_interception_stream_options
 _headroom_request_context
+_litellm_addressed_comparison_response_id
 _litellm_addressed_response_id
 _litellm_stream_usage_injected
 _litellm_strip_stream_usage
@@ -168,6 +169,7 @@ explicit_cache_read_input_token_cost
 fallback_depth
 fallbacks
 fastest_response
+fedramp_uplift_multiplier
 final_prompt_value
 fireworks_forward_user_id
 force_timeout
@@ -186,6 +188,10 @@ initial_prompt_value
 input_cost_per_audio_per_second
 input_cost_per_audio_per_second_above_128k_tokens
 input_cost_per_audio_token
+input_cost_per_audio_token_above_200k_tokens
+input_cost_per_audio_token_above_200k_tokens_batches
+input_cost_per_audio_token_above_200k_tokens_flex
+input_cost_per_audio_token_above_200k_tokens_priority
 input_cost_per_audio_token_batches
 input_cost_per_audio_token_flex
 input_cost_per_audio_token_priority
@@ -205,6 +211,7 @@ input_cost_per_token_above_100k_tokens_batches
 input_cost_per_token_above_128k_tokens
 input_cost_per_token_above_200k_tokens
 input_cost_per_token_above_200k_tokens_batches
+input_cost_per_token_above_200k_tokens_flex
 input_cost_per_token_above_200k_tokens_priority
 input_cost_per_token_above_272k_tokens
 input_cost_per_token_above_272k_tokens_batches
@@ -285,9 +292,12 @@ output_cost_per_character_above_128k_tokens
 output_cost_per_image
 output_cost_per_image_1024
 output_cost_per_image_1536
+output_cost_per_image_1K
+output_cost_per_image_2K
 output_cost_per_image_512
 output_cost_per_image_token
 output_cost_per_image_token_batches
+output_cost_per_image_token_priority
 output_cost_per_pixel
 output_cost_per_reasoning_token
 output_cost_per_reasoning_token_flex
@@ -305,6 +315,7 @@ output_cost_per_token_above_100k_tokens_batches
 output_cost_per_token_above_128k_tokens
 output_cost_per_token_above_200k_tokens
 output_cost_per_token_above_200k_tokens_batches
+output_cost_per_token_above_200k_tokens_flex
 output_cost_per_token_above_200k_tokens_priority
 output_cost_per_token_above_272k_tokens
 output_cost_per_token_above_272k_tokens_batches
@@ -369,6 +380,7 @@ stream_response
 stream_timeout
 stream_timeout_by_service_tier
 supports_system_message
+switchyard_router_config
 tag_regex
 tags
 tenant_id
