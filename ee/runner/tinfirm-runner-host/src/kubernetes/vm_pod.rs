@@ -9,7 +9,8 @@
 //!    `/dev/net/tun` open, the tap there with its address, and the tap not forwarding;
 //! 2. writes the ticket's user data as a user-data disk (`TFUDATA1`, crate::vm_boot) to the
 //!    memory volume, never to the disk volume;
-//! 3. copies the VM image to the disk volume, sparse, grown to the template's size;
+//! 3. copies the VM image to the disk volume, sparse, grown to the template's size, and sends
+//!    each 64 MiB to the volume and out of the page cache as it goes;
 //! 4. writes Firecracker's configuration and starts `firecracker` without the jailer, with its
 //!    own seccomp filter, its API socket in the memory volume;
 //! 5. relays the pod's address and bridge port to the guest's, refusing a peer from the tap's
@@ -38,6 +39,11 @@ use crate::vm_boot::{DISK_BLOCK, DISK_MAGIC};
 const MAX_TERMINATION: usize = 4000;
 /// The copy's unit: a part all zeros becomes a hole.
 const COPY_CHUNK: usize = 1024 * 1024;
+/// How much data the copy writes before it waits for it to reach the volume, and drops it from
+/// the page cache. A copy that left it all to the kernel held gigabytes of dirty pages; on a
+/// worker whose disk held them, each container that ended there waited for them in its
+/// unmount, and a deleted run pod lingered for minutes (the test report of 1.0.0-rc.3, O-4).
+const COPY_FLUSH_EVERY: u64 = 64 * 1024 * 1024;
 /// How often the ready check dials the guest's bridge, and how long one dial may take.
 const READY_POLL: Duration = Duration::from_millis(200);
 const READY_DIAL: Duration = Duration::from_secs(1);
@@ -324,8 +330,14 @@ pub fn write_ticket(root: &Path) -> Result<()> {
 // ----- the root disk -------------------------------------------------------------------------
 
 /// Copies `from` to `to`, leaving holes where `from` has a part of zeros, and makes `to`
-/// `size` bytes long. The image must not be larger.
+/// `size` bytes long. The image must not be larger. Each [`COPY_FLUSH_EVERY`] of data goes to
+/// the volume before the copy goes on, and out of the page cache: the copy never holds more
+/// than that in dirty pages.
 pub fn copy_sparse(from: &Path, to: &Path, size: u64) -> Result<()> {
+    copy_sparse_flushing(from, to, size, COPY_FLUSH_EVERY)
+}
+
+fn copy_sparse_flushing(from: &Path, to: &Path, size: u64, flush_every: u64) -> Result<()> {
     use std::io::{Read, Seek, SeekFrom, Write};
     let mut source = std::fs::File::open(from)
         .with_context(|| format!("cannot read the VM image {}", from.display()))?;
@@ -344,6 +356,9 @@ pub fn copy_sparse(from: &Path, to: &Path, size: u64) -> Result<()> {
     let fail = |e: std::io::Error| anyhow::anyhow!("cannot write the disk {}: {e}", to.display());
     let mut target = std::fs::File::create(to).map_err(fail)?;
     let mut buffer = vec![0u8; COPY_CHUNK];
+    // Where the copy is, where its part that is not yet sent to the volume starts, and how
+    // much data that part holds.
+    let (mut at, mut flushed_to, mut dirty) = (0u64, 0u64, 0u64);
     loop {
         let mut filled = 0;
         while filled < buffer.len() {
@@ -364,11 +379,33 @@ pub fn copy_sparse(from: &Path, to: &Path, size: u64) -> Result<()> {
                 .map_err(fail)?;
         } else {
             target.write_all(&buffer[..filled]).map_err(fail)?;
+            dirty += filled as u64;
+        }
+        at += filled as u64;
+        if dirty >= flush_every {
+            target.sync_data().map_err(fail)?;
+            drop_cached(&target, flushed_to, at);
+            (flushed_to, dirty) = (at, 0);
         }
     }
     target.set_len(size).map_err(fail)?;
-    target.sync_all().map_err(fail)
+    target.sync_all().map_err(fail)?;
+    drop_cached(&target, flushed_to, size);
+    Ok(())
 }
+
+/// Drops the bytes from `from` to `to` of `file`, which are on its volume by now, from the page
+/// cache: they count to the pod's memory, and the guest keeps what it reads of its disk in a
+/// cache of its own. Advice only: a kernel that does not take it changes nothing.
+#[cfg(target_os = "linux")]
+fn drop_cached(file: &std::fs::File, from: u64, to: u64) {
+    if let Some(length) = std::num::NonZeroU64::new(to.saturating_sub(from)) {
+        let _ = rustix::fs::fadvise(file, from, Some(length), rustix::fs::Advice::DontNeed);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn drop_cached(_file: &std::fs::File, _from: u64, _to: u64) {}
 
 // ----- Firecracker ---------------------------------------------------------------------------
 
@@ -957,6 +994,11 @@ mod tests {
             blocks < 4 << 20,
             "the copy holds {blocks} bytes, not sparse"
         );
+        // Sent to the volume every 1 MiB of data: the same copy, as sparse.
+        let flushed = dir.path().join("tinfirm/disk/flushed.ext4");
+        copy_sparse_flushing(&from, &flushed, 64 << 20, 1 << 20).unwrap();
+        assert_eq!(std::fs::read(&flushed).unwrap(), disk);
+        assert!(std::fs::metadata(&flushed).unwrap().blocks() * 512 < 4 << 20);
         let error = format!("{:#}", copy_sparse(&from, &to, 1 << 20).unwrap_err());
         assert!(error.contains("larger than the template's disk"), "{error}");
         let error = format!(
