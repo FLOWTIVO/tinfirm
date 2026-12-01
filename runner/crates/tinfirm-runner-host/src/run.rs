@@ -2891,7 +2891,7 @@ fn no_front(why: &str) -> anyhow::Error {
 }
 
 /// An address of the sandbox network's reserved test range (RFC 5737) on which nothing answers.
-const UNREACHABLE_DNS: &str = "192.0.2.1";
+pub(crate) const UNREACHABLE_DNS: &str = "192.0.2.1";
 
 /// Starts the run's model proxy when its model access is a gateway (crate::model_proxy, always
 /// on), so that the gateway's key stays on this host. `Ok(None)` for any other model access and

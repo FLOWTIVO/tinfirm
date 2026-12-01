@@ -71,7 +71,8 @@ enum Command {
     Images(ImagesCommand),
     /// Check this host's setup as `run` would start it, with the same options and environment:
     /// its directories, the reader's and the front's confinement, git, the credentials and the
-    /// server connection; Docker and its images with the Docker executor, and the VM driver
+    /// server connection; Docker, its images, the sandboxes' network (a probe of what a sandbox
+    /// reaches) with the Docker executor, and the VM driver
     /// (its configuration, a `verify` of the template and its room) with `--executor vm`,
     /// which needs no Docker.
     Doctor {
@@ -1722,8 +1723,8 @@ async fn doctor(
             "docker",
             "not used: --executor vm creates a VM per run, and its images are the VM image's",
         );
-    } else {
-        doctor_docker(&mut checks, paths).await;
+    } else if let Some(docker) = doctor_docker(&mut checks, paths).await {
+        doctor_sandboxes(&mut checks, paths, sandbox_args, docker).await;
     }
     // The level of isolation that `run` reports with these settings (ADR-0113): after the VM
     // driver's check, whose `verify` says whether the nodes are hardened.
@@ -1860,7 +1861,8 @@ fn describe_hardening(hardening: &tinfirm_runner_host::vm::Hardening, template: 
 }
 
 /// With the Docker executor: Docker, its runtimes and the runner images.
-async fn doctor_docker(checks: &mut Checks, paths: &Paths) {
+/// Docker, its runtimes and the runner images; the connection to Docker, when it answered.
+async fn doctor_docker(checks: &mut Checks, paths: &Paths) -> Option<bollard::Docker> {
     // Docker and images.
     let docker = match docker::connect() {
         Ok(d) => match d.version().await {
@@ -2022,6 +2024,76 @@ async fn doctor_docker(checks: &mut Checks, paths: &Paths) {
                 "file ownership",
                 "your uid is not 1000; the sandbox runs as 1000:1000 and may not be able to write the bind-mounted workspace",
             );
+        }
+    }
+    docker
+}
+
+/// The sandboxes as `run` would place them with the Docker executor (ADR-0119): the egress
+/// proxy or an open network, the network's bridge, and what a probe on it reaches (the
+/// cloud's metadata services, the internet, this machine's services).
+async fn doctor_sandboxes(
+    checks: &mut Checks,
+    paths: &Paths,
+    sandbox_args: &SandboxArgs,
+    docker: bollard::Docker,
+) {
+    use tinfirm_runner_host::sandbox_probe::{self, Level};
+    let network = match tinfirm_runner_host::egress_proxy::choose_network(
+        sandbox_args.open_network,
+        sandbox_args.egress_proxy,
+        false,
+    ) {
+        Ok(network) => network,
+        Err(e) => {
+            checks.fail("sandbox network", format!("{e:#}"));
+            return;
+        }
+    };
+    for note in &network.notes {
+        checks.info("sandbox network", note);
+    }
+    for warning in &network.warnings {
+        checks.warn("sandbox network", warning);
+    }
+    // The allowlist's options, as `run` refuses them.
+    let sandbox_env = parse_entries(
+        "--sandbox-env",
+        &sandbox_args.sandbox_env,
+        sandbox::parse_env_entry,
+    )
+    .unwrap_or_default();
+    if let Err(e) = EgressSettings::from_options(
+        network.proxy,
+        &sandbox_args.egress_allow,
+        sandbox_args.egress_allow_private && network.proxy,
+        sandbox_args.egress_allow_public,
+        &sandbox_env,
+    ) {
+        checks.fail("egress allowlist", format!("{e:#}"));
+    }
+    let image = sandbox_probe::probe_image(&docker).await;
+    let setup = sandbox_probe::NetworkSetup {
+        proxy: network.proxy,
+        network: std::env::var("TINFIRM_RUNNER_SANDBOX_NETWORK")
+            .ok()
+            .filter(|name| !name.trim().is_empty()),
+        runtime: sandbox_args.sandbox_runtime.clone(),
+        bridge_ports: sandbox_args
+            .sandbox_bridge_ports
+            .filter(|_| sandbox_args.sandbox_bridge),
+        // While `run` runs, its own listeners are on the gateway.
+        run_pid: match run_lock(paths, false) {
+            Ok(None) => read_pid(&paths.run_lock_file()),
+            _ => None,
+        },
+    };
+    for finding in sandbox_probe::check_network(&docker, image.as_deref(), &setup).await {
+        match finding.level {
+            Level::Ok => checks.ok(finding.what, finding.detail),
+            Level::Info => checks.info(finding.what, finding.detail),
+            Level::Warn => checks.warn(finding.what, finding.detail),
+            Level::Fail => checks.fail(finding.what, finding.detail),
         }
     }
 }
@@ -2997,7 +3069,11 @@ async fn docker_executor(
             ),
             Some(name) => name,
         };
-        docker::ensure_internal_network(&docker, &network).await?;
+        let inspected = docker::ensure_internal_network(&docker, &network).await?;
+        // A network made before ADR-0119 has a bridge that a host firewall cannot name ahead.
+        if let Some(warning) = docker::unnamed_bridge_warning(&network, &inspected) {
+            tracing::warn!("{warning}");
+        }
         opts.sandbox_network = Some(network);
     }
     // Where the sandboxes reach this machine: the git proxy listens there, and so do the egress
