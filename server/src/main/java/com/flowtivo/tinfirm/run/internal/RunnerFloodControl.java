@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,13 @@ import tools.jackson.databind.JsonNode;
  * In memory and per replica, as the MCP endpoint's limit is: a host connects to one replica at a time, and one that
  * reconnects elsewhere gets fresh buckets there. The per-run byte budget, which must survive that, is the run row's
  * ({@link RunnerSessionHandler}).
+ * <p>
+ * A host that reconnects sends what its outbox holds of each run at once: the events it made while it was away, and
+ * the last {@value #RESEND_WINDOW} it had sent, which the server mostly has already. That replay is no flood: at its
+ * {@code hello} each run it keeps gets a one-time allowance ({@link #allowReplay}) for the events up to the sequence
+ * number the host announced, as many as it can hold, and only those pass the rates. A run's live events still meet
+ * them, so a run that floods is still refused. The events refused by a rate are counted per run ({@link #refused}), so
+ * that the run's timeline shows where they are missing ({@link #takeRefused}).
  */
 @Component
 class RunnerFloodControl {
@@ -58,6 +66,49 @@ class RunnerFloodControl {
 
     private final ConcurrentMap<UUID, Integer> toolCalls = new ConcurrentHashMap<>();
 
+    /**
+     * The already-sent items of each run a runner host sends again after a reconnect: {@code RESEND_WINDOW} of its
+     * outbox ({@code runner/crates/tinfirm-runner-host/src/outbox.rs}).
+     */
+    static final long RESEND_WINDOW = 500;
+
+    /** The most events of a run a host holds while it is away ({@code MAX_BUFFERED_EVENTS_PER_RUN}), and its window. */
+    static final long MAX_REPLAY = 10_000 + RESEND_WINDOW;
+
+    /** The replays allowed at a {@code hello}, by run; each lasts as long as a reconnect grace, at least a minute. */
+    private final Cache<UUID, Replay> replays;
+
+    /** The events of each run refused by a rate, not yet shown in its timeline. */
+    private final Cache<UUID, Refused> refused;
+
+    /** A replay's allowance: events up to {@code upToSeq}, at most {@code left} more of them. */
+    private static final class Replay {
+
+        private final long upToSeq;
+
+        private final AtomicLong left;
+
+        Replay(long upToSeq, long allowance) {
+            this.upToSeq = upToSeq;
+            this.left = new AtomicLong(allowance);
+        }
+
+        boolean admits(long seq) {
+            return seq <= upToSeq && left.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0;
+        }
+    }
+
+    /**
+     * The events of a run refused by a rate since its timeline last showed it: how many, and the lowest and highest
+     * sequence numbers among them.
+     */
+    record Refused(long count, long firstSeq, long lastSeq) {
+
+        Refused and(long seq) {
+            return new Refused(count + 1, Math.min(firstSeq, seq), Math.max(lastSeq, seq));
+        }
+    }
+
     @Autowired
     RunnerFloodControl(RunnerProperties properties) {
         this(properties, TimeMeter.SYSTEM_NANOTIME);
@@ -73,6 +124,10 @@ class RunnerFloodControl {
         this.runEvents = cache(idle);
         this.hostEvents = cache(idle);
         this.companyEvents = cache(idle);
+        Duration grace = properties.reconnectGrace().compareTo(Duration.ofMinutes(1)) < 0 ? Duration.ofMinutes(1)
+                : properties.reconnectGrace();
+        this.replays = Caffeine.newBuilder().maximumSize(MAX_TRACKED).expireAfterWrite(grace).build();
+        this.refused = Caffeine.newBuilder().maximumSize(MAX_TRACKED).expireAfterAccess(Duration.ofHours(1)).build();
     }
 
     /** Takes one {@code run.request} of the host's and of its company's buckets; false when either is empty. */
@@ -89,6 +144,39 @@ class RunnerFloodControl {
         return take(runEvents, runId, properties.eventsPerSecond())
                 && take(hostEvents, host.machineId(), properties.hostEventsPerSecond())
                 && take(companyEvents, host.company(), properties.companyEventsPerSecond());
+    }
+
+    /**
+     * As {@link #admitEvent(ConnectedHost, UUID)}, but an event of a run's replay after a reconnect
+     * ({@link #allowReplay}) passes without meeting a rate, within the replay's allowance.
+     */
+    boolean admitEvent(ConnectedHost host, UUID runId, long seq) {
+        Replay replay = replays.getIfPresent(runId);
+        if (replay != null && replay.admits(seq)) {
+            return true;
+        }
+        return admitEvent(host, runId);
+    }
+
+    /**
+     * The host reconnected and keeps the run: its events up to {@code announcedLastSeq}, the last one the host made
+     * (its {@code hello.activeRuns[].lastSeq}), are a replay. Those the server lacks, beyond {@code storedLastSeq}, and
+     * the host's resend window pass without meeting a rate, at most {@link #MAX_REPLAY}; the run's byte budget still
+     * bounds what is stored.
+     */
+    void allowReplay(UUID runId, long announcedLastSeq, long storedLastSeq) {
+        long missing = Math.max(0, announcedLastSeq - storedLastSeq);
+        replays.put(runId, new Replay(announcedLastSeq, Math.min(MAX_REPLAY, missing + RESEND_WINDOW)));
+    }
+
+    /** Counts an event of the run that a rate refused, to be shown in the run's timeline. */
+    void refused(UUID runId, long seq) {
+        refused.asMap().merge(runId, new Refused(1, seq, seq), (before, one) -> before.and(seq));
+    }
+
+    /** The events of the run refused since this was last called; null when none. */
+    @Nullable Refused takeRefused(UUID runId) {
+        return refused.asMap().remove(runId);
     }
 
     /**

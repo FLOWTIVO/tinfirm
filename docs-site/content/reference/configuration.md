@@ -163,7 +163,7 @@ No variable lets the model's provider run a tool itself for a run: the model rel
 | `TINFIRM_RUNNER_HEARTBEAT_INTERVAL` | `PT10S` | The heartbeat the server asks of runner hosts | `extraConfig` |
 | `TINFIRM_RUNNER_REQUESTS_PER_SECOND` | `50` | The platform requests (`run.request`) one runner host may send per second, ten seconds' worth at once; beyond it a request is refused `TOO_MANY_REQUESTS`; `0` turns it off | `extraConfig` |
 | `TINFIRM_RUNNER_COMPANY_REQUESTS_PER_SECOND` | `200` | The same for all the runner hosts of a company together | `extraConfig` |
-| `TINFIRM_RUNNER_EVENTS_PER_SECOND` | `20` | The events (`run.event`) of one run per second, ten seconds' worth at once; beyond it an event is not stored | `extraConfig` |
+| `TINFIRM_RUNNER_EVENTS_PER_SECOND` | `20` | The events (`run.event`) of one run per second, ten seconds' worth at once; beyond it an event is not stored, and the run's timeline shows a warning where events are missing. What a runner host sends again after it reconnects passes without meeting this rate | `extraConfig` |
 | `TINFIRM_RUNNER_HOST_EVENTS_PER_SECOND` | `200` | The events of all the runs of one runner host per second | `extraConfig` |
 | `TINFIRM_RUNNER_COMPANY_EVENTS_PER_SECOND` | `500` | The events of all the runner hosts of a company per second | `extraConfig` |
 | `TINFIRM_RUNNER_TOOL_CALLS_IN_FLIGHT` | `4` | The server-executed tool calls of one run that may wait for their answer at once; one more is refused `TOO_MANY_REQUESTS` | `extraConfig` |
