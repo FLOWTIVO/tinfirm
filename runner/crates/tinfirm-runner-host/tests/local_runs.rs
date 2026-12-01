@@ -3404,6 +3404,8 @@ async fn a_host_without_mounts_lists_no_skills_and_rejects_a_run_with_skills() {
         if bridged_tests() {
             features.push("sandbox.bridge");
         }
+        // Every v2 host sends a refused event again (R20-1).
+        features.push("run.event.retry");
         assert_eq!(hello["features"], json!(features));
         let skill = |name: &str| {
             json!({"skillId": Uuid::new_v4(), "version": 1, "name": name, "sha256": "0".repeat(64), "sizeBytes": 10})

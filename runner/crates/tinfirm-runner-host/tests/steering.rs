@@ -40,7 +40,8 @@ async fn a_steer_reaches_the_running_turn_before_it_ends() {
                 "run.steer",
                 "session.bundle",
                 "run.git.revoke",
-                "run.git.refresh"
+                "run.git.refresh",
+                "run.event.retry"
             ])
         );
 
