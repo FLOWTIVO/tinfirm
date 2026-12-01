@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.run.RunEvents;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnEnded;
 import com.flowtivo.tinfirm.runner.ConnectedHost;
+import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RunnerProperties;
 import com.flowtivo.tinfirm.runner.RunnerSessionListener;
@@ -120,6 +121,14 @@ class RunnerSessionHandler implements RunnerSessionListener {
 
     private final RunnerFloodControl flood;
 
+    private final RunnerConnections connections;
+
+    /**
+     * How long a host that lists {@code run.event.retry} waits before it sends a refused event again: a second refills
+     * at least a run's rate.
+     */
+    static final java.time.Duration EVENT_RETRY_AFTER = java.time.Duration.ofSeconds(1);
+
     private final GitRevocationService revocations;
 
     RunnerSessionHandler(RunStore runs, RunLocks locks, RunEventStore events, RunCommandStore commands,
@@ -127,8 +136,9 @@ class RunnerSessionHandler implements RunnerSessionListener {
             RunEventHub hub, RunMetrics metrics, ApplicationEventPublisher publisher, SystemTransactions transactions,
             RunnerProperties runnerProperties, RunProperties properties, TimeSource time,
             PublicSuffixPush publicSuffixes, RunPorts ports, SessionBundleCleanup bundles, RunnerFloodControl flood,
-            GitRevocationService revocations) {
+            GitRevocationService revocations, RunnerConnections connections) {
         this.revocations = revocations;
+        this.connections = connections;
         this.flood = flood;
         this.ports = ports;
         this.bundles = bundles;
@@ -466,11 +476,20 @@ class RunnerSessionHandler implements RunnerSessionListener {
         }
         if (!flood.admitEvent(host, event.runId(), event.seq())) {
             metrics.refused(RunMetrics.EVENT, RunMetrics.RATE);
+            String refusal = "Event " + event.seq() + " was not stored: this run, its runner host or its company sends "
+                    + "more events than the server takes.";
+            if (event.eventType() == RunnerMessages.EventType.LOG) {
+                // Dropped without an answer: the timeline shows where.
+                flood.refused(event.runId(), event.seq());
+                return List.of();
+            }
+            if (connections.supports(host.runnerHostId(), RunnerMessages.FEATURE_RUN_EVENT_RETRY)) {
+                // The host sends it again: nothing is missing.
+                return List.of(RunnerMessages.ProtocolError.eventRefused(event.runId(), event.epoch(), event.seq(),
+                        EVENT_RETRY_AFTER.toMillis(), refusal + " Send it again later."));
+            }
             flood.refused(event.runId(), event.seq());
-            return event.eventType() == RunnerMessages.EventType.LOG ? List.of()
-                    : List.of(RunnerMessages.ProtocolError.of(RunnerMessages.TOO_MANY_REQUESTS, "Event "
-                            + event.seq() + " was not stored: this run, its runner host or its company sends more "
-                            + "events than the server takes.", event.runId()));
+            return List.of(RunnerMessages.ProtocolError.of(RunnerMessages.TOO_MANY_REQUESTS, refusal, event.runId()));
         }
         return transactions.inCompany(host.companyId(), () -> storeEvent(host, event, payload, bytes));
     }

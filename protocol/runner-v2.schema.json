@@ -315,7 +315,7 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9._-]{0,63}$"
           },
-          "description": "The optional features of protocol 2 the host implements; absent or empty for none. A new optional capability is a new feature name, whatever release ships it; a breaking change of the wire is a new protocol version (ADR-0109). The server sends a feature's frames only to a host that lists it, and ignores names it does not know; from ADR-0116 on it names the features it implements in `welcome.features`. `run.steer`: the host takes `run.steer` and answers each with `run.steer.ack`. `run.skills`: the host takes `run.assign.skills` (ADR-0064). `session.bundle`: the host takes `run.assign.sessionBundle` and reports `run.finished.sessionBundle` (ADR-0097). `run.git.revoke`: the host takes `run.git.revoke` and `welcome.done`, drops the named repositories' git tokens from its git proxy, its own git and its take-back record, and confirms each frame it applied with `run.git.revoked` (ADR-0116). `run.git.refresh`: the host reads `run.assign.workspaces[].git.expiresAt` and `mirrorKey`, and renews a token that expires with `run.request` kind `GIT_TOKEN` (ADR-0116); a host that lists it lists `run.git.revoke` too, and the server places a run whose git token comes from a GitHub App only on a host that lists both. `sandbox.pool`: the host keeps ready sandboxes, sends `hello.pool`, takes `host.config.pool`, reports `host.config.applied.pool` and sends `host.pool.status` (ADR-0098, ADR-0099). `sandbox.bridge`: the host runs its agents over the sandbox bridge (ADR-0095), with `run --sandbox-bridge` or a VM per run (ADR-0096); it adds no frame, and every edition accepts it (ADR-0114). `sandbox.elastic`: the host's VM driver is one of the binary's paid ones, a provider's (ADR-0114); it adds no frame. `host.health`: the host reports with `host.health` that it can take no run, and when it can again, on a connection whose `welcome.features` lists `host.health` (ADR-0117). A server whose licence does not hold elastic runners (ADR-0100) refuses a hello that lists `sandbox.pool` or `sandbox.elastic` with an `error` `EDITION_REQUIRED` and close code 1008."
+          "description": "The optional features of protocol 2 the host implements; absent or empty for none. A new optional capability is a new feature name, whatever release ships it; a breaking change of the wire is a new protocol version (ADR-0109). The server sends a feature's frames only to a host that lists it, and ignores names it does not know; from ADR-0116 on it names the features it implements in `welcome.features`. `run.steer`: the host takes `run.steer` and answers each with `run.steer.ack`. `run.skills`: the host takes `run.assign.skills` (ADR-0064). `session.bundle`: the host takes `run.assign.sessionBundle` and reports `run.finished.sessionBundle` (ADR-0097). `run.git.revoke`: the host takes `run.git.revoke` and `welcome.done`, drops the named repositories' git tokens from its git proxy, its own git and its take-back record, and confirms each frame it applied with `run.git.revoked` (ADR-0116). `run.git.refresh`: the host reads `run.assign.workspaces[].git.expiresAt` and `mirrorKey`, and renews a token that expires with `run.request` kind `GIT_TOKEN` (ADR-0116); a host that lists it lists `run.git.revoke` too, and the server places a run whose git token comes from a GitHub App only on a host that lists both. `sandbox.pool`: the host keeps ready sandboxes, sends `hello.pool`, takes `host.config.pool`, reports `host.config.applied.pool` and sends `host.pool.status` (ADR-0098, ADR-0099). `sandbox.bridge`: the host runs its agents over the sandbox bridge (ADR-0095), with `run --sandbox-bridge` or a VM per run (ADR-0096); it adds no frame, and every edition accepts it (ADR-0114). `sandbox.elastic`: the host's VM driver is one of the binary's paid ones, a provider's (ADR-0114); it adds no frame. `host.health`: the host reports with `host.health` that it can take no run, and when it can again, on a connection whose `welcome.features` lists `host.health` (ADR-0117). `run.event.retry`: the host sends a `run.event` again that the server refused with an `error` `TOO_MANY_REQUESTS` naming its `seq`, after the error's `retryAfterMs`, so that a rate refuses no event for good (the test report of 1.0.0-rc.3, R20-1); the server names the `seq` only to a host that lists it, and drops a refused `LOG` event without an answer as before. A server whose licence does not hold elastic runners (ADR-0100) refuses a hello that lists `sandbox.pool` or `sandbox.elastic` with an `error` `EDITION_REQUIRED` and close code 1008."
         },
         "pool": {
           "type": "object",
@@ -389,7 +389,7 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9._-]{0,63}$"
           },
-          "description": "v2, optional: the optional features of protocol 2 this server implements, the same names as `hello.features`; a server of this release (ADR-0116) and later sends every one it implements, whatever the host listed. Absent: an older server, which implements none of `run.git.revoke` and `run.git.refresh`. A host that took a run back waits for `welcome.done` before it pushes the run's work only when this lists `run.git.revoke`; with an older server it pushes as before, without waiting. A host sends `host.health` only when this lists `host.health` (ADR-0117). A host ignores names it does not know."
+          "description": "v2, optional: the optional features of protocol 2 this server implements, the same names as `hello.features`; a server of this release (ADR-0116) and later sends every one it implements, whatever the host listed. Absent: an older server, which implements none of `run.git.revoke` and `run.git.refresh`. A host that took a run back waits for `welcome.done` before it pushes the run's work only when this lists `run.git.revoke`; with an older server it pushes as before, without waiting. A host sends `host.health` only when this lists `host.health` (ADR-0117). A host sends refused events again only when this lists `run.event.retry`. A host ignores names it does not know."
         }
       }
     },
@@ -2470,6 +2470,17 @@
         "epoch": {
           "type": "integer",
           "description": "The epoch the error refers to, when it concerns one execution of a run"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "v2, the feature `run.event.retry`: with `TOO_MANY_REQUESTS` about a `run.event` other than a `LOG` one, to a host that lists the feature, the refused event's `seq`. The event was not stored; the host sends it again after `retryAfterMs`, and holds back that run's later events until then"
+        },
+        "retryAfterMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "v2, the feature `run.event.retry`: how long the host waits before it sends the refused event again"
         }
       }
     },

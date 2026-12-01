@@ -211,6 +211,13 @@ public final class RunnerMessages {
      */
     public static final String FEATURE_HOST_HEALTH = "host.health";
 
+    /**
+     * The optional feature of protocol 2 whose host sends a {@code run.event} again that the server refused with
+     * {@code TOO_MANY_REQUESTS} naming its {@code seq}, after the error's {@code retryAfterMs} (R20-1): a rate then
+     * refuses none of its events for good. The server lists it in {@code welcome.features}.
+     */
+    public static final String FEATURE_RUN_EVENT_RETRY = "run.event.retry";
+
     /** The most problems one {@link HostHealth} names ({@code $defs/HostHealth.problems}). */
     public static final int MAX_HOST_PROBLEMS = 8;
 
@@ -453,7 +460,7 @@ public final class RunnerMessages {
     /** Every optional feature of protocol 2 this server implements, as {@code welcome.features} names them. */
     public static final List<String> SERVER_FEATURES = List.of(FEATURE_RUN_STEER, FEATURE_RUN_SKILLS,
             FEATURE_SESSION_BUNDLE, FEATURE_SANDBOX_POOL, FEATURE_SANDBOX_BRIDGE, FEATURE_SANDBOX_ELASTIC,
-            FEATURE_RUN_GIT_REVOKE, FEATURE_RUN_GIT_REFRESH, FEATURE_HOST_HEALTH);
+            FEATURE_RUN_GIT_REVOKE, FEATURE_RUN_GIT_REFRESH, FEATURE_HOST_HEALTH, FEATURE_RUN_EVENT_RETRY);
 
     // ---- run.assign --------------------------------------------------------------------------------------------
 
@@ -1415,8 +1422,12 @@ public final class RunnerMessages {
 
     /** A frame could not be processed. Never contains secrets. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record ProtocolError(@NotNull String code, @NotNull String message, @Nullable UUID runId)
-            implements Inbound, Outbound {
+    public record ProtocolError(@NotNull String code, @NotNull String message, @Nullable UUID runId,
+            @Nullable Long epoch, @Nullable Long seq, @Nullable Long retryAfterMs) implements Inbound, Outbound {
+
+        public ProtocolError(String code, String message, @Nullable UUID runId) {
+            this(code, message, runId, null, null, null);
+        }
 
         public static ProtocolError of(String code, String message) {
             return new ProtocolError(code, message, null);
@@ -1424,6 +1435,14 @@ public final class RunnerMessages {
 
         public static ProtocolError of(String code, String message, UUID runId) {
             return new ProtocolError(code, message, runId);
+        }
+
+        /**
+         * {@code TOO_MANY_REQUESTS} about one event of a run, to a host that lists {@link #FEATURE_RUN_EVENT_RETRY}:
+         * the host sends it again after {@code retryAfterMs}.
+         */
+        public static ProtocolError eventRefused(UUID runId, long epoch, long seq, long retryAfterMs, String message) {
+            return new ProtocolError(TOO_MANY_REQUESTS, message, runId, epoch, seq, retryAfterMs);
         }
     }
 
