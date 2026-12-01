@@ -4393,7 +4393,8 @@ mod tests {
                 "run.skills",
                 "session.bundle",
                 "run.git.revoke",
-                "run.git.refresh"
+                "run.git.refresh",
+                "run.event.retry"
             ]
         );
         // The local test executor has no mounts.
@@ -4403,7 +4404,8 @@ mod tests {
                 "run.steer",
                 "session.bundle",
                 "run.git.revoke",
-                "run.git.refresh"
+                "run.git.refresh",
+                "run.event.retry"
             ]
         );
         assert!(features(false, &docker, false).is_empty());
@@ -4417,7 +4419,8 @@ mod tests {
                 "session.bundle",
                 "run.git.revoke",
                 "run.git.refresh",
-                "sandbox.bridge"
+                "sandbox.bridge",
+                "run.event.retry"
             ]
         );
         // A VM driver of this binary's paid ones says so, for the server's licence (ADR-0114);
@@ -4439,10 +4442,12 @@ mod tests {
                 "run.git.refresh",
                 "sandbox.bridge",
                 "sandbox.elastic",
-                "host.health"
+                "host.health",
+                "run.event.retry"
             ]
         );
-        // A VM per run reports its driver's state (ADR-0117); Docker reports none.
+        // A VM per run reports its driver's state (ADR-0117); Docker reports none. Every v2 host
+        // sends a refused event again (R20-1).
         assert_eq!(
             features(true, &vm("/usr/local/bin/my-driver --region x"), true),
             [
@@ -4452,7 +4457,8 @@ mod tests {
                 "run.git.revoke",
                 "run.git.refresh",
                 "sandbox.bridge",
-                "host.health"
+                "host.health",
+                "run.event.retry"
             ]
         );
 
