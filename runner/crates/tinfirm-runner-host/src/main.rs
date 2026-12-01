@@ -72,7 +72,7 @@ enum Command {
     /// Check this host's setup as `run` would start it, with the same options and environment:
     /// its directories, the reader's and the front's confinement, git, the credentials and the
     /// server connection; Docker, its images, the sandboxes' network (a probe of what a sandbox
-    /// reaches) with the Docker executor, and the VM driver
+    /// reaches) and what the sandbox's user writes with the Docker executor, and the VM driver
     /// (its configuration, a `verify` of the template and its room) with `--executor vm`,
     /// which needs no Docker.
     Doctor {
@@ -2014,31 +2014,21 @@ async fn doctor_docker(checks: &mut Checks, paths: &Paths) -> Option<bollard::Do
             Err(e) => checks.fail("image MULTI", format!("{e:#}")),
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(meta) = std::fs::metadata(dirs::home_dir().unwrap_or_default())
-            && meta.uid() != 1000
-        {
-            checks.warn(
-                "file ownership",
-                "your uid is not 1000; the sandbox runs as 1000:1000 and may not be able to write the bind-mounted workspace",
-            );
-        }
-    }
     docker
 }
 
 /// The sandboxes as `run` would place them with the Docker executor (ADR-0119): the egress
-/// proxy or an open network, the network's bridge, and what a probe on it reaches (the
-/// cloud's metadata services, the internet, this machine's services).
+/// proxy or an open network, the network's bridge, what a probe on it reaches (the cloud's
+/// metadata services, the internet, this machine's services), and what the sandbox's user
+/// (uid 1000) writes of what this host mounts: a run's workspace without the sandbox bridge, a
+/// Claude or Codex login with it too.
 async fn doctor_sandboxes(
     checks: &mut Checks,
     paths: &Paths,
     sandbox_args: &SandboxArgs,
     docker: bollard::Docker,
 ) {
-    use tinfirm_runner_host::sandbox_probe::{self, Level};
+    use tinfirm_runner_host::sandbox_probe::{self, Level, WriteTargets, Written};
     let network = match tinfirm_runner_host::egress_proxy::choose_network(
         sandbox_args.open_network,
         sandbox_args.egress_proxy,
@@ -2095,6 +2085,65 @@ async fn doctor_sandboxes(
             Level::Warn => checks.warn(finding.what, finding.detail),
             Level::Fail => checks.fail(finding.what, finding.detail),
         }
+    }
+    // What the sandbox's user writes, as `run` probes it at its start.
+    let uid = sandbox_probe::effective_uid().map_or_else(
+        || "this host's user".to_string(),
+        |uid| format!("uid {uid}"),
+    );
+    let targets = WriteTargets::of(
+        sandbox_args.sandbox_bridge,
+        sandbox_probe::holds_mounted_login(paths),
+    );
+    if !targets.any() {
+        checks.info(
+            "sandbox writes",
+            format!(
+                "{uid}: with --sandbox-bridge a run's directories go into the sandbox, not as mounts, and this host holds no Claude or Codex login to mount"
+            ),
+        );
+        return;
+    }
+    let Some(image) = image else {
+        checks.info(
+            "sandbox writes",
+            "not probed: no runner image yet (`images build`)",
+        );
+        return;
+    };
+    match sandbox_probe::probe_writes(
+        &docker,
+        &image,
+        sandbox_args.sandbox_runtime.clone(),
+        paths,
+        targets,
+    )
+    .await
+    {
+        Ok(report) => match report.refusal(sandbox_probe::effective_uid()) {
+            Some(why) => checks.fail("sandbox writes", why),
+            None if report.unknown() => checks.warn(
+                "sandbox writes",
+                format!("the probe with {image} could not tell whether the sandbox's user writes what this host mounts"),
+            ),
+            None => {
+                let mut what = Vec::new();
+                if report.workspace == Some(Written::Yes) {
+                    what.push("a run's workspace");
+                }
+                if report.login_dir == Some(Written::Yes) {
+                    what.push("a login");
+                }
+                checks.ok(
+                    "sandbox writes",
+                    format!(
+                        "the sandbox's user (uid 1000) writes {} as this host ({uid}) makes it",
+                        what.join(" and ")
+                    ),
+                );
+            }
+        },
+        Err(e) => checks.warn("sandbox writes", format!("cannot probe: {e:#}")),
     }
 }
 
@@ -2997,9 +3046,10 @@ fn log_isolation(sandboxes: Sandboxes, reported: &isolation::Reported, protocol_
 }
 
 /// The host's options and its sandboxes' endpoint with this machine's Docker: Docker and its
-/// runtime are there, the bridge binary runs in the sandboxes, the images are current, and
-/// with the egress proxy (the default) the sandboxes' network is internal. `None`: a signal
-/// came during the image rebuild, and `run` ends.
+/// runtime are there, the bridge binary runs in the sandboxes, the images are current, the
+/// sandbox's user writes what this host mounts, and with the egress proxy (the default) the
+/// sandboxes' network is internal. `None`: a signal came during the image rebuild, and `run`
+/// ends.
 #[allow(clippy::too_many_arguments)]
 async fn docker_executor(
     paths: &Paths,
@@ -3059,6 +3109,19 @@ async fn docker_executor(
             }
         }
     }
+    // What the sandbox's user writes through mounts (ADR-0119): without the bridge a run's
+    // workspace, and a Claude or Codex login with it too. A host where it cannot is refused now,
+    // rather than every run later, with nothing pushed.
+    tinfirm_runner_host::sandbox_probe::check_writes(
+        &docker,
+        paths,
+        settings.runtime.clone(),
+        tinfirm_runner_host::sandbox_probe::WriteTargets::of(
+            bridge.is_some(),
+            tinfirm_runner_host::sandbox_probe::holds_mounted_login(paths),
+        ),
+    )
+    .await?;
     let mut opts = HostOptions::new(paths.clone(), Executor::Docker(docker.clone()));
     if egress.is_some() {
         // The sandbox's way out is the proxy: its network must have no other.

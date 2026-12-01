@@ -1,17 +1,23 @@
-//! Probes of what a sandbox reaches on this machine (ADR-0119): a throwaway container with a
-//! runner image, the sandboxes' runtime, network and user (1000:1000, every capability
-//! dropped, as a run's container) tries what a run's sandbox must not reach.
+//! Probes of what a sandbox reaches and writes on this machine (ADR-0119): a throwaway
+//! container with a runner image, the sandboxes' runtime, network and user (1000:1000, every
+//! capability dropped, as a run's container) tries what a run's sandbox must not reach, and
+//! writes where a run's sandbox must write.
 //!
 //! - **The network** (`doctor`): the cloud's metadata services, a public address and an
 //!   external name, and the services of this machine that listen on every address or on the
 //!   sandbox network's gateway. A metadata service that answers fails `doctor`, and so does a
 //!   service of this machine that is not the runner host's own; on the egress proxy's internal
 //!   network a public address or an external name that answers does too.
+//! - **The writes** (`run` and `doctor`): without the sandbox bridge, a directory made as a
+//!   run's workspace is made; with a Claude or Codex login, a directory and a file made as the
+//!   login's. Where the sandbox's user cannot write them (this host's user is not uid 1000,
+//!   rootless Docker, `userns-remap`), `run` refuses to start, since its runs could not.
 //!
-//! The probe's container is removed when it ends.
+//! The probe's container is removed when it ends, and its directories with it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -25,7 +31,9 @@ use uuid::Uuid;
 
 use crate::docker;
 use crate::images;
+use crate::paths::Paths;
 use crate::sandbox::{self, Bind, Resources, SandboxSpec};
+use crate::secure_fs;
 
 /// The label of a probe's container, beside its name `tinfirm-probe-<uuid>`.
 pub const PURPOSE_LABEL: (&str, &str) = ("dev.tinfirm.purpose", "probe");
@@ -51,8 +59,14 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(180);
 /// The most services of this machine that one probe tries.
 const MAX_LISTENERS: usize = 128;
 
+/// Where the probe's directories are, in the container.
+const WORKSPACE: &str = "/probe/workspace";
+const LOGIN_DIR: &str = "/probe/login";
+const LOGIN_FILE: &str = "/probe/login.json";
+
 /// The probe's script: each check at once, one line `KIND KEY STATUS` for each, then `end`.
-/// TCP through bash's `/dev/tcp`, names through `getent`, each within 5 seconds.
+/// TCP through bash's `/dev/tcp`, names through `getent`, each within 5 seconds; a write is a
+/// file created in a directory, or a file opened to append.
 const SCRIPT: &str = r#"tcp() {
   command -v bash >/dev/null 2>&1 || return 3
   timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' tinfirm-probe "$1" "$2" >/dev/null 2>&1
@@ -62,6 +76,12 @@ for target in ${TINFIRM_PROBE_TCP-}; do
 done
 for name in ${TINFIRM_PROBE_DNS-}; do
   { timeout 5 getent hosts "$name" >/dev/null 2>&1; echo "dns $name $?"; } &
+done
+for dir in ${TINFIRM_PROBE_DIRS-}; do
+  { true 2>/dev/null >"$dir/.tinfirm-probe"; echo "dir $dir $?"; } &
+done
+for file in ${TINFIRM_PROBE_FILES-}; do
+  { true 2>/dev/null >>"$file"; echo "file $file $?"; } &
 done
 wait
 echo end
@@ -123,6 +143,14 @@ impl Answers {
             _ => Reach::Unknown,
         }
     }
+
+    fn written(&self, kind: &str, path: &str) -> Written {
+        match self.get(kind, path) {
+            Some(0) => Written::Yes,
+            None | Some(126 | 127) => Written::Unknown,
+            Some(_) => Written::No,
+        }
+    }
 }
 
 fn tcp_key(host: &str, port: u16) -> String {
@@ -137,6 +165,15 @@ pub enum Reach {
     /// It was refused, unreachable, unknown or silent.
     NoAnswer,
     /// The probe could not tell: the image lacks the tool, or the script did not get there.
+    Unknown,
+}
+
+/// Whether the sandbox's user wrote where the probe asked it to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Yes,
+    No,
+    /// The probe could not tell.
     Unknown,
 }
 
@@ -254,6 +291,228 @@ pub async fn probe_image(docker: &Docker) -> Option<String> {
         }
     }
     None
+}
+
+// ----- the writes ------------------------------------------------------------------------
+
+/// Where a write probe writes: a directory as a run's workspace is made (without the sandbox
+/// bridge, whose directories are mounts then), and a directory and a file as a Claude or Codex
+/// login's (mounts with the bridge too).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WriteTargets {
+    pub workspace: bool,
+    pub login: bool,
+}
+
+impl WriteTargets {
+    /// What a host writes through mounts: the workspace without the bridge (`bridged`), and a
+    /// login when this host holds one (`login`).
+    pub fn of(bridged: bool, login: bool) -> WriteTargets {
+        WriteTargets {
+            workspace: !bridged,
+            login,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.workspace || self.login
+    }
+}
+
+/// What the sandbox's user wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteReport {
+    /// A run's workspace (and home), without the bridge.
+    pub workspace: Option<Written>,
+    /// A Codex login's directory.
+    pub login_dir: Option<Written>,
+    /// A Claude login's file.
+    pub login_file: Option<Written>,
+}
+
+/// Whether this host holds a login that its runs mount (a Claude login, a Codex ChatGPT login):
+/// those stay mounts with the sandbox bridge too.
+pub fn holds_mounted_login(paths: &Paths) -> bool {
+    crate::credentials::CredentialStore::new(paths)
+        .list()
+        .unwrap_or_default()
+        .iter()
+        .any(|credential| {
+            matches!(
+                credential.kind,
+                tinfirm_protocol::CredentialKind::ClaudeLogin
+                    | tinfirm_protocol::CredentialKind::CodexChatgptAuth
+            )
+        })
+}
+
+/// Lets a container of `image`, under `runtime`, as the sandbox's user, write `targets`, made
+/// in `paths`' data directory as a run's are made: a workspace as a run's (a directory made
+/// with this process's umask, in a private directory), a login's directory (mode 700) and file
+/// (mode 600). No network.
+pub async fn probe_writes(
+    docker: &Docker,
+    image: &str,
+    runtime: Option<String>,
+    paths: &Paths,
+    targets: WriteTargets,
+) -> Result<WriteReport> {
+    let probes = paths.data_dir.join("probes");
+    secure_fs::ensure_private_dir(&probes)?;
+    let dir = probes.join(Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let result = write_in(docker, image, runtime, &dir, targets).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+async fn write_in(
+    docker: &Docker,
+    image: &str,
+    runtime: Option<String>,
+    dir: &Path,
+    targets: WriteTargets,
+) -> Result<WriteReport> {
+    let mut binds = Vec::new();
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    if targets.workspace {
+        // As crate::run's `prepare_dirs` makes a run's workspace and home.
+        let workspace = dir.join("workspace");
+        std::fs::create_dir(&workspace)
+            .with_context(|| format!("cannot create {}", workspace.display()))?;
+        binds.push(Bind {
+            host: workspace,
+            container: WORKSPACE.to_string(),
+            read_only: false,
+        });
+        dirs.push(WORKSPACE);
+    }
+    if targets.login {
+        // As `credential add codex` makes a Codex login's home, and Claude Code's credentials
+        // file in a Claude login's directory.
+        let login = dir.join("login");
+        secure_fs::ensure_private_dir(&login)?;
+        let file = dir.join("login.json");
+        secure_fs::write_private_file(&file, b"{}")?;
+        binds.push(Bind {
+            host: login,
+            container: LOGIN_DIR.to_string(),
+            read_only: false,
+        });
+        binds.push(Bind {
+            host: file,
+            container: LOGIN_FILE.to_string(),
+            read_only: false,
+        });
+        dirs.push(LOGIN_DIR);
+        files.push(LOGIN_FILE);
+    }
+    let probe = Probe {
+        image: image.to_string(),
+        runtime,
+        network: Some("none".to_string()),
+        dns: Vec::new(),
+        binds,
+        env: vec![
+            ("TINFIRM_PROBE_DIRS".to_string(), dirs.join(" ")),
+            ("TINFIRM_PROBE_FILES".to_string(), files.join(" ")),
+        ],
+    };
+    let answers = probe.run(docker).await?;
+    Ok(WriteReport {
+        workspace: targets.workspace.then(|| answers.written("dir", WORKSPACE)),
+        login_dir: targets.login.then(|| answers.written("dir", LOGIN_DIR)),
+        login_file: targets.login.then(|| answers.written("file", LOGIN_FILE)),
+    })
+}
+
+impl WriteReport {
+    /// Why a host with this report cannot run its sandboxes, as `run` refuses to start and
+    /// `doctor` fails, naming the ways out; `None` when the sandbox's user wrote everything or
+    /// the probe could not tell. `uid` is this process's effective uid.
+    pub fn refusal(&self, uid: Option<u32>) -> Option<String> {
+        let who = match uid {
+            Some(uid) => format!("this host's user (uid {uid})"),
+            None => "this host's user".to_string(),
+        };
+        if self.workspace == Some(Written::No) {
+            return Some(format!(
+                "the sandbox's user (uid 1000) cannot write a run's workspace, a directory that {who} makes and Docker mounts into the sandbox: every run would fail to write its work, and a run that changes nothing ends without a push. Use one of: --sandbox-bridge (TINFIRM_RUNNER_SANDBOX_BRIDGE=1), which puts the run's directories into the sandbox in place of mounts; running this host as uid 1000; or rootful Docker without userns-remap, where uid 1000 in the sandbox is uid 1000 on this machine (rootless Docker maps it to another)"
+            ));
+        }
+        if self.login_dir == Some(Written::No) || self.login_file == Some(Written::No) {
+            return Some(format!(
+                "the sandbox's user (uid 1000) cannot write a Claude or Codex login of this host, which {who} keeps and Docker mounts into the sandbox, the sandbox bridge too: the runtime could not read or renew it. Use one of: running this host as uid 1000; rootful Docker without userns-remap, where uid 1000 in the sandbox is uid 1000 on this machine (rootless Docker maps it to another); or `credential remove` the login and pay with an API key or a budget"
+            ));
+        }
+        None
+    }
+
+    /// Whether the probe could not tell for any of its targets.
+    pub fn unknown(&self) -> bool {
+        [self.workspace, self.login_dir, self.login_file].contains(&Some(Written::Unknown))
+    }
+}
+
+/// `run`'s check at its start, once its images are ready: the sandbox's user must write
+/// `targets` as this host makes them, or `run` refuses to start (`Err`), naming the ways out.
+/// Where there is no image to probe with, or the probe cannot run or tell, it logs a warning and
+/// lets `run` start.
+pub async fn check_writes(
+    docker: &Docker,
+    paths: &Paths,
+    runtime: Option<String>,
+    targets: WriteTargets,
+) -> Result<()> {
+    if !targets.any() {
+        return Ok(());
+    }
+    let Some(image) = probe_image(docker).await else {
+        tracing::warn!(
+            "no runner image to probe what the sandbox's user writes with; runs fail until there is one (`images build`)"
+        );
+        return Ok(());
+    };
+    let report = match probe_writes(docker, &image, runtime, paths, targets).await {
+        Ok(report) => report,
+        Err(e) => {
+            tracing::warn!(
+                image,
+                error = %format!("{e:#}"),
+                "cannot probe what the sandbox's user writes; starting anyway (`doctor` probes it too)"
+            );
+            return Ok(());
+        }
+    };
+    if let Some(why) = report.refusal(effective_uid()) {
+        anyhow::bail!("{why}");
+    }
+    if report.unknown() {
+        tracing::warn!(
+            image,
+            "the probe could not tell whether the sandbox's user writes what this host mounts; starting anyway"
+        );
+    } else {
+        tracing::info!(
+            workspace = targets.workspace,
+            login = targets.login,
+            "the sandbox's user writes what this host mounts"
+        );
+    }
+    Ok(())
+}
+
+/// This process's effective uid, on Unix.
+pub fn effective_uid() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        Some(rustix::process::geteuid().as_raw())
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
 }
 
 // ----- the network -----------------------------------------------------------------------
@@ -933,7 +1192,7 @@ mod tests {
     #[test]
     fn the_answers_of_the_script_are_read_by_kind_and_key() {
         let answers = Answers::parse(
-            "tcp 169.254.169.254,80 124\ntcp 168.63.129.16,80 1\ntcp fd00:ec2::254,80 0\ntcp 1.1.1.1,443 3\ndns example.com 2\nnoise\nend\n",
+            "tcp 169.254.169.254,80 124\ntcp 168.63.129.16,80 1\ntcp fd00:ec2::254,80 0\ntcp 1.1.1.1,443 3\ndns example.com 2\ndir /probe/workspace 0\ndir /probe/login 1\nfile /probe/login.json 2\nnoise\nend\n",
         );
         assert!(answers.complete);
         assert_eq!(answers.reach("169.254.169.254", 80), Reach::NoAnswer);
@@ -942,6 +1201,10 @@ mod tests {
         assert_eq!(answers.reach("1.1.1.1", 443), Reach::Unknown);
         assert_eq!(answers.reach("10.0.0.1", 22), Reach::Unknown);
         assert_eq!(answers.resolves("example.com"), Reach::NoAnswer);
+        assert_eq!(answers.written("dir", WORKSPACE), Written::Yes);
+        assert_eq!(answers.written("dir", LOGIN_DIR), Written::No);
+        assert_eq!(answers.written("file", LOGIN_FILE), Written::No);
+        assert_eq!(answers.written("file", "/elsewhere"), Written::Unknown);
         assert!(!Answers::parse("tcp 1.1.1.1,443 0\n").complete);
     }
 
@@ -1003,5 +1266,51 @@ mod tests {
             .unwrap()
             .detail;
         assert!(detail.contains("port 22 (every address)"), "{detail}");
+    }
+
+    #[test]
+    fn a_write_that_fails_names_the_ways_out() {
+        let bad_workspace = WriteReport {
+            workspace: Some(Written::No),
+            login_dir: None,
+            login_file: None,
+        };
+        let refusal = bad_workspace.refusal(Some(1990)).unwrap();
+        for way in [
+            "--sandbox-bridge",
+            "uid 1000",
+            "rootful Docker without userns-remap",
+            "uid 1990",
+        ] {
+            assert!(refusal.contains(way), "{way}: {refusal}");
+        }
+        let bad_login = WriteReport {
+            workspace: Some(Written::Yes),
+            login_dir: Some(Written::Yes),
+            login_file: Some(Written::No),
+        };
+        let refusal = bad_login.refusal(None).unwrap();
+        assert!(
+            refusal.contains("login")
+                && refusal.contains("credential remove")
+                && !refusal.contains("--sandbox-bridge (TINFIRM"),
+            "{refusal}"
+        );
+        let fine = WriteReport {
+            workspace: Some(Written::Yes),
+            login_dir: None,
+            login_file: None,
+        };
+        assert_eq!(fine.refusal(Some(1000)), None);
+        let unknown = WriteReport {
+            workspace: Some(Written::Unknown),
+            login_dir: None,
+            login_file: None,
+        };
+        assert_eq!(unknown.refusal(Some(1000)), None);
+        assert!(unknown.unknown() && !fine.unknown());
+        assert_eq!(WriteTargets::of(true, false), WriteTargets::default());
+        assert!(!WriteTargets::of(true, false).any());
+        assert!(WriteTargets::of(false, false).workspace && WriteTargets::of(true, true).login);
     }
 }

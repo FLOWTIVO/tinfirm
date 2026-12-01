@@ -1,4 +1,4 @@
-//! The probes of what a sandbox reaches (ADR-0119), in real Docker containers with
+//! The probes of what a sandbox reaches and writes (ADR-0119), in real Docker containers with
 //! the fake agent's base image (Debian, with bash and getent, as the runner images), which the
 //! harness pulls when it is missing.
 //!
@@ -9,7 +9,10 @@ use std::collections::HashMap;
 use bollard::Docker;
 use bollard::models::NetworkCreateRequest;
 use futures::StreamExt;
-use tinfirm_runner_host::sandbox_probe::{self, Finding, Level, NetworkSetup};
+use tinfirm_runner_host::paths::Paths;
+use tinfirm_runner_host::sandbox_probe::{
+    self, Finding, Level, NetworkSetup, WriteTargets, Written,
+};
 use tinfirm_runner_host::{docker, images};
 use uuid::Uuid;
 
@@ -46,6 +49,61 @@ async fn docker_ready() -> Option<Docker> {
         }
     }
     Some(docker)
+}
+
+/// Whether Docker maps the containers' users to others of this machine (rootless Docker,
+/// `userns-remap`), where uid 1000 in a container is not uid 1000 here.
+async fn remapped(docker: &Docker) -> bool {
+    let info = docker.info().await.unwrap();
+    info.security_options
+        .unwrap_or_default()
+        .iter()
+        .any(|option| option.contains("rootless") || option.contains("userns"))
+}
+
+#[tokio::test]
+async fn the_sandbox_s_user_writes_a_workspace_and_a_login_only_as_uid_1000() {
+    let Some(docker) = docker_ready().await else {
+        return;
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+    let targets = WriteTargets {
+        workspace: true,
+        login: true,
+    };
+    let report = sandbox_probe::probe_writes(&docker, PROBE_IMAGE, None, &paths, targets)
+        .await
+        .unwrap();
+    // Nothing of the probe stays.
+    let left = std::fs::read_dir(paths.data_dir.join("probes"))
+        .unwrap()
+        .count();
+    assert_eq!(left, 0);
+    let uid = sandbox_probe::effective_uid().unwrap();
+    if remapped(&docker).await {
+        eprintln!("Docker remaps users here: the outcome is not checked against the uid");
+        return;
+    }
+    // Docker without user namespaces: uid 1000 in the sandbox is uid 1000 here.
+    let expected = if uid == 1000 {
+        Written::Yes
+    } else {
+        Written::No
+    };
+    assert_eq!(report.workspace, Some(expected), "{report:?}");
+    assert_eq!(report.login_dir, Some(expected), "{report:?}");
+    assert_eq!(report.login_file, Some(expected), "{report:?}");
+    let refusal = report.refusal(Some(uid));
+    assert_eq!(refusal.is_some(), uid != 1000, "{refusal:?}");
+    if let Some(refusal) = refusal {
+        assert!(
+            refusal.contains("--sandbox-bridge") && refusal.contains(&format!("uid {uid}")),
+            "{refusal}"
+        );
+    }
+    // With the bridge and no login, nothing is a mount: nothing to probe.
+    assert!(!WriteTargets::of(true, false).any());
 }
 
 /// An internal network of the test's own, as `run` would refuse none (no traffic between its
