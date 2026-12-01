@@ -478,17 +478,16 @@ class RunnerSessionHandler implements RunnerSessionListener {
             metrics.refused(RunMetrics.EVENT, RunMetrics.RATE);
             String refusal = "Event " + event.seq() + " was not stored: this run, its runner host or its company sends "
                     + "more events than the server takes.";
+            // Kept until it comes again; the timeline shows where what never came is missing.
+            flood.refused(event.runId(), event.seq());
             if (event.eventType() == RunnerMessages.EventType.LOG) {
-                // Dropped without an answer: the timeline shows where.
-                flood.refused(event.runId(), event.seq());
                 return List.of();
             }
-            if (connections.supports(host.runnerHostId(), RunnerMessages.FEATURE_RUN_EVENT_RETRY)) {
-                // The host sends it again: nothing is missing.
+            if (retries(host)) {
+                // The host sends it again after the wait.
                 return List.of(RunnerMessages.ProtocolError.eventRefused(event.runId(), event.epoch(), event.seq(),
                         EVENT_RETRY_AFTER.toMillis(), refusal + " Send it again later."));
             }
-            flood.refused(event.runId(), event.seq());
             return List.of(RunnerMessages.ProtocolError.of(RunnerMessages.TOO_MANY_REQUESTS, refusal, event.runId()));
         }
         return transactions.inCompany(host.companyId(), () -> storeEvent(host, event, payload, bytes));
@@ -517,10 +516,15 @@ class RunnerSessionHandler implements RunnerSessionListener {
                     host.runnerHostId());
             return List.of();
         }
+        // Refused before and sent again (or a copy of one stored before): it is no longer missing.
+        flood.stored(run.id(), event.seq());
         if (events.exists(run.id(), event.seq())) {
             return List.of();
         }
-        run = showRefused(run);
+        if (!retries(host)) {
+            // A host that sends no refused event again: what was refused before this one is missing for good.
+            run = showRefused(run);
+        }
         long budget = runnerProperties.eventsMaxBytes().toBytes();
         long used = runs.eventBytes(run.id());
         if (used + bytes > budget) {
@@ -592,10 +596,15 @@ class RunnerSessionHandler implements RunnerSessionListener {
         return runs.find(run.id()).orElse(run);
     }
 
+    /** Whether the host sends a refused event again ({@code run.event.retry}). */
+    private boolean retries(ConnectedHost host) {
+        return connections.supports(host.runnerHostId(), RunnerMessages.FEATURE_RUN_EVENT_RETRY);
+    }
+
     /** The {@code LOG} payload that tells the run's viewers that events of the run are missing, and why. */
     static String refusedWarning(RunnerFloodControl.Refused gap) {
         String which = gap.count() == 1 ? "1 event of the run is"
-                : gap.count() + " events of the run, from " + gap.firstSeq() + " to " + gap.lastSeq() + ", are";
+                : gap.count() + " events of the run, between " + gap.firstSeq() + " and " + gap.lastSeq() + ", are";
         return JSON.createObjectNode()
             .put("level", "warn")
             .put("message", "Missing here: " + which + " not stored. The run, its runner host or its company sent "

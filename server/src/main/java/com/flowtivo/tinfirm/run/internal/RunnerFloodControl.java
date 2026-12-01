@@ -78,8 +78,14 @@ class RunnerFloodControl {
     /** The replays allowed at a {@code hello}, by run; each lasts as long as a reconnect grace, at least a minute. */
     private final Cache<UUID, Replay> replays;
 
-    /** The events of each run refused by a rate, not yet shown in its timeline. */
-    private final Cache<UUID, Refused> refused;
+    /**
+     * The sequence numbers of each run's events a rate refused and nobody sent again since, not yet shown in its
+     * timeline: at most {@value #MAX_REFUSED_PER_RUN} a run, the lowest kept.
+     */
+    private final Cache<UUID, java.util.NavigableSet<Long>> refused;
+
+    /** The most refused sequence numbers kept per run. */
+    static final int MAX_REFUSED_PER_RUN = 100_000;
 
     /** A replay's allowance: events up to {@code upToSeq}, at most {@code left} more of them. */
     private static final class Replay {
@@ -103,10 +109,6 @@ class RunnerFloodControl {
      * sequence numbers among them.
      */
     record Refused(long count, long firstSeq, long lastSeq) {
-
-        Refused and(long seq) {
-            return new Refused(count + 1, Math.min(firstSeq, seq), Math.max(lastSeq, seq));
-        }
     }
 
     @Autowired
@@ -169,14 +171,30 @@ class RunnerFloodControl {
         replays.put(runId, new Replay(announcedLastSeq, Math.min(MAX_REPLAY, missing + RESEND_WINDOW)));
     }
 
-    /** Counts an event of the run that a rate refused, to be shown in the run's timeline. */
+    /** Keeps an event of the run that a rate refused, to be shown in the run's timeline unless it comes again. */
     void refused(UUID runId, long seq) {
-        refused.asMap().merge(runId, new Refused(1, seq, seq), (before, one) -> before.and(seq));
+        java.util.NavigableSet<Long> seqs = refused.get(runId, id -> new java.util.concurrent.ConcurrentSkipListSet<>());
+        seqs.add(seq);
+        while (seqs.size() > MAX_REFUSED_PER_RUN) {
+            seqs.pollLast();
+        }
     }
 
-    /** The events of the run refused since this was last called; null when none. */
+    /** The run's event {@code seq} came again and is stored (or was already): it is no longer missing. */
+    void stored(UUID runId, long seq) {
+        java.util.NavigableSet<Long> seqs = refused.getIfPresent(runId);
+        if (seqs != null) {
+            seqs.remove(seq);
+        }
+    }
+
+    /** The events of the run refused and not sent again since this was last called; null when none. */
     @Nullable Refused takeRefused(UUID runId) {
-        return refused.asMap().remove(runId);
+        java.util.NavigableSet<Long> seqs = refused.asMap().remove(runId);
+        if (seqs == null || seqs.isEmpty()) {
+            return null;
+        }
+        return new Refused(seqs.size(), seqs.first(), seqs.last());
     }
 
     /**

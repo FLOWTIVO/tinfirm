@@ -161,6 +161,17 @@ class RunnerFloodControlTest {
         flood.refused(run, 15);
         assertThat(flood.takeRefused(run)).isEqualTo(new RunnerFloodControl.Refused(3, 9, 15));
         assertThat(flood.takeRefused(run)).as("shown once").isNull();
+
+        // An event sent again and stored is no longer missing.
+        flood.refused(run, 20);
+        flood.refused(run, 21);
+        flood.refused(run, 22);
+        flood.stored(run, 21);
+        flood.stored(run, 99);
+        assertThat(flood.takeRefused(run)).isEqualTo(new RunnerFloodControl.Refused(2, 20, 22));
+        flood.refused(run, 30);
+        flood.stored(run, 30);
+        assertThat(flood.takeRefused(run)).as("all came again").isNull();
     }
 
     @Test
