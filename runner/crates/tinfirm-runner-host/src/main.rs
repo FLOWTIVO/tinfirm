@@ -81,6 +81,8 @@ enum Command {
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_HOST_CAPACITY)))]
         max_concurrent_runs: u32,
         #[command(flatten)]
+        login: LoginArgs,
+        #[command(flatten)]
         sandbox: SandboxArgs,
         // Boxed: the variant would be far larger than the enum's others.
         #[command(flatten)]
@@ -102,25 +104,8 @@ enum Command {
         /// protocol v2). Default: `protocolVersion` of config.json, or 2.
         #[arg(long, env = "TINFIRM_RUNNER_PROTOCOL_VERSION", value_parser = clap::value_parser!(u32).range(1..=2))]
         protocol_version: Option<u32>,
-        /// The server's URL, with --token-file, in place of `login`'s config.json: for a host
-        /// whose settings come from its environment, such as the Helm chart's runner pod
-        /// (ADR-0101). https only, as `login` takes it.
-        #[arg(
-            long,
-            env = "TINFIRM_RUNNER_SERVER",
-            value_name = "URL",
-            requires = "token_file"
-        )]
-        server: Option<String>,
-        /// The file that holds the host's token (`tfr_…`), with --server: a mounted secret. It is
-        /// read once, at the start, and the token is in no setting of the process.
-        #[arg(
-            long,
-            env = "TINFIRM_RUNNER_TOKEN_FILE",
-            value_name = "FILE",
-            requires = "server"
-        )]
-        token_file: Option<PathBuf>,
+        #[command(flatten)]
+        login: LoginArgs,
         /// Do not rebuild the runner images when they were built from other Dockerfiles or
         /// build arguments than this binary's (for hosts whose images are built otherwise).
         #[arg(
@@ -285,6 +270,42 @@ enum VmPodStep {
     Ready,
     /// The init container of the variant without Multus: makes the VM's tap.
     TapSetup,
+}
+
+/// The server and the host's token from the environment, in place of `login`'s config.json:
+/// `run` connects with them, and `doctor` checks them, so that both read the same settings.
+#[derive(Args)]
+struct LoginArgs {
+    /// The server's URL, with --token-file, in place of `login`'s config.json: for a host
+    /// whose settings come from its environment, such as the Helm chart's runner pod
+    /// (ADR-0101). https only, as `login` takes it.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_SERVER",
+        value_name = "URL",
+        requires = "token_file"
+    )]
+    server: Option<String>,
+    /// The file that holds the host's token (`tfr_…`), with --server: a mounted secret. It is
+    /// read once, at the start, and the token is in no setting of the process.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_TOKEN_FILE",
+        value_name = "FILE",
+        requires = "server"
+    )]
+    token_file: Option<PathBuf>,
+}
+
+impl LoginArgs {
+    /// The host's configuration: from `--server` and `--token-file` when both are given
+    /// ([`HostConfig::from_token_file`]), else `login`'s config.json.
+    fn config(&self, paths: &Paths) -> Result<HostConfig> {
+        match (&self.server, &self.token_file) {
+            (Some(server), Some(token_file)) => HostConfig::from_token_file(server, token_file),
+            _ => HostConfig::load(paths),
+        }
+    }
 }
 
 /// How `run` creates the sandboxes (docs/archive/v1/CONVENTIONS.md §15.3, ADR-0025).
@@ -1087,9 +1108,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
         }) => build_images(&paths, runtime, no_cache, &build_args).await,
         Command::Doctor {
             max_concurrent_runs,
+            login,
             sandbox,
             vm,
-        } => doctor(&paths, max_concurrent_runs, &sandbox, &vm).await,
+        } => doctor(&paths, max_concurrent_runs, &login, &sandbox, &vm).await,
         Command::Mirrors(MirrorsCommand::List) => list_mirrors(&paths),
         Command::Mirrors(MirrorsCommand::Prune {
             older_than_days,
@@ -1098,15 +1120,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Command::Run {
             max_concurrent_runs,
             protocol_version,
-            server,
-            token_file,
+            login,
             no_image_rebuild,
             upload_max_bytes,
             push_client,
             sandbox,
             vm,
         } => {
-            let login = server.zip(token_file);
             run(
                 &paths,
                 max_concurrent_runs,
@@ -1620,6 +1640,7 @@ impl Checks {
 async fn doctor(
     paths: &Paths,
     max_concurrent_runs: u32,
+    login: &LoginArgs,
     sandbox_args: &SandboxArgs,
     vm_args: &VmArgs,
 ) -> Result<()> {
@@ -1729,7 +1750,7 @@ async fn doctor(
     // The level of isolation that `run` reports with these settings (ADR-0113): after the VM
     // driver's check, whose `verify` says whether the nodes are hardened.
     doctor_isolation(&mut checks, sandbox_args, vm_args, hardening.as_ref());
-    doctor_credentials(&mut checks, paths).await;
+    doctor_credentials(&mut checks, paths, login).await;
     if checks.failed > 0 {
         bail!("{} check(s) failed", checks.failed);
     }
@@ -2148,7 +2169,7 @@ async fn doctor_sandboxes(
 }
 
 /// The model credentials (presence and format only; no network call), and the server.
-async fn doctor_credentials(checks: &mut Checks, paths: &Paths) {
+async fn doctor_credentials(checks: &mut Checks, paths: &Paths, login: &LoginArgs) {
     let store = CredentialStore::new(paths);
     match store.list() {
         Ok(list) if list.is_empty() => {
@@ -2199,8 +2220,10 @@ async fn doctor_credentials(checks: &mut Checks, paths: &Paths) {
             format!("cannot be read ({why}); `credential remove <label>` deletes it, then add the credential again"),
         );
     }
-    // Server connection: WebSocket upgrade with the token, then close.
-    match HostConfig::load(paths) {
+    // Server connection: WebSocket upgrade with the token, then close. The server and the
+    // token are those `run` would take: `--server` with `--token-file` (or their variables),
+    // else config.json.
+    match login.config(paths) {
         Err(e) => checks.fail("server", format!("{e:#}")),
         Ok(cfg) => {
             if !config::token_looks_valid(cfg.token.expose()) {
@@ -2535,7 +2558,7 @@ async fn run(
     paths: &Paths,
     max_concurrent_runs: u32,
     protocol_version: Option<u32>,
-    login: Option<(String, PathBuf)>,
+    login: LoginArgs,
     no_image_rebuild: bool,
     upload_max_bytes: u64,
     push_client: tinfirm_runner_host::git_push::PushClient,
@@ -2613,10 +2636,7 @@ async fn run(
             "--model-proxy (TINFIRM_RUNNER_MODEL_PROXY) has no effect and goes in a later release: the model proxy is always on, and nothing turns it off; remove the option"
         );
     }
-    let mut cfg = match &login {
-        Some((server, token_file)) => HostConfig::from_token_file(server, token_file)?,
-        None => HostConfig::load(paths)?,
-    };
+    let mut cfg = login.config(paths)?;
     if let Some(version) = protocol_version {
         cfg.protocol_version = config::validate_protocol_version(version)?;
     }

@@ -24,6 +24,8 @@ fn run(dir: &Path, args: &[&str], stdin: Option<&str>, path: Option<&str>) -> Ou
         .env("TINFIRM_RUNNER_DATA_DIR", dir.join("data"))
         .env("TINFIRM_RUNNER_LOG", "warn")
         .env_remove("TINFIRM_RUNNER_PROTOCOL_VERSION")
+        .env_remove("TINFIRM_RUNNER_SERVER")
+        .env_remove("TINFIRM_RUNNER_TOKEN_FILE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -315,6 +317,86 @@ fn doctor_reports_failures() {
     assert!(report.contains("mode 755"), "{report}");
 }
 
+/// `doctor` reads the server and the token as `run` does: `--server` with `--token-file`, or
+/// `TINFIRM_RUNNER_SERVER` and `TINFIRM_RUNNER_TOKEN_FILE`, as in the Helm chart's runner pod,
+/// which has no config.json. While a `run` holds `run.lock` (as in that pod), it opens no
+/// second connection and only warns.
+#[test]
+fn doctor_takes_the_server_and_token_file_that_run_takes() {
+    // TEST-ONLY value, of the form a token file must hold (`tfr_` + 43 base64url characters).
+    const TOKEN: &str = "tfr_TESTONLYdoctortoken0123456789abcdefghijklmn";
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let token_file = dir.join("token");
+    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    let token_path = token_file.to_str().unwrap();
+    let env = [
+        ("TINFIRM_RUNNER_SERVER", "http://127.0.0.1:9"),
+        ("TINFIRM_RUNNER_TOKEN_FILE", token_path),
+    ];
+    let doctor = |args: &[&str], env: &[(&str, &str)]| {
+        let mut all = vec!["doctor"];
+        all.extend_from_slice(args);
+        run_with_env(dir, &all, env)
+    };
+
+    // Without them and without `login`, nothing to check the server with.
+    let report = text(&doctor(&[], &[]));
+    assert!(report.contains("[FAIL] server: not logged in"), "{report}");
+
+    // With the variables, or the options, the server is asked with that token.
+    for (args, env) in [
+        (vec![], &env[..]),
+        (
+            vec!["--server", "http://127.0.0.1:9", "--token-file", token_path],
+            &[][..],
+        ),
+    ] {
+        let report = text(&doctor(&args, env));
+        assert!(!report.contains("not logged in"), "{report}");
+        assert!(
+            report.contains("[FAIL] server: ws://127.0.0.1:9/"),
+            "{report}"
+        );
+        assert!(!report.contains(TOKEN), "{report}");
+    }
+
+    // A file that holds no token, and one option without the other, are refused as by `run`.
+    let not_a_token = dir.join("not-a-token");
+    std::fs::write(&not_a_token, "hello").unwrap();
+    let report = text(&doctor(
+        &[],
+        &[
+            ("TINFIRM_RUNNER_SERVER", "http://127.0.0.1:9"),
+            ("TINFIRM_RUNNER_TOKEN_FILE", not_a_token.to_str().unwrap()),
+        ],
+    ));
+    assert!(
+        report.contains("[FAIL] server:") && report.contains("does not hold a runner host token"),
+        "{report}"
+    );
+    let out = doctor(&["--server", "http://127.0.0.1:9"], &[]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("--token-file"), "{}", text(&out));
+
+    // A `run` of this config directory holds run.lock: no second connection, a warning.
+    let config = dir.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(config.join("run.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let report = text(&doctor(&[], &env));
+    assert!(
+        report.contains("[warn] server: a `run` process is active"),
+        "{report}"
+    );
+    assert!(!report.contains("[FAIL] server"), "{report}");
+}
+
 #[test]
 fn run_without_login_fails_clearly() {
     let tmp = tempfile::tempdir().unwrap();
@@ -508,6 +590,8 @@ fn host_env<'a>(cmd: &'a mut Command, dir: &Path, env: &[(&str, &str)]) -> &'a m
         .env_remove("TINFIRM_RUNNER_SANDBOX_DOCKER")
         .env_remove("TINFIRM_RUNNER_SANDBOX_ENV")
         .env_remove("TINFIRM_RUNNER_PROTOCOL_VERSION")
+        .env_remove("TINFIRM_RUNNER_SERVER")
+        .env_remove("TINFIRM_RUNNER_TOKEN_FILE")
         .env_remove("TINFIRM_RUNNER_MODEL_PROXY")
         .env_remove("TINFIRM_RUNNER_MODEL_PROXY_LOCAL_GATEWAY")
         .env_remove("TINFIRM_RUNNER_EXECUTOR")

@@ -72,7 +72,7 @@ Builds `tinfirm-runner-base:local` and the runtime images from the Dockerfiles i
 tinfirm-runner-host doctor
 ```
 
-Checks the setup without calling a model, with the same options and environment as `run`: the directories and their modes, git, Docker and its runtimes, the images and which ones `run` would rebuild, the recorded build arguments, the credentials' presence and format, the mirrors' number and size, and the connection to the server. It skips the server check while `run` is active, since a second connection would replace the first. It exits non-zero when a check fails.
+Checks the setup without calling a model, with the same options and environment as `run`: the directories and their modes, git, Docker and its runtimes, the images and which ones `run` would rebuild, the recorded build arguments, the credentials' presence and format, the mirrors' number and size, and the connection to the server. It takes `run`'s options and variables, `--server` with `--token-file` (`TINFIRM_RUNNER_SERVER`, `TINFIRM_RUNNER_TOKEN_FILE`) included, so a host whose settings come from its environment is checked with the server and token that `run` uses. It skips the server check while `run` is active, since a second connection would replace the first: it warns "a `run` process is active". It exits non-zero when a check fails.
 
 With Docker it also starts throwaway containers of a runner image, with the sandboxes' runtime and user (uid 1000):
 
