@@ -355,6 +355,8 @@ fn reserved_env_key(key: &str) -> bool {
         "OPENCODE_CONFIG_DIR",
         // Where OpenCode reads skills (ADR-0064; crate::runtime_env).
         "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+        // OpenCode's model catalogue stays its bundled snapshot (crate::runtime_env).
+        "OPENCODE_DISABLE_MODELS_FETCH",
         "PI_CODING_AGENT_DIR",
         "PI_OFFLINE",
         "GIT_TERMINAL_PROMPT",
@@ -1952,6 +1954,7 @@ mod tests {
             "CLAUDE_CODE_USE_BEDROCK=1",
             "AWS_REGION=eu-west-1",
             "OPENCODE_CONFIG_CONTENT={}",
+            "OPENCODE_DISABLE_MODELS_FETCH=0",
             "PI_OFFLINE=1",
             "TINFIRM_MODEL=gpt",
             "CLAUDE_CODE_EFFORT_LEVEL=max",

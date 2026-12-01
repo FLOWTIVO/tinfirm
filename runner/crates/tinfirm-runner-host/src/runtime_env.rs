@@ -15,13 +15,17 @@
 //! | Claude Code | `ANTHROPIC_API_KEY`; a gateway: `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`; Bedrock: `CLAUDE_CODE_USE_BEDROCK=1` and the AWS variables; the model in `ANTHROPIC_MODEL`, the effort in `CLAUDE_CODE_EFFORT_LEVEL` |
 //! | Codex | `OPENAI_API_KEY` with the API-key login of `codex-acp`; a gateway: `OPENAI_BASE_URL`, and the gateway as a provider of its own in `CODEX_CONFIG`, without WebSockets ([`CODEX_GATEWAY_PROVIDER`]); the model and `model_reasoning_effort` in `CODEX_CONFIG` |
 //! | pi | the provider's variable (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, the AWS variables, ...), `TINFIRM_MODEL_PROVIDER`, `TINFIRM_MODEL`, a gateway in `TINFIRM_MODEL_BASE_URL`, the effort in `TINFIRM_THINKING_LEVEL` (read by `tinfirm-pi-acp`) |
-//! | OpenCode | the provider's variable, and `OPENCODE_CONFIG_CONTENT`: only the provider enabled, its model, a gateway's base URL; the effort goes over ACP instead ([`effort_in_env`]); `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` ([`OPENCODE_SKILLS_SWITCH`]) |
+//! | OpenCode | the provider's variable, and `OPENCODE_CONFIG_CONTENT`: only the provider enabled, its model, a gateway's base URL; the effort goes over ACP instead ([`effort_in_env`]); `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` ([`OPENCODE_SKILLS_SWITCH`]) and `OPENCODE_DISABLE_MODELS_FETCH=1` ([`OPENCODE_MODELS_FETCH_SWITCH`]) |
 //!
 //! The AWS variables of Bedrock are `AWS_REGION` and `AWS_DEFAULT_REGION`, and either
 //! `AWS_BEARER_TOKEN_BEDROCK` (an Amazon Bedrock API key) or `AWS_ACCESS_KEY_ID` and
 //! `AWS_SECRET_ACCESS_KEY`. A gateway also turns off the CLI's other traffic where the CLI has a
 //! switch for it (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `PI_OFFLINE`), since the sandbox may
-//! reach only the gateway; Claude Code on Bedrock gets the same switch.
+//! reach only the gateway; Claude Code on Bedrock gets the same switch. Some traffic is off in
+//! every run, whatever the model access, since no run needs it and a sandbox behind the egress
+//! proxy is refused it: OpenCode's download of its model catalogue
+//! ([`OPENCODE_MODELS_FETCH_SWITCH`]), and Codex's update check, analytics and plugins
+//! ([`codex_config`]) (R20-8 of the rc.3 test report).
 //!
 //! A gateway's key stays on the host ([`crate::model_proxy`], always on): the runtime gets the
 //! run's model proxy as its base URL and [`DUMMY_KEY`] as its key, in the same variables
@@ -51,6 +55,23 @@ pub const OPENAI_API_KEY_AUTH: &str = r#"{"methodId":"api-key"}"#;
 /// host mounts nothing in `~/.claude/skills` for it, which holds only what an earlier turn of
 /// the agent wrote there itself.
 pub const OPENCODE_SKILLS_SWITCH: &str = "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS";
+
+/// Set to `1` for OpenCode in every run: OpenCode 2 (2.0.29) then does not download its model
+/// catalogue from models.opencode.ai at its start and uses the snapshot it bundles, which runs
+/// behind the egress proxy used already, since the proxy refuses that host. A gateway's model
+/// that the snapshot does not know is configured in `OPENCODE_CONFIG_CONTENT` as before.
+pub const OPENCODE_MODELS_FETCH_SWITCH: &str = "OPENCODE_DISABLE_MODELS_FETCH";
+
+/// The hosts of a runtime's own requests that the host turns off where the runtime has a switch,
+/// and that no run needs: a refusal of one of them by the egress proxy is not a warning.
+pub fn runtime_own_host(runtime: Runtime, host: &str) -> bool {
+    match runtime {
+        // OpenCode's model catalogue ([`OPENCODE_MODELS_FETCH_SWITCH`]); OpenCode 1 has no
+        // switch.
+        Runtime::Opencode => host == "models.opencode.ai",
+        Runtime::ClaudeCode | Runtime::Codex | Runtime::Pi => false,
+    }
+}
 
 /// What a run reaches its model with.
 #[derive(Debug, Clone, Copy)]
@@ -197,6 +218,7 @@ pub fn runtime_env(
         }
         Runtime::Opencode => {
             env.push((OPENCODE_SKILLS_SWITCH.into(), "1".into()));
+            env.push((OPENCODE_MODELS_FETCH_SWITCH.into(), "1".into()));
         }
     }
     env
@@ -336,9 +358,23 @@ pub const CODEX_GATEWAY_PROVIDER: &str = "tinfirm";
 /// the provider run a tool (ADR-0108). Through a gateway the model relay
 /// would refuse the request with 400; with a provider's own key or a ChatGPT login nothing
 /// would, so the config is the only guard there.
+///
+/// Codex's traffic that no run needs is off in every run too, with the keys of Codex 0.156.1's
+/// config.toml (its `config.schema.json`): `check_for_update_on_startup = false`,
+/// `[analytics] enabled = false` (the session's analytics client is then disabled) and
+/// `[features] plugins = false` (no plugin marketplace, plugin MCP servers or plugin skills).
+/// Skills stay (ADR-0064): Codex 0.156.1 reads a user's skills in `~/.agents/skills`, where the
+/// host mounts them, from its config layers whatever the plugins; the plugins add only their own
+/// skill roots. `codex-acp` (1.13.1) passes this object as the session's config, keeping the keys
+/// of `features` it does not set itself. The app server's own start-up tasks read
+/// `$CODEX_HOME/config.toml` instead: its sync of OpenAI's plugin repository at start
+/// (github.com) is not turned off by this.
 fn codex_config(access: Access<'_>, model: Option<&str>, effort: Option<Effort>) -> String {
     let mut config = serde_json::Map::new();
     config.insert("web_search".into(), "disabled".into());
+    config.insert("check_for_update_on_startup".into(), false.into());
+    config.insert("analytics".into(), json!({"enabled": false}));
+    config.insert("features".into(), json!({"plugins": false}));
     if let Some(model) = model {
         config.insert("model".into(), model.into());
     }
@@ -366,6 +402,21 @@ fn codex_config(access: Access<'_>, model: Option<&str>, effort: Option<Effort>)
         );
     }
     Value::Object(config).to_string()
+}
+
+/// `CODEX_CONFIG` of every run, then `fields` (tests).
+#[cfg(test)]
+pub(crate) fn expected_codex_config(fields: Value) -> String {
+    let mut config = json!({
+        "web_search": "disabled",
+        "check_for_update_on_startup": false,
+        "analytics": {"enabled": false},
+        "features": {"plugins": false},
+    });
+    if let (Some(config), Value::Object(fields)) = (config.as_object_mut(), fields) {
+        config.extend(fields);
+    }
+    config.to_string()
 }
 
 /// The hosts that a run of `runtime` with `access` talks to for its model: the egress proxy
@@ -608,6 +659,9 @@ mod tests {
         let mut config = json!({
             "model_provider": "tinfirm",
             "web_search": "disabled",
+            "check_for_update_on_startup": false,
+            "analytics": {"enabled": false},
+            "features": {"plugins": false},
             "model_providers": {"tinfirm": {
                 "name": "Tinfirm gateway",
                 "base_url": base_url,
@@ -637,7 +691,7 @@ mod tests {
                 ("DEFAULT_AUTH_REQUEST", OPENAI_API_KEY_AUTH),
                 (
                     "CODEX_CONFIG",
-                    r#"{"web_search":"disabled","model":"gpt-5.5"}"#
+                    &expected_codex_config(json!({"model": "gpt-5.5"}))
                 ),
             ])
         );
@@ -682,8 +736,31 @@ mod tests {
         };
         assert_eq!(
             runtime_env(Runtime::Codex, chatgpt, None, None),
-            pairs(&[("CODEX_CONFIG", r#"{"web_search":"disabled"}"#)])
+            pairs(&[("CODEX_CONFIG", &expected_codex_config(json!({})))])
         );
+    }
+
+    /// Codex's traffic that no run needs is off whatever the model access (R20-8): its update
+    /// check, its analytics and its plugins, with the keys of Codex 0.156.1's config.toml.
+    #[test]
+    fn codex_checks_no_update_and_sends_no_analytics_and_loads_no_plugins() {
+        let chatgpt = Access::Subscription {
+            kind: CredentialKind::CodexChatgptAuth,
+            secret: "",
+        };
+        for access in [
+            chatgpt,
+            Access::Provider(key(ModelFormat::Openai)),
+            Access::Provider(gateway(ModelFormat::Openai, "https://gw.example.test/v1")),
+            Access::Provider(gateway(ModelFormat::Openai, "https://gw.example.test/v1"))
+                .through_model_proxy("http://10.0.0.1:4000/v1"),
+        ] {
+            let config = codex_config_of(&runtime_env(Runtime::Codex, access, None, None));
+            assert_eq!(config["check_for_update_on_startup"], false, "{config}");
+            assert_eq!(config["analytics"], json!({"enabled": false}), "{config}");
+            assert_eq!(config["features"], json!({"plugins": false}), "{config}");
+            assert_eq!(config["web_search"], "disabled", "{config}");
+        }
     }
 
     #[test]
@@ -849,6 +926,44 @@ mod tests {
         );
     }
 
+    /// OpenCode never downloads its model catalogue, whatever the model access (R20-8): the
+    /// egress proxy would refuse it, and the snapshot it bundles serves the run.
+    #[test]
+    fn opencode_keeps_its_bundled_model_catalogue_in_every_run() {
+        for access in [
+            Access::Provider(key(ModelFormat::Anthropic)),
+            Access::Provider(key(ModelFormat::Openrouter)),
+            Access::Provider(gateway(
+                ModelFormat::Openai,
+                "https://litellm.example.test/v1",
+            )),
+            Access::Provider(gateway(ModelFormat::Anthropic, "https://gw.example.test"))
+                .through_model_proxy("http://10.0.0.1:4000"),
+        ] {
+            let env = runtime_env(Runtime::Opencode, access, None, None);
+            assert_eq!(get(&env, OPENCODE_MODELS_FETCH_SWITCH), Some("1"));
+        }
+        for runtime in [Runtime::ClaudeCode, Runtime::Codex, Runtime::Pi] {
+            let env = runtime_env(
+                runtime,
+                Access::Provider(key(ModelFormat::Openai)),
+                None,
+                None,
+            );
+            assert_eq!(get(&env, OPENCODE_MODELS_FETCH_SWITCH), None, "{runtime:?}");
+        }
+        // A refusal of the catalogue's host is the runtime's own request, which no run needs.
+        assert!(runtime_own_host(Runtime::Opencode, "models.opencode.ai"));
+        assert!(!runtime_own_host(Runtime::Opencode, "registry.npmjs.org"));
+        assert!(!runtime_own_host(Runtime::Codex, "models.opencode.ai"));
+        // `--sandbox-env` cannot turn the switch off again.
+        assert!(
+            crate::sandbox::parse_env_entry("OPENCODE_DISABLE_MODELS_FETCH=0")
+                .unwrap_err()
+                .contains("set by the runner host")
+        );
+    }
+
     #[test]
     fn opencode_models_get_the_provider_once() {
         assert_eq!(
@@ -898,8 +1013,8 @@ mod tests {
             effort,
         );
         assert_eq!(
-            serde_json::from_str::<Value>(get(&codex, "CODEX_CONFIG").unwrap()).unwrap(),
-            json!({"web_search": "disabled", "model": "gpt-5.5", "model_reasoning_effort": "xhigh"})
+            get(&codex, "CODEX_CONFIG").unwrap(),
+            expected_codex_config(json!({"model": "gpt-5.5", "model_reasoning_effort": "xhigh"}))
         );
         // A ChatGPT login has no other variables, but the effort still needs its config.
         let chatgpt = Access::Subscription {
@@ -911,7 +1026,7 @@ mod tests {
                 &runtime_env(Runtime::Codex, chatgpt, None, effort),
                 "CODEX_CONFIG"
             ),
-            Some(r#"{"web_search":"disabled","model_reasoning_effort":"xhigh"}"#)
+            Some(expected_codex_config(json!({"model_reasoning_effort": "xhigh"})).as_str())
         );
         let pi = runtime_env(
             Runtime::Pi,

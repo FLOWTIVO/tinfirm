@@ -1576,11 +1576,23 @@ async fn a_new_front_takes_the_sandbox_back(
 /// The sandbox is gone, and with it the need to fetch or to call the platform tools: the
 /// run's access goes ([`SandboxAccess`], in the order of its fields). The agent's last
 /// `finish_run` is the run's result (docs/archive/v1/CONVENTIONS.md §15.6); the hosts that the
-/// egress proxy refused are a warning.
+/// egress proxy refused are a warning, except the runtime's own requests that no run needs
+/// ([`crate::runtime_env::runtime_own_host`]), which are information.
 fn close_the_access(run: &mut Run<'_>, access: SandboxAccess) -> Option<RunResult> {
     let result = access.tools.as_ref().and_then(|tools| tools.result());
     if let Some(egress) = &access.egress {
-        let denied = egress.denied();
+        let runtime = run.assign.agent.runtime;
+        let (own, denied) = runtimes_own_refusals(runtime, egress.denied());
+        if !own.is_empty() {
+            run.sink.log(
+                LogLevel::Info,
+                format!(
+                    "the egress proxy refused {}'s own requests to: {}, which the run does not need",
+                    runtime_name(runtime),
+                    own.join(", ")
+                ),
+            );
+        }
         if !denied.is_empty() {
             run.sink.log(
                 LogLevel::Warn,
@@ -1593,6 +1605,17 @@ fn close_the_access(run: &mut Run<'_>, access: SandboxAccess) -> Option<RunResul
     }
     drop(access);
     result
+}
+
+/// The egress proxy's refused destinations (`host:port`) split into the runtime's own requests
+/// that no run needs ([`crate::runtime_env::runtime_own_host`]) and the others.
+fn runtimes_own_refusals(runtime: Runtime, denied: Vec<String>) -> (Vec<String>, Vec<String>) {
+    denied.into_iter().partition(|destination| {
+        let host = destination
+            .rsplit_once(':')
+            .map_or(destination.as_str(), |(host, _)| host);
+        crate::runtime_env::runtime_own_host(runtime, host)
+    })
 }
 
 /// What the agent's phase leaves for the rest of the run ([`agent_outcome`]).
@@ -5835,6 +5858,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_request_of_the_runtimes_own_is_no_warning() {
+        let denied = || {
+            vec![
+                "models.opencode.ai:443".to_string(),
+                "registry.npmjs.org:443".to_string(),
+            ]
+        };
+        assert_eq!(
+            runtimes_own_refusals(Runtime::Opencode, denied()),
+            (
+                vec!["models.opencode.ai:443".to_string()],
+                vec!["registry.npmjs.org:443".to_string()]
+            )
+        );
+        assert_eq!(
+            runtimes_own_refusals(Runtime::Codex, denied()),
+            (Vec::new(), denied())
+        );
+    }
+
+    #[test]
     fn host_credentials_set_the_variables_of_their_kind() {
         let env = |kind, runtime| runtime_env(runtime, host_credential(kind).access(), None, None);
         // A Claude login signs the runtime in through the mounted credentials file.
@@ -5848,14 +5892,20 @@ mod tests {
             pairs(&[
                 ("OPENAI_API_KEY", "s3cret-value"),
                 ("DEFAULT_AUTH_REQUEST", r#"{"methodId":"api-key"}"#),
-                ("CODEX_CONFIG", r#"{"web_search":"disabled"}"#),
+                (
+                    "CODEX_CONFIG",
+                    &crate::runtime_env::expected_codex_config(serde_json::json!({}))
+                ),
             ])
         );
         // A ChatGPT login needs no variable to sign in, but Codex's web search is off in every
         // run (ADR-0108).
         assert_eq!(
             env(CredentialKind::CodexChatgptAuth, Runtime::Codex),
-            pairs(&[("CODEX_CONFIG", r#"{"web_search":"disabled"}"#)])
+            pairs(&[(
+                "CODEX_CONFIG",
+                &crate::runtime_env::expected_codex_config(serde_json::json!({}))
+            )])
         );
         // An API key of this host also serves pi and OpenCode.
         assert_eq!(
