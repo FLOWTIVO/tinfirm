@@ -1585,14 +1585,16 @@ async fn crash_auth_and_bad_token() {
 #[test]
 fn runtime_usage_modes() {
     use tinfirm_runner_host::usage::UsageMode;
+    // Claude Code's cost is the session's, as OpenCode 2's: none for a resumed session.
     assert_eq!(
         UsageMode::for_runtime(Runtime::ClaudeCode),
-        UsageMode::TurnTotals
+        UsageMode::SessionTurnTotals
     );
     assert_eq!(
         UsageMode::for_runtime(Runtime::Codex),
         UsageMode::LastRequestOnly
     );
+    assert_eq!(UsageMode::for_runtime(Runtime::Pi), UsageMode::TurnTotals);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

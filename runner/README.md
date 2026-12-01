@@ -2735,8 +2735,9 @@ Codex, which reports none). Protocol v1 has no `cacheWriteTokens`: a v1 host cou
 writes in `inputTokens`, and the three parts add up to the total. codex-acp reports the split
 only for the last model request of a turn (codex-acp #447), so for Codex the host sums the
 per-request totals and splits the earlier requests like the last one; such totals carry
-`estimated: true`. OpenCode 2's turns are exact; its cost is the session's, so a run that
-resumed a session reports none. OpenCode 1, in an image not rebuilt yet, reports only the last
+`estimated: true`. Claude Code's and OpenCode 2's turns are exact; their cost is the session's
+(Claude Code's Agent SDK counts the history before a resume too), so a run that resumed a session
+reports none. OpenCode 1, in an image not rebuilt yet, reports only the last
 request of each turn, so its totals are a lower bound, marked `estimated`; the host tells the
 two apart by `initialize`'s `agentInfo.version` ([ADR-0061](../docs/adr/0061-opencode-2.md)).
 pi's turns are exact. A follow-up run sends `resumePrompt` only when

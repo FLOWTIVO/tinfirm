@@ -3,8 +3,10 @@
 //!
 //! The adapters report usage differently:
 //! - `claude-agent-acp`: `PromptResponse.usage` holds the totals of the whole prompt turn
-//!   (reset at each turn); `usage_update` carries only the context occupancy and cost.
-//!   → [`UsageMode::TurnTotals`]: add each prompt response.
+//!   (reset at each turn); `usage_update` carries only the context occupancy and the cost, the
+//!   Agent SDK's `total_cost_usd`, which counts the session's history before a resume too.
+//!   → [`UsageMode::SessionTurnTotals`]: add each prompt response, and report no cost for a
+//!   resumed session.
 //! - `codex-acp`: `PromptResponse.usage` holds only the LAST model request of the turn
 //!   (codex-acp #447), and each `usage_update` carries that request's total token count
 //!   (`used`, which is `input + output` of the request). → [`UsageMode::LastRequestOnly`]:
@@ -44,7 +46,7 @@ pub enum UsageMode {
     /// totals are a lower bound. `usage_update.cost` is the session's (OpenCode 1).
     TurnLastRequest,
     /// `PromptResponse.usage` = totals of the prompt turn; `usage_update.cost` is the
-    /// session's (OpenCode 2).
+    /// session's (Claude Code, OpenCode 2).
     SessionTurnTotals,
 }
 
@@ -52,9 +54,9 @@ impl UsageMode {
     /// The mode of a runtime's current image, before `initialize` named the agent.
     pub fn for_runtime(runtime: Runtime) -> UsageMode {
         match runtime {
-            Runtime::ClaudeCode | Runtime::Pi => UsageMode::TurnTotals,
+            Runtime::Pi => UsageMode::TurnTotals,
             Runtime::Codex => UsageMode::LastRequestOnly,
-            Runtime::Opencode => UsageMode::SessionTurnTotals,
+            Runtime::ClaudeCode | Runtime::Opencode => UsageMode::SessionTurnTotals,
         }
     }
 
@@ -459,13 +461,31 @@ mod tests {
         );
         assert_eq!(resumed.snapshot().cost_usd, None);
         assert_eq!(resumed.snapshot().context_used, Some(9000));
-        // Claude's cost stays.
-        let mut claude = UsageAccumulator::new(UsageMode::TurnTotals);
+        // Claude Code's cost is the session's too (the Agent SDK's `total_cost_usd`): a resumed
+        // session reports none, and a new one its own.
+        assert_eq!(
+            UsageMode::for_runtime(Runtime::ClaudeCode),
+            UsageMode::SessionTurnTotals
+        );
+        let mut claude = UsageAccumulator::new(UsageMode::for_runtime(Runtime::ClaudeCode));
         claude.on_session_resumed();
         claude.on_usage_update(
             &json!({"used": 1, "size": 2, "cost": {"amount": 0.5, "currency": "USD"}}),
         );
-        assert_eq!(claude.snapshot().cost_usd, Some(0.5));
+        assert_eq!(claude.snapshot().cost_usd, None);
+        assert_eq!(claude.snapshot().context_used, Some(1));
+        let mut new_session = UsageAccumulator::new(UsageMode::for_runtime(Runtime::ClaudeCode));
+        new_session.on_usage_update(
+            &json!({"used": 1, "size": 2, "cost": {"amount": 0.5, "currency": "USD"}}),
+        );
+        assert_eq!(new_session.snapshot().cost_usd, Some(0.5));
+        // pi's cost is of this process's turns (tinfirm-pi-acp): it stays on a resume.
+        let mut pi = UsageAccumulator::new(UsageMode::for_runtime(Runtime::Pi));
+        pi.on_session_resumed();
+        pi.on_usage_update(
+            &json!({"used": 1, "size": 2, "cost": {"amount": 0.25, "currency": "USD"}}),
+        );
+        assert_eq!(pi.snapshot().cost_usd, Some(0.25));
     }
 
     #[test]
