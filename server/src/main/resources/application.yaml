@@ -59,6 +59,11 @@ spring:
     # Nothing listens to ServletRequestHandledEvent, whose session id read the JDBC session (and wrote its last
     # access back) for every request, the web app's files included.
     publish-request-handled-events: false
+    # No operation takes a form-encoded PUT, PATCH or DELETE; Spring's FormContentFilter would read such a body whole,
+    # uncapped and before authentication (the test report's O-3).
+    formcontent:
+      filter:
+        enabled: false
   web:
     resources:
       # The SPA resource handler is registered explicitly (shared.web.SpaConfiguration).
