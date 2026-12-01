@@ -59,8 +59,9 @@ pub struct HostOptions {
     /// `TINFIRM_RUNNER_IMAGE_MULTI` (development and tests): the multi-runtime image's.
     pub multi_image_override: Option<String>,
     pub resources: Resources,
-    /// Docker network of the sandbox; `None` is Docker's default bridge (open egress, a v0
-    /// shortcut). `TINFIRM_RUNNER_SANDBOX_NETWORK` sets it, e.g. `none` for offline tests.
+    /// Docker network of the sandbox; `None` is Docker's default bridge, an open network
+    /// (`run --open-network`; with the egress proxy, its default, `run` sets the proxy's internal
+    /// network, ADR-0119). `TINFIRM_RUNNER_SANDBOX_NETWORK` sets it, e.g. `none` for offline tests.
     pub sandbox_network: Option<String>,
     /// Docker runtime, Docker in the sandbox and extra environment of the sandboxes
     /// (`run --sandbox-runtime`, `--sandbox-docker`, `--sandbox-env`; ADR-0025).
@@ -86,8 +87,9 @@ pub struct HostOptions {
     pub allow_insecure_repo_urls: bool,
     /// `TINFIRM_RUNNER_GIT_PROXY_BIND` and `TINFIRM_RUNNER_GIT_PROXY_HOST`.
     pub git_proxy: git_proxy::Overrides,
-    /// `run --egress-proxy`: the sandboxes reach the network only through the egress proxy
-    /// (ADR-0044). `None`: the sandbox's network is whatever `sandbox_network` is.
+    /// The egress proxy, `run`'s default (ADR-0044, ADR-0119): the sandboxes reach the network
+    /// only through it. `None` (`run --open-network`): the sandbox's network is whatever
+    /// `sandbox_network` is.
     pub egress: Option<EgressSettings>,
     /// The model proxy, always on: a run whose model access is a gateway reaches it through a
     /// listener of this host, which holds the key (crate::model_proxy), and the sandbox gets a

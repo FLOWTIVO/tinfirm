@@ -519,6 +519,12 @@ fn host_env<'a>(cmd: &'a mut Command, dir: &Path, env: &[(&str, &str)]) -> &'a m
         .env_remove("TINFIRM_NODE_DRIVER_CONFIG")
         .env_remove("TINFIRM_RUNNER_SANDBOX_BRIDGE")
         .env_remove("TINFIRM_RUNNER_ALLOW_UNCONFINED_READER")
+        .env_remove("TINFIRM_RUNNER_EGRESS_PROXY")
+        .env_remove("TINFIRM_RUNNER_OPEN_NETWORK")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE")
+        .env_remove("TINFIRM_RUNNER_SANDBOX_NETWORK")
         .envs(env.iter().copied())
         .stdin(Stdio::null())
 }
@@ -570,6 +576,131 @@ fn the_model_proxy_is_always_on_and_its_old_option_does_nothing() {
         ),
         "{help}"
     );
+}
+
+#[test]
+fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    const NO_EFFECT: &str = "--egress-proxy (TINFIRM_RUNNER_EGRESS_PROXY) has no effect";
+    const OFF: &str =
+        "TINFIRM_RUNNER_EGRESS_PROXY=0 (or --egress-proxy=false) turns the egress proxy off";
+    let info = ("TINFIRM_RUNNER_LOG", "info");
+    // The old opt-in, as service files have it: accepted, with a line that it does nothing.
+    // Each `run` here stops because it is not logged in, after its options were taken.
+    for (args, env) in [
+        (&["run", "--egress-proxy"][..], &[info][..]),
+        (
+            &["run"][..],
+            &[info, ("TINFIRM_RUNNER_EGRESS_PROXY", "1")][..],
+        ),
+        (
+            &[
+                "run",
+                "--egress-proxy",
+                "--egress-allow",
+                "registry.npmjs.org",
+            ][..],
+            &[info][..],
+        ),
+    ] {
+        let message = text(&run_with_env(dir, args, env));
+        assert!(message.contains("not logged in"), "{args:?}: {message}");
+        assert!(message.contains(NO_EFFECT), "{args:?}: {message}");
+        assert!(!message.contains(OFF), "{args:?}: {message}");
+    }
+    // An explicit 0 of the old variable is an open network, warned; --open-network says it.
+    let message = text(&run_with_env(
+        dir,
+        &["run"],
+        &[("TINFIRM_RUNNER_EGRESS_PROXY", "0")],
+    ));
+    assert!(
+        message.contains("not logged in") && message.contains(OFF),
+        "{message}"
+    );
+    for (args, env) in [
+        (&["run", "--open-network"][..], &[][..]),
+        (&["run"][..], &[("TINFIRM_RUNNER_OPEN_NETWORK", "1")][..]),
+        (&["run", "--egress-allow-public"][..], &[][..]),
+        (
+            &["run", "--egress-allow", "registry.npmjs.org"][..],
+            &[][..],
+        ),
+        (
+            &["run", "--open-network", "--egress-allow-private"][..],
+            &[][..],
+        ),
+    ] {
+        let message = text(&run_with_env(dir, args, env));
+        assert!(message.contains("not logged in"), "{args:?}: {message}");
+        assert!(
+            !message.contains(NO_EFFECT) && !message.contains(OFF),
+            "{args:?}: {message}"
+        );
+    }
+    // What needs the proxy is refused without it, and so is a contradiction: before the login.
+    for (args, env, refusal) in [
+        (
+            &[
+                "run",
+                "--open-network",
+                "--egress-allow",
+                "registry.npmjs.org",
+            ][..],
+            &[][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--open-network", "--egress-allow-public"][..],
+            &[][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--egress-allow-public"][..],
+            &[("TINFIRM_RUNNER_EGRESS_PROXY", "false")][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--open-network", "--egress-proxy"][..],
+            &[][..],
+            "ask for opposite things",
+        ),
+        (
+            &["run", "--sandbox-env", "HTTPS_PROXY=http://proxy.corp:3128"][..],
+            &[][..],
+            "needs --open-network",
+        ),
+    ] {
+        let out = run_with_env(dir, args, env);
+        let message = text(&out);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(message.contains(refusal), "{args:?}: {message}");
+        assert!(!message.contains("not logged in"), "{args:?}: {message}");
+    }
+    // An operator's own proxy is for an open network.
+    let message = text(&run_with_env(
+        dir,
+        &[
+            "run",
+            "--open-network",
+            "--sandbox-env",
+            "HTTPS_PROXY=http://proxy.corp:3128",
+        ],
+        &[],
+    ));
+    assert!(message.contains("not logged in"), "{message}");
+    // --help says so.
+    let out = run_with_env(dir, &["run", "--help"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let help = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+    for wanted in [
+        "--open-network",
+        "--egress-allow-public",
+        "Deprecated, no effect: the sandboxes reach the network only through the egress proxy",
+    ] {
+        assert!(help.contains(wanted), "{wanted}: {help}");
+    }
 }
 
 #[test]
@@ -692,10 +823,12 @@ fn docker_in_the_sandbox_is_refused_without_a_kata_runtime() {
 fn sandbox_env_is_checked() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
+    // A proxy of the operator's own is for an open network: the egress proxy sets them.
     let out = run_with_env(
         dir,
         &[
             "run",
+            "--open-network",
             "--sandbox-env",
             "TINFIRM_SANDBOX_NPM_REGISTRY=https://nexus.example/repository/npm/",
             "--sandbox-env",
@@ -708,10 +841,13 @@ fn sandbox_env_is_checked() {
     let out = run_with_env(
         dir,
         &["run"],
-        &[(
-            "TINFIRM_RUNNER_SANDBOX_ENV",
-            "TINFIRM_SANDBOX_PIP_INDEX=https://nexus.example/pypi/simple\nNO_PROXY=.internal\n",
-        )],
+        &[
+            (
+                "TINFIRM_RUNNER_SANDBOX_ENV",
+                "TINFIRM_SANDBOX_PIP_INDEX=https://nexus.example/pypi/simple\nNO_PROXY=.internal\n",
+            ),
+            ("TINFIRM_RUNNER_OPEN_NETWORK", "1"),
+        ],
     );
     assert!(text(&out).contains("not logged in"), "{}", text(&out));
 

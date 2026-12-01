@@ -2839,7 +2839,7 @@ struct SandboxAccess {
     tools: Option<Arc<RunTools>>,
     /// Docker `extra_hosts` for the listener's host name.
     extra_hosts: Vec<String>,
-    /// The run's egress proxy listener, with `run --egress-proxy`.
+    /// The run's egress proxy listener, unless `run --open-network`.
     egress: Option<EgressGuard>,
     /// The run's model proxy listener, when its model access is a gateway.
     model_proxy: Option<ModelProxyGuard>,
@@ -2945,7 +2945,7 @@ async fn start_model_proxy(
     Ok(Some(guard))
 }
 
-/// With `run --egress-proxy` (ADR-0044): starts the run's egress proxy listener, allowed to
+/// With the egress proxy (ADR-0044, ADR-0119): starts the run's egress proxy listener, allowed to
 /// reach the host-wide hosts and the run's model (`model`: what the runtime reaches it with; a
 /// gateway behind the model proxy needs no host), and points the sandbox's tools at it. The
 /// sandbox is on an internal network, so a run whose proxy cannot start has no network: it

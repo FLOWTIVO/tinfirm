@@ -1,10 +1,12 @@
-//! Egress proxy for the sandbox (ADR-0044, threat model 7.1, 7.2 and R24).
+//! Egress proxy for the sandbox (ADR-0044, ADR-0119, threat model 7.1, 7.2 and R24).
 //!
-//! With `run --egress-proxy` a sandbox has no route to the network at all: it runs on an
-//! internal Docker network ([`crate::docker::ensure_internal_network`]), and the only thing
-//! it can reach is this proxy on the network's gateway address. The proxy lets a connection
-//! out only when its destination is on the allowlist, so a prompt-injected agent cannot send
-//! what it read, or the key in its environment, to a host of its choosing.
+//! By default (ADR-0119; `run --open-network` turns it off on a Docker host) a sandbox has no
+//! route to the network at all: it runs on an internal Docker network
+//! ([`crate::docker::ensure_internal_network`]), and the only thing it can reach is this proxy
+//! on the network's gateway address. The proxy lets a connection out only when its destination
+//! is on the allowlist, so a prompt-injected agent cannot send what it read, or the key in its
+//! environment, to a host of its choosing. `--egress-allow-public` admits every destination
+//! whose addresses are public ([`Rule::any_public`]), for hosts that need the open internet.
 //!
 //! - `CONNECT host:port` (HTTPS, and anything else tunnelled) and plain `http://` requests in
 //!   absolute form are served. Every other request is refused.
@@ -110,6 +112,10 @@ enum HostPattern {
     Subdomains(String),
     /// `192.0.2.10`, `[2001:db8::1]`
     Ip(IpAddr),
+    /// `--egress-allow-public` (ADR-0119): any host, on any port, whose address is public. No
+    /// entry of an allowlist parses to it; a destination that only it admits never reaches a
+    /// private address, `--egress-allow-private` or not.
+    Public,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +136,21 @@ impl Rule {
     /// Whether the rule names an IP address, not a host name.
     pub fn is_ip(&self) -> bool {
         matches!(self.host, HostPattern::Ip(_))
+    }
+
+    /// The rule of `--egress-allow-public` (ADR-0119): every host and port whose addresses are
+    /// public. Loopback, link-local, the metadata services and private addresses (RFC 1918,
+    /// 100.64.0.0/10, fc00::/7) stay refused for a destination that only this rule admits.
+    pub fn any_public() -> Rule {
+        Rule {
+            host: HostPattern::Public,
+            ports: Ports::Any,
+        }
+    }
+
+    /// Whether this is the rule of `--egress-allow-public`.
+    pub fn is_any_public(&self) -> bool {
+        self.host == HostPattern::Public
     }
 
     /// `example.com` of the rule `*.example.com`; `None` for any other rule.
@@ -193,6 +214,7 @@ impl Rule {
         };
         port_ok
             && match (&self.host, target.ip) {
+                (HostPattern::Public, _) => true,
                 (HostPattern::Ip(ip), Some(target_ip)) => *ip == target_ip,
                 (HostPattern::Ip(_), None) | (_, Some(_)) => false,
                 (HostPattern::Exact(name), None) => *name == target.host,
@@ -229,6 +251,7 @@ impl std::fmt::Display for Rule {
             HostPattern::Subdomains(domain) => write!(f, "*.{domain}")?,
             HostPattern::Ip(IpAddr::V4(ip)) => write!(f, "{ip}")?,
             HostPattern::Ip(IpAddr::V6(ip)) => write!(f, "[{ip}]")?,
+            HostPattern::Public => write!(f, "<any public address>")?,
         }
         match self.ports {
             Ports::One(port) => write!(f, ":{port}"),
@@ -318,7 +341,8 @@ impl Target {
 /// The host-wide settings of the egress proxy.
 #[derive(Debug, Clone, Default)]
 pub struct EgressSettings {
-    /// `--egress-allow`, and the package mirrors of `--sandbox-env`.
+    /// `--egress-allow`, the package mirrors of `--sandbox-env`, and with
+    /// `--egress-allow-public` [`Rule::any_public`].
     pub allow: Vec<Rule>,
     /// `--egress-allow-private`: allowed hosts may have private addresses.
     pub allow_private: bool,
@@ -327,39 +351,100 @@ pub struct EgressSettings {
 }
 
 impl EgressSettings {
-    /// The settings of `run`'s options: `Ok(None)` without `--egress-proxy`. The allowlist is
-    /// `--egress-allow` and the mirrors of `--sandbox-env`; a `--sandbox-env` that sets a
-    /// proxy variable is refused, because it would send the tools around (or past) the proxy.
+    /// The settings of `run`'s options: `Ok(None)` with the egress proxy off (`--open-network`,
+    /// ADR-0119). The allowlist is `--egress-allow`, the mirrors of `--sandbox-env` and, with
+    /// `allow_public` (`--egress-allow-public`), [`Rule::any_public`]; a `--sandbox-env` that
+    /// sets a proxy variable is refused, because it would send the tools around (or past) the
+    /// proxy.
     pub fn from_options(
         enabled: bool,
         allow: &[String],
         allow_private: bool,
+        allow_public: bool,
         sandbox_env: &[(String, String)],
     ) -> Result<Option<EgressSettings>> {
         let entries = || allow.iter().filter(|e| !e.trim().is_empty());
         if !enabled {
             anyhow::ensure!(
-                entries().next().is_none() && !allow_private,
-                "--egress-allow and --egress-allow-private need --egress-proxy"
+                entries().next().is_none() && !allow_private && !allow_public,
+                "--egress-allow, --egress-allow-public and --egress-allow-private (for allowed hosts) need the egress proxy, which --open-network turns off"
             );
             return Ok(None);
         }
         for (key, _) in sandbox_env {
             anyhow::ensure!(
                 !PROXY_ENV.contains(&key.as_str()),
-                "--sandbox-env sets {key}, which --egress-proxy sets for every sandbox"
+                "--sandbox-env sets {key}, which the egress proxy sets for every sandbox; a host whose sandboxes must use a proxy of your own (a corporate proxy) needs --open-network"
             );
         }
         let mut rules = entries()
             .map(|entry| Rule::parse(entry).map_err(|e| anyhow::anyhow!("--egress-allow: {e}")))
             .collect::<Result<Vec<_>>>()?;
         rules.extend(rules_from_sandbox_env(sandbox_env));
+        if allow_public {
+            rules.push(Rule::any_public());
+        }
         Ok(Some(EgressSettings {
             allow: rules,
             allow_private,
             allow_loopback: false,
         }))
     }
+}
+
+/// How the sandboxes reach the network (ADR-0119, amending ADR-0044), as `run` and `doctor`
+/// read their options.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Network {
+    /// The egress proxy is on: the default, and always with a VM per run. `false`: an open
+    /// network (`--open-network`).
+    pub proxy: bool,
+    /// What the options call for a warning about, one line each.
+    pub warnings: Vec<String>,
+    /// What the options call for a note about, one line each.
+    pub notes: Vec<String>,
+}
+
+/// The note for `--egress-proxy`, which is no longer needed (ADR-0119).
+pub const EGRESS_PROXY_NO_EFFECT: &str = "--egress-proxy (TINFIRM_RUNNER_EGRESS_PROXY) has no effect: the egress proxy is on by default (ADR-0119), and --open-network turns it off; remove the option";
+
+/// The warning for an explicit `TINFIRM_RUNNER_EGRESS_PROXY=0` (or `--egress-proxy=false`).
+pub const EGRESS_PROXY_OFF: &str = "TINFIRM_RUNNER_EGRESS_PROXY=0 (or --egress-proxy=false) turns the egress proxy off as --open-network does: the sandboxes get an open network. Say so with --open-network (TINFIRM_RUNNER_OPEN_NETWORK=1); the old option goes in a later release";
+
+/// What the sandboxes reach on an open network, for the warnings of `run` and `doctor`.
+pub const OPEN_NETWORK_RISK: &str = "open network (--open-network): the sandboxes reach any host directly, the services of this machine and the cloud's metadata service among them, so a prompt-injected agent can send out what it reads (threat model R24). Drop 169.254.0.0/16 and 168.63.129.16 from the sandboxes' bridge in this machine's firewall, or leave the option off: the egress proxy is the default (ADR-0119)";
+
+/// The network of `run`'s options: `--open-network` (`TINFIRM_RUNNER_OPEN_NETWORK`), the old
+/// `--egress-proxy` (`egress_proxy`, `None` when not given), and whether the host has a VM per
+/// run (`vm`), whose firewall lets nothing out, so that the egress proxy is always on there.
+pub fn choose_network(open_network: bool, egress_proxy: Option<bool>, vm: bool) -> Result<Network> {
+    anyhow::ensure!(
+        !(vm && open_network),
+        "--open-network is for the Docker executor: a VM per run (--executor vm) has a firewall that lets nothing out, and the egress proxy is always its way to the network"
+    );
+    anyhow::ensure!(
+        !(open_network && egress_proxy == Some(true)),
+        "--open-network and --egress-proxy (TINFIRM_RUNNER_EGRESS_PROXY) ask for opposite things: remove --egress-proxy, which has no effect now that the egress proxy is the default (ADR-0119)"
+    );
+    let mut network = Network {
+        proxy: true,
+        ..Network::default()
+    };
+    match egress_proxy {
+        Some(true) => network.notes.push(EGRESS_PROXY_NO_EFFECT.to_string()),
+        Some(false) if vm => network.warnings.push(
+            "TINFIRM_RUNNER_EGRESS_PROXY=0 has no effect with --executor vm: the egress proxy is always on there; remove it".to_string(),
+        ),
+        Some(false) => {
+            network.proxy = false;
+            network.warnings.push(EGRESS_PROXY_OFF.to_string());
+        }
+        None => {}
+    }
+    if open_network {
+        network.proxy = false;
+    }
+    Ok(network)
 }
 
 /// Whether `ip` is an address of this machine: one that a socket can be bound to.
@@ -381,6 +466,20 @@ const METADATA_ADDRESSES: [&str; 3] = [
 /// Why a connection to `ip` is refused whatever the allowlist says, or `None`. The model proxy
 /// applies the same check to its gateway ([`crate::model_proxy`]).
 pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&'static str> {
+    refused_address_with(ip, settings.allow_private, settings.allow_loopback)
+}
+
+/// [`refused_address`] for a destination that only [`Rule::any_public`] admits: a private
+/// address is refused too, whatever `--egress-allow-private` says, and so is loopback.
+fn refused_public_address(ip: IpAddr) -> Option<&'static str> {
+    refused_address_with(ip, false, false)
+}
+
+fn refused_address_with(
+    ip: IpAddr,
+    allow_private: bool,
+    allow_loopback: bool,
+) -> Option<&'static str> {
     if METADATA_ADDRESSES
         .iter()
         .any(|m| m.parse::<IpAddr>().is_ok_and(|m| m == ip.to_canonical()))
@@ -393,7 +492,7 @@ pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&
             if ip.is_unspecified() || o[0] == 0 {
                 Some("unspecified")
             } else if ip.is_loopback() {
-                (!settings.allow_loopback).then_some("loopback")
+                (!allow_loopback).then_some("loopback")
             } else if ip.is_link_local() {
                 Some("link-local (cloud metadata)")
             } else if ip.is_multicast() || ip.is_broadcast() {
@@ -409,7 +508,7 @@ pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&
                 // anycast range, the benchmarking range and the reserved class E.
                 Some("reserved")
             } else if ip.is_private() || (o[0] == 100 && o[1] & 0xc0 == 64) {
-                (!settings.allow_private).then_some("private")
+                (!allow_private).then_some("private")
             } else {
                 None
             }
@@ -431,13 +530,17 @@ pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&
                 None
             };
             if let Some(v4) = embedded {
-                return refused_address(IpAddr::V4(std::net::Ipv4Addr::from(v4)), settings)
-                    .or(Some("translated"));
+                return refused_address_with(
+                    IpAddr::V4(std::net::Ipv4Addr::from(v4)),
+                    allow_private,
+                    allow_loopback,
+                )
+                .or(Some("translated"));
             }
             if ip.is_unspecified() {
                 Some("unspecified")
             } else if ip.is_loopback() {
-                (!settings.allow_loopback).then_some("loopback")
+                (!allow_loopback).then_some("loopback")
             } else if ip.segments()[0] & 0xffc0 == 0xfe80 {
                 Some("link-local")
             } else if (ip.segments()[0] == 0x2001 && ip.segments()[1] == 0x0db8)
@@ -449,11 +552,11 @@ pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&
                 Some("reserved")
             } else if ip.segments()[0] & 0xffc0 == 0xfec0 {
                 // Deprecated site-local addresses behave like private ones.
-                (!settings.allow_private).then_some("private")
+                (!allow_private).then_some("private")
             } else if ip.is_multicast() {
                 Some("multicast")
             } else if ip.segments()[0] & 0xfe00 == 0xfc00 {
-                (!settings.allow_private).then_some("private")
+                (!allow_private).then_some("private")
             } else {
                 None
             }
@@ -461,14 +564,14 @@ pub(crate) fn refused_address(ip: IpAddr, settings: &EgressSettings) -> Option<&
     }
 }
 
-/// Why `--egress-proxy` cannot work when sandboxes reach the host's listeners as `sandbox_host`, or
+/// Why the egress proxy cannot work when sandboxes reach the host's listeners as `sandbox_host`, or
 /// `None`. With Docker Desktop (or any engine in a VM) that name is `host.docker.internal`, an
 /// address outside the subnet of an internal network: no sandbox could reach the proxy, the git
 /// proxy or the platform tools, and every run would fail at its first connection, with timeouts.
 pub fn unsupported_sandbox_host(sandbox_host: &str) -> Option<String> {
     (sandbox_host == crate::git_proxy::HOST_DOCKER_INTERNAL).then(|| {
         format!(
-            "--egress-proxy needs Docker Engine on Linux: here the sandboxes would reach this machine as {sandbox_host}, which an internal Docker network cannot route to (Docker Desktop, or an engine in a VM), so every run would fail at its first connection. Run the runner host on a Linux machine with Docker Engine, or leave --egress-proxy off (ADR-0044)"
+            "the egress proxy, on by default, needs Docker Engine on Linux: here the sandboxes would reach this machine as {sandbox_host}, which an internal Docker network cannot route to (Docker Desktop, or an engine in a VM), so every run would fail at its first connection. Run the runner host on a Linux machine with Docker Engine, or start it with --open-network (TINFIRM_RUNNER_OPEN_NETWORK=1), which gives the sandboxes an open network (ADR-0119)"
         )
     })
 }
@@ -764,17 +867,31 @@ struct RunState {
     shutdown: CancellationToken,
 }
 
+/// How a destination is on a run's allowlists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Admitted {
+    /// An entry that names it (a host, a domain's subdomains, an address).
+    ByEntry,
+    /// Only [`Rule::any_public`] (`--egress-allow-public`): its addresses must be public.
+    AsPublic,
+}
+
 impl RunState {
-    fn allows(&self, target: &Target) -> bool {
+    /// Whether the run's rules admit `target`, and how; `None`: they do not.
+    fn allows(&self, target: &Target) -> Option<Admitted> {
         let binding = self.binding.read().unwrap_or_else(|e| e.into_inner());
-        let Some(binding) = binding.as_ref() else {
-            return false;
-        };
-        self.settings
-            .allow
-            .iter()
-            .chain(&binding.rules)
-            .any(|rule| rule.matches(target))
+        let binding = binding.as_ref()?;
+        let mut admitted = None;
+        for rule in self.settings.allow.iter().chain(&binding.rules) {
+            if !rule.matches(target) {
+                continue;
+            }
+            if !rule.is_any_public() {
+                return Some(Admitted::ByEntry);
+            }
+            admitted = Some(Admitted::AsPublic);
+        }
+        admitted
     }
 
     /// The run, for the log: `unbound` before one binds the listener.
@@ -857,7 +974,7 @@ impl RunState {
                 "tinfirm egress proxy: not a host name\n",
             ));
         }
-        if !self.allows(&target) {
+        let Some(admitted) = self.allows(&target) else {
             self.deny(&target);
             return Err(Refusal {
                 off_allowlist: true,
@@ -869,14 +986,14 @@ impl RunState {
                     ),
                 )
             });
-        }
+        };
         let Ok(permit) = self.tunnels.clone().try_acquire_owned() else {
             return Err(Refusal::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "tinfirm egress proxy: too many open tunnels\n",
             ));
         };
-        match connect_vetted(self, &target).await {
+        match connect_vetted(self, &target, admitted).await {
             Ok(stream) => {
                 self.allowed_count.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(run_id = %self.run_label(), destination = %target.label(), "egress connection");
@@ -890,10 +1007,12 @@ impl RunState {
     }
 }
 
-/// Resolves the target and connects to an address that is allowed to be reached.
+/// Resolves the target and connects to an address that is allowed to be reached: with
+/// [`Admitted::AsPublic`], a public one only.
 async fn connect_vetted(
     state: &RunState,
     target: &Target,
+    admitted: Admitted,
 ) -> std::result::Result<TcpStream, Refusal> {
     let bad_gateway = |why: String| {
         Refusal::new(
@@ -924,14 +1043,21 @@ async fn connect_vetted(
             refused = Some("this host's own");
             continue;
         }
-        if let Some(why) = refused_address(addr.ip(), &state.settings) {
+        let why = match admitted {
+            Admitted::ByEntry => refused_address(addr.ip(), &state.settings),
+            Admitted::AsPublic => refused_public_address(addr.ip()),
+        };
+        if let Some(why) = why {
             refused = Some(why);
             continue;
         }
         // Any other address of this machine would reach its services (SSH, a Docker API on
         // TCP) as the bridge address does. (The test setting that allows loopback also allows
-        // the machine's own addresses, as the test servers run on it.)
-        if !state.settings.allow_loopback && is_local_address(addr.ip()) {
+        // the machine's own addresses, as the test servers run on it; never for a destination
+        // that only `--egress-allow-public` admits.)
+        if (!state.settings.allow_loopback || admitted == Admitted::AsPublic)
+            && is_local_address(addr.ip())
+        {
             refused = Some("this host's own");
             continue;
         }
@@ -1469,20 +1595,29 @@ mod tests {
             "".to_string(),
             "*.example.corp:8443".to_string(),
         ];
-        // Without the proxy, no option applies.
+        // Without the proxy (--open-network), no option applies.
         assert!(
-            EgressSettings::from_options(false, &[], false, &[])
+            EgressSettings::from_options(false, &[], false, false, &[])
                 .unwrap()
                 .is_none()
         );
-        for (allow, private) in [(allow.as_slice(), false), (&[][..], true)] {
-            let err = EgressSettings::from_options(false, allow, private, &[]).unwrap_err();
-            assert!(err.to_string().contains("need --egress-proxy"), "{err}");
+        for (allow, private, public) in [
+            (allow.as_slice(), false, false),
+            (&[][..], true, false),
+            (&[][..], false, true),
+        ] {
+            let err = EgressSettings::from_options(false, allow, private, public, &[]).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("need the egress proxy, which --open-network turns off"),
+                "{err}"
+            );
         }
         let settings = EgressSettings::from_options(
             true,
             &allow,
             true,
+            false,
             &[env("TINFIRM_SANDBOX_NPM_REGISTRY", "https://npm.corp/")],
         )
         .unwrap()
@@ -1496,22 +1631,141 @@ mod tests {
             ]
         );
         assert!(settings.allow_private && !settings.allow_loopback);
+        // --egress-allow-public adds the one rule that no entry parses to.
+        let public = EgressSettings::from_options(true, &[], false, true, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(public.allow, vec![Rule::any_public()]);
+        assert!(public.allow[0].is_any_public() && !rule("example.com").is_any_public());
+        assert_eq!(public.allow[0].to_string(), "<any public address>:*");
         // A bad entry is named, with its reason.
-        let err =
-            EgressSettings::from_options(true, &["https://x".into()], false, &[]).unwrap_err();
+        let err = EgressSettings::from_options(true, &["https://x".into()], false, false, &[])
+            .unwrap_err();
         assert!(err.to_string().starts_with("--egress-allow:"), "{err}");
         // The proxy variables belong to the proxy.
         for key in PROXY_ENV {
-            let err = EgressSettings::from_options(true, &[], false, &[env(key, "http://p:1")])
-                .unwrap_err();
-            assert!(err.to_string().contains(key), "{err}");
+            let err =
+                EgressSettings::from_options(true, &[], false, false, &[env(key, "http://p:1")])
+                    .unwrap_err();
+            assert!(
+                err.to_string().contains(key) && err.to_string().contains("--open-network"),
+                "{err}"
+            );
         }
         // Without the proxy they stay free (an operator's own proxy).
         assert!(
-            EgressSettings::from_options(false, &[], false, &[env("HTTPS_PROXY", "http://p:1")])
-                .unwrap()
-                .is_none()
+            EgressSettings::from_options(
+                false,
+                &[],
+                false,
+                false,
+                &[env("HTTPS_PROXY", "http://p:1")]
+            )
+            .unwrap()
+            .is_none()
         );
+    }
+
+    #[test]
+    fn the_egress_proxy_is_on_unless_open_network_says_otherwise() {
+        // The default, and every way of naming the old opt-in.
+        let default = choose_network(false, None, false).unwrap();
+        assert!(default.proxy && default.warnings.is_empty() && default.notes.is_empty());
+        let named = choose_network(false, Some(true), false).unwrap();
+        assert!(named.proxy && named.warnings.is_empty());
+        assert_eq!(named.notes, vec![EGRESS_PROXY_NO_EFFECT.to_string()]);
+        // --open-network is the way off; an explicit 0 of the old variable is one too, warned.
+        let open = choose_network(true, None, false).unwrap();
+        assert!(!open.proxy && open.warnings.is_empty());
+        let off = choose_network(false, Some(false), false).unwrap();
+        assert!(!off.proxy);
+        assert_eq!(off.warnings, vec![EGRESS_PROXY_OFF.to_string()]);
+        let both_off = choose_network(true, Some(false), false).unwrap();
+        assert!(!both_off.proxy);
+        // Contradictions and a VM per run are refused, or warned where nothing changes.
+        let err = choose_network(true, Some(true), false).unwrap_err();
+        assert!(err.to_string().contains("opposite"), "{err}");
+        let err = choose_network(true, None, true).unwrap_err();
+        assert!(err.to_string().contains("--executor vm"), "{err}");
+        let vm = choose_network(false, Some(false), true).unwrap();
+        assert!(vm.proxy && vm.warnings[0].contains("always on"));
+        assert!(choose_network(false, None, true).unwrap().proxy);
+    }
+
+    #[test]
+    fn the_public_rule_admits_any_destination_whose_addresses_are_public() {
+        let any = Rule::any_public();
+        for (host, port) in [
+            ("example.com", 443),
+            ("example.com", 22),
+            ("203.0.113.7", 8080),
+            ("2001:db8::1", 1),
+        ] {
+            assert!(any.matches(&target(host, port)), "{host}:{port}");
+        }
+        assert!(Rule::parse("*").is_err(), "no entry parses to it");
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        // A destination it alone admits reaches a public address only: private ones stay
+        // refused, as loopback, link-local and the metadata services do, whatever
+        // --egress-allow-private says for the entries.
+        for refused in [
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "fd12::1",
+            "fd00:ec2::254",
+            "127.0.0.1",
+            "::1",
+            "169.254.169.254",
+            "168.63.129.16",
+            "100.100.100.200",
+            "fe80::1",
+            "::ffff:10.0.0.1",
+        ] {
+            assert!(refused_public_address(ip(refused)).is_some(), "{refused}");
+        }
+        for public in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] {
+            assert!(refused_public_address(ip(public)).is_none(), "{public}");
+        }
+        // An entry with --egress-allow-private still reaches a private address.
+        let private = EgressSettings {
+            allow_private: true,
+            ..EgressSettings::default()
+        };
+        assert!(refused_address(ip("10.1.2.3"), &private).is_none());
+    }
+
+    #[test]
+    fn an_entry_beats_the_public_rule() {
+        let state = |allow: Vec<Rule>| RunState {
+            binding: RwLock::new(Some(Binding {
+                run_id: Uuid::nil(),
+                rules: Vec::new(),
+            })),
+            settings: Arc::new(EgressSettings {
+                allow,
+                ..EgressSettings::default()
+            }),
+            bind_ip: "127.0.0.2".parse().unwrap(),
+            expected_auth: String::new(),
+            tunnels: Arc::new(Semaphore::new(1)),
+            denied: Mutex::new(BTreeSet::new()),
+            allowed_count: AtomicU64::new(0),
+            denied_count: AtomicU64::new(0),
+            shutdown: CancellationToken::new(),
+        };
+        let both = state(vec![Rule::any_public(), rule("registry.corp")]);
+        assert_eq!(
+            both.allows(&target("registry.corp", 443)),
+            Some(Admitted::ByEntry)
+        );
+        assert_eq!(
+            both.allows(&target("example.com", 22)),
+            Some(Admitted::AsPublic)
+        );
+        let entries = state(vec![rule("registry.corp")]);
+        assert_eq!(entries.allows(&target("example.com", 443)), None);
     }
 
     // ----- the proxy, end to end -----------------------------------------------------
