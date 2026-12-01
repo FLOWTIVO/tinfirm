@@ -92,7 +92,7 @@ These assume Claude Code or a similar runtime and agents that sometimes build co
 | Database | PostgreSQL 18 |
 | Runner host | Linux on x86_64 or arm64 (the binary is static and runs on any distribution), or macOS on Apple silicon; Windows is planned. Docker (Docker Engine on Linux, Docker Desktop on macOS) and `git`. |
 | Runner host, with Kata Containers | Linux with `/dev/kvm`, Docker Engine 23 or later. The installation by Ansible supports Ubuntu 22.04 and 24.04, Debian 12 and 13, and RHEL, Rocky Linux or AlmaLinux 9 and 10. |
-| Runner host, with the egress proxy | Docker Engine on Linux; not Docker Desktop |
+| Runner host, with the egress proxy (the default) | Docker Engine on Linux; Docker Desktop and engines in a VM need `--open-network` |
 | Models | An account and an API key at a model provider that LiteLLM supports, such as Anthropic, OpenAI or Amazon Bedrock, or a gateway of your own |
 | Sign-in, optional | An identity provider that speaks OIDC, such as Microsoft Entra ID, Keycloak or Okta |
 

@@ -78,7 +78,7 @@ attaches to the container's stdio, and `run` itself serves the proxies.
 |---|---|
 | `git_proxy.rs` | The fetch-only git proxy and the platform tools' endpoint: a route and an MCP guard per run |
 | `model_proxy.rs` | The model proxy, which keeps a gateway's key on the host |
-| `egress_proxy.rs` | The egress proxy of `--egress-proxy` |
+| `egress_proxy.rs` | The egress proxy, on by default (ADR-0119; `--open-network` turns it off), and `--egress-allow-public` |
 
 **Git**
 
@@ -94,7 +94,8 @@ attaches to the container's stdio, and `run` itself serves the proxies.
 |---|---|
 | `takeback.rs` | The take-back records (`runs/<run id>.json`): `RunRecord`, `RecordHandle`; a run's kept report (`runs/<run id>.<epoch>.finished.json`, `ReportRecord`) |
 | `isolation.rs` | The host's level of isolation, reported in `hello` and by `doctor` |
-| `main.rs` (`doctor`, `doctor_*`) | `doctor`'s checks: Docker, VMs, credentials, isolation, the front and the reader |
+| `sandbox_probe.rs` | The probes of a throwaway container (ADR-0119): what a sandbox reaches on its network (`doctor`), and whether the sandbox's user writes what the host mounts (`run`'s start and `doctor`) |
+| `main.rs` (`doctor`, `doctor_*`) | `doctor`'s checks: Docker, VMs, credentials, isolation, the front and the reader, the sandboxes' network and writes |
 
 ## A run, from its assignment to its report
 

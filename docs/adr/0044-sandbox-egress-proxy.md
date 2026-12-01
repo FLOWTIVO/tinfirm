@@ -2,6 +2,7 @@
 
 - Status: Accepted (built as opt-in, `run --egress-proxy`)
 - Date: 2026-10-07
+- Amended by: [ADR-0119](0119-the-egress-proxy-is-the-default.md), under which the proxy is the Docker executor's default and `run --open-network` the one way out ("Opt-in for now" no longer holds), `--egress-allow-public` admits public addresses, the internal network's bridge is `tinfirm-sbx0`, and the Ansible role drops what the sandboxes send to the runner host's own services
 - Sources: the owner's request of 2026-10-07 (a network proxy for agents, to improve the security of sandboxing); [threat model](../threat-model.md) 7.1, 7.2, 7.13, 7.14, R24; PLATFORM.md §6; [ADR-0025](0025-kata-sandbox-runtime.md), [ADR-0042](0042-provider-api-keys.md)
 - Changes: no decision accepted before it. It builds what PLATFORM.md §13 and the threat model call "the egress proxy with an allowlist".
 

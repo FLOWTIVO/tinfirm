@@ -165,7 +165,8 @@ the server sends it differs:
    nothing from it and holds no token. When the login expires, run the command again. As for a
    Codex login, the sandbox's user (UID 1000) reads and renews the file through the mount, so
    the host's user must be able to share it: run the host as UID 1000 (a personal host; the
-   Ansible role, for company hosts, which hold no logins, uses another uid).
+   Ansible role, for company hosts, which hold no logins, uses another uid). `run` probes it at its
+   start and refuses to start where the sandbox's user cannot write the login, and `doctor` fails.
    A host upgraded from a `setup-token` credential (`CLAUDE_OAUTH_TOKEN`, before ADR-0085)
    skips the old file with a warning and `doctor` names it: `credential remove <label>`, then
    add the login as above. Until the host is upgraded, the server ignores that credential in
@@ -192,16 +193,26 @@ the server sends it differs:
    ```
    Once is enough: after an upgrade, `run` rebuilds these images itself
    ([Rebuilds after an upgrade](#rebuilds-after-an-upgrade)).
-6. **Check the setup** (Docker, images, credential presence and format, server connection;
-   no model calls):
+6. **Check the setup** (Docker, images, what a sandbox reaches on its network and whether the
+   sandbox's user writes what this host mounts, credential presence and format, server
+   connection; no model calls), with the options `run` will have:
    ```sh
    tinfirm-runner-host doctor
    ```
-   On a company host `doctor` warns that there are no credentials; that is expected.
+   On a company host `doctor` warns that there are no credentials; that is expected. It probes the
+   sandboxes' network from a throwaway container: it fails where a sandbox reaches a cloud metadata
+   service or a service of this machine that is not the runner host's (SSH on all addresses, for
+   example), and warns on an open network ([Egress proxy](#egress-proxy)). Without
+   `--sandbox-bridge` it fails where the sandbox's user (uid 1000) cannot write a run's workspace,
+   as `run` then refuses to start ([v0 security shortcuts](#v0-security-shortcuts)).
 7. **Run**:
    ```sh
    tinfirm-runner-host run                     # --max-concurrent-runs 2 by default
    ```
+   The sandboxes reach the network only through this host's [egress proxy](#egress-proxy): the
+   agent's model, your mirrors and `--egress-allow` hosts. On Docker Desktop (macOS, Windows) or
+   another engine in a VM, which the proxy cannot serve, `run` refuses to start without
+   `--open-network`, which gives the sandboxes an open network.
    The host appears online on its page in the web app. A company host takes turns paid by a
    budget. A personal host's card lists the subscriptions it reported;
    its owner picks one under **Who pays** in **My settings** of an agent, and a trigger's
@@ -227,19 +238,37 @@ removed one is refused at once.
 
 ## Egress proxy
 
-By default a sandbox can connect to any host. With `--egress-proxy` it can reach only the
-runner host: it runs on an internal Docker network (`tinfirm-sandbox-egress`, created for you), and a
-proxy of the host, one listener per run, lets a connection out only to an allowlist
-([ADR-0044](../docs/adr/0044-sandbox-egress-proxy.md)):
+A sandbox can reach only the runner host: it runs on an internal Docker network
+(`tinfirm-sandbox-egress`, created for you, its bridge named `tinfirm-sbx0`), and a proxy of the
+host, one listener per run, lets a connection out only to an allowlist
+([ADR-0044](../docs/adr/0044-sandbox-egress-proxy.md); the default since
+[ADR-0119](../docs/adr/0119-the-egress-proxy-is-the-default.md)):
 
 - the agent's **model**: the provider's API (`api.anthropic.com`, `api.openai.com`, Bedrock in the credential's region, …); a gateway is not on it, since the [model proxy](#model-proxy) reaches it for the sandbox;
 - the **package mirrors** of `--sandbox-env` (`TINFIRM_SANDBOX_MAVEN_MIRROR`, `_NPM_REGISTRY`, `_PIP_INDEX`, `_REGISTRY_MIRRORS`);
 - your **`--egress-allow`** entries: `HOST[:PORT]` (443 unless given, `:*` for any), `*.example.com` (subdomains only), or an IP.
 
 ```sh
-tinfirm-runner-host run --egress-proxy \
+tinfirm-runner-host run \
   --egress-allow registry.npmjs.org --egress-allow '*.maven.apache.org' \
   --egress-allow-private --egress-allow nexus.corp.example:8443
+```
+
+| Option | Variable | Effect |
+|---|---|---|
+| (none) | | The egress proxy, with the allowlist above |
+| `--egress-allow-public` | `TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC` | The proxy also admits any host on any port whose addresses are public, for agents that need the open internet. Loopback, link-local, the metadata services, private addresses (RFC 1918, `100.64.0.0/10`, `fc00::/7`) and this machine's own stay refused for such a destination, `--egress-allow-private` or not, and the sandboxes still reach nothing but through the proxy |
+| `--open-network` | `TINFIRM_RUNNER_OPEN_NETWORK` | No egress proxy: Docker's default bridge (or `TINFIRM_RUNNER_SANDBOX_NETWORK`), with a direct route to any host, this machine's services and the cloud's metadata service among them (threat model R24). For Docker Desktop and engines in a VM, and for sandboxes that must use a proxy of your own (`--sandbox-env HTTPS_PROXY=…`). `run` warns of it at its start, and `doctor` too. `--egress-allow` and `--egress-allow-public` are refused with it; `--executor vm` refuses it |
+| `--egress-proxy` | `TINFIRM_RUNNER_EGRESS_PROXY` | No effect, with a line in the log: the proxy is the default. Set to `0` or `false`, it gives an open network as `--open-network` does, with a warning to say so with that option. With `--open-network` it is refused. It goes in a later release |
+
+On a cloud VM with `--open-network`, drop the metadata service from the sandboxes' bridge in this
+machine's firewall, since the runner host cannot (it runs unprivileged), or set the cloud's
+metadata hop limit to 1:
+
+```sh
+iptables -I DOCKER-USER -i docker0 -d 169.254.0.0/16 -j DROP
+iptables -I DOCKER-USER -i docker0 -d 168.63.129.16 -j DROP
+ip6tables -I DOCKER-USER -i docker0 -d fd00:ec2::/32 -j DROP
 ```
 
 Loopback and link-local addresses (cloud metadata) are always refused; private ones only with
@@ -265,15 +294,33 @@ did not wait for) is ended, with every listener it serves. Without the bridge bo
 destination with a user name (`user@host`) is refused with `400` either way.
 
 **Requirements.** Docker Engine on Linux. With Docker Desktop (or any engine in a VM) `run`
-refuses `--egress-proxy`: the sandboxes would reach this machine as `host.docker.internal`, which an
-internal network cannot route to.
+refuses to start without `--open-network`: the sandboxes would reach this machine as
+`host.docker.internal`, which an internal network cannot route to. An internal network that `run`
+of an earlier release made has the bridge `br-<id>`; `run` and `doctor` warn about it, since a
+firewall written for `tinfirm-sbx0` does not see it: drain, `docker network rm
+tinfirm-sandbox-egress`, and start again.
 
 **Testcontainers with `--sandbox-docker`.** The agent's own Docker pulls images through the proxy
 (`daemon.json` gets the proxy settings), so the registries must be allowed. For Docker Hub:
 `--egress-allow registry-1.docker.io --egress-allow auth.docker.io --egress-allow production.cloudfront.docker.com`
 (or a registry mirror of `--sandbox-env`). Containers it starts have no direct egress either.
 
-**Services on this machine.** The sandbox network is internal, so nothing leaves the machine except through the proxy, but a sandbox can still connect to any service that listens on the network's gateway address, which is an address of this machine. Services bound to all interfaces (SSH, a metrics exporter, a Docker API on TCP) are reachable from a sandbox that ignores its proxy settings. Bind such services to specific interfaces, or drop input from the sandbox bridge in the host firewall except for the runner host's own listeners ([ADR-0044](../docs/adr/0044-sandbox-egress-proxy.md)).
+**Services on this machine.** The sandbox network is internal, so nothing leaves the machine except through the proxy, but a sandbox can still connect to any service that listens on the network's gateway address, which is an address of this machine (on an open network, on every address of it). Services bound to all interfaces (SSH, a metrics exporter, a Docker API on TCP) are reachable from a sandbox that ignores its proxy settings. What a sandbox sends to this machine is input, not forwarded, so Docker's `DOCKER-USER` chain never sees it, and the runner host cannot add a rule itself. Bind such services to specific interfaces, or drop input from the sandboxes' bridges (`tinfirm-sbx0`, and `docker0` for an open network) except TCP to the runner host's own ports: the range of `--sandbox-bridge-ports` with the sandbox bridge, else the system's range for local ports (`net.ipv4.ip_local_port_range`), from which `run`'s listeners take theirs ([ADR-0119](../docs/adr/0119-the-egress-proxy-is-the-default.md)). The [Ansible role](../deploy/ansible/README.md) loads such a table of nftables, `inet tinfirm_runner_host`; by hand, the same in a file of your own, loaded at boot:
+
+```
+table inet tinfirm_runner_host {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname != { "tinfirm-sbx0", "docker0" } accept
+		ct state established,related accept
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+		tcp dport { 29400-29463 } ct state new accept
+		counter drop
+	}
+}
+```
+
+`doctor` lists every service of this machine on all addresses or the gateway that a sandbox reaches, and fails on one that is not the runner host's own.
 
 ### Public Suffix List
 
@@ -366,7 +413,7 @@ the same socket, part by part, so an SSE answer still arrives as it comes. A cli
 before the answer, in its request body or in the answer, ends the request to the gateway too.
 Without the bridge both halves run in `run`, with the same code and the same rules.
 
-With `--egress-proxy` as well, the gateway leaves the run's allowlist (the sandbox no longer needs a
+With the egress proxy, the default, the gateway leaves the run's allowlist (the sandbox no longer needs a
 route to it), and `NO_PROXY` already names the listener's host. A run whose listener cannot start
 fails (`INFRA`, "the model proxy cannot start: …") before its sandbox starts, rather than give the
 sandbox the key: there is no fallback. Subscriptions keep this host's own credential handling.
@@ -379,14 +426,14 @@ that you learn it then and not from the first gateway run:
 
 | Setup | Listeners on | Sandboxes connect to | `run` |
 |---|---|---|---|
-| Docker Engine on Linux | the gateway of the sandbox network: `bridge` (`docker0`, usually `172.17.0.1`), `tinfirm-sandbox-egress` with `--egress-proxy`, or the network of `TINFIRM_RUNNER_SANDBOX_NETWORK` | that address | Starts. Refused when the network has no gateway, or its gateway is not an address of this machine (a `macvlan` network; rootless Docker, whose networks live in their own namespace): set the two variables below |
-| `TINFIRM_RUNNER_SANDBOX_NETWORK=host` | `127.0.0.1` | `127.0.0.1` | Starts. A gateway listening on `127.0.0.1` itself is then refused ([below](#a-gateway-on-this-machine)) |
+| Docker Engine on Linux | the gateway of the sandbox network: `bridge` (`docker0`, usually `172.17.0.1`), `tinfirm-sandbox-egress` with the egress proxy (the default), or the network of `TINFIRM_RUNNER_SANDBOX_NETWORK` | that address | Starts. Refused when the network has no gateway, or its gateway is not an address of this machine (a `macvlan` network; rootless Docker, whose networks live in their own namespace): set the two variables below |
+| `TINFIRM_RUNNER_SANDBOX_NETWORK=host` | `127.0.0.1` | `127.0.0.1` | With `--open-network` only. Starts. A gateway listening on `127.0.0.1` itself is then refused ([below](#a-gateway-on-this-machine)) |
 | `TINFIRM_RUNNER_SANDBOX_NETWORK=none` | nowhere | nothing: no network | **Refused**: leave the variable unset, or name a network |
-| Docker Desktop, or an engine in a VM (macOS) | `127.0.0.1` | `host.docker.internal` | Starts |
+| Docker Desktop, or an engine in a VM (macOS) | `127.0.0.1` | `host.docker.internal` | With `--open-network` only. Starts |
 | `TINFIRM_RUNNER_GIT_PROXY_BIND` (and `_HOST`) | that address (its port is the git proxy's only) | `TINFIRM_RUNNER_GIT_PROXY_HOST`, or the detected host | Starts. **Refused** when the address is unspecified (`0.0.0.0`, `::`) or not one of this machine's |
 
 On Docker Engine on Linux (runc), a container on the default bridge, one on an internal network
-(as with `--egress-proxy`) and one on the host network reach their run's listener. The automated
+(as with the egress proxy) and one on the host network reach their run's listener. The automated
 tests run the listener in-process and with the local test executor; Docker Desktop's
 `host.docker.internal` is not verified, as for the git proxy.
 
@@ -431,7 +478,7 @@ Testcontainers, `docker compose` and image builds ([ADR-0025](../docs/adr/0025-k
 |---|---|---|
 | `run --sandbox-runtime <name>` | `TINFIRM_RUNNER_SANDBOX_RUNTIME` | The Docker runtime of every sandbox, for example `kata`. Default: Docker's default (runc). `run` refuses a runtime that Docker does not know. The host reports `gvisor` for a `runsc…` name and `container` for any other, a `kata…` one included ([Isolation level](#isolation-level)) |
 | `run --sandbox-docker` | `TINFIRM_RUNNER_SANDBOX_DOCKER` (`1`, `true`) | The agent gets its own dockerd in the sandbox (below) |
-| `run --egress-proxy`, `--egress-allow HOST[:PORT]`, `--egress-allow-private` | `TINFIRM_RUNNER_EGRESS_PROXY`, `TINFIRM_RUNNER_EGRESS_ALLOW` (one entry per line), `TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE` | The sandboxes reach the network only through the host's egress proxy, to the agent's model, the mirrors of `--sandbox-env` and the allowed hosts ([below](#egress-proxy)) |
+| `run --egress-allow HOST[:PORT]`, `--egress-allow-public`, `--egress-allow-private`, `--open-network` | `TINFIRM_RUNNER_EGRESS_ALLOW` (one entry per line), `TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC`, `TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE`, `TINFIRM_RUNNER_OPEN_NETWORK` | The sandboxes reach the network only through the host's egress proxy, to the agent's model, the mirrors of `--sandbox-env` and the allowed hosts, unless `--open-network` ([Egress proxy](#egress-proxy)) |
 | `run --model-proxy-local-gateway ORIGIN`, `--egress-allow-private` | `TINFIRM_RUNNER_MODEL_PROXY_LOCAL_GATEWAY`, `TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE` | The [model proxy](#model-proxy), which keeps a gateway's key on this host, is always on and has no option of its own. These two only widen where the gateway may be: the one gateway on this machine, or a private address. `--model-proxy` (`TINFIRM_RUNNER_MODEL_PROXY`) is accepted by 0.2.0 and 0.3.0 and does nothing |
 | `run --sandbox-env KEY=VALUE`, repeatable | `TINFIRM_RUNNER_SANDBOX_ENV`, one `KEY=VALUE` per line | Extra environment of every sandbox: the mirror settings below, `HTTPS_PROXY` and the like. **Never credentials**: the agent can read them, they show in `docker inspect`, and they are not redacted |
 | `run --sandbox-bridge` | `TINFIRM_RUNNER_SANDBOX_BRIDGE` (`1`, `true`) | The agent's adapter runs over the [sandbox bridge](#sandbox-bridge) instead of Docker attach, and the run's credentials leave the container's settings |
@@ -1841,7 +1888,7 @@ firewall, the probe from a Droplet) and the nightly conformance test.
 | `credential add anthropic-api-key\|openai-api-key --label <l> [--pool 3]` | Stores an API key; the pool (1–16) is a ceiling |
 | `credential list`, `credential remove <label>` | Manage credentials |
 | `images build [--runtime claude\|codex\|pi\|opencode\|all\|multi] [--no-cache] [--build-arg KEY=VALUE]…` | Builds the runner images locally, with the [build arguments](#image-build-arguments) of a host without internet access, and records the arguments and runtimes in `images.json` for [the rebuilds of `run`](#rebuilds-after-an-upgrade) |
-| `doctor [--max-concurrent-runs N] [run's sandbox and VM options]` | Checks the setup as `run` would start with the same options and environment (`TINFIRM_RUNNER_*`): the ceiling N (default 2) as `run` takes it for the executor (at most 16 with Docker), directories and their modes, git, credentials, server, [the reader and the front](#the-reader-and-the-front) (their confinement, and the front's wire), and the level of isolation. With the Docker executor, Docker, its runtimes and the runner images: the names of the recorded image build arguments and each image that `run` would rebuild. With `--executor vm`, no Docker (it says "not used"), but what `run --executor vm` checks at its start: the driver's options; with `--vm-driver node`, its configuration and that every client key is this user's alone (0600); then the driver's `hello` and a `verify` of `--vm-template`, with room for N VMs (default 2), this host's own VMs counted as at `run`'s start ([Checked at start](#a-vm-per-run)); with `--vm-driver node`, the nodes' hardening, with each line that does not hold, which the level of isolation then reports. Also the number of mirrors and their total size, and the runs that the next `run` takes back, with those whose work waits on this host for the server |
+| `doctor [--max-concurrent-runs N] [run's sandbox and VM options]` | Checks the setup as `run` would start with the same options and environment (`TINFIRM_RUNNER_*`): the ceiling N (default 2) as `run` takes it for the executor (at most 16 with Docker), directories and their modes, git, credentials, server, [the reader and the front](#the-reader-and-the-front) (their confinement, and the front's wire), and the level of isolation. With the Docker executor, Docker, its runtimes and the runner images: the names of the recorded image build arguments and each image that `run` would rebuild; the sandboxes' network (the egress proxy or `--open-network`, the internal network's bridge) and a probe from a throwaway container on it with a runner image, the runtime and the user 1000:1000, which fails where a metadata service, a service of this machine that is not the runner host's, or (behind the proxy) the internet or an external name answers; and whether the sandbox's user writes what this host mounts (a run's workspace without `--sandbox-bridge`, a Claude or Codex login with it), as `run` probes it at its start ([Egress proxy](#egress-proxy)). With `--executor vm`, no Docker (it says "not used"), but what `run --executor vm` checks at its start: the driver's options; with `--vm-driver node`, its configuration and that every client key is this user's alone (0600); then the driver's `hello` and a `verify` of `--vm-template`, with room for N VMs (default 2), this host's own VMs counted as at `run`'s start ([Checked at start](#a-vm-per-run)); with `--vm-driver node`, the nodes' hardening, with each line that does not hold, which the level of isolation then reports. Also the number of mirrors and their total size, and the runs that the next `run` takes back, with those whose work waits on this host for the server |
 | `mirrors list` | Lists the repository mirrors: key, size, last use, last gc, repository URL |
 | `mirrors prune [--older-than-days N] [--dry-run]` | Deletes idle mirrors and collects garbage in the others, like `run` does every 6 hours; refused while `run` is active (`--dry-run` only shows what it would do) |
 | `run [--max-concurrent-runs N] [--protocol-version 1\|2] [--server <url> --token-file <file>] [--no-image-rebuild] [--push-client git\|host] [--sandbox-runtime <name>] [--sandbox-docker] [--sandbox-env KEY=VALUE]… [--sandbox-bridge] [--executor docker\|vm --vm-driver <command> --vm-template <name>]` | Connects and serves. N (1–16, default 2; up to 1000 with `--executor vm` and protocol 2) is the host's [ceiling](#capacity-ceilings-and-tinfirm-settings); other values are refused. `--protocol-version` (or `TINFIRM_RUNNER_PROTOCOL_VERSION`) picks the [runner protocol](#protocol-versions) for this start. Before it connects, it [rebuilds the images](#rebuilds-after-an-upgrade) that its binary would build otherwise, unless `--no-image-rebuild` (or `TINFIRM_RUNNER_NO_IMAGE_REBUILD`). `--upload-max-bytes` (or `TINFIRM_RUNNER_UPLOAD_MAX_BYTES`, default 26214400, the server's default `TINFIRM_ATTACHMENT_MAX_FILE_SIZE` of 25 MiB, at most 100 MiB) is the largest file an upload of the agent may have; a larger one is refused on its size before it is read, and at most 3 uploads read, scan and send a file at once. The sandbox options: [Kata Containers and Docker in the sandbox](#kata-containers-and-docker-in-the-sandbox); the VM executor's: [A VM per run](#a-vm-per-run). `--server` with `--token-file` (`TINFIRM_RUNNER_SERVER`, `TINFIRM_RUNNER_TOKEN_FILE`) stands in for `login`, for a host whose settings come from its environment ([In Kubernetes](#in-kubernetes)): the URL is checked as `login` checks it, and the token is read from the file once. Writes its PID into `run.lock` |
@@ -2936,7 +2983,7 @@ host passes on, use its words.
 `run.assign.platformTools`, when present, names the platform tools the host may list in the
 run (an allowlist of `ask`, `finish`, `request_access`, `request_network_access`,
 `save_artifact`, `list_repositories`): the host lists a platform tool only when it is named
-there and the host offers it (`request_network_access` still needs `--egress-proxy`);
+there and the host offers it (`request_network_access` still needs the egress proxy, so not `--open-network`);
 `finish` and `list_repositories` are listed whatever the list says; a name the host does not
 know is ignored; absent, every platform tool is listed. The `instructions` drop the sentences
 of the tools left out and say what to do instead (decide within the request or finish
@@ -2958,7 +3005,7 @@ out, so every platform tool is listed, and checks each request itself.
   that tells the agent to stop when it has nothing else to do; `REJECTED` an error result;
   without an answer the agent names what it needs in its summary. The current server answers
   every `tool` request `REJECTED` / `TOOL_DENIED`: an agent's tools come from its definition.
-- `request_network_access(host, reason)`: listed only with `--egress-proxy`. `host` is
+- `request_network_access(host, reason)`: listed only with the egress proxy (not with `--open-network`). `host` is
   `HOST[:PORT]` (a name, `*.example.com` or an IP address; 443 unless given; no `:*`, scheme or
   path; refused at once otherwise); sends kind `NETWORK` with `{host, reason}`, the host in the
   form of the egress rule. `PENDING` (a decision) is a normal result that tells the agent to
@@ -3027,7 +3074,7 @@ column says what removes each one.
 
 | Shortcut | Risk | Removed by |
 |---|---|---|
-| The sandbox network is open unless `--egress-proxy` is set | A prompt-injected agent can send data out | `--egress-proxy` ([ADR-0044](../docs/adr/0044-sandbox-egress-proxy.md)), then making it the default |
+| The sandbox network is open with `--open-network`, and behind the egress proxy (the default) a sandbox reaches this machine's services on the network's gateway unless a firewall drops them | A prompt-injected agent can send data out, and reach this machine's services or, on an open network, the cloud's metadata service | The egress proxy by default ([ADR-0119](../docs/adr/0119-the-egress-proxy-is-the-default.md)), `--egress-allow-public` for agents that need the internet, the Ansible role's sandbox firewall, and `doctor`'s probe; the open network of Docker Desktop stays |
 | The API keys of a personal host are passed into the sandbox env, and its logins are mounted there (a provider's own key in `modelAccess`, which the server never sends, is refused); a run paid by a budget holds only a one-run token, which stays on the host behind the [model proxy](#model-proxy) | Key exposure to the agent; no hard USD budget for a key of this machine | Paying with a budget through the server's relay ([ADR-0059](../docs/adr/0059-litellm-budgets-and-the-model-proxy.md)) |
 | The Claude login's `.credentials.json` is mounted read-write ([ADR-0085](../docs/adr/0085-claude-login-on-the-runner-host.md)) | The agent can read the tokens; the host redacts their shape in what leaves the sandbox | Nothing planned: Claude Code renews the login itself, and the host must not hold the tokens |
 | The host attaches to the container's stdio through Docker, unless `--sandbox-bridge` is set | Restarting the host process loses its runs, with the bridge too, since its session keys live in the host's memory; without the bridge the run's credentials are in the container's settings | The [sandbox bridge](#sandbox-bridge) (built, opt-in), then taking runs back after a restart |
@@ -3054,9 +3101,15 @@ More things to know:
   `refs/remotes/origin/*` anywhere): they exclude only commits reachable from the mirror's
   branches and tags, which the host controls, and the push names the repository URL instead
   of reading it from `.git/config`.
-- **Linux hosts:** the container runs as uid 1000. If your uid is not 1000, the agent may not
-  be able to write the bind-mounted workspace (`doctor` warns). Docker Desktop on macOS maps
-  ownership and needs nothing.
+- **Linux hosts:** the container runs as uid 1000. Without `--sandbox-bridge` the workspace and
+  home are bind mounts, which the sandbox's user may not be able to write: this host's user is
+  not uid 1000, or Docker is rootless or uses `userns-remap`, where uid 1000 in the sandbox is
+  another uid here. `run` probes it at its start, once its images are ready, with a container of
+  a runner image, the runtime and that user, and refuses to start where it cannot write; `doctor`
+  fails the same way. The ways out: `--sandbox-bridge`, which puts the directories into the
+  sandbox; running the host as uid 1000; or rootful Docker without `userns-remap`. A Claude or
+  Codex login stays a mount with the bridge too, so a host that holds one is probed with the
+  bridge as well. Docker Desktop on macOS maps ownership and needs nothing.
 
 ## Development
 
