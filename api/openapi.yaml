@@ -7328,7 +7328,9 @@ components:
         title: { type: string }
         status: { type: integer, format: int32 }
         detail: { type: string }
-        instance: { type: string }
+        instance:
+          type: string
+          description: The request's path, without its query. A problem written outside the API's handlers (SCIM's, a busy answer outside the session) has none.
         code:
           type: string
           description: |
