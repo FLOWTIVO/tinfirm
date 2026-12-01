@@ -36,5 +36,8 @@
 /docs/PLATFORM.md @JiriBalcar
 # The runner WebSocket protocol, versions 1 and 2 (CONVENTIONS §2 and §13): the same rule.
 /protocol/ @JiriBalcar
+# The migrations' lock (CONVENTIONS §7): a migration's line is only ever added, and a changed
+# line would let a released migration change.
+/server/src/test/resources/db/migrations.sha256 @JiriBalcar
 # This file.
 /.github/CODEOWNERS @JiriBalcar

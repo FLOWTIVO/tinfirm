@@ -112,11 +112,37 @@ jobs:
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
         run: deploy/release/sign-images.sh check-key
 
+  # Migrations are frozen once they are released (CONVENTIONS §7): every line of the migration
+  # lock of the previous release's tag is still in this commit's, unchanged. The gate's server
+  # job compares a pull request with its base and a push with the commit before it; this
+  # compares the release with the nearest `v*` tag in its history, which on a hotfix branch is
+  # its own line's.
+  migrations:
+    name: Migrations since the previous release
+    runs-on: ${{ vars.CI_RELEASE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history with its tags, for the nearest tag.
+          fetch-depth: 0
+      - name: Compare with the previous release's lock
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 --match 'v*' --exclude "v${VERSION}" HEAD 2>/dev/null || true)"
+          if [ -z "$previous" ]; then echo "::notice::No earlier release in this branch's history: nothing to compare."; exit 0; fi
+          echo "The previous release: $previous"
+          .github/check-migration-lock.sh "$previous"
+
   release:
-    needs: [checks, signing-key]
-    # Only after a successful gate and a good signing key: a failed gate stops the release,
-    # and so does a signing key that is missing or wrong.
-    if: ${{ needs.checks.result == 'success' && needs.signing-key.result == 'success' }}
+    needs: [checks, signing-key, migrations]
+    # Only after a successful gate, a good signing key and migrations that no release ran
+    # otherwise: a failed gate stops the release, and so does a signing key that is missing or
+    # wrong, or a released migration that changed.
+    if: ${{ needs.checks.result == 'success' && needs.signing-key.result == 'success' && needs.migrations.result == 'success' }}
     uses: ./.github/workflows/reusable-release.yml
     permissions:
       contents: write       # release commit, tag, next-version commit

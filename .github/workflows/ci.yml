@@ -101,6 +101,21 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: server/pom.xml
+      # Migrations are frozen once they are on main (CONVENTIONS §7): every line of the
+      # migration lock of the base, the branch a pull request goes into or the commit before a
+      # push to main, fetched alone, is still in this commit's lock; MigrationLockTest, in
+      # Verify, checks this commit's migrations against its lock. Not under the release gate,
+      # whose event is the caller's: the release compares with the previous release's tag
+      # instead (release.yml, `migrations`).
+      - name: Migrations only added since the base
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.base_ref) || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE//0/}" ]; then echo "No earlier commit to compare with."; exit 0; fi
+          git fetch --no-tags --depth=1 origin "$BASE"
+          .github/check-migration-lock.sh FETCH_HEAD
       # Compile, unit and integration tests (Testcontainers PostgreSQL 18, needs Docker),
       # Modulith verification.
       - name: Verify
@@ -511,7 +526,7 @@ jobs:
         timeout-minutes: 2
         run: |
           shellcheck deploy/compose/deploy-host.sh deploy/compose/smoke.sh deploy/compose/auto-deploy/*.sh deploy/release/assets.sh deploy/release/sign-images.sh runner/images/vm/setup.sh runner/images/vm/local-disk.sh \
-            ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh \
+            ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/check-migration-lock.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh \
             deploy/helm/check-run-pod-admission.sh
       - name: Workflow lint (actionlint)
         timeout-minutes: 2

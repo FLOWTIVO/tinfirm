@@ -107,7 +107,7 @@ CI (`.github/workflows/ci.yml`) runs on every pull request to `main` or `hotfix/
 
 | Job | What it does |
 |---|---|
-| `server` | `./mvnw -B -ntp verify`, with Testcontainers' PostgreSQL 18 and the dependency licence check |
+| `server` | `./mvnw -B -ntp verify`, with Testcontainers' PostgreSQL 18 and the dependency licence check; before it, that every line of the migration lock of the base (a pull request's base branch, the commit before a push) is unchanged (`.github/check-migration-lock.sh`, CONVENTIONS §7) |
 | `web` | `npm ci`, `npm run licences`, `npm run lint`, `npm test`, `npm run build` |
 | `e2e` | The Playwright tests of `web/e2e/`, with PostgreSQL 18 and the server built from the commit, which serves the app's production build ([web/e2e/README.md](web/e2e/README.md#in-ci)) |
 | `docs` | The docs site's strict build (Zensical, in `docs-site/Dockerfile`) and its image's runtime contract |
@@ -150,7 +150,7 @@ CI refuses a dependency that ships under a licence outside the policy of [ADR-00
 - Use the body to explain why. Reference the issue if one exists.
 - Make one logical change per commit.
 - Never commit real secrets. Development defaults are allowed only in `.env.example` and in test code, and must be clearly marked (CONVENTIONS §13).
-- Never edit a released Flyway migration. Add a new one (CONVENTIONS §7).
+- Never edit, rename or remove a Flyway migration once it is on `main` or deployed anywhere, a branch's image on a development environment included: add a new one (CONVENTIONS §7). Add the new migration's line to the lock, `server/src/test/resources/db/migrations.sha256`: `(cd server/src/main/resources/db/migration && sha256sum V089__short_name.sql) >> server/src/test/resources/db/migrations.sha256`. A development environment runs `main` or `main-complete`, or resets its database when it runs another build.
 - Sign off every commit: `git commit -s`. [Sign-off and licence](#sign-off-and-licence) says why.
 - A person authors, commits and signs off every commit, never an AI agent ([AI agents](#ai-agents)).
 
