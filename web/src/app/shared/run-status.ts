@@ -1,5 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import type { Run, RunFailureClass, RunStatus, RunTurnReason } from '../api/generated/models';
+import type {
+  Run,
+  RunCost,
+  RunFailureClass,
+  RunStatus,
+  RunTurnReason,
+} from '../api/generated/models';
 
 /** Labels and formatting of runs (the package 3 contract, §3.11): a conversation's turns on a runner host. */
 
@@ -150,6 +156,56 @@ export function usageTitle(u: TokenUsage): string {
 export function formatCost(value: number | null | undefined): string | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   return `$${value < 1 ? value.toFixed(3) : value.toFixed(2)}`;
+}
+
+/** What an estimated cost is, wherever a run's cost shows one (ADR-0121). */
+export const ESTIMATE_LABEL =
+  'Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes';
+
+/** Where a settled cost comes from, for its title. */
+export const SETTLED_FROM: Readonly<Record<string, string>> = {
+  GATEWAY: 'the gateway’s records',
+  RELAY: 'Tinfirm’s own count',
+};
+
+/** A run's cost as shown: the text, what it is in words, and whether it is an estimate. */
+export interface RunCostText {
+  readonly text: string;
+  readonly title: string;
+  readonly estimate: boolean;
+}
+
+/**
+ * A run's cost (`Run.cost`, ADR-0121): a settled cost as it is, the server's estimate marked "~"
+ * as an estimate (PRODUCT.md, honest numbers), "subscription" for a run on a subscription, which
+ * costs nothing; null while there is no amount to show. Never the runtime's own figure
+ * (`usage.costUsd`), which is not a cost.
+ */
+export function runCostText(cost: RunCost | null | undefined): RunCostText | null {
+  if (!cost) return null;
+  if (cost.source === 'SUBSCRIPTION') {
+    return { text: 'subscription', title: 'On a subscription, at no cost', estimate: false };
+  }
+  const amount = formatCost(cost.costUsd);
+  if (!amount) return null;
+  if (cost.source === 'ESTIMATE') {
+    return { text: `~${amount}`, title: ESTIMATE_LABEL, estimate: true };
+  }
+  const from = SETTLED_FROM[cost.source];
+  return { text: amount, title: from ? `Settled from ${from}` : 'Settled', estimate: false };
+}
+
+/**
+ * The share of its model's context window a run's prompt used, 0 to 100: against the window the
+ * gateway names for the model (`Run.contextWindow`); null without it, since a runtime's own window
+ * may not be the model's.
+ */
+export function contextPercent(
+  used: number | null | undefined,
+  window: number | null | undefined,
+): number | null {
+  if (!used || !window || window <= 0) return null;
+  return Math.min(100, Math.round((used / window) * 100));
 }
 
 /** "42s", "3m 05s", "1h 02m". */

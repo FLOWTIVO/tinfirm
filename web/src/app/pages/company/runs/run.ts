@@ -28,10 +28,10 @@ import { QueueReasonText } from '../../../shared/queue-reason';
 import { plural, RUNNER_HOST_SCOPE_LABELS } from '../../../shared/labels';
 import {
   failureClassLabel,
-  formatCost,
   formatUsage,
   isRunActive,
   resumeText,
+  runCostText,
   runDuration,
   RunStatusBadge,
   turnReasonPhrase,
@@ -180,6 +180,17 @@ import { Transcript } from './transcript';
               <div data-testid="run-tokens">
                 <dt>Tokens</dt>
                 <dd class="font-mono tabular-nums" [title]="u.title">{{ u.text }}</dd>
+              </div>
+            }
+            @if (cost(); as c) {
+              <div data-testid="run-cost">
+                <dt>Cost</dt>
+                <dd>
+                  <span class="font-mono tabular-nums" [title]="c.title">{{ c.text }}</span>
+                  @if (c.estimate) {
+                    <span class="text-muted-foreground"> · {{ c.title }}</span>
+                  }
+                </dd>
               </div>
             }
             @if (r.branch) {
@@ -404,15 +415,17 @@ export class RunPage {
   });
   protected readonly cancelBusy = signal(false);
 
-  /** The run's tokens and cost on one line; the tooltip spells out each count. */
+  /** The tokens its runtime reported, on one line; the tooltip spells out each count. */
   protected readonly usage = computed(() => {
     const u = this.run()?.usage;
-    if (!u) return null;
-    return {
-      text: [formatUsage(u), formatCost(u.costUsd)].filter(Boolean).join(' · '),
-      title: usageTitle(u),
-    };
+    return u ? { text: formatUsage(u), title: usageTitle(u) } : null;
   });
+
+  /**
+   * What it cost (`Run.cost`, ADR-0121): settled, or the server's estimate, said as one; never the
+   * runtime's own figure.
+   */
+  protected readonly cost = computed(() => runCostText(this.run()?.cost));
 
   protected readonly day = formatDay;
   protected readonly count = plural;

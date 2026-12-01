@@ -160,6 +160,7 @@ describe('timeline', () => {
 describe('turnLine and turnMeta', () => {
   it('says a completed turn, its duration, its estimated cost and its change requests', () => {
     const run = aRun({
+      cost: { source: 'ESTIMATE', settled: false, costUsd: 0.42 },
       repositories: [
         {
           dir: 'shop',
@@ -180,12 +181,29 @@ describe('turnLine and turnMeta', () => {
       changeRequests: [{ url: 'https://github.com/acme/docs/pull/12', label: 'acme/docs#12' }],
       shaAndCost: '4e40758 · ~$0.420',
       usageTitle:
-        'Input 1,200, cache writes included · output 340 tokens · Estimated by the runtime',
+        'Input 1,200, cache writes included · output 340 tokens · Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
+    });
+  });
+
+  it('never says the runtime’s own figure as a cost, and no amount before the server’s', () => {
+    // The fixture's runtime reported $0.42 of its own.
+    expect(turnLine(aRun()).shaAndCost).toBeNull();
+    const unpriced = aRun({ cost: { source: 'ESTIMATE', settled: false, costUsd: null } });
+    expect(turnLine(unpriced)).toMatchObject({
+      shaAndCost: null,
+      usageTitle: 'Input 1,200, cache writes included · output 340 tokens',
+    });
+    // Settled since the conversation was read: the run says so.
+    const settled = aRun({ cost: { source: 'RELAY', settled: true, costUsd: 0.4 } });
+    expect(turnLine(settled)).toMatchObject({
+      shaAndCost: '$0.400',
+      usageTitle:
+        'Input 1,200, cache writes included · output 340 tokens · Settled from Tinfirm’s own count',
     });
   });
 
   it('says a settled turn’s cost exactly, and where it comes from', () => {
-    const run = aRun();
+    const run = aRun({ cost: { source: 'ESTIMATE', settled: false, costUsd: 0.42 } });
     const cost = {
       costUsd: 0.38,
       tokens: { inputTokens: 0, cacheWriteTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
@@ -311,15 +329,17 @@ describe('conversationCost', () => {
       cacheWriteTokens: 10,
       cachedInputTokens: 300,
       outputTokens: 20,
-      costUsd: 0.11,
+      // The runtime's own figure, which is not a cost.
+      costUsd: 0.9,
     },
+    cost: { source: 'ESTIMATE', settled: false, costUsd: 0.11 },
   });
 
   it('is null while the server sends no cost', () => {
     expect(conversationCost(aConversation({ turns: [settledRun] }))).toBeNull();
   });
 
-  it('adds the runtime’s estimate of the finished turns not settled yet to the settled spend', () => {
+  it('adds the server’s estimate of the finished turns not settled yet to the settled spend', () => {
     const cost = conversationCost(
       aConversation({
         turns: [settledRun, pendingRun],
@@ -345,7 +365,7 @@ describe('conversationCost', () => {
     expect(cost.total).toBeCloseTo(0.59);
     expect(costTotal(cost)).toBe('~$0.590');
     expect(costNotes(cost)).toEqual([
-      '$0.480 settled, and ~$0.110 the runtime’s estimate for 1 turn whose spend settles a few minutes after it ends, with the tokens it reported.',
+      '$0.480 settled, and ~$0.110 estimated for 1 turn whose spend settles a few minutes after it ends: the relay’s tokens at the gateway’s prices.',
     ]);
     // The settled tokens, and those the runtime reported for the turn not settled yet.
     expect(cost.tokens).toEqual({
@@ -392,7 +412,7 @@ describe('conversationCost', () => {
     ]);
   });
 
-  it('says a total of estimates alone as the runtime’s estimate', () => {
+  it('says a total of estimates alone as an estimate', () => {
     const cost = conversationCost(
       aConversation({
         turns: [pendingRun],
@@ -406,7 +426,33 @@ describe('conversationCost', () => {
     )!;
     expect(costTotal(cost)).toBe('~$0.110');
     expect(costNotes(cost)).toEqual([
-      '~$0.110 the runtime’s estimate for 1 turn whose spend settles a few minutes after it ends, with the tokens it reported.',
+      '~$0.110 estimated for 1 turn whose spend settles a few minutes after it ends: the relay’s tokens at the gateway’s prices.',
+    ]);
+  });
+
+  it('never counts the runtime’s own figure, and waits for a turn the server has no amount for yet', () => {
+    const unpriced = aRun({
+      id: 'run-8',
+      turnNumber: 2,
+      usage: { inputTokens: 40, outputTokens: 20, costUsd: 0.9 },
+      cost: { source: 'ESTIMATE', settled: false, costUsd: null },
+      relay: { requests: 2, requestBytes: 1, responseBytes: 1 },
+    });
+    const cost = conversationCost(
+      aConversation({
+        turns: [unpriced],
+        cost: {
+          costUsd: 0,
+          tokens: { inputTokens: 0, cacheWriteTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+          subscriptionTokens: 0,
+          turns: [],
+        },
+      }),
+    )!;
+    expect(cost).toMatchObject({ total: 0, estimated: 0, pendingTurns: 1 });
+    expect(costTotal(cost)).toBe('~$0.00');
+    expect(costNotes(cost)).toEqual([
+      '1 turn still to settle, a few minutes after it ends: no estimate of its cost yet.',
     ]);
   });
 
@@ -442,7 +488,7 @@ describe('conversationCost', () => {
     });
     expect(costTotal(cost)).toBe('~$0.480');
     expect(costNotes(cost)).toEqual([
-      '$0.480 settled, and 1 turn still to settle, a few minutes after it ends: the runtime gave no estimate of its cost.',
+      '$0.480 settled, and 1 turn still to settle, a few minutes after it ends: no estimate of its cost yet.',
     ]);
   });
 

@@ -28,7 +28,13 @@ import type { Run } from '../../../api/generated/models';
 import type { RunPhase } from '../../../api/run-events';
 import { problemMessage } from '../../../api/problem';
 import { queueReasonText } from '../../../shared/queue-reason';
-import { formatCost, formatTokens, isRunActive, usageTitle } from '../../../shared/run-status';
+import {
+  contextPercent,
+  formatTokens,
+  isRunActive,
+  runCostText,
+  usageTitle,
+} from '../../../shared/run-status';
 import { RunStream } from './run-stream';
 import { phaseLabel, rateLimitText, TranscriptRow } from './transcript-items';
 import { groupActivity, type TranscriptRowItem } from './transcript-model';
@@ -162,7 +168,9 @@ const MAIN_PHASES: readonly RunPhase[] = [
               </span>
             }
             @if (u.cost) {
-              <span>{{ u.cost }}</span>
+              <span data-testid="token-meter-cost" [title]="u.costTitle"
+                >{{ u.cost }}<span class="sr-only">. {{ u.costTitle }}</span></span
+              >
             }
           </div>
         }
@@ -340,18 +348,24 @@ export class Transcript {
       }));
   });
 
+  /**
+   * The tokens the runtime reported, the share of the model's context window its prompt used (of
+   * the window the gateway names, `Run.contextWindow`, never the runtime's own), and what the run
+   * cost (`Run.cost`, ADR-0121: settled, or the server's estimate, said as one; never the runtime's
+   * own figure).
+   */
   protected readonly usage = computed(() => {
     const u = this.stream.summary().usage;
     if (!u) return null;
-    const contextPct =
-      u.contextUsed && u.contextSize
-        ? Math.min(100, Math.round((u.contextUsed / u.contextSize) * 100))
-        : null;
+    const run = this.stream.run();
+    const contextPct = contextPercent(u.contextUsed, run?.contextWindow);
+    const cost = runCostText(run?.cost);
     return {
       input: formatTokens(u.inputTokens),
       output: formatTokens(u.outputTokens),
       contextPct,
-      cost: formatCost(u.costUsd),
+      cost: cost?.text ?? null,
+      costTitle: cost?.title ?? null,
       title: `${usageTitle(u)}${contextPct !== null ? ` · context ${contextPct}% used` : ''}`,
     };
   });
