@@ -36,7 +36,7 @@
 //! a gateway the model relay refuses such a request with 400, and with a
 //! provider's own key or a subscription nothing else would stop it. Codex's web search is off in `CODEX_CONFIG`
 //! ([`codex_config`]); Claude Code's WebSearch, which is Anthropic's server-side `web_search`
-//! tool, is a disallowed tool of the session ([`session_meta`]). OpenCode 2.0.29 and pi 1.0.4
+//! tool, is a disallowed tool of the session ([`session_meta`]). OpenCode 2.0.29 and pi 1.7.0
 //! send no provider-run tool by default (OpenCode's own web search calls its search providers
 //! from the sandbox, through the egress proxy), so they need no switch.
 

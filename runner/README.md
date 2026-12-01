@@ -2093,7 +2093,7 @@ No runtime asks the model's provider to run a tool itself, in any run (ADR-0108)
 WebSearch and Codex's web search are off whatever reaches the model, a gateway, a key of this
 host, a login or Bedrock, as the table says. Without a gateway no relay would refuse them, so
 the runtime's switch is the only guard there. OpenCode 2.0.29 and pi
-1.0.4 send no provider-run tool by default: OpenCode's own web search calls its search
+1.7.0 send no provider-run tool by default: OpenCode's own web search calls its search
 providers (Exa, Tavily, ...) from the sandbox, through the egress proxy, and pi has none, so
 neither needs a switch. Agents search the web through a search MCP server the company registers,
 which the Tinfirm server calls like any other system.
@@ -2287,7 +2287,7 @@ causes a host reports in `host.health` (planned, ADR-0117's open questions): its
 | `tinfirm-runner-base:local` | `node:26.13.0-trixie-slim` (Debian 13) with Node 26, git, build-essential, ripgrep, jq, curl…; Debian's OpenJDK 21 (`JAVA_HOME=/usr/lib/jvm/default-jdk`), Maven 3.9.16, Gradle 9.8.0, Python 3 with pip, venv and uv 0.12.22; Docker Engine 29.8.2 with containerd, buildx and compose; user `agent` (uid/gid 1000, `HOME=/home/agent`) | `bash` |
 | `tinfirm-runner-claude:local` | `@agentclientprotocol/claude-agent-acp@0.87.0`, which pins `@anthropic-ai/claude-agent-sdk@0.3.287`, which ships **Claude Code 2.1.287** as its platform binary | `claude-agent-acp` |
 | `tinfirm-runner-codex:local` | `@agentclientprotocol/codex-acp@1.13.1` and `@openai/codex@0.156.1` (`CODEX_PATH`) | `codex-acp` |
-| `tinfirm-runner-pi:local` | `@earendil-works/pi-coding-agent@1.0.4` and `tinfirm-pi-acp`, Tinfirm's ACP adapter for pi ([below](#the-pi-adapter)) | `tinfirm-pi-acp` |
+| `tinfirm-runner-pi:local` | `@earendil-works/pi-coding-agent@1.7.0` and `tinfirm-pi-acp`, Tinfirm's ACP adapter for pi ([below](#the-pi-adapter)) | `tinfirm-pi-acp` |
 | `tinfirm-runner-opencode:local` | `@opencode/cli@2.0.29` (OpenCode 2, [ADR-0061](../docs/adr/0061-opencode-2.md)), OpenCode's own ACP agent, which starts OpenCode's server as a child on 127.0.0.1 | `opencode acp` |
 | `tinfirm-runner-multi:local` | Every runtime and adapter above, at the same versions, for ready VMs that serve every runtime (`run --pool-runtime any`, [ADR-0101](../docs/adr/0101-closing-the-elastic-runners-gaps.md)); `images build --runtime multi` builds it, `all` does not | none: the host names the run's adapter |
 
