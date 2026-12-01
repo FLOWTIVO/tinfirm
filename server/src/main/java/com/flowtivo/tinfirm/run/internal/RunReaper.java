@@ -1,6 +1,8 @@
 package com.flowtivo.tinfirm.run.internal;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -21,7 +23,10 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * <ul>
  * <li>a RUNNING run whose lease expired becomes LOST (cause {@link LostCause#LEASE_EXPIRED}), its turn ended with it;
  * unless its host's connection received a frame within the lease time: a host that talks is alive, and the run gets a
- * fresh lease instead;</li>
+ * fresh lease instead; or unless its host is still connected but silent: the reaper then closes that connection, as
+ * the keep-alive would at its next pass, and the run keeps a lease of the reconnect grace, as every run of a host whose
+ * connection closed does. A run is lost by lease expiry only once its host has been away for longer than the grace, so
+ * that a network interruption shorter than the grace never loses a run, whichever of the two notices it first;</li>
  * <li>a run lost by lease expiry whose resume window is over gets its one-run model tokens revoked (M7): until then
  * its host might still bring it back.</li>
  * </ul>
@@ -87,16 +92,30 @@ class RunReaper {
 
     void expireLeases() {
         Instant now = time.now();
+        // The silent connections to close, each with the last frame the reaper saw on it: after the transactions, never
+        // holding a run's lock while a connection closes.
+        Map<UUID, Instant> silent = new LinkedHashMap<>();
         for (RunStore.RunRef ref : transactions.unscoped(() -> runs.leaseExpired(now, BATCH))) {
             transactions.runInCompany(ref.companyId(), () -> locks.lock(ref.runId())
                 .filter(run -> run.status() == RunStatus.RUNNING && run.leaseExpiresAt() != null
                         && run.leaseExpiresAt().isBefore(time.now()))
-                .ifPresent(this::expire));
+                .ifPresent(run -> expire(run, silent)));
         }
+        silent.forEach((hostId, heard) -> {
+            if (connections.closeIfStillSilent(hostId, heard)) {
+                log.info("Runner host {} was silent since {}; its connection is closed, and its runs wait for it "
+                        + "for the reconnect grace", hostId, heard);
+            }
+        });
     }
 
-    /** The lease of a locked RUNNING run has expired. */
-    private void expire(RunStore.RunRow run) {
+    /**
+     * The lease of a locked RUNNING run has expired.
+     *
+     * @param silent where a host that is still connected but silent is put, with the last frame heard from it, for
+     *               its connection to be closed after the transaction
+     */
+    private void expire(RunStore.RunRow run, Map<UUID, Instant> silent) {
         Instant now = time.now();
         UUID hostId = run.runnerHostId();
         Instant heard = hostId != null ? connections.lastInbound(hostId) : null;
@@ -105,6 +124,16 @@ class RunReaper {
             runs.renewLease(run.id(), run.epoch(), hostId, now.plus(runnerProperties.leaseTtl()));
             log.info("Run {} of conversation {}: its lease expired, but runner host {} was heard from at {}; renewed",
                     run.id(), run.conversationKey(), hostId, heard);
+            return;
+        }
+        if (hostId != null && heard != null) {
+            // The host is still connected, but silent: a network interruption, which the connection's keep-alive has
+            // not noticed yet. It gets what a closed connection gets, the reconnect grace, and its connection is closed.
+            Instant until = now.plus(runnerProperties.reconnectGrace());
+            runs.renewLease(run.id(), run.epoch(), hostId, until);
+            silent.merge(hostId, heard, (a, b) -> a.isBefore(b) ? a : b);
+            log.info("Run {} of conversation {}: its lease expired while runner host {} is silent since {}; it keeps a "
+                    + "lease until {}, the reconnect grace", run.id(), run.conversationKey(), hostId, heard, until);
             return;
         }
         log.info("Run {} of conversation {} lost: its lease expired", run.id(), run.conversationKey());

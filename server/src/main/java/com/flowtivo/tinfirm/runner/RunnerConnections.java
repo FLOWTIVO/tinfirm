@@ -16,10 +16,21 @@ public interface RunnerConnections {
     Collection<UUID> connectedHostIds();
 
     /**
-     * Whether the host is connected and has confirmed its capacity with {@code host.config.applied} on the current
-     * connection. Only then may runs be assigned to it (docs/archive/v1/CONVENTIONS.md §15.1, §15.7).
+     * Whether the host is connected, has confirmed its capacity with {@code host.config.applied} on the current
+     * connection, and answered within the last two heartbeat intervals (the server pings every interval). Only then may
+     * runs be assigned to it (docs/archive/v1/CONVENTIONS.md §15.1, §15.7): a host that missed its pongs is cut off by
+     * a network interruption more likely than not, and a run sent to it would wait for the interruption's end.
      */
     boolean isConfigured(UUID runnerHostId);
+
+    /**
+     * Closes the host's current connection as the keep-alive closes a silent one, unless a frame arrived on it after
+     * {@code lastHeard}: the host's runs then wait for it for the reconnect grace, as after any disconnect. For the
+     * reaper, which may notice a silent host before the keep-alive does.
+     *
+     * @return whether a connection was closed
+     */
+    boolean closeIfStillSilent(UUID runnerHostId, Instant lastHeard);
 
     /**
      * When the server last received a frame (a pong included) on the host's current connection; null when the host
