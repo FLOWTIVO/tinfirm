@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,7 +31,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * company for the settings they were read under: the same settings within the hour read LiteLLM once; a change of
  * the gateway reads them again at once; LiteLLM failing after a change gives nothing rather than the old gateway's
  * prices, failing without a change the copy kept; and a gateway that has not passed its test gives nothing without a
- * call.
+ * call. The copy a request's view reads ({@code cachedPrices}, ADR-0121) never calls the gateway: it starts a read in
+ * the background, one at a time, none within a minute of one that failed, and answers the copy of the settings as
+ * they are now, a stale one too, never another gateway's.
  */
 class SpendLogsImplTest {
 
@@ -58,6 +62,12 @@ class SpendLogsImplTest {
     private final TimeSource time = mock(TimeSource.class);
 
     private final SpendLogsImpl logs = new SpendLogsImpl(transactions, settings, gateways, litellm, time);
+
+    /** The reads {@code cachedPrices} started in the background, run when a test says. */
+    private final Deque<Runnable> background = new ArrayDeque<>();
+
+    private final SpendLogsImpl cached = new SpendLogsImpl(transactions, settings, gateways, litellm, time,
+            background::add);
 
     SpendLogsImplTest() {
         when(transactions.inCompany(any(), ArgumentMatchers.<Supplier<Object>>any()))
@@ -128,6 +138,69 @@ class SpendLogsImplTest {
         when(time.now()).thenReturn(NOW.plus(Duration.ofHours(2)));
         assertThat(logs.prices(COMPANY)).isEqualTo(OLD_PRICES);
         verify(litellm, times(2)).prices(OLD);
+    }
+
+    @Test
+    void theCachedPricesNeverCallTheGatewayAndAReadInTheBackgroundFillsThem() {
+        settings(NOW.minus(Duration.ofDays(1)), OLD);
+        when(litellm.prices(OLD)).thenReturn(OLD_PRICES);
+
+        assertThat(cached.cachedPrices(COMPANY)).isEmpty();
+        assertThat(cached.cachedPrices(COMPANY)).as("one read at a time").isEmpty();
+        verifyNoInteractions(litellm);
+        assertThat(background).hasSize(1);
+
+        background.poll().run();
+        assertThat(cached.cachedPrices(COMPANY)).contains(OLD_PRICES);
+        assertThat(background).isEmpty();
+        verify(litellm, times(1)).prices(OLD);
+
+        // Past the hour the copy is still answered, and read again in the background.
+        when(time.now()).thenReturn(NOW.plus(Duration.ofMinutes(61)));
+        assertThat(cached.cachedPrices(COMPANY)).contains(OLD_PRICES);
+        assertThat(background).hasSize(1);
+    }
+
+    @Test
+    void theCachedPricesOfAnotherGatewayAreNeverAnswered() {
+        settings(NOW.minus(Duration.ofDays(1)), OLD);
+        when(litellm.prices(OLD)).thenReturn(OLD_PRICES);
+        assertThat(cached.prices(COMPANY)).isEqualTo(OLD_PRICES);
+
+        settings(NOW.plus(Duration.ofMinutes(1)), NEW);
+        when(litellm.prices(NEW)).thenReturn(NEW_PRICES);
+        when(time.now()).thenReturn(NOW.plus(Duration.ofMinutes(2)));
+        assertThat(cached.cachedPrices(COMPANY)).isEmpty();
+        background.poll().run();
+        assertThat(cached.cachedPrices(COMPANY)).contains(NEW_PRICES);
+    }
+
+    @Test
+    void aGatewayWhosePricesAreNotReadHasNoneWithoutARead() {
+        settings(NOW.minus(Duration.ofDays(1)), null);
+        assertThat(cached.cachedPrices(COMPANY)).contains(Map.of());
+
+        when(settings.find(COMPANY)).thenReturn(Optional.empty());
+        assertThat(cached.cachedPrices(COMPANY)).contains(Map.of());
+        assertThat(background).isEmpty();
+        verifyNoInteractions(litellm, gateways);
+    }
+
+    @Test
+    void aFailedReadIsNotTriedAgainWithinAMinute() {
+        settings(NOW.minus(Duration.ofDays(1)), OLD);
+        when(litellm.prices(OLD)).thenThrow(new LiteLlmException(503, "LiteLLM answered 503"));
+
+        assertThat(cached.cachedPrices(COMPANY)).isEmpty();
+        background.poll().run();
+        assertThat(cached.cachedPrices(COMPANY)).isEmpty();
+        assertThat(background).as("none within a minute of the failure").isEmpty();
+        assertThat(cached.pricesUnlessFailing(COMPANY)).isEmpty();
+        verify(litellm, times(1)).prices(OLD);
+
+        when(time.now()).thenReturn(NOW.plus(Duration.ofSeconds(61)));
+        assertThat(cached.cachedPrices(COMPANY)).isEmpty();
+        assertThat(background).hasSize(1);
     }
 
     @Test

@@ -108,10 +108,20 @@ abstract class SpendBench extends IntegrationTest {
 
     /** LiteLLM answers Anthropic's stream with this usage, as {@code message_start} and {@code message_delta} do. */
     void answerAnthropicStream(long input, long cacheRead, long cacheWrite, long output) {
+        answerAnthropicStream(input, cacheRead, cacheWrite, 0, output);
+    }
+
+    /**
+     * LiteLLM answers Anthropic's stream with this usage, {@code cacheWrite1h} of its cache writes to the 1-hour cache,
+     * reported by lifetime in {@code cache_creation} as Anthropic does.
+     */
+    void answerAnthropicStream(long input, long cacheRead, long cacheWrite, long cacheWrite1h, long output) {
         String stream = "event: message_start\n"
                 + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"" + SONNET
                 + "-20250929\",\"usage\":{\"input_tokens\":" + input + ",\"cache_read_input_tokens\":" + cacheRead
-                + ",\"cache_creation_input_tokens\":" + cacheWrite + ",\"output_tokens\":1}}}\n\n"
+                + ",\"cache_creation_input_tokens\":" + cacheWrite + ",\"cache_creation\":{"
+                + "\"ephemeral_5m_input_tokens\":" + (cacheWrite - cacheWrite1h) + ",\"ephemeral_1h_input_tokens\":"
+                + cacheWrite1h + "},\"output_tokens\":1}}}\n\n"
                 + "event: content_block_delta\n"
                 + "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n"
                 + "event: message_delta\n"

@@ -10,11 +10,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.model.SpendLogs;
@@ -27,7 +32,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * company, and LiteLLM is called outside any (CONVENTIONS §10). The prices are kept an hour per company, for the
  * settings they were read under ({@code model_settings.updated_at}, as the module keys its other caches of a
  * gateway): a change of the gateway reads them again at once, and a read that fails after a change gives nothing
- * rather than the old gateway's prices.
+ * rather than the old gateway's prices. {@link #cachedPrices} answers from the copy alone and leaves the reading to a
+ * virtual thread, one read at a time per company and none within a minute of one that failed, so that a request that
+ * shows a cost never waits on the gateway.
  */
 @Component
 class SpendLogsImpl implements SpendLogs {
@@ -35,6 +42,9 @@ class SpendLogsImpl implements SpendLogs {
     private static final Logger log = LoggerFactory.getLogger(SpendLogsImpl.class);
 
     private static final Duration KEEP_PRICES = Duration.ofHours(1);
+
+    /** How long after a read of the prices that failed no read starts in the background. */
+    private static final Duration AFTER_FAILURE = Duration.ofMinutes(1);
 
     private final SystemTransactions transactions;
 
@@ -46,7 +56,15 @@ class SpendLogsImpl implements SpendLogs {
 
     private final TimeSource time;
 
+    private final Executor background;
+
     private final Map<UUID, CachedPrices> prices = new ConcurrentHashMap<>();
+
+    /** The companies whose prices a virtual thread reads now. */
+    private final Set<UUID> reading = ConcurrentHashMap.newKeySet();
+
+    /** When a read of a company's prices last failed. */
+    private final Map<UUID, Instant> failed = new ConcurrentHashMap<>();
 
     /** The prices read under the settings of {@code updatedAt}, kept until {@code until}. */
     private record CachedPrices(Instant updatedAt, Map<String, Price> prices, Instant until) {
@@ -56,13 +74,25 @@ class SpendLogsImpl implements SpendLogs {
     private record Target(Instant updatedAt, Gateway gateway) {
     }
 
+    @Autowired
     SpendLogsImpl(SystemTransactions transactions, ModelSettingsStore settings, Gateways gateways,
             GatewayAdapter adapter, TimeSource time) {
+        this(transactions, settings, gateways, adapter, time, virtualThreads());
+    }
+
+    /** With the executor that reads the prices in the background, which a test runs when it says. */
+    SpendLogsImpl(SystemTransactions transactions, ModelSettingsStore settings, Gateways gateways,
+            GatewayAdapter adapter, TimeSource time, Executor background) {
         this.transactions = transactions;
         this.settings = settings;
         this.gateways = gateways;
         this.adapter = adapter;
         this.time = time;
+        this.background = background;
+    }
+
+    private static ExecutorService virtualThreads() {
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("model-prices-", 0).factory());
     }
 
     @Override
@@ -102,12 +132,72 @@ class SpendLogsImpl implements SpendLogs {
         try {
             Map<String, Price> read = Map.copyOf(adapter.prices(target.gateway()));
             prices.put(companyId, new CachedPrices(target.updatedAt(), read, now.plus(KEEP_PRICES)));
+            failed.remove(companyId);
             return read;
         }
         catch (LiteLlmException ex) {
             log.info("The model prices of company {} could not be read: {}", companyId, ex.getMessage());
+            failed.put(companyId, now);
             // The stale copy serves only the gateway it was read from.
             return same != null ? same.prices() : Map.of();
+        }
+    }
+
+    @Override
+    public Optional<Map<String, Price>> cachedPrices(UUID companyId) {
+        // The settings' identity, in the caller's transaction; the admin key is not revealed for it.
+        ModelSettingsStore.SettingsRow row = settings.find(companyId).orElse(null);
+        if (row == null || !row.relayEnabled() || row.gateway() == ModelSettingsStore.GatewayKind.PROVIDED) {
+            return Optional.of(Map.of());
+        }
+        Instant now = time.now();
+        CachedPrices cached = prices.get(companyId);
+        CachedPrices same = cached != null && cached.updatedAt().equals(row.updatedAt()) ? cached : null;
+        if (same == null || !now.isBefore(same.until())) {
+            readLater(companyId, now);
+        }
+        return same != null ? Optional.of(same.prices()) : Optional.empty();
+    }
+
+    /**
+     * {@link #prices}, for the relay's count of an answer when {@link #cachedPrices} kept none: nothing, without a
+     * call, within {@link #AFTER_FAILURE} of a read that failed, so that a gateway that fails to answer its prices is
+     * not asked again for every answer. Outside any transaction.
+     */
+    Map<String, Price> pricesUnlessFailing(UUID companyId) {
+        return failedRecently(companyId, time.now()) ? Map.of() : prices(companyId);
+    }
+
+    private boolean failedRecently(UUID companyId, Instant now) {
+        Instant lastFailure = failed.get(companyId);
+        return lastFailure != null && now.isBefore(lastFailure.plus(AFTER_FAILURE));
+    }
+
+    /**
+     * Reads the company's prices on a virtual thread, outside any transaction: not while another read of them runs,
+     * nor within {@link #AFTER_FAILURE} of one that failed.
+     */
+    private void readLater(UUID companyId, Instant now) {
+        if (failedRecently(companyId, now) || !reading.add(companyId)) {
+            return;
+        }
+        try {
+            background.execute(() -> {
+                try {
+                    prices(companyId);
+                }
+                catch (RuntimeException ex) {
+                    log.info("The model prices of company {} could not be read: {}", companyId, ex.toString());
+                    failed.put(companyId, time.now());
+                }
+                finally {
+                    reading.remove(companyId);
+                }
+            });
+        }
+        catch (RuntimeException ex) {
+            reading.remove(companyId);
+            log.warn("Reading the model prices of company {} could not start", companyId, ex);
         }
     }
 

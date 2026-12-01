@@ -349,11 +349,32 @@ public final class FakeLiteLlm implements AutoCloseable {
 
     /** The price of a model per token, as {@code /model/info} names it from now on. */
     public void price(String model, double inputPerToken, double outputPerToken) {
+        price(model, Map.of("input_cost_per_token", inputPerToken, "output_cost_per_token", outputPerToken));
+    }
+
+    /**
+     * A model's {@code model_info} as {@code /model/info} names it from now on, as LiteLLM v1.110.4 does: its prices,
+     * those above a threshold ({@code input_cost_per_token_above_100k_tokens} and the like), and
+     * {@code max_input_tokens}.
+     */
+    public void price(String model, Map<String, ? extends Number> modelInfo) {
         ObjectNode entry = JSON.createObjectNode().put("model_name", model);
         entry.putObject("litellm_params").put("model", "anthropic/" + model);
-        entry.putObject("model_info").put("input_cost_per_token", inputPerToken)
-            .put("output_cost_per_token", outputPerToken);
+        ObjectNode info = entry.putObject("model_info");
+        modelInfo.forEach((name, value) -> {
+            if (value instanceof Double || value instanceof Float) {
+                info.put(name, value.doubleValue());
+            }
+            else {
+                info.put(name, value.longValue());
+            }
+        });
         prices.put(model, entry);
+    }
+
+    /** {@code /model/info} names the model no more. */
+    public void removePrice(String model) {
+        prices.remove(model);
     }
 
     private void spendLogsOf(HttpExchange exchange, Map<String, String> query) throws IOException {
