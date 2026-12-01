@@ -4171,6 +4171,67 @@ async fn a_refused_session_bundle_is_reported_and_a_run_without_one_uploads_none
     .await;
 }
 
+/// A run with no session to keep says why in its log, and uploads no bundle (O-7): the home has
+/// none of the runtime's session folders, or the agent reported no session at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_without_a_session_to_keep_says_why() {
+    with_timeout(120, async {
+        let infos = |t: &Transcript| -> Vec<String> {
+            t.events_of("LOG")
+                .iter()
+                .filter(|e| e["payload"]["level"] == "info")
+                .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut server = FakeServer::start().await;
+        let host = start_host(&server.url, HostSetup::v2()).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        // The fake agent keeps its sessions where Claude Code does, never in OpenCode's folder.
+        let mut spec = AssignSpec::v2("turn-usage", None).with_model_access("anthropic");
+        spec.runtime = "OPENCODE";
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        assert_eq!(t.finished()["sessionBundle"], "NONE", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        let logged = infos(&t);
+        assert!(
+            logged.iter().any(|m| m
+                == "no session folder of OpenCode to keep (.local/share/opencode): a turn on another host starts a new session"),
+            "{logged:?}"
+        );
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        // An agent that ends before it reports a session.
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::v2();
+        setup.executor = tinfirm_runner_host::sandbox::Executor::Local {
+            program: "node".into(),
+            args: vec!["-e".into(), "process.exit(3)".into()],
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let spec = AssignSpec::v2("happy", None);
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "FAILED", "{}", t.text());
+        assert_eq!(t.finished()["sessionBundle"], "NONE", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        let logged = infos(&t);
+        assert!(
+            logged.iter().any(|m| m
+                == "the agent reported no session, so no session bundle is kept: a turn on another host starts a new session"),
+            "{logged:?}"
+        );
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_that_leaked_a_credential_stores_no_session_bundle() {
     if !logins_reach_the_sandbox() {

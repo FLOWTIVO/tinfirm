@@ -2620,6 +2620,10 @@ async fn store_session_bundle(
     // Its folders change with every run; a record names them only once they are stored again.
     session_bundles::forget(home_dir);
     let Some(session_id) = session_id else {
+        sink.log(
+            LogLevel::Info,
+            "the agent reported no session, so no session bundle is kept: a turn on another host starts a new session",
+        );
         return Outcome::None;
     };
     if leak {
@@ -2653,7 +2657,17 @@ async fn store_session_bundle(
             return Outcome::Refused;
         }
         Ok(Ok((session_bundles::Packed::Bundle(bundle), false))) => bundle,
-        Ok(Ok((session_bundles::Packed::Empty, _))) => return Outcome::None,
+        Ok(Ok((session_bundles::Packed::Empty, _))) => {
+            sink.log(
+                LogLevel::Info,
+                format!(
+                    "no session folder of {} to keep ({}): a turn on another host starts a new session",
+                    runtime_name(runtime),
+                    session_bundles::session_dirs(runtime).0.join(", ")
+                ),
+            );
+            return Outcome::None;
+        }
         Ok(Ok((session_bundles::Packed::TooLarge, _))) => {
             sink.log(
                 LogLevel::Warn,
@@ -2713,6 +2727,16 @@ async fn store_session_bundle(
             );
             Outcome::Failed
         }
+    }
+}
+
+/// A runtime's name, as people know it, for the run's log.
+fn runtime_name(runtime: Runtime) -> &'static str {
+    match runtime {
+        Runtime::ClaudeCode => "Claude Code",
+        Runtime::Codex => "Codex",
+        Runtime::Pi => "pi",
+        Runtime::Opencode => "OpenCode",
     }
 }
 

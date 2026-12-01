@@ -2579,7 +2579,10 @@ At the end of a run whose assignment has `sessionBundle`, and that reported a se
    seals it with a key of its own, and keeps the newest per conversation and agent.
 4. `run.finished.sessionBundle` says what became of it: `STORED`, `TOO_LARGE`, `REFUSED`,
    `FAILED` or `NONE`. Without `STORED`, the server drops the conversation's earlier bundle,
-   which no longer holds the session as it is.
+   which no longer holds the session as it is. `NONE` has an `info` LOG event that says why:
+   the agent reported no session, or the home holds none of the runtime's folders ("no session
+   folder of OpenCode to keep (.local/share/opencode): a turn on another host starts a new
+   session").
 
 Before the sandbox of a run whose `sessionBundle` names a `sha256` and `sizeBytes` starts, the
 host:
