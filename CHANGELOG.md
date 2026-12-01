@@ -23,6 +23,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - `doctor` takes `--server` and `--token-file` (`TINFIRM_RUNNER_SERVER`, `TINFIRM_RUNNER_TOKEN_FILE`) as `run` does.
 - `login` names the next steps of every host, and a credential only for a personal host.
 - A runner host sends an event again that the server refused for its rates (the protocol 2 feature `run.event.retry`).
+- A VM driver may say that a `create` found no room while a VM of the host's is still ending (the error's `data.roomComing`): the ready VMs then try again at their next pass instead of pausing. `vm-driver pod` does, and its `create` waits for that room while the pod is ending.
 - Runs no longer make requests they don't need: OpenCode keeps its bundled model catalogue, and Codex runs without its update check, analytics and plugins. A refused request to OpenCode's catalogue is logged as info.
 - Claude Code 2.1.293 (`claude-agent-acp` 0.89.1, Agent SDK 0.3.293), which knows Claude Haiku 5.5, its price and its 1M context window. pi 1.7.0, which knows Claude Haiku 5.5, without the undici override. Hosts rebuild the claude, pi and multi images at their next start.
 
@@ -42,6 +43,11 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - A `GET`, `HEAD`, `DELETE` or `OPTIONS` request under `/api/` that declares a body of more than 64 KiB answers `413`. Tomcat sends `100 Continue` only once a handler reads the body, and Spring's form-content filter is off.
 - A session bundle store that cannot be reached answers a runner host `503` with `Retry-After`, and the server logs one warning a minute instead of an error with a stack trace. The server warns at start about a plain-http S3 endpoint off its own machine.
 
+**Helm chart**
+
+- **A run pod's disk is an ephemeral volume by default** (`runner.vm.pod.disk.volume: ephemeral`), of the cluster's default StorageClass unless `disk.storageClassName` names one. Read the upgrade notes below.
+- The runs' default quota has room for one pod more than `maxConcurrentRuns` plus `pool.maxReady`: for a deleted pod that is still ending.
+
 **Release and CI**
 
 - Migrations are locked by checksum (`server/src/test/resources/db/migrations.sha256`): a new migration adds its line, and CI and the release refuse a change to a migration on `main` or in the previous release.
@@ -57,6 +63,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - On hosts set up by the Ansible role, sandboxes reached SSH and other services of the host on their network's gateway.
 - Without `--sandbox-bridge`, a host whose sandbox user could not write the workspace ran every run read-only; a run that changed nothing ended `SUCCEEDED` without a push.
 - A clone or mirror fetch that failed on a full disk failed the run as `GIT_ERROR`, and the host kept taking runs. It now fails with `INFRA`, "the runner host's disk is full", and a host low on disk rejects runs.
+- With the pod driver, a deleted run pod lingered for about 2.5 minutes, holding its share of the quota, whenever another run pod on its worker was copying its disk into an `emptyDir`; ready VMs then waited minutes for room. The copy now sends its data to the volume every 64 MiB and drops it from the page cache, the disk is an ephemeral volume by default, and the driver logs when a pod that was still ending after its delete is gone, and how long after its delete.
 - `doctor` in the chart's runner pod failed with "not logged in". It now warns that a `run` process is active.
 - `doctor` read the owner of `$HOME` as the uid, and warned about a uid other than 1000 with `--sandbox-bridge`, where it does not matter.
 - A resumed Claude Code session reported the whole session's cost as the turn's, and the context bar used a 200K window for a 1M model.
@@ -78,6 +85,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - **An existing `tinfirm-sandbox-egress` network** keeps its `br-<id>` bridge: drain the host, run `docker network rm tinfirm-sandbox-egress`, and start it again. Until then the role's firewall covers the old bridge.
 - **The role's firewall** cuts the host's services off from every container on `docker0`, a registry on the same machine included; another firewall must admit 29400-29463. `--open-network` and `--egress-allow-public` need a runner host of this release.
 - **Hosts without the sandbox bridge whose sandbox user cannot write** now refuse to start: use `--sandbox-bridge`, run as uid 1000, or use rootful Docker without userns-remap.
+- **The run pods' disks become ephemeral volumes** at `helm upgrade`, unless `runner.vm.pod.disk.volume` is set. The cluster needs a default StorageClass, or `runner.vm.pod.disk.storageClassName`, whose volumes bind on the pod's worker (`volumeBindingMode: WaitForFirstConsumer`) and are deleted with their claim (`reclaimPolicy: Delete`). Each run pod then has a volume of its template's `diskMib` while it runs; the volume's provisioning and attach add to its start, which is not measured yet. To keep the disks on the workers, set `runner.vm.pod.disk.volume: emptyDir`.
 - **Claude Code's small model:** Claude Code 2.1.293 knows Claude Haiku 5.5. If its turns fail with **The gateway does not serve the model**, serve the model name the conversation names.
 - **A dev-channel install that ran an image built from pull request #37's branch** (`claude/zen-faraday-irqn49`, built outside CI between 2026-11-18 and 2026-11-24) may stop at start with a Flyway checksum mismatch for V085, V087 or V088. Every image CI built (`main`, `rolling`, rc.2, rc.3) has the released files; nothing else is affected.
   1. Back up the database.
