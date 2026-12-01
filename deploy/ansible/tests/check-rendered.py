@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks what render.yml rendered against the rules of the node agent's README and the
-runner host's README, without a target machine (deploy/ansible/README.md, "Checks").
+runner host's README, and the runner host's sandbox firewall, without a target machine
+(deploy/ansible/README.md, "Checks").
 
     python3 -I deploy/ansible/tests/check-rendered.py RENDER_DIR
 
@@ -308,17 +309,82 @@ def bridge_ports(out):
     ports = unit_lines((out / "tinfirm-runner-host.docker-ports.service").read_text())
     nobridge = unit_lines((out / "tinfirm-runner-host.docker-nobridge.service").read_text())
     exec_ports = next(line for line in ports.splitlines() if line.startswith("ExecStart="))
-    check("--sandbox-bridge-ports" not in default, "docker unit: no --sandbox-bridge-ports by default (the system picks)")
+    check("--sandbox-bridge --sandbox-bridge-ports \"29400-29463\"" in default,
+          "docker unit: --sandbox-bridge-ports with the role's default range, below the local ports' range")
     blank = unit_lines((out / "tinfirm-runner-host.docker-blank-ports.service").read_text())
     check("--sandbox-bridge-ports" not in blank, "docker unit: no --sandbox-bridge-ports for a range of blanks alone")
     check("--sandbox-bridge --sandbox-bridge-ports \"41000-41063\"" in exec_ports,
           "docker unit: --sandbox-bridge-ports with the range, after --sandbox-bridge")
     check("--sandbox-bridge" not in nobridge, "docker unit without the bridge: neither --sandbox-bridge nor its ports")
     judged = json.loads((out / "bridge-ports.json").read_text())
+    # Without the bridge, and on a control host, the range is not used, so not checked: the role's
+    # default range stays harmless there.
     wanted = {"empty": True, "range": True, "exactly-8": True, "too-small": False, "one-port": False,
-              "reversed": False, "zero": False, "too-high": False, "malformed": False, "no-bridge": False, "vm": False}
+              "reversed": False, "zero": False, "too-high": False, "malformed": False, "no-bridge": True, "vm": True}
     for case, ok in wanted.items():
         check(judged.get(case) is ok, f"bridge ports {case}: {'taken' if ok else 'refused'} by checks.yml")
+
+
+def egress(out):
+    """The egress options in the units (ADR-0119): the egress proxy is `run`'s default, and the unit
+    still names --egress-proxy for a runner host of an earlier release, whose default was an open
+    network; an open network is --open-network and has no allowed host; and what checks.yml takes of
+    the options, as `run` refuses them."""
+    start = lambda name: next(line for line in unit_lines((out / f"tinfirm-runner-host.{name}.service").read_text())
+                              .splitlines() if line.startswith("ExecStart="))
+    docker = start("docker")
+    check("--egress-proxy --egress-allow \"registry.npmjs.org\"" in docker and "--open-network" not in docker
+          and "--egress-allow-public" not in docker,
+          "docker unit: the egress proxy, named for an earlier release too, with its allowed hosts")
+    open_ = start("docker-open")
+    check("--open-network" in open_ and "--egress-allow" not in open_ and "--egress-proxy" not in open_,
+          "docker unit with an open network: --open-network, and no allowed host")
+    check("--egress-allow-public" in start("docker-public") and "--egress-allow-public" in start("vm-public"),
+          "docker and control host units: --egress-allow-public")
+    check("--open-network" not in start("vm"), "control host unit: no --open-network")
+    judged = json.loads((out / "egress.json").read_text())
+    wanted = {"proxy": True, "proxy-public": True, "proxy-own-proxy": False, "open": True, "open-own-proxy": True,
+              "open-allow": False, "open-public": False, "vm": True}
+    for case, ok in wanted.items():
+        check(judged.get(case) is ok, f"egress options {case}: {'taken' if ok else 'refused'} by checks.yml")
+
+
+def sandbox_firewall(out):
+    """The sandbox firewall (ADR-0119): the bridges it filters, the ports it admits, its one table, and
+    the file its unit loads."""
+    firewall = (out / "sandbox-firewall.nft").read_text()
+    lines = firewall.splitlines()
+    check(lines[0] == "#!/usr/sbin/nft -f" and lines[1].startswith("# Ansible managed"),
+          "sandbox firewall: nft's file, with the ansible_managed line")
+    check('define sandbox_bridges = { "tinfirm-sbx0", "docker0" }\n' in firewall,
+          "sandbox firewall: the internal network's bridge and docker0")
+    check("define runner_ports = { 29400-29463 }\n" in firewall,
+          "sandbox firewall: the sandbox bridge's range, the role's default")
+    check("table inet tinfirm_runner_host\ndelete table inet tinfirm_runner_host\n" in firewall,
+          "sandbox firewall: one table of its own, replaced alone")
+    rules = [line.strip() for line in firewall[firewall.index("chain input {"):].splitlines()[1:]
+             if line.strip() and not line.strip().startswith("#")]
+    check(rules[:5] == ["type filter hook input priority filter; policy accept;",
+                        "iifname != $sandbox_bridges accept",
+                        "ct state established,related accept",
+                        "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept",
+                        "tcp dport $runner_ports ct state new accept"]
+          and rules[5].startswith("counter drop"),
+          "sandbox firewall: from the bridges, answers and the runner host's ports alone, the rest dropped")
+    nobridge = (out / "sandbox-firewall-nobridge.nft").read_text()
+    check("define runner_ports = { 32768-60999 }\n" in nobridge,
+          "sandbox firewall without the bridge: the system's range for local ports")
+    older = (out / "sandbox-firewall-older-network.nft").read_text()
+    check('define sandbox_bridges = { "tinfirm-sbx0", "docker0", "br-0123456789ab" }\n' in older,
+          "sandbox firewall: an internal network made before ADR-0119 is named by its bridge too")
+    derived = json.loads((out / "sandbox-firewall.json").read_text())
+    check(derived == {"file": "/etc/tinfirm/runner-host-firewall.nft", "network": "tinfirm-sandbox-egress",
+                      "bridge": "tinfirm-sbx0", "named": ""},
+          "sandbox firewall: the network and the bridge of docker.rs, and no other bridge where the role made it")
+    unit = (HERE.parent / "roles" / "tinfirm_runner_host" / "files" / "tinfirm-runner-host-firewall.service").read_text()
+    check(f"ExecStart=/usr/sbin/nft -f {derived['file']}\n" in unit and f"ExecReload=/usr/sbin/nft -f {derived['file']}\n" in unit
+          and "Before=network-pre.target shutdown.target docker.service tinfirm-runner-host.service\n" in unit,
+          "sandbox firewall's unit: loads the file before the network, Docker and the runner host")
 
 
 def nft_check(path):
@@ -350,8 +416,8 @@ def confinement(out):
     start = lambda name: next(line for line in unit(name).splitlines() if line.startswith("ExecStart="))
     for name in ("docker", "vm"):
         check("--allow-unconfined-reader" not in unit(name), f"{name} unit: no --allow-unconfined-reader by default")
-    check("--sandbox-bridge --allow-unconfined-reader" in start("docker-unconfined"),
-          "docker unit with the opt-out: --allow-unconfined-reader, after --sandbox-bridge")
+    check("--sandbox-bridge --sandbox-bridge-ports \"29400-29463\" --allow-unconfined-reader" in start("docker-unconfined"),
+          "docker unit with the opt-out: --allow-unconfined-reader, after --sandbox-bridge and its ports")
     check("--allow-unconfined-reader" not in unit("docker-nobridge-unconfined"),
           "docker unit without the bridge: no --allow-unconfined-reader (no reader, no front)")
     check("--allow-unconfined-reader" in start("vm-unconfined"), "control host unit with the opt-out: --allow-unconfined-reader")
@@ -420,9 +486,12 @@ def main():
     check("\n[Service]\nIPAddressAllow=10.0.0.5\n" in dropin, "listener's drop-in: IPAddressAllow the control host")
     units((out / "tinfirm-runner-host.docker.service").read_text(), (out / "tinfirm-runner-host.vm.service").read_text())
     bridge_ports(out)
+    egress(out)
+    sandbox_firewall(out)
     confinement(out)
     node_checks(out)
-    for name in ("firewall.nft", "firewall-one-vm-static.nft"):
+    for name in ("firewall.nft", "firewall-one-vm-static.nft", "sandbox-firewall.nft",
+                 "sandbox-firewall-nobridge.nft", "sandbox-firewall-older-network.nft"):
         nft_check(out / name)
     print(f"\n{len(failures)} failed" if failures else "\nall passed")
     return 1 if failures else 0

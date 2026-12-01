@@ -128,13 +128,31 @@ tinfirm_runner_host_relogin: false
 tinfirm_runner_host_max_concurrent_runs: 2
 # The agent's own Docker in the sandbox (`run --sandbox-docker`); needs the Kata runtime.
 tinfirm_runner_host_sandbox_docker: true
-# The sandboxes reach the network only through the host's egress proxy (`run --egress-proxy`,
-# ADR-0044): the agent's model, the package mirrors of the sandbox settings below and the
-# tinfirm_runner_host_egress_allow hosts. false gives every sandbox open egress (R24).
+# The sandboxes reach the network only through the host's egress proxy, `run`'s default (ADR-0044,
+# ADR-0119): the agent's model, the package mirrors of the sandbox settings below and the
+# tinfirm_runner_host_egress_allow hosts. The role makes the proxy's internal network itself, with
+# the bridge tinfirm-sbx0. false gives every sandbox an open network (`run --open-network`, R24): a
+# direct route to any host, this machine's services and the cloud's metadata service among them;
+# a site whose sandboxes must use a proxy of its own (HTTPS_PROXY in
+# tinfirm_runner_host_sandbox_env_extra) needs that. A control host's VMs always have the proxy.
 tinfirm_runner_host_egress_proxy: true
 # More hosts the sandboxes may reach through the egress proxy (`run --egress-allow`):
 # HOST[:PORT], `*.example.com`, or an IP address.
 tinfirm_runner_host_egress_allow: []
+# true lets the egress proxy admit any host and port whose addresses are public
+# (`run --egress-allow-public`), for agents that need the open internet, short of an open network:
+# loopback, link-local, the metadata services and private addresses stay refused, and the
+# sandboxes still reach nothing but through the proxy.
+tinfirm_runner_host_egress_allow_public: false
+# The sandbox firewall (ADR-0119): a table of nftables (`inet tinfirm_runner_host`, in
+# /etc/tinfirm/runner-host-firewall.nft, loaded at every boot by
+# tinfirm-runner-host-firewall.service) that drops what comes in from the sandboxes' bridges
+# (tinfirm-sbx0 and docker0) to this machine, but TCP to the runner host's own ports:
+# tinfirm_runner_host_sandbox_bridge_ports with the sandbox bridge, else the system's range for
+# local ports. Without it a sandbox reaches every service of this machine that listens on all
+# addresses, SSH among them. Other containers on docker0 lose this machine's services as well.
+# false removes the table and its unit.
+tinfirm_runner_host_sandbox_firewall: true
 # The agent runs over the sandbox bridge (`run --sandbox-bridge`, ADR-0095): the host's listeners
 # are on loopback, reached only through each sandbox's own bridge (R28), and the run's
 # credentials are not in the container's settings. Needs a static Linux build of the runner host
@@ -144,11 +162,14 @@ tinfirm_runner_host_egress_allow: []
 # Docker executor, so it keeps no ready VMs (`run --pool-max-ready`), which are paid.
 tinfirm_runner_host_sandbox_bridge: true
 # With the sandbox bridge, the ports from which each sandbox's bridge listener takes one, on the
-# sandbox network's gateway address (`run --sandbox-bridge-ports FROM-TO`, both included): what a
-# host firewall between the sandboxes and this host must admit. It must hold at least
-# tinfirm_runner_host_max_concurrent_runs ports, since a run that finds no free port fails.
-# Empty: the system picks each port from its range for local ports (net.ipv4.ip_local_port_range).
-tinfirm_runner_host_sandbox_bridge_ports: ""
+# sandbox network's gateway address (`run --sandbox-bridge-ports FROM-TO`, both included): what the
+# sandbox firewall, and any other host firewall between the sandboxes and this host, admits. It must
+# hold at least tinfirm_runner_host_max_concurrent_runs ports, since a run that finds no free port
+# fails; the default lies below the usual range for local ports (32768-60999), so that no outgoing
+# connection takes one. Empty: the system picks each port from its range for local ports
+# (net.ipv4.ip_local_port_range), which the sandbox firewall then admits whole. Not used without
+# the sandbox bridge, nor on a control host.
+tinfirm_runner_host_sandbox_bridge_ports: "29400-29463"
 # With the sandbox bridge, and on a control host, `run` refuses to start on a machine that
 # cannot confine the reader of what sandboxes send back and the front process of each sandbox:
 # that takes Landlock at ABI 2 (Linux 5.19 or later, enabled at boot) and seccomp. Ubuntu 22.04
@@ -184,8 +205,9 @@ tinfirm_runner_host_sandbox_pip_index: ""
 # Size of the disk of the agent's /var/lib/docker (TINFIRM_SANDBOX_DOCKER_DISK); empty: the
 # image's default (40G, sparse).
 tinfirm_runner_host_sandbox_docker_disk: ""
-# More variables for every sandbox, e.g. {HTTPS_PROXY: "http://proxy.internal:3128",
-# NO_PROXY: ".internal"}.
+# More variables for every sandbox, e.g. {MAVEN_OPTS: "-Xmx2g"}. A proxy of your own
+# ({HTTPS_PROXY: "http://proxy.internal:3128", NO_PROXY: ".internal"}) needs
+# tinfirm_runner_host_egress_proxy: false, since the egress proxy sets those variables itself.
 tinfirm_runner_host_sandbox_env_extra: {}
 
 # --- Runner images -------------------------------------------------------------------------

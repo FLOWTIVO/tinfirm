@@ -103,7 +103,8 @@
     - not (_tinfirm_runner_host_vm | bool)
 
 # `run --sandbox-bridge-ports`: FROM-TO (or one port), 1 to 65535, with a port for every run at
-# once. It is a setting of the sandbox bridge on a Docker host; a control host's VMs do not use it.
+# once. It is a setting of the sandbox bridge on a Docker host; without the bridge, and on a control
+# host, whose VMs do not use it, it is not used.
 - name: Check the sandbox bridge's ports
   ansible.builtin.assert:
     that:
@@ -111,13 +112,28 @@
     fail_msg: >-
       tinfirm_runner_host_sandbox_bridge_ports is FROM-TO, two ports from 1 to 65535 with FROM at
       most TO, holding at least tinfirm_runner_host_max_concurrent_runs
-      ({{ tinfirm_runner_host_max_concurrent_runs }}) ports, not "{{ _range }}"; and it is a
-      setting of the sandbox bridge on a Docker host (tinfirm_runner_host_sandbox_bridge: true,
-      not a control host). Leave it empty to let the system pick each port.
+      ({{ tinfirm_runner_host_max_concurrent_runs }}) ports, not "{{ _range }}". Leave it empty to
+      let the system pick each port.
     quiet: true
   vars:
     _range: "{{ tinfirm_runner_host_sandbox_bridge_ports | string | trim }}"
   when: tinfirm_runner_host_sandbox_bridge_ports | string | trim | length > 0
+
+# `run`'s egress options (ADR-0119), as it refuses them at its start: an open network takes no
+# allowed host, and with the egress proxy the sandboxes' settings name no proxy of the site's own.
+- name: Check the egress options
+  ansible.builtin.assert:
+    that:
+      - _tinfirm_runner_host_egress_ok | bool
+    fail_msg: >-
+      {{ 'With tinfirm_runner_host_egress_proxy: false (an open network) the sandboxes have no egress
+      proxy, so tinfirm_runner_host_egress_allow and tinfirm_runner_host_egress_allow_public have nothing
+      to open: leave them empty and false.' if not (tinfirm_runner_host_egress_proxy | bool) else
+      'The sandboxes\' settings (tinfirm_runner_host_sandbox_env_extra) set ' ~
+      (_tinfirm_runner_host_sandbox_env.keys() | list | intersect(_tinfirm_runner_host_proxy_env) | join(', ')) ~
+      ', which the egress proxy sets itself: a site whose sandboxes must use a proxy of its own needs
+      tinfirm_runner_host_egress_proxy: false (an open network).' }}
+    quiet: true
 
 # The unit's ProtectHome hides /home, /root and /run/user from the service.
 - name: Check that the runner host's directories are outside the hidden homes

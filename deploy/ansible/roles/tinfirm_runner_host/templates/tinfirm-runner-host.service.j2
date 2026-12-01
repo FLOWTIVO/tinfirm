@@ -25,7 +25,8 @@ Environment={{ arg('TINFIRM_RUNNER_BRIDGE_BINARY=' ~ tinfirm_runner_host_bridge_
 {% endif %}
 {% if _tinfirm_runner_host_vm | bool %}
 {#- A VM per run on the sandbox nodes of /etc/tinfirm/node-driver.json: the bridge and the egress
-    proxy are always on, and the host has no Docker runtime (`--sandbox-runtime` is refused). #}
+    proxy are always on (`--open-network` is refused), and the host has no Docker runtime
+    (`--sandbox-runtime` is refused). #}
 ExecStart={{ tinfirm_runner_host_binary_path }} run \
     --max-concurrent-runs {{ tinfirm_runner_host_max_concurrent_runs | int }} \
     --executor vm \
@@ -35,16 +36,22 @@ ExecStart={{ tinfirm_runner_host_binary_path }} run \
     --vm-probe {{ arg(check) }}{% endfor %}{% if tinfirm_runner_host_allow_unconfined_reader | bool %} \
     --allow-unconfined-reader{% endif %}{% if tinfirm_runner_host_sandbox_docker | bool %} \
     --sandbox-docker{% endif %}{% for host in _tinfirm_runner_host_egress_allow %} \
-    --egress-allow {{ arg(host) }}{% endfor %}{% for key, value in _tinfirm_runner_host_sandbox_env.items() %} \
+    --egress-allow {{ arg(host) }}{% endfor %}{% if tinfirm_runner_host_egress_allow_public | bool %} \
+    --egress-allow-public{% endif %}{% for key, value in _tinfirm_runner_host_sandbox_env.items() %} \
     --sandbox-env {{ arg(key ~ '=' ~ value) }}{% endfor %}
 
 {% else %}
+{#- The egress proxy is `run`'s default (ADR-0119), and `--open-network` turns it off. The unit
+    still names `--egress-proxy`: a runner host of a release before ADR-0119, which the role may
+    install, has an open network without it; a later one notes that it does nothing. #}
 ExecStart={{ tinfirm_runner_host_binary_path }} run \
     --max-concurrent-runs {{ tinfirm_runner_host_max_concurrent_runs | int }} \
     --sandbox-runtime {{ arg(tinfirm_runner_host_kata_runtime_name) }}{% if tinfirm_runner_host_sandbox_docker | bool %} \
     --sandbox-docker{% endif %}{% if tinfirm_runner_host_egress_proxy | bool %} \
     --egress-proxy{% for host in _tinfirm_runner_host_egress_allow %} \
-    --egress-allow {{ arg(host) }}{% endfor %}{% endif %}{% if tinfirm_runner_host_sandbox_bridge | bool %} \
+    --egress-allow {{ arg(host) }}{% endfor %}{% if tinfirm_runner_host_egress_allow_public | bool %} \
+    --egress-allow-public{% endif %}{% else %} \
+    --open-network{% endif %}{% if tinfirm_runner_host_sandbox_bridge | bool %} \
     --sandbox-bridge{% if tinfirm_runner_host_sandbox_bridge_ports | string | trim | length > 0 %} \
     --sandbox-bridge-ports {{ arg(tinfirm_runner_host_sandbox_bridge_ports | string | trim) }}{% endif %}{% if tinfirm_runner_host_allow_unconfined_reader | bool %} \
     --allow-unconfined-reader{% endif %}{% endif %}{% for key, value in _tinfirm_runner_host_sandbox_env.items() %} \

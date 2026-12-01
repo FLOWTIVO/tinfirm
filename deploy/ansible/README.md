@@ -38,8 +38,15 @@ The role:
    sandboxes, and stops with the reason where it cannot: `run` would refuse to start there, and
    the unit would only be started again and again;
 5. builds the runner images with `images build` and the build arguments of your mirrors;
-6. installs the systemd unit `tinfirm-runner-host` with
-   `run --sandbox-runtime kata --sandbox-docker --egress-proxy --sandbox-bridge` and the
+6. makes the egress proxy's internal Docker network `tinfirm-sandbox-egress` as `run` makes it
+   (internal, no traffic between its containers, its bridge named `tinfirm-sbx0`), and loads the
+   sandbox firewall: a table of nftables that drops what the sandboxes send to this VM, but TCP to
+   the runner host's own ports ([ADR-0119](../../docs/adr/0119-the-egress-proxy-is-the-default.md);
+   "Things to know" below);
+7. installs the systemd unit `tinfirm-runner-host` with
+   `run --sandbox-runtime kata --sandbox-docker --egress-proxy --sandbox-bridge
+   --sandbox-bridge-ports 29400-29463` (the egress proxy is `run`'s default since ADR-0119; the unit
+   names it for a runner host of an earlier release, whose default was an open network) and the
    `--sandbox-env` mirror settings, sandboxed by systemd (`NoNewPrivileges`,
    `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, writable only its own directories),
    and starts it. A stop's signal goes to `run` alone (`KillMode=mixed`), which cancels its runs
@@ -122,10 +129,12 @@ The main ones:
 | `tinfirm_runner_host_kata_version` | `4.3.1` | Kata Containers static release. The role knows the checksum of 4.3.1; another version needs `tinfirm_runner_host_kata_checksum` |
 | `tinfirm_runner_host_kata_runtime_name` | `kata` | Docker runtime name; must start with `kata` |
 | `tinfirm_runner_host_sandbox_docker` | `true` | `run --sandbox-docker` |
-| `tinfirm_runner_host_egress_proxy` | `true` | `run --egress-proxy`: the sandboxes reach only the model, the mirrors of the sandbox settings and `tinfirm_runner_host_egress_allow` (ADR-0044). `false` is open egress (R24) |
-| `tinfirm_runner_host_egress_allow` | `[]` | `run --egress-allow`, one per entry |
+| `tinfirm_runner_host_egress_proxy` | `true` | The egress proxy, `run`'s default: the sandboxes reach only the model, the mirrors of the sandbox settings and `tinfirm_runner_host_egress_allow` (ADR-0044, ADR-0119). `false` is `run --open-network`: an open network (R24), which a site whose sandboxes must use a proxy of its own (`HTTPS_PROXY` in `tinfirm_runner_host_sandbox_env_extra`) needs; the role refuses such a variable with the egress proxy. `--open-network` needs a runner host of ADR-0119's release or later, and so does `--egress-allow-public`: an earlier one refuses the option and does not start |
+| `tinfirm_runner_host_egress_allow` | `[]` | `run --egress-allow`, one per entry; only with the egress proxy |
+| `tinfirm_runner_host_egress_allow_public` | `false` | `run --egress-allow-public`: the egress proxy admits any host and port whose addresses are public; loopback, link-local, the metadata services and private addresses stay refused. For agents that need the open internet, short of an open network |
+| `tinfirm_runner_host_sandbox_firewall` | `true` | The sandbox firewall (below): the table `inet tinfirm_runner_host`, loaded at every boot by `tinfirm-runner-host-firewall.service`. `false` removes the table and its unit |
 | `tinfirm_runner_host_sandbox_bridge` | `true` | `run --sandbox-bridge` (ADR-0095): the host's listeners on loopback, the run's credentials out of the container's settings. Needs a static build of the runner host (the release archives are), else `tinfirm_runner_host_bridge_binary`. `false` puts the listeners on Docker's bridge (R28) |
-| `tinfirm_runner_host_sandbox_bridge_ports` | empty | `run --sandbox-bridge-ports FROM-TO`, with the sandbox bridge only: the ports from which each sandbox's bridge listener takes one, on the sandbox network's gateway address, for a host firewall (below). At least `tinfirm_runner_host_max_concurrent_runs` ports: a run that finds none free fails. Empty: the system picks each port from `net.ipv4.ip_local_port_range` |
+| `tinfirm_runner_host_sandbox_bridge_ports` | `29400-29463` | `run --sandbox-bridge-ports FROM-TO`, with the sandbox bridge only: the ports from which each sandbox's bridge listener takes one, on the sandbox network's gateway address, which the sandbox firewall admits (below). At least `tinfirm_runner_host_max_concurrent_runs` ports: a run that finds none free fails. The default lies below the usual range for local ports, so that no outgoing connection takes one. Empty: the system picks each port from `net.ipv4.ip_local_port_range`, and the sandbox firewall admits that whole range. Not used, and not checked, without the bridge and on a control host |
 | `tinfirm_runner_host_allow_unconfined_reader` | `false` | `run --allow-unconfined-reader`, with the sandbox bridge and on a control host: starts the host on a machine that cannot confine the reader of what sandboxes send back and each sandbox's front process (before Linux 5.19, or Landlock off at boot), where `run` otherwise refuses to start and the play stops. It gives that confinement up: a flaw in the reading of a sandbox's archive, git bundle, bridge or HTTP then reaches every file of the host's user, its token and stored credentials among them. Prefer a newer kernel |
 | `tinfirm_runner_host_public_key` | `cosign.pub` (the role's `files/`) | The key the release's `SHA256SUMS.sig` must verify against before any checksum in `SHA256SUMS` is trusted (with `openssl`, as auto-deploy does): FLOWTIVO's release key, a copy of `deploy/compose/auto-deploy/cosign.pub`. For `rolling`, the rolling key `deploy/compose/auto-deploy/cosign-rolling.pub` |
 | `tinfirm_runner_host_release_url` | the archive's directory | Where the release's `SHA256SUMS` and `SHA256SUMS.sig` are |
@@ -142,13 +151,26 @@ The main ones:
   sandbox unredacted, and build arguments stay in the image's history. The runner host
   refuses credential-like names and URLs with a user name or password. Mirrors that need
   authentication need a credential path that does not exist yet.
-- **Firewall for `--egress-proxy`.** With the egress proxy ([ADR-0044](../../docs/adr/0044-sandbox-egress-proxy.md))
-  a sandbox cannot leave the machine, but it can still connect to any service listening on the
-  sandbox network's gateway address, which is an address of the VM: SSH on port 22 answers from
-  a sandbox there. Bind other services to specific interfaces, or drop input from the
-  sandbox bridge (`tinfirm-sandbox-egress`) in the host firewall except for the runner host's own
-  listeners: with the sandbox bridge, those are the sandboxes' bridge ports alone (below). The
-  role does not set such a rule.
+- **The sandbox firewall.** With the egress proxy ([ADR-0044](../../docs/adr/0044-sandbox-egress-proxy.md),
+  `run`'s default since [ADR-0119](../../docs/adr/0119-the-egress-proxy-is-the-default.md)) a
+  sandbox cannot leave the machine, but it can still connect to any service that listens on the
+  sandbox network's gateway address, which is an address of the VM: without a rule, SSH on port 22
+  answers from a sandbox there. Docker's chains (`DOCKER-USER` and the others) see only what is
+  forwarded, never what is addressed to the VM, so the role adds its own table,
+  `inet tinfirm_runner_host` in `/etc/tinfirm/runner-host-firewall.nft`, which
+  `tinfirm-runner-host-firewall.service` (a oneshot, before the network, Docker and the runner host)
+  loads at every boot. From the bridges `tinfirm-sbx0` (the internal network's) and `docker0` (an
+  open network's) it admits the answers to what the VM opened and TCP to the runner host's own
+  ports (`tinfirm_runner_host_sandbox_bridge_ports` with the sandbox bridge, else the system's range
+  for local ports), and drops the rest, counted. It is a table of its own: ufw's, firewalld's and
+  Docker's stay as they are, and each can narrow what it admits, never widen it. Other containers on
+  `docker0` lose this VM's services too, a registry or mirror on the VM itself among them: run
+  those elsewhere, or set `tinfirm_runner_host_sandbox_firewall: false`. `doctor` names every
+  service on all addresses or the gateway that a sandbox still reaches.
+- **An internal network made before ADR-0119.** `run` of an earlier release made
+  `tinfirm-sandbox-egress` with Docker's bridge name `br-<id>`. The role names that bridge in the
+  sandbox firewall as well, and says so; to give it the fixed name, drain the runner host, stop it,
+  remove the network (`docker network rm tinfirm-sandbox-egress`) and run the role again.
 - **uid 1990, not 1000.** The sandbox runs the agent as uid 1000. With the sandbox bridge the
   workspaces and homes travel over the bridge, so the runner host's user needs no uid of the
   sandbox's, and the role creates `tinfirm` with uid 1990: a file the agent leaves is never
@@ -183,19 +205,20 @@ The main ones:
 - **Firewalls.** With the sandbox bridge (the default), each sandbox's bridge listens on a port
   of its own on the sandbox network's gateway address, and the sandbox reaches the git proxy and
   tools, its model proxy and the egress proxy only through tunnels inside that bridge: the
-  proxies need no rule. A host firewall (ufw, firewalld) between the sandbox network and that
-  address must admit TCP to the bridge ports: set `tinfirm_runner_host_sandbox_bridge_ports`
-  to a range of at least `tinfirm_runner_host_max_concurrent_runs` ports and admit that range,
-  or, without it, the system's local port range (`net.ipv4.ip_local_port_range`). During the
+  proxies need no rule. The sandbox firewall admits TCP to the bridge ports,
+  `tinfirm_runner_host_sandbox_bridge_ports` (`29400-29463` by default, at least
+  `tinfirm_runner_host_max_concurrent_runs` ports), or, set empty, the system's local port range
+  (`net.ipv4.ip_local_port_range`); another host firewall (ufw, firewalld) between the sandbox
+  network and that address must admit the same. During the
   first start after an upgrade from a version with one shared bridge port, that port (kept in
   `runs/bridge.json` under the data directory) is opened once more, only while the runs of the
-  version before are taken back, and closes when the last of them has ended: keep it admitted
-  until then. Without the bridge
+  version before are taken back, and closes when the last of them has ended: the sandbox firewall
+  does not admit it when it lies outside the range, so drain the runner host before such an
+  upgrade (the role's reload drains). Without the bridge
   (`tinfirm_runner_host_sandbox_bridge: false`) the sandboxes reach the git proxy and the model
-  proxies on the gateway of Docker's bridge, on ports the system picks: allow traffic from
-  `docker0` to that address on every port (runner/README.md, "Git in the sandbox", "Model
-  proxy"). Bind this machine's other services to other interfaces, so that the sandboxes do not
-  reach them (ADR-0044).
+  proxies on the network's gateway, on ports the system picks: the sandbox firewall admits the
+  system's range for local ports then (runner/README.md, "Git in the sandbox", "Model proxy"), and
+  another firewall must too.
 - **Ports an image leaves free.** With the sandbox bridge, the bridge listens inside each
   sandbox on 127.0.0.1 ports 18761 (git proxy and tools), 18762 (model proxy) and 18763 (egress
   proxy). A program of a sandbox image that holds one of them fails the run at its start, with
@@ -218,9 +241,16 @@ docker run --rm --runtime kata --cap-add ALL --security-opt seccomp=unconfined \
   -e TINFIRM_SANDBOX_REGISTRY_MIRRORS=https://nexus.internal:8443 \
   tinfirm-runner-claude:local docker run --rm hello-world               # Docker in the VM
 sudo -u tinfirm env TINFIRM_RUNNER_CONFIG_DIR=/var/lib/tinfirm/config \
-  TINFIRM_RUNNER_DATA_DIR=/var/lib/tinfirm/data tinfirm-runner-host doctor
+  TINFIRM_RUNNER_DATA_DIR=/var/lib/tinfirm/data tinfirm-runner-host doctor \
+  --sandbox-runtime kata --sandbox-docker --sandbox-bridge --sandbox-bridge-ports 29400-29463
 journalctl -u tinfirm-runner-host | grep 'runner host starting'     # runtime kata, microvm
+sudo nft list table inet tinfirm_runner_host                        # the sandbox firewall
 ```
+
+`doctor`, with the unit's options, probes the sandboxes' network from a container on it: it fails
+where a sandbox reaches a metadata service, gets out past the egress proxy, resolves an external
+name, or reaches a service of the VM that is not the runner host's (SSH must not answer), and it
+warns where the internal network's bridge is not `tinfirm-sbx0`.
 
 The second command creates the container the way the runner host does with
 `--sandbox-docker`: the entrypoint starts dockerd and runs `docker run hello-world` as the
@@ -674,7 +704,10 @@ python3 -I deploy/ansible/tests/check-rendered.py /tmp/rendered
 README, `node-driver.json` against the runner host's, the rendered firewall against the units' own
 file with the same values, the control host's command line, the opt-out of the reader's
 confinement in both units and what the play takes of `doctor`'s answer (also of none), the units' order and copies, the
-firewall with `nft -c -f` where `nft` may check a ruleset, and the hardening's files: all switches
+runner host's egress options (the proxy by default, `--open-network`, `--egress-allow-public`, and what
+the play refuses) and its sandbox firewall (the bridges, the ports with and without the sandbox
+bridge, and an internal network of an earlier release), both firewalls with `nft -c -f` where `nft` may
+check a ruleset, and the hardening's files: all switches
 on, with the VMMs' profile in enforce mode, each off in turn (its lines alone gone), the master
 switch off (none), the profile in complain mode (every line but `vmm-mac`), and a node below every
 setting. CI's deploy job also parses the VMMs' profile with `apparmor_parser -Q -K`.

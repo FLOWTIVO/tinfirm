@@ -90,6 +90,41 @@ _tinfirm_runner_host_sandbox_env: >-
 # `run --egress-allow`, one per entry.
 _tinfirm_runner_host_egress_allow: "{{ tinfirm_runner_host_egress_allow }}"
 
+# The proxy variables that the egress proxy sets for every sandbox, and `run` refuses in
+# `--sandbox-env` while it is on (egress_proxy.rs, PROXY_ENV).
+_tinfirm_runner_host_proxy_env: [HTTP_PROXY, HTTPS_PROXY, NO_PROXY, ALL_PROXY, http_proxy, https_proxy, no_proxy, all_proxy]
+
+# The sandboxes' internal network and its bridge, as `run` names them (docker.rs, EGRESS_NETWORK
+# and SANDBOX_BRIDGE; ADR-0119).
+_tinfirm_runner_host_network_name: tinfirm-sandbox-egress
+_tinfirm_runner_host_sandbox_bridge: tinfirm-sbx0
+# The network as firewall.yml found it (`docker network inspect`), or {} where it did not exist.
+_tinfirm_runner_host_network_inspected: >-
+  {{ (_tinfirm_runner_host_network.stdout | default('[]') | from_json | first | default({}))
+     if (_tinfirm_runner_host_network.rc | default(1) | int) == 0 else {} }}
+# Its bridge: what its option names, else Docker's br- and the first 12 digits of its id (a
+# network that `run` made before ADR-0119); empty where the role has just made it.
+_tinfirm_runner_host_network_bridge: >-
+  {{ '' if _tinfirm_runner_host_network_inspected | length == 0
+     else (_tinfirm_runner_host_network_inspected.Options | default({}, true))['com.docker.network.bridge.name']
+          | default('br-' ~ (_tinfirm_runner_host_network_inspected.Id | default(''))[:12], true) }}
+
+# The sandbox firewall (templates/sandbox-firewall.nft.j2): the file its unit loads, the bridges it
+# filters (the internal network's, Docker's default one of an open network, and an older internal
+# network's own name), and the runner host's ports it admits: the sandbox bridge's range, or else
+# the system's range for local ports, from which `run`'s listeners take theirs.
+_tinfirm_runner_host_firewall_file: /etc/tinfirm/runner-host-firewall.nft
+_tinfirm_runner_host_firewall_bridges: >-
+  {{ ([_tinfirm_runner_host_sandbox_bridge, 'docker0']
+      + ([_tinfirm_runner_host_network_bridge] if _tinfirm_runner_host_network_bridge | length > 0 else []))
+     | unique }}
+_tinfirm_runner_host_local_ports: >-
+  {{ (_tinfirm_runner_host_local_port_range.content | default('') | b64decode).split() | join('-') }}
+_tinfirm_runner_host_firewall_ports: >-
+  {{ (tinfirm_runner_host_sandbox_bridge_ports | string | trim)
+     if (tinfirm_runner_host_sandbox_bridge | bool) and (tinfirm_runner_host_sandbox_bridge_ports | string | trim | length > 0)
+     else _tinfirm_runner_host_local_ports }}
+
 # The environment of every runner host command the role runs as the runner host's user.
 _tinfirm_runner_host_env:
   TINFIRM_RUNNER_CONFIG_DIR: "{{ tinfirm_runner_host_config_dir }}"
@@ -130,14 +165,26 @@ _tinfirm_runner_host_confinement_older: >-
      and 'unexpected argument' in (_tinfirm_runner_host_doctor.stderr | default('')) }}
 
 # tinfirm_runner_host_sandbox_bridge_ports as checks.yml takes it: empty, or FROM-TO (or one
-# port) from 1 to 65535 with a port for every run at once, on a Docker host with the sandbox
-# bridge (`run --sandbox-bridge-ports`, as bridge.rs `parse_port_range` reads it).
+# port) from 1 to 65535 with a port for every run at once (`run --sandbox-bridge-ports`, as
+# bridge.rs `parse_port_range` reads it). It is a setting of the sandbox bridge on a Docker host:
+# without the bridge, and on a control host, it is not used, so it is not checked either.
 _tinfirm_runner_host_bridge_ports_ok: >-
   {%- set r = tinfirm_runner_host_sandbox_bridge_ports | string | trim -%}
   {%- if r | length == 0 -%}{{ true }}
+  {%- elif not (tinfirm_runner_host_sandbox_bridge | bool) or (_tinfirm_runner_host_vm | bool) -%}{{ true }}
   {%- elif not (r is match('^[0-9]{1,5}(-[0-9]{1,5})?$')) -%}{{ false }}
   {%- else -%}
   {%-   set from = r.split('-') | first | int -%}{%- set to = r.split('-') | last | int -%}
-  {{ (tinfirm_runner_host_sandbox_bridge | bool) and not (_tinfirm_runner_host_vm | bool)
-     and 1 <= from <= to <= 65535 and (to - from + 1) >= (tinfirm_runner_host_max_concurrent_runs | int) }}
+  {{ 1 <= from <= to <= 65535 and (to - from + 1) >= (tinfirm_runner_host_max_concurrent_runs | int) }}
   {%- endif -%}
+
+# The egress options as `run` takes them on a Docker host (egress_proxy.rs, `from_options`):
+# without the egress proxy (`--open-network`) no allowed host and no --egress-allow-public, and
+# with it no proxy variable of the site's own in the sandboxes' settings.
+_tinfirm_runner_host_egress_ok: >-
+  {{ (_tinfirm_runner_host_vm | bool)
+     or ((tinfirm_runner_host_egress_proxy | bool)
+         and (_tinfirm_runner_host_sandbox_env.keys() | list | intersect(_tinfirm_runner_host_proxy_env) | length == 0))
+     or (not (tinfirm_runner_host_egress_proxy | bool)
+         and tinfirm_runner_host_egress_allow | length == 0
+         and not (tinfirm_runner_host_egress_allow_public | bool)) }}
