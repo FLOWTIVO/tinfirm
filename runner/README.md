@@ -2270,7 +2270,10 @@ rejects the run with `DISK_SPACE_LOW` and a reason that says which and how much 
 logs a warning with the path. The server sends the run to another host, and tries this one
 again after its back-off, doubling up to five minutes (`TINFIRM_RUN_REJECT_BACKOFF_MAX`), as for
 any rejection ([ADR-0117](../docs/adr/0117-a-host-reports-that-it-can-take-no-run.md)). A space that
-cannot be read is not counted as low. The disk is not yet one of the
+cannot be read is not counted as low. A mirror fetch or a clone that fails all the same on a
+full disk (its error is `ENOSPC`, or the data directory has less than the setting free right
+after the failure) fails the run with `INFRA` and a message that begins "the runner host's disk
+is full", not with `GIT_ERROR`: the fault is the host's, not the repository's. The disk is not yet one of the
 causes a host reports in `host.health` (planned, ADR-0117's open questions): its card shows
 **Online**, and each run it rejects says why.
 
@@ -2618,7 +2621,9 @@ new session (`resumeOutcome` `NO_SESSION`).
      repository's git token passed per command as `http.extraHeader` (through `GIT_CONFIG_*`
      environment variables, so it is neither in any `.git/config` nor in the process list).
      Any fetch failure, a 401 or 403 included, fails the run with `GIT_ERROR` before the
-     container starts: a run whose token no longer works never gets stale content;
+     container starts: a run whose token no longer works never gets stale content. A fetch
+     or a clone that fails on a full disk fails it with `INFRA` instead
+     ([Disk maintenance](#disk-maintenance));
    - clones `/workspace/<dir>` from the mirror as a plain local copy (`--no-hardlinks`, no
      alternates, no network), sets `origin` to the repository URL, and checks out
      `agent/<KEY>` from `origin` or creates it from the default branch;

@@ -3,7 +3,9 @@
 //! data directory, or whose local Docker's data root, has less than
 //! `TINFIRM_RUNNER_MIN_FREE_DISK` free rejects a run with `DISK_SPACE_LOW`
 //! ([`crate::host::Shared`]'s admission), so that the server places it on another host with its
-//! back-off for rejections (ADR-0117), instead of the run failing at its clone.
+//! back-off for rejections (ADR-0117), instead of the run failing at its clone. A clone or mirror
+//! fetch that fails all the same on a full disk fails the run with `INFRA`, the host's failure,
+//! not `GIT_ERROR` ([`failed_for_space`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +17,13 @@ pub const DEFAULT_MIN_FREE_DISK: u64 = 2 << 30;
 
 /// The variable that sets the free space a host keeps.
 pub const MIN_FREE_DISK_ENV: &str = "TINFIRM_RUNNER_MIN_FREE_DISK";
+
+/// What a run that failed on a full disk says first.
+pub const DISK_FULL: &str = "the runner host's disk is full";
+
+/// What `strerror(ENOSPC)` says on Linux (glibc and musl) and macOS, as git and other tools
+/// write it.
+const NO_SPACE: &str = "No space left on device";
 
 /// Reads `TINFIRM_RUNNER_MIN_FREE_DISK`: bytes, or a number with `K`, `M`, `G` or `T` (powers of
 /// 1024), as `TINFIRM_RUNNER_MIRROR_MAX_BYTES` is read; `0` turns the check off. Unset, empty
@@ -113,6 +122,25 @@ pub fn low_space(places: &[Place], min_free: u64) -> Option<String> {
     None
 }
 
+/// Whether `error` says that a disk was full: an I/O error of kind `StorageFull` (`ENOSPC`)
+/// anywhere in its chain, or the system's message for it in a tool's output, such as git's.
+pub fn is_full(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<io::Error>()
+            .is_some_and(|e| e.kind() == io::ErrorKind::StorageFull)
+            || cause.to_string().contains(NO_SPACE)
+    })
+}
+
+/// Whether a clone or a mirror fetch that failed with `error` failed for the disk of `dir`: the
+/// error says the disk was full ([`is_full`]), or the file system of `dir` has less than
+/// `min_free` bytes free now, after the failure (a tool that cleaned up after itself may not
+/// name the cause).
+pub fn failed_for_space(error: &anyhow::Error, dir: &Path, min_free: u64) -> bool {
+    is_full(error) || (min_free > 0 && free_bytes_at(dir).is_ok_and(|free| free < min_free))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +185,23 @@ mod tests {
         assert!(free_bytes_at(&later).unwrap() > 0);
         let places = [Place::new("its data directory", later)];
         assert!(low_space(&places, u64::MAX).is_some());
+    }
+
+    #[test]
+    fn a_full_disk_is_known_by_its_error_or_its_room_after_the_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let enospc =
+            anyhow::Error::from(io::Error::from(io::ErrorKind::StorageFull)).context("cannot copy");
+        assert!(is_full(&enospc));
+        let git = anyhow::anyhow!("git clone failed: fatal: write error: No space left on device")
+            .context("cannot update the host's mirror");
+        assert!(is_full(&git));
+        let auth = anyhow::anyhow!("git fetch failed: fatal: Authentication failed");
+        assert!(!is_full(&auth));
+        assert!(failed_for_space(&enospc, dir.path(), 0));
+        assert!(!failed_for_space(&auth, dir.path(), 1));
+        assert!(!failed_for_space(&auth, dir.path(), 0));
+        // No word of the cause, but the disk has less room than the host keeps.
+        assert!(failed_for_space(&auth, dir.path(), u64::MAX));
     }
 }

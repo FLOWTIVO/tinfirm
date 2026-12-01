@@ -861,9 +861,9 @@ fn redact_the_runs_secrets(shared: &Arc<Shared>, assign: &RunAssign, mut secrets
 }
 
 /// The mirror fetch and the clone of each repository ([`clone_all`]). A repository that cannot
-/// be cloned fails the run with `GIT_ERROR`; a stop meanwhile ends it, cancelled, or with no
-/// report after an abort. A run that ends here reports the repositories cloned so far,
-/// unchanged.
+/// be cloned fails the run with `GIT_ERROR`, or with `INFRA` when the host's disk was full
+/// (crate::disk); a stop meanwhile ends it, cancelled, or with no report after an abort. A run
+/// that ends here reports the repositories cloned so far, unchanged.
 async fn clone_repositories<'a>(
     run: &mut Run<'a>,
     dirs: &RunDirs,
@@ -876,8 +876,8 @@ async fn clone_repositories<'a>(
             result = clone_all(shared, &mut run.sink, assign, run.tokens, &dirs.workspace, &mut repos) => Some(result),
             _ = wait_for_stop(&mut run.stop_rx) => None,
         };
-        if let Some(Err(message)) = &cloned {
-            run.failure.set(FailureClass::GitError, message.clone());
+        if let Some(Err((class, message))) = &cloned {
+            run.failure.set(*class, message.clone());
         }
         if !matches!(cloned, Some(Ok(()))) {
             // The workspace's path is the run's, whatever its epoch: one that a newer execution
@@ -2769,7 +2769,9 @@ fn prepare_dirs(
 }
 
 /// Mirror fetch and clone of every repository, in `workspaces` order (docs/archive/v1/CONVENTIONS.md §15.4
-/// step 2). The first repository that cannot be cloned fails the run; `Err` is its message.
+/// step 2). The first repository that cannot be cloned fails the run; `Err` is its failure:
+/// `GIT_ERROR`, or `INFRA` when the fetch or the clone failed on a full disk
+/// ([`crate::disk::failed_for_space`]), the host's fault and not the repository's.
 async fn clone_all<'a>(
     shared: &Arc<Shared>,
     sink: &mut EventSink,
@@ -2777,7 +2779,7 @@ async fn clone_all<'a>(
     tokens: &Arc<RunGitTokens>,
     workspace_dir: &Path,
     repos: &mut Vec<Repo<'a>>,
-) -> Result<(), String> {
+) -> Result<(), (FailureClass, String)> {
     for ws in &assign.workspaces {
         let mut git = Git::new(
             workspace_dir.join(&ws.dir),
@@ -2789,7 +2791,10 @@ async fn clone_all<'a>(
         let authorization = match git.authorization() {
             Ok(authorization) => authorization,
             Err(revocation) => {
-                return Err(sink.redact(&format!("cannot clone {}: {revocation}", repo_label(ws))));
+                return Err((
+                    FailureClass::GitError,
+                    sink.redact(&format!("cannot clone {}: {revocation}", repo_label(ws))),
+                ));
             }
         };
         let cloned = async {
@@ -2823,7 +2828,16 @@ async fn clone_all<'a>(
                 });
             }
             Err(e) => {
-                return Err(sink.redact(&format!("cannot clone {}: {e:#}", repo_label(ws))));
+                let message = sink.redact(&format!("cannot clone {}: {e:#}", repo_label(ws)));
+                let opts = &shared.opts;
+                let full =
+                    crate::disk::failed_for_space(&e, &opts.paths.data_dir, opts.min_free_disk);
+                return Err(if full {
+                    let message = format!("{}: {message}", crate::disk::DISK_FULL);
+                    (FailureClass::Infra, message)
+                } else {
+                    (FailureClass::GitError, message)
+                });
             }
         }
     }
