@@ -416,8 +416,11 @@ class SessionBundlesImpl implements SessionBundles {
     private void dropRefused(RunInfo run, String why) {
         log.warn("Run {} of conversation {}: its session bundle was refused, {}", run.id(), run.conversationKey(),
                 why);
-        transactions.runInCompany(run.companyId(), () -> store.delete(run.conversationId(), run.agentId())
-            .ifPresent(cleanup::deleteAfterCommit));
+        transactions.runInCompany(run.companyId(), () -> {
+            // Kept on the run, so that the conversation hears why once its run ends (R20-7).
+            store.recordRefusal(run.id(), why);
+            store.delete(run.conversationId(), run.agentId()).ifPresent(cleanup::deleteAfterCommit);
+        });
     }
 
     // ---- the runner host's download -------------------------------------------------------------------------------

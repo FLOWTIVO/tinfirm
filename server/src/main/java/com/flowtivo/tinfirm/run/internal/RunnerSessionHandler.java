@@ -766,10 +766,29 @@ class RunnerSessionHandler implements RunnerSessionListener {
         // A session reported without its bundle stored leaves no older bundle behind (ADR-0097).
         bundles.finished(run.conversationId(), run.agentId(), run.id(), finished.sessionId(),
                 finished.sessionBundle());
+        sessionBundleOutcome(run, finished.sessionBundle());
         metrics.runFinished(outcome.resumed(), outcome.resumeOutcome(), run.runtime());
         log.info("Run {} of conversation {} finished on runner host {}: {}", run.id(), run.conversationKey(),
                 host.runnerHostId(), finished.outcome());
         return List.of();
+    }
+
+    /**
+     * Keeps what became of the run's session bundle, and tells the conversation once when its session stops being kept:
+     * at the first refusal after a run whose bundle was not refused (R20-7). A refused bundle makes the next turn on
+     * another host start a new session, and the conversation's history that the new session reads usually holds what
+     * was refused, so the refusals come in a row.
+     */
+    private void sessionBundleOutcome(RunStore.RunRow run, RunnerMessages.@Nullable SessionBundleOutcome outcome) {
+        if (outcome == null) {
+            return;
+        }
+        boolean refusedBefore = runs.sessionBundleRefusedBefore(run.conversationId(), run.id());
+        runs.recordSessionBundle(run.id(), outcome.name());
+        if (outcome == RunnerMessages.SessionBundleOutcome.REFUSED && !refusedBefore) {
+            ports.ended().sessionNotKept(run.companyId(), run.conversationId(), run.id(),
+                    runs.sessionBundleRefusal(run.id()).orElse(null));
+        }
     }
 
     /** The files of {@code /output} a v2 host lists in {@code run.finished.artifacts}, for the conversation. */

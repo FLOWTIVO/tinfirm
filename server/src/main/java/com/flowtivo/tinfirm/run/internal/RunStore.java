@@ -634,6 +634,43 @@ class RunStore {
             .update();
     }
 
+    /** Records the host's {@code run.finished.sessionBundle} (R20-7). */
+    void recordSessionBundle(UUID runId, String outcome) {
+        jdbc.sql("UPDATE run SET session_bundle = ? WHERE id = ?").params(outcome, runId).update();
+    }
+
+    /** Records why the server refused the run's session bundle: names, never a value (R20-7). */
+    void recordSessionBundleRefusal(UUID runId, String why) {
+        jdbc.sql("UPDATE run SET session_bundle_refusal = ? WHERE id = ?")
+            .params(why.length() > 500 ? why.substring(0, 500) : why, runId)
+            .update();
+    }
+
+    /** Why the server refused the run's session bundle; empty when it refused nothing. */
+    Optional<String> sessionBundleRefusal(UUID runId) {
+        return jdbc.sql("SELECT session_bundle_refusal FROM run WHERE id = ?")
+            .param(runId)
+            .query(String.class)
+            .optional();
+    }
+
+    /**
+     * Whether the conversation's latest run before this one that reported what became of its session bundle reported
+     * it refused: then the conversation was told already (R20-7).
+     */
+    boolean sessionBundleRefusedBefore(UUID conversationId, UUID runId) {
+        return jdbc.sql("""
+                SELECT session_bundle FROM run
+                 WHERE conversation_id = ? AND id <> ? AND session_bundle IS NOT NULL
+                   AND created_at <= (SELECT created_at FROM run WHERE id = ?)
+                 ORDER BY created_at DESC, id DESC LIMIT 1""")
+            .params(conversationId, runId, runId)
+            .query(String.class)
+            .optional()
+            .filter("REFUSED"::equals)
+            .isPresent();
+    }
+
     /** Records why the run is LOST, in the transaction that ends it. */
     void recordLoss(UUID runId, LostCause cause) {
         jdbc.sql("UPDATE run SET lost_cause = ? WHERE id = ? AND status = 'LOST'")
