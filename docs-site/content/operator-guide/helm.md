@@ -18,6 +18,7 @@ The chart deploys the server and, unless you turn it off, the bundled LiteLLM, a
 | A host name | For example `tinfirm.example.com`, with a TLS certificate. People, AI clients, runner hosts, chat platforms and webhook senders all reach the server there. LiteLLM needs none: it is reached inside the cluster only. |
 | An ingress controller or a Gateway | In the cluster: any Ingress controller, such as Traefik, NGINX, HAProxy, a cloud load balancer's or OpenShift's router, or a Gateway API implementation ([Gateway API](#gateway-api)). Name it in the network policy, so that nothing else reaches the server ([Ingress to the server](#ingress-to-the-server)). |
 | The Secrets | In the release's namespace, before you install ([Create the Secrets](#create-the-secrets)) |
+| A decision on the audit's anchor | With a Pro or Enterprise licence: where signed checkpoints of the audit go, outside the database, or `none` ([Decide the audit's anchor](#decide-the-audits-anchor-pro-enterprise)) |
 
 ## Create the Secrets
 
@@ -302,9 +303,17 @@ The server serves Prometheus metrics at `/actuator/prometheus` on port 8081, whi
 | `metrics.podMonitor.namespace` | the release's | Where to create it, when your Prometheus looks in its own namespace only |
 | `metrics.podMonitor.interval`, `.scrapeTimeout` | your Prometheus's | Such as `30s` |
 
-### The audit's anchor
+### Decide the audit's anchor (Pro, Enterprise)
 
-`auditAnchor.sink`, `.interval`, `.activeKey`, `.keys` and the sink's `s3`, `file` or `syslog` values write signed checkpoints of the audit chains outside the database (Pro and Enterprise): [Anchor the audit](audit-anchor.md).
+`auditAnchor.sink`, `.interval`, `.activeKey`, `.keys` and the sink's `s3`, `file` or `syslog` values write signed checkpoints of the audit chains outside the database, so that whoever can write the database cannot rewrite the audit unseen: [Anchor the audit](audit-anchor.md). With a Pro or Enterprise licence, decide before you install:
+
+| `auditAnchor.sink` | What it means |
+|---|---|
+| `s3`, `syslog` or `file` | The checkpoints go there; set the sink's values and the key ([Anchor the audit](audit-anchor.md#configure)) |
+| `none` | No checkpoints, on purpose: the audit is only in the database. The server says so once at its start |
+| empty, the default | Not decided yet: no checkpoints, and the server warns at every start while the licence holds the anchor |
+
+In Community, leave it empty: the anchor needs a Pro or Enterprise licence, and the server says nothing about it.
 
 ### Error reports
 
@@ -512,6 +521,8 @@ auth:
         issuerUri: https://sso.example.com/realms/acme
         clientId: tinfirm
         existingSecret: tinfirm-oidc-sso
+auditAnchor:                # Pro and Enterprise: s3, syslog or file to anchor the audit, none not to
+  sink: none                # (Decide the audit's anchor, above)
 networkPolicy:
   ingress:
     controller:             # your ingress controller's pods: Network policy, below

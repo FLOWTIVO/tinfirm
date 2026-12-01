@@ -23,9 +23,13 @@ This page is for the operators who deploy Tinfirm. The decision behind it is [AD
 | `s3` | One object per checkpoint in a bucket with object lock in compliance mode: nobody can delete or overwrite it before its retention ends, Tinfirm and the bucket's owner included | Strong | You have S3, MinIO, Ceph RGW or another store with object lock. Recommended |
 | `syslog` | One RFC 5424 message per checkpoint, over TLS only (RFC 5425), to a collector or SIEM whose certificate the server's JVM trusts | As strong as the collector is apart from the database | You already keep logs in a SIEM that the database's administrators cannot change |
 | `file` | One file per checkpoint in a directory | Only as strong as who else can write the volume | A small installation, with the directory on a volume of its own, ideally WORM or append-only, copied elsewhere by a job |
-| `none` | Nowhere | None: the server warns at every start | The default |
+| `none` | Nowhere | None | You decided against the anchor: the server says so once at its start, at `INFO` |
 
 Every sink works on an air-gapped network: MinIO inside it, a volume, or an internal collector.
+
+### Decide
+
+The sink is empty by default: not decided. It then writes nothing, as `none` does, and while the licence holds the anchor the server warns at every start, until you set a sink or `none`. Community logs nothing about the anchor, empty or `none`, since it cannot have one. Set the sink when you install with a Pro or Enterprise licence, or when you apply one: `auditAnchor.sink` in the chart's values ([Install on Kubernetes with Helm](helm.md#decide-the-audits-anchor-pro-enterprise)), `TINFIRM_AUDIT_ANCHOR_SINK` in Compose's `.env` ([Try Tinfirm with Docker Compose](quick-start.md#before-you-start)). An installation that set `none` before keeps it, with no warning.
 
 ## Make a key
 

@@ -10,6 +10,8 @@ This page starts Tinfirm on one machine: the server, PostgreSQL and the bundled 
 
 You need Docker with Compose v2, `curl` and `openssl`, and FLOWTIVO's public key [`cosign.pub`](../cosign.pub) to check the download ([Verify your images](verify-images.md)).
 
+**Decide the audit's anchor (Pro, Enterprise).** With a Pro or Enterprise licence, set `TINFIRM_AUDIT_ANCHOR_SINK` in `.env` before the stack serves anyone but you: `s3`, `syslog` or `file` to write signed checkpoints of the audit outside the database, which whoever can write the database cannot then rewrite unseen ([Anchor the audit](audit-anchor.md)), or `none` not to. `.env.example` leaves it empty: not decided, no checkpoints, and the server warns at every start while the licence holds the anchor. In Community, leave it empty; the server says nothing about it.
+
 ## 1. Start the stack
 
 Download the Compose files of the release, v1.0.0, check them against the release's signed `SHA256SUMS`, and unpack them:

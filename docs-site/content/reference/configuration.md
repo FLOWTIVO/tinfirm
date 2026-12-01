@@ -232,7 +232,7 @@ The limits marked "seed" are the instance's starting values: each company's admi
 | `TINFIRM_AUDIT_CHECK_TICK` | `PT1H` | How often the server looks for chains due | `extraConfig` |
 | `TINFIRM_AUDIT_CHECK_INITIAL_DELAY` | `PT10M` | The first look after a start | `extraConfig` |
 | `TINFIRM_AUDIT_EXPORT_MAX_EVENTS` | `1000000` | The most events one export of the audit log holds | `extraConfig` |
-| `TINFIRM_AUDIT_ANCHOR_SINK` | `none` | Where signed checkpoints of the audit chains go, outside the database: `none`, `s3`, `file` or `syslog` ([Anchor the audit](../operator-guide/audit-anchor.md)) | `auditAnchor.sink` |
+| `TINFIRM_AUDIT_ANCHOR_SINK` | empty | Where signed checkpoints of the audit chains go, outside the database: `s3`, `file` or `syslog`, or `none` for none. Empty: not decided, no checkpoints, and a warning at every start while the licence holds the anchor (Pro, Enterprise); `none` says so once at `INFO`; Community logs neither ([Anchor the audit](../operator-guide/audit-anchor.md)) | `auditAnchor.sink` |
 | `TINFIRM_AUDIT_ANCHOR_INTERVAL` | `PT1H` | How often a checkpoint is written while the audit grows; `PT5M` to `P1D` | `auditAnchor.interval` |
 | `TINFIRM_AUDIT_ANCHOR_ACTIVE_KEY` | none | The key id that signs the checkpoints; required with a sink | `auditAnchor.activeKey` |
 | `TINFIRM_AUDIT_ANCHOR_KEYS_<KID>_PRIVATE` | none | A signing key, Ed25519, PKCS#8 PEM, from `tinfirm-audit-verify keygen` | `auditAnchor.keys`, from `auditAnchor.existingSecret` |

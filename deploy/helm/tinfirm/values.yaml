@@ -242,9 +242,11 @@ errorReports:
 # docs-site: operator-guide/audit-anchor): signed checkpoints of every chain's head, written
 # every interval while a head moved, to a sink the database's writer cannot change.
 auditAnchor:
-  # TINFIRM_AUDIT_ANCHOR_SINK: none (off), s3 (a bucket with object lock), file (a volume) or
-  # syslog (a collector of its own).
-  sink: none
+  # TINFIRM_AUDIT_ANCHOR_SINK: s3 (a bucket with object lock), file (a volume), syslog (a
+  # collector of its own), or none (off). Decide it with a Pro or Enterprise licence: empty, the
+  # default, is off as none, and the server warns at its start while the licence holds the
+  # anchor.
+  sink: ""
   # TINFIRM_AUDIT_ANCHOR_INTERVAL: PT5M to P1D.
   interval: PT1H
   # The Ed25519 keys (`tinfirm-audit-verify keygen <kid>`), from this Secret: `<kid>.key`, the

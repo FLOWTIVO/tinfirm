@@ -199,9 +199,10 @@ tinfirm:
     anchor:
       # The audit chains' heads anchored outside the database (ADR-0111, Pro and Enterprise): signed checkpoints,
       # written every interval while a head moved, to none (off), s3 (a bucket with object lock), file (a directory
-      # the database's writer cannot reach) or syslog (a collector, over TLS). The keys: TINFIRM_AUDIT_ANCHOR_KEYS_<KID>_PRIVATE
+      # the database's writer cannot reach) or syslog (a collector, over TLS). Empty: not decided yet, off as none,
+      # and a warning at the start where the licence holds the anchor. The keys: TINFIRM_AUDIT_ANCHOR_KEYS_<KID>_PRIVATE
       # (an Ed25519 PKCS#8 PEM) and, for retired keys, _PUBLIC (an X.509 PEM), bound from the environment.
-      sink: ${TINFIRM_AUDIT_ANCHOR_SINK:none}
+      sink: ${TINFIRM_AUDIT_ANCHOR_SINK:}
       interval: ${TINFIRM_AUDIT_ANCHOR_INTERVAL:PT1H}
       active-key: ${TINFIRM_AUDIT_ANCHOR_ACTIVE_KEY:}
       s3:

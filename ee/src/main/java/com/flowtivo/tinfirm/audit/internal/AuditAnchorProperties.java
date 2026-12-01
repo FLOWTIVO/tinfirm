@@ -15,7 +15,9 @@ import org.springframework.boot.context.properties.bind.Name;
 /**
  * The anchor of the audit chains outside the database ({@code tinfirm.audit.anchor.*}, ADR-0111, CONVENTIONS §4).
  *
- * @param sink         {@code none} (no checkpoints), {@code s3}, {@code file} or {@code syslog}
+ * @param sink         {@code none} (no checkpoints, as the operator decided), {@code s3}, {@code file} or
+ *                     {@code syslog}; null, unset or empty, while the operator has not decided: no checkpoints as with
+ *                     {@code none}, and a warning at the start where the licence holds the anchor
  * @param interval     a checkpoint is written this often while some chain's head moved: at least 5 minutes, at
  *                     most a day
  * @param keys         the signing keys by key id ({@code TINFIRM_AUDIT_ANCHOR_KEYS_<KID>_PRIVATE}, an Ed25519
@@ -29,7 +31,7 @@ import org.springframework.boot.context.properties.bind.Name;
  * @param retry        how soon a write that failed is tried again
  */
 @ConfigurationProperties("tinfirm.audit.anchor")
-record AuditAnchorProperties(@DefaultValue("none") Sink sink, @DefaultValue("PT1H") Duration interval,
+record AuditAnchorProperties(@Nullable Sink sink, @DefaultValue("PT1H") Duration interval,
         @DefaultValue Map<String, Key> keys, @Nullable String activeKey, @DefaultValue S3 s3,
         @DefaultValue File file, @DefaultValue Syslog syslog, @DefaultValue("PT1M") Duration tick,
         @DefaultValue("PT1M") Duration initialDelay, @DefaultValue("PT5M") Duration retry) {
@@ -108,7 +110,7 @@ record AuditAnchorProperties(@DefaultValue("none") Sink sink, @DefaultValue("PT1
         }
         keys = Map.copyOf(byId);
         activeKey = activeKey == null || activeKey.isBlank() ? null : activeKey.strip().toLowerCase(Locale.ROOT);
-        if (sink != Sink.NONE) {
+        if (sink != null && sink != Sink.NONE) {
             if (interval.compareTo(Duration.ofMinutes(5)) < 0 || interval.compareTo(Duration.ofDays(1)) > 0) {
                 throw new IllegalArgumentException(
                         "tinfirm.audit.anchor.interval must be between PT5M and P1D, not " + interval);
@@ -125,7 +127,8 @@ record AuditAnchorProperties(@DefaultValue("none") Sink sink, @DefaultValue("PT1
                         + "_PRIVATE)");
             }
         }
-        switch (sink) {
+        // The parameter, not the field, which the compact constructor sets at its end.
+        switch (sink != null ? sink : Sink.NONE) {
             case S3 -> {
                 if (blank(s3.bucket()) || blank(s3.accessKeyId()) || blank(s3.secretAccessKey())) {
                     throw new IllegalArgumentException(
@@ -151,6 +154,16 @@ record AuditAnchorProperties(@DefaultValue("none") Sink sink, @DefaultValue("PT1
                 // Nothing to write; keys may be configured ahead of the sink.
             }
         }
+    }
+
+    /** The sink that writes: {@link Sink#NONE} also while none is decided. */
+    Sink sinkOrNone() {
+        return sink != null ? sink : Sink.NONE;
+    }
+
+    /** Whether the operator set a sink, {@code none} included. */
+    boolean decided() {
+        return sink != null;
     }
 
     private static boolean blank(@Nullable String value) {
