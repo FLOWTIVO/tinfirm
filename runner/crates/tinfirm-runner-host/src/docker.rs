@@ -165,6 +165,14 @@ pub async fn inspect_network(docker: &Docker, name: &str) -> Result<Option<Netwo
 /// Why the existing Docker network `name` cannot carry the egress proxy's sandboxes, as
 /// [`ensure_internal_network`] refuses it, or `None`.
 pub fn refused_internal_network(name: &str, network: &NetworkInspect) -> Option<String> {
+    // The option that keeps containers apart is the bridge driver's own: another driver
+    // ignores it, and its containers may reach each other.
+    if network.driver.as_deref() != Some("bridge") {
+        return Some(format!(
+            "the Docker network `{name}` does not use the bridge driver (it uses {}): whether its containers are kept apart cannot be checked. Remove it (`docker network rm {name}`) so that `run` creates an internal bridge network, or name one",
+            network.driver.as_deref().unwrap_or("none named")
+        ));
+    }
     if network.internal != Some(true) {
         return Some(format!(
             "the Docker network `{name}` is not internal: a sandbox on it could reach the network without the egress proxy. Remove it (`docker network rm {name}`) so that `run` creates an internal one, or name an internal network"
@@ -310,5 +318,21 @@ mod tests {
         );
         let macvlan = network(serde_json::json!({"Id": "ffff", "Driver": "macvlan"}));
         assert_eq!(bridge_interface(&macvlan), None);
+        // Internal, with the bridge driver's option, but of another driver: refused.
+        let other = network(serde_json::json!({
+            "Id": "ffff", "Driver": "macvlan", "Internal": true,
+            "Options": {"com.docker.network.bridge.enable_icc": "false"}
+        }));
+        assert!(
+            refused_internal_network("x", &other)
+                .unwrap()
+                .contains("does not use the bridge driver (it uses macvlan)")
+        );
+        let unnamed = network(serde_json::json!({"Id": "ffff", "Internal": true}));
+        assert!(
+            refused_internal_network("x", &unnamed)
+                .unwrap()
+                .contains("none named")
+        );
     }
 }
