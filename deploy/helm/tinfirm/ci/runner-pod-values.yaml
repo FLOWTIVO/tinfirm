@@ -1,5 +1,6 @@
 # The runner pod with the pod driver (ADR-0115, decision 2): a pod per run in the runs' own
-# namespace, the tap from Multus, the disk in an emptyDir, and the chart's admission policy.
+# namespace, the tap from Multus, the disk an ephemeral volume of the cluster's default class,
+# and the chart's admission policy.
 # expected/ holds the runs' two network policies' specs and the driver's configuration for
 # these values; the pod driver's tests read the same files.
 publicUrl: https://tinfirm.example.com

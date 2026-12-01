@@ -772,10 +772,14 @@ runner:
       disk:
         # `copy`, the only one built: a sparse copy of the image in the pod's image.
         variant: copy
-        # Where the root disk lives: `emptyDir`, on the worker's own storage, or `ephemeral`,
-        # a claim made for the pod and deleted with it, of storageClassName (empty: the
-        # cluster's default).
-        volume: emptyDir
+        # Where the root disk lives: `ephemeral`, a claim made for the pod and deleted with it,
+        # of storageClassName (empty: the cluster's default class, which must then exist), or
+        # `emptyDir`, on the worker's own storage. Each pod writes its whole disk at its start:
+        # in an emptyDir that is the worker's OS disk, where every pod that ends waits for the
+        # writes in its unmount (the test report of 1.0.0-rc.3, O-4). The class should bind at
+        # the pod's node (volumeBindingMode WaitForFirstConsumer) and delete its volumes
+        # (reclaimPolicy Delete).
+        volume: ephemeral
         storageClassName: ""
   # Ready VMs (ADR-0098), Pro's and Enterprise's with either driver, since each one waits,
   # and costs, on a provider or in a node's slot: the most that Tinfirm's admins may keep

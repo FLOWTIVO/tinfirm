@@ -4,10 +4,12 @@
 # KUBECONFIG, which the `kind` job of ci.yml makes from deploy/helm/kind-admission.yaml (the
 # admission plugins that add tolerations to a pod, ExtendedResourceToleration and
 # PodTolerationRestriction, on):
-# - it applies the chart's objects of the runs' namespace for the two configurations of ci/:
-#   runner-pod-values.yaml (Multus, an emptyDir disk, Pod Security `restricted` enforced) and
-#   runner-pod-init-values.yaml with the chart's policy (the init container, a claim): the
-#   namespace, the runs' ServiceAccount, and the two admission policies with their bindings;
+# - it applies the chart's objects of the runs' namespace for three configurations of ci/:
+#   runner-pod-values.yaml (Multus, a claim of the default class, Pod Security `restricted`
+#   enforced), the same with an emptyDir disk in a runs' namespace of its own, and
+#   runner-pod-init-values.yaml with the chart's policy (the init container, a claim of a named
+#   class): the namespace, the runs' ServiceAccount, and the two admission policies with their
+#   bindings;
 # - it fails on a warning of the API server's type check of the policies' expressions;
 # - it writes each configuration's pod-driver.json, as the chart renders it;
 # - and it runs the driver's admission battery (spec.rs, admission_battery) against them as
@@ -32,9 +34,11 @@ fail() { echo "::error::$*"; exit 1; }
 
 configs=()
 policies=()
-for name in multus init; do
+for name in multus multus-emptydir init; do
   case "$name" in
     multus) args=(-f "$chart/ci/runner-pod-values.yaml") ;;
+    multus-emptydir) args=(-f "$chart/ci/runner-pod-values.yaml" --set runner.vm.pod.disk.volume=emptyDir
+      --set runner.vm.cluster.namespace=tinfirm-runs-emptydir) ;;
     init) args=(-f "$chart/ci/runner-pod-init-values.yaml" --set runner.vm.cluster.admission=validatingAdmissionPolicy
       --set runner.vm.cluster.createNamespace=true) ;;
   esac

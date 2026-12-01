@@ -64,10 +64,10 @@ count() { grep -c -E '^kind: ValidatingAdmissionPolicy(Binding)?$' || true; }
 has_rule() { # <what> <fixed string of the rendered policy>
   grep -q -F -e "$2" <<< "$policy" || fail "$name: the pod policy lacks its rule on $1 ($2)"
 }
-for name in multus ephemeral init init-emptydir; do
+for name in multus multus-emptydir init init-emptydir; do
   case "$name" in
     multus) args=(-f "$values") ;;
-    ephemeral) args=(-f "$values" --set runner.vm.pod.disk.volume=ephemeral) ;;
+    multus-emptydir) args=(-f "$values" --set runner.vm.pod.disk.volume=emptyDir) ;;
     init) args=(-f "$chart/ci/runner-pod-init-values.yaml" --set runner.vm.cluster.admission=validatingAdmissionPolicy) ;;
     init-emptydir) args=(-f "$chart/ci/runner-pod-init-values.yaml" --set runner.vm.cluster.admission=validatingAdmissionPolicy
       --set runner.vm.pod.disk.volume=emptyDir --set runner.vm.pod.disk.storageClassName=) ;;
@@ -92,7 +92,7 @@ for name in multus ephemeral init init-emptydir; do
   has_rule "the container's environment" "c.env.map(e, e.name) == ['TINFIRM_POD_NAME', 'TINFIRM_POD_IP', 'TINFIRM_TAP_MODE', 'TINFIRM_TAP_CIDR', 'TINFIRM_BRIDGE_PORT', 'TINFIRM_VCPUS', 'TINFIRM_MEMORY_MIB', 'TINFIRM_DISK_MIB', 'TINFIRM_DISK_VARIANT']"
   has_rule "another default network" "!('v1.multus-cni.io/default-network' in object.metadata.annotations)"
   case "$name" in
-    multus | ephemeral)
+    multus | multus-emptydir)
       has_rule "the tap's attachment" "object.metadata.annotations['k8s.v1.cni.cncf.io/networks'] == 'kube-system/tinfirm-tap@tap0'"
       ;;
     *)
@@ -102,7 +102,7 @@ for name in multus ephemeral init init-emptydir; do
       ;;
   esac
   case "$name" in
-    ephemeral | init)
+    multus | init)
       has_rule "one claim" 'object.spec.volumes.filter(v, has(v.ephemeral)).size() == 1'
       for field in dataSource dataSourceRef volumeName selector; do
         has_rule "the claim's $field" "!has(v.ephemeral.volumeClaimTemplate.spec.$field)"
