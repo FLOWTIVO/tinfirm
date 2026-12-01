@@ -8,14 +8,18 @@
 //!   pod, then the ticket's Secret, owned by the pod. The pod's Secret volume holds every
 //!   container back until the Secret exists. When the Secret cannot be made, the pod is deleted;
 //!   so is a pod whose create got no clear answer, since the cluster may hold it all the same.
-//!   A pod that the quota refuses is tried again for up to 10 s while a pod of the host's is
-//!   ending or this driver has just deleted one: that pod's share of the quota comes back.
+//!   A pod that the quota refuses is tried again while a pod of the host's is ending, and for
+//!   up to 10 s after it was last seen or after this driver deleted one: that pod's share of the
+//!   quota comes back. Where the create's time runs out first, its error says that the room is
+//!   coming (`data.roomComing`, crate::vm::DriverFailure): the host's ready VMs then try again
+//!   at their next pass, without the pause of a failure.
 //! - `describe` and `list`: read pods. The first time a pod is seen ready, its ticket's Secret
 //!   is deleted: the VM has read it.
 //! - `delete`: reads the pod, refuses it unless it carries every label of the request, then
 //!   deletes the ticket's Secret and the pod, and answers once the pod is gone from the API or
 //!   after 20 s: until it is gone the pod counts against the quota, and the host takes the
-//!   answer for a free slot.
+//!   answer for a free slot. A pod still ending then is watched, and the log says when it is
+//!   gone and how long after its delete.
 //! - `verify`: reads the ResourceQuota and the two network policies, lists the run pods, and
 //!   checks the admission policy with dry runs.
 //!
@@ -37,6 +41,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -47,7 +52,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::api::{Api, ApiError, DryRun, Failure};
 use super::config::{DiskVolume, PodConfig};
 use super::spec::{self, PodState, VmId};
-use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL, lock};
+use crate::vm::{DRIVER_PROTOCOL, DriverFailure, HOST_LABEL, lock};
 
 /// The driver's name in `hello`.
 pub const DRIVER: &str = "pod";
@@ -73,8 +78,13 @@ const CREATE_TIME: Duration = Duration::from_secs(150);
 /// How long `delete` waits for the pod to be gone from the API: its grace period, and time for
 /// the kubelet to clear it away. Far below the 120 s the host gives a delete.
 const GONE_WAIT: Duration = Duration::from_secs(20);
-/// How long `create` tries again after the quota's refusal, while room is on its way.
+/// How long `create` tries again after the quota's refusal once this driver deleted a pod, or
+/// once it last saw a pod of the host's ending: the cluster counts the pod's room back late.
 const ROOM_WAIT: Duration = Duration::from_secs(10);
+/// How often a deleted pod that is still ending after [`GONE_WAIT`] is looked at, and how long
+/// at most, so that the log says when it is gone (the test report of 1.0.0-rc.3, O-4).
+const ENDING_WATCH_EVERY: Duration = Duration::from_secs(5);
+const ENDING_WATCH_MAX: Duration = Duration::from_secs(15 * 60);
 /// How often `delete` and `create` look again while they wait.
 const POLL: Duration = Duration::from_millis(500);
 /// The longest text of the cluster's that a problem quotes.
@@ -92,6 +102,9 @@ pub struct PodDriver {
     gone_wait: Duration,
     room_wait: Duration,
     poll: Duration,
+    /// [`ENDING_WATCH_EVERY`], [`ENDING_WATCH_MAX`].
+    ending_watch_every: Duration,
+    ending_watch_max: Duration,
     /// [`CREATE_TIME`].
     create_time: Duration,
     /// [`UNSURE_DELETE_TIMEOUT`]: kept at the end of a create for each step after the pod.
@@ -116,6 +129,8 @@ impl PodDriver {
             gone_wait: GONE_WAIT,
             room_wait: ROOM_WAIT,
             poll: POLL,
+            ending_watch_every: ENDING_WATCH_EVERY,
+            ending_watch_max: ENDING_WATCH_MAX,
             create_time: CREATE_TIME,
             cleanup_time: UNSURE_DELETE_TIMEOUT,
             admission_checked: Mutex::new(BTreeMap::new()),
@@ -126,7 +141,7 @@ impl PodDriver {
     }
 
     /// One request of the driver protocol.
-    pub async fn handle(&self, method: &str, params: Value) -> Result<Value> {
+    pub async fn handle(self: &Arc<Self>, method: &str, params: Value) -> Result<Value> {
         match method {
             "hello" => Ok(hello()),
             "verify" => self.verify(str_param(&params, "template")?).await,
@@ -188,23 +203,41 @@ impl PodDriver {
         let started = Instant::now();
         let deadline = tokio::time::Instant::now() + self.create_time;
         let pod_by = deadline - 2 * self.cleanup_time;
+        // Whether the room that the quota refused is on its way, at the last refusal.
+        let room_coming = AtomicBool::new(false);
         let made_pod = async {
-            let mut room_coming = false;
+            // When a pod of the host's was last seen ending, or this driver's delete was.
+            let mut ending_seen: Option<Instant> = None;
             loop {
+                let trying = Instant::now();
                 let tried = self.try_create(template, &name, &pod).await;
+                let took = trying.elapsed();
                 // The quota refused the pod. The host asks for a VM as soon as it has a free
                 // slot, and a pod it deleted for that slot holds its share of the quota until
-                // it is gone and the cluster has counted again: that room is tried for again,
-                // for a moment.
+                // it is gone and the cluster has counted again: that room is tried for again
+                // while the pod is ending, and for a moment after, within the create's time.
                 let no_room = tried.as_ref().is_err_and(|e| e.is::<NoRoom>());
-                if !no_room || started.elapsed() >= self.room_wait {
+                if !no_room {
                     break tried;
                 }
-                room_coming = room_coming || self.room_is_coming(labels).await;
-                if !room_coming {
+                let look = ending_seen.is_none_or(|seen| seen.elapsed() >= self.room_wait / 2);
+                if look && self.room_is_coming(labels).await {
+                    ending_seen = Some(Instant::now());
+                }
+                if ending_seen.is_none_or(|seen| seen.elapsed() >= self.room_wait) {
                     break tried;
                 }
-                tokio::time::sleep(self.poll).await;
+                room_coming.store(true, Ordering::Relaxed);
+                let pause = if started.elapsed() < self.room_wait {
+                    self.poll
+                } else {
+                    4 * self.poll
+                };
+                // The next try would not end in time.
+                if tokio::time::Instant::now() + pause + 2 * took >= pod_by {
+                    break tried.map_err(|e| room_is_coming(&format!("{e:#}")));
+                }
+                tokio::time::sleep(pause).await;
             }
         };
         let created = match tokio::time::timeout_at(pod_by, made_pod).await {
@@ -217,7 +250,13 @@ impl PodDriver {
                         .saturating_sub(2 * self.cleanup_time)
                         .as_secs()
                 );
-                return Err(self.delete_unsure(&name, why).await);
+                let why = self.delete_unsure(&name, why).await;
+                if room_coming.load(Ordering::Relaxed) {
+                    return Err(room_is_coming(&format!(
+                        "{why:#}; no room in the runs' namespace meanwhile"
+                    )));
+                }
+                return Err(why);
             }
         };
         let uid = created["metadata"]["uid"].as_str().unwrap_or_default();
@@ -563,7 +602,11 @@ impl PodDriver {
 
     /// Deletes the pod `id` after reading it: it must carry each of `labels`, which name the
     /// host it belongs to. A pod that is gone is no error.
-    pub async fn delete(&self, id: &str, labels: &BTreeMap<String, String>) -> Result<Value> {
+    pub async fn delete(
+        self: &Arc<Self>,
+        id: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<Value> {
         // Without the host's label every run pod would pass the check below.
         if !labels.get(HOST_LABEL).is_some_and(|host| !host.is_empty()) {
             bail!("a delete must name the host's label {HOST_LABEL}: not this host's to delete");
@@ -597,6 +640,7 @@ impl PodDriver {
         }
         // The host frees the VM's slot when this answers, and a pod that is ending still holds
         // its share of the quota: the answer waits until the pod is gone.
+        let deleting = Instant::now();
         let gone = match self
             .api
             .delete_pod(self.namespace(), id, Some(GRACE_SECONDS))
@@ -609,14 +653,41 @@ impl PodDriver {
         self.forget(id);
         *lock(&self.deleted) = Some(Instant::now());
         if gone {
-            eprintln!("deleted pod {id}");
+            eprintln!(
+                "deleted pod {id}: gone after {:.1} s",
+                deleting.elapsed().as_secs_f64()
+            );
         } else {
             eprintln!(
-                "deleted pod {id}, which is still ending after {} s: it holds its share of the quota until it is gone",
+                "deleted pod {id}, which is still ending after {} s: it holds its share of the quota until it is gone, and the log says when it is",
                 self.gone_wait.as_secs()
             );
+            let (driver, id) = (self.clone(), id.to_string());
+            tokio::spawn(async move {
+                match driver.watch_ending(&id, deleting).await {
+                    Some(after) => {
+                        eprintln!("pod {id} is gone, {} s after its delete", after.as_secs())
+                    }
+                    None => eprintln!(
+                        "pod {id} is still ending {} s after its delete: the cluster does not end it, and it holds its share of the quota",
+                        deleting.elapsed().as_secs()
+                    ),
+                }
+            });
         }
         Ok(json!({}))
+    }
+
+    /// Looks at the pod `id`, deleted at `deleted`, every [`ENDING_WATCH_EVERY`] until it is
+    /// gone, and gives how long after its delete; `None` once [`ENDING_WATCH_MAX`] is over.
+    async fn watch_ending(&self, id: &str, deleted: Instant) -> Option<std::time::Duration> {
+        while deleted.elapsed() < self.ending_watch_max {
+            tokio::time::sleep(self.ending_watch_every).await;
+            if matches!(self.api.get_pod(self.namespace(), id).await, Err(e) if e.is_not_found()) {
+                return Some(deleted.elapsed());
+            }
+        }
+        None
     }
 
     /// Waits until the pod `id` is gone from the API, for [`GONE_WAIT`] at most; whether it
@@ -766,6 +837,18 @@ impl PodDriver {
 enum DryRunAnswer {
     Accepted,
     Refused(String),
+}
+
+/// A create's error, `message`, where the quota had no room and a pod of the host's is still
+/// ending: the host's ready VMs try again at their next pass (crate::vm::DriverFailure).
+fn room_is_coming(message: &str) -> anyhow::Error {
+    DriverFailure {
+        message: format!(
+            "{message}; a run pod of this host's is still ending, and holds its share of the quota until it is gone"
+        ),
+        room_coming: true,
+    }
+    .into()
 }
 
 /// The namespace's ResourceQuota refused a pod, a dry run's too; the text ends the message.
@@ -2642,16 +2725,38 @@ mod tests {
         );
         assert_eq!(t.calls(), [format!("POST {pods}"), format!("GET {pods}")]);
 
-        // A pod that does not end: the create gives up after its wait.
+        // A pod that ends after the room's wait: the create waits while it is ending (O-4).
+        let mut t = start(full()).await;
+        let a = t.create().await;
+        t.end(&a, 40);
+        Arc::get_mut(&mut t.driver).unwrap().room_wait = Duration::from_millis(50);
+        let b = t.ok("create", create.clone()).await["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(t.cluster().pods.keys().collect::<Vec<_>>(), [&b]);
+
+        // A pod that does not end: the create tries until its time is over, and its error says
+        // that the room is coming.
         let mut t = start(full()).await;
         let a = t.create().await;
         t.end(&a, u32::MAX);
-        Arc::get_mut(&mut t.driver).unwrap().room_wait = Duration::from_millis(100);
+        {
+            let driver = Arc::get_mut(&mut t.driver).unwrap();
+            driver.room_wait = Duration::from_millis(100);
+            driver.cleanup_time = Duration::from_millis(300);
+            driver.create_time = Duration::from_millis(1200);
+        }
         t.forget_calls();
         let started = Instant::now();
-        let error = t.error("create", create.clone()).await;
-        assert!(error.contains("no room in the runs' namespace"), "{error}");
-        assert!(started.elapsed() >= Duration::from_millis(100));
+        let answer = t.rpc("create", create.clone()).await;
+        let error = answer["error"]["message"].as_str().unwrap();
+        assert!(
+            error.contains("no room in the runs' namespace") && error.contains("still ending"),
+            "{answer}"
+        );
+        assert_eq!(answer["error"]["data"], json!({"roomComing": true}));
+        assert!(started.elapsed() >= Duration::from_millis(400));
         let tries = t
             .calls()
             .iter()
@@ -2659,6 +2764,27 @@ mod tests {
             .count();
         assert!(tries > 1, "{:#?}", t.calls());
         assert_eq!(t.cluster().pods.len(), 1, "no second pod");
+    }
+
+    #[tokio::test]
+    async fn a_pod_still_ending_is_watched_until_it_is_gone() {
+        let mut t = start(cluster()).await;
+        let id = t.create().await;
+        {
+            let driver = Arc::get_mut(&mut t.driver).unwrap();
+            driver.ending_watch_every = Duration::from_millis(5);
+            driver.ending_watch_max = Duration::from_millis(200);
+        }
+        t.end(&id, 3);
+        let deleted = Instant::now();
+        let after = t.driver.watch_ending(&id, deleted).await.expect("gone");
+        assert!(after >= Duration::from_millis(15), "{after:?}");
+        assert!(!t.cluster().pods.contains_key(&id));
+
+        // A pod that the cluster does not end: the watch stops after its time.
+        let id = t.create().await;
+        t.end(&id, u32::MAX);
+        assert_eq!(t.driver.watch_ending(&id, Instant::now()).await, None);
     }
 
     #[tokio::test]

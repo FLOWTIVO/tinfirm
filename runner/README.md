@@ -1586,7 +1586,9 @@ creates, probes, hands to runs and deletes ([ADR-0098](../docs/adr/0098-ready-vm
 - **A start that fails.** A run that waits for a VM fails with `INFRA` when that VM cannot be created,
   as without ready VMs. After a failed create, this host starts no ready VM of its own for 30 s,
   doubling up to 10 minutes, so a provider that refuses (a quota, an outage) is not asked every few
-  seconds.
+  seconds. A create that found no room while a VM of this host's is still ending (the driver's error
+  says so, below) is no such failure: the room comes once that VM is gone, so this host tries again
+  at its next pass, after 5 s.
 - **In the log.** Each run says whether it took a ready VM or started cold, and how long it waited.
 
 | Option | Environment | Default | Meaning |
@@ -1628,7 +1630,11 @@ node ends by itself; `vm-driver digitalocean` and `vm-driver pod` send none (the
 quota, which no machine takes away). A driver of your own may leave it out, and an older host
 ignores it, as any line without an `id` that answers none of its calls. The
 protocol's version stays 1. A method that fails is answered with an error of code
--32000 and a message for this host's log, an unknown method too. A line that is not JSON is
+-32000 and a message for this host's log, an unknown method too. A `create` that finds no room
+while a VM of this host's is still ending at the provider may say so with the error's optional
+`data`, `{"roomComing": true}`: this host's ready VMs then try again at their next pass, and do
+not pause as after a failure ([Ready VMs](#ready-vms)). `vm-driver pod` sends it; a driver of your own
+may leave it out, and an older host ignores it. A line that is not JSON is
 answered with -32700 and `id` `null`, JSON that is no request with -32600 (with its `id` when it has
 one), and an empty line with nothing. This binary's drivers (`vm-driver digitalocean` and `vm-driver
 node`) do so, and exit non-zero when their input ended after such lines and no request. One whose

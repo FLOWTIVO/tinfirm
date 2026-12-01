@@ -211,8 +211,9 @@ pub trait Keeper: Send + Sync {
     fn offer(&self, vm: IdleVm, counts: &Counts<'_>) -> Option<IdleVm>;
     /// A VM came up, `took` after its create.
     fn came_up(&self, took: Duration);
-    /// A VM could not be created.
-    fn create_failed(&self);
+    /// A VM could not be created. `room_coming`: the driver found no room, which a VM of the
+    /// host's that is still ending frees (crate::vm::DriverFailure).
+    fn create_failed(&self, room_coming: bool);
     /// A run claimed a VM.
     fn claimed(&self, served: Served);
     /// A VM came up, could not be created or was claimed, or a run let its VM go. Called
@@ -436,7 +437,7 @@ impl Pool {
                 );
                 self.arrived(vm, started.elapsed());
             }
-            Err(e) => self.failed(&shape, format!("{e:#}")),
+            Err(e) => self.failed(&shape, format!("{e:#}"), crate::vm::room_coming(&e)),
         }
     }
 
@@ -616,13 +617,14 @@ impl Pool {
     }
 
     /// A VM of `shape` could not be created: a run that waits for that shape and that no other
-    /// VM being created will serve fails with `message`.
-    fn failed(&self, shape: &Shape, message: String) {
-        tracing::warn!(error = %message, "cannot create a sandbox VM");
+    /// VM being created will serve fails with `message`. `room_coming`: the driver's
+    /// [`crate::vm::DriverFailure::room_coming`].
+    fn failed(&self, shape: &Shape, message: String, room_coming: bool) {
+        tracing::warn!(error = %message, room_coming, "cannot create a sandbox VM");
         let mut state = lock(&self.state);
         state.started(shape);
         if let Some(keeper) = &self.keeper {
-            keeper.create_failed();
+            keeper.create_failed(room_coming);
         }
         if state.waiting_for(shape) > state.starting_of(shape)
             && let Some(i) = state
