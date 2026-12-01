@@ -1428,6 +1428,53 @@ async fn admission_rejects_unknown_credentials_mismatched_runtimes_and_full_host
     .await;
 }
 
+/// A host whose disk has less room than it keeps (`TINFIRM_RUNNER_MIN_FREE_DISK`) rejects a run
+/// with `DISK_SPACE_LOW`, so that the server places it elsewhere, before it clones anything; the
+/// same host takes it once the setting is within the room it has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_whose_disk_is_low_rejects_runs() {
+    with_timeout(120, async {
+        let repo = TestRepo::new();
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::local();
+        setup.options = Some(Box::new(|opts| opts.min_free_disk = u64::MAX));
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let spec = AssignSpec::new("happy", Some(&repo.url));
+        conn.send(spec.to_json());
+        let r = conn.expect("run.rejected").await;
+        assert_eq!(r["runId"], spec.run_id.to_string());
+        assert_eq!(r["code"], "DISK_SPACE_LOW", "{r}");
+        let reason = r["reason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("the runner host's disk is almost full: its data directory has "),
+            "{reason}"
+        );
+        assert!(reason.contains("TINFIRM_RUNNER_MIN_FREE_DISK"), "{reason}");
+        // Nothing of the run was made: no mirror, no workspace.
+        assert!(!host.paths.workspace(spec.run_id).exists());
+        assert!(
+            std::fs::read_dir(host.paths.mirrors_dir()).map_or(true, |mut d| d.next().is_none())
+        );
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::local();
+        setup.options = Some(Box::new(|opts| opts.min_free_disk = 1));
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        conn.send(spec.to_json());
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stale_epoch_aborts_the_run_without_pushing_or_reporting() {
     with_timeout(120, async {

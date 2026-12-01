@@ -200,6 +200,9 @@ pub mod reject_code {
     pub const NO_FREE_SLOT: &str = "NO_FREE_SLOT";
     /// Every slot of the credential's pool is in use (effective `poolSize`).
     pub const POOL_FULL: &str = "POOL_FULL";
+    /// The host's data directory, or its local Docker's data root, has less free space than
+    /// the host keeps (`TINFIRM_RUNNER_MIN_FREE_DISK`).
+    pub const DISK_SPACE_LOW: &str = "DISK_SPACE_LOW";
 }
 
 /// The agent's working directory in the sandbox. Each repository of the task is cloned into

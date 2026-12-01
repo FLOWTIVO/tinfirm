@@ -106,6 +106,10 @@ pub struct HostOptions {
     /// (`TINFIRM_RUNNER_MIRROR_MAX_IDLE_DAYS`, `TINFIRM_RUNNER_MIRROR_MAX_BYTES`,
     /// `TINFIRM_RUNNER_HOME_MAX_IDLE_DAYS`, `TINFIRM_RUNNER_SKILL_CACHE_MAX_IDLE_DAYS`).
     pub maintenance: maintenance::Settings,
+    /// The free bytes the host keeps on its data directory's file system and on its local
+    /// Docker's data root: below them it rejects a run with `DISK_SPACE_LOW` (crate::disk).
+    /// `TINFIRM_RUNNER_MIN_FREE_DISK`, 2 GiB by default; 0 turns the check off.
+    pub min_free_disk: u64,
     /// `run --sandbox-bridge` (ADR-0095): the adapter runs over the sandbox bridge, and the
     /// run's credentials leave the sandbox's settings. `None`: the host attaches to the
     /// adapter's stdio.
@@ -166,6 +170,7 @@ impl HostOptions {
             repository_request_timeout: REPOSITORY_REQUEST_TIMEOUT,
             tool_request_timeout: TOOL_REQUEST_TIMEOUT,
             maintenance: maintenance::Settings::from_env(),
+            min_free_disk: crate::disk::min_free_from_env(),
             bridge: None,
             ready_vms: crate::ready_vms::ReadyVmOptions::default(),
             vm_reprobe_after: crate::pool::REPROBE_AFTER,
@@ -423,6 +428,9 @@ pub struct Shared {
     rehello: watch::Sender<u64>,
     /// The Public Suffix List the server sent (`psl.update`), if the host holds one.
     public_suffix: Arc<PublicSuffixStore>,
+    /// The data root of the Docker Engine of the Docker executor, once asked, when the engine
+    /// runs on this machine (crate::disk); `None` for any other engine.
+    docker_root: tokio::sync::OnceCell<Option<std::path::PathBuf>>,
     /// Bare mirrors of the task repositories.
     pub mirrors: Mirrors,
     /// Session homes, and which of them runs hold.
@@ -539,6 +547,7 @@ impl Shared {
             credentials,
             capacity: Mutex::new(capacity),
             drain_requested: CancellationToken::new(),
+            docker_root: tokio::sync::OnceCell::new(),
             mirrors: Mirrors::new(opts.paths.mirrors_dir()),
             homes: SessionHomes::new(opts.paths.homes_dir()),
             skills: SkillCache::new(opts.paths.skills_dir()),
@@ -2145,6 +2154,14 @@ impl Shared {
         {
             refusal = Some((reject_code::NO_FREE_SLOT, reason));
         }
+        // A disk with too little room (crate::disk): the run would fail at its clone or at its
+        // sandbox's start. Rejected, the server places it on another host, and tries this one
+        // again after its back-off.
+        if refusal.is_none()
+            && let Some(reason) = self.disk_refusal().await
+        {
+            refusal = Some((reject_code::DISK_SPACE_LOW, reason));
+        }
         let mut runs = lock(&self.runs);
         let Some(entry) = runs
             .get_mut(&assign.run_id)
@@ -2184,6 +2201,28 @@ impl Shared {
             self.outbox.push_revoked(revoked);
         }
         true
+    }
+
+    /// Why the host's disk has too little room for a run (crate::disk::low_space): its data
+    /// directory's file system, and with the Docker executor the data root of an engine on this
+    /// machine. `None` when both have `min_free_disk` free.
+    async fn disk_refusal(&self) -> Option<String> {
+        if self.opts.min_free_disk == 0 {
+            return None;
+        }
+        let mut places = vec![crate::disk::Place::new(
+            "its data directory",
+            self.opts.paths.data_dir.clone(),
+        )];
+        if let Some(d) = self.docker()
+            && let Ok(Some(root)) = self
+                .docker_root
+                .get_or_try_init(|| docker_data_root(d))
+                .await
+        {
+            places.push(crate::disk::Place::new("Docker's data root", root.clone()));
+        }
+        crate::disk::low_space(&places, self.opts.min_free_disk)
     }
 
     fn handle_cancel(&self, cancel: RunCancel) {
@@ -2672,6 +2711,30 @@ impl PlatformRequester for HostRequester {
 }
 
 /// A git ref name we are willing to pass to git: no option-like or special syntax.
+/// The data root (`DockerRootDir`) of the Docker Engine behind `docker`, when that engine runs
+/// on this machine: Docker Engine on Linux, reached through a local socket, whose data root is
+/// a directory here. `Ok(None)` for Docker Desktop, an engine in a VM or on another machine
+/// (`DOCKER_HOST` other than `unix://`), whose disk this host cannot see. `Err` when Docker does
+/// not answer, so that a later admission asks again.
+async fn docker_data_root(docker: &bollard::Docker) -> Result<Option<std::path::PathBuf>> {
+    if !cfg!(target_os = "linux") {
+        return Ok(None);
+    }
+    if std::env::var("DOCKER_HOST")
+        .is_ok_and(|host| !host.is_empty() && !host.starts_with("unix://"))
+    {
+        return Ok(None);
+    }
+    let info = docker.info().await.context("cannot query Docker")?;
+    if info.operating_system.as_deref() == Some("Docker Desktop") {
+        return Ok(None);
+    }
+    Ok(info
+        .docker_root_dir
+        .map(std::path::PathBuf::from)
+        .filter(|root| root.is_absolute() && root.is_dir()))
+}
+
 fn safe_ref(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200

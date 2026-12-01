@@ -967,7 +967,8 @@
             "DOCKER_UNAVAILABLE",
             "TASK_RUN_ACTIVE",
             "NO_FREE_SLOT",
-            "POOL_FULL"
+            "POOL_FULL",
+            "DISK_SPACE_LOW"
           ]
         }
       }

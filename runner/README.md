@@ -2260,6 +2260,20 @@ deletion and gc (mirror key, repository URL without credentials, freed bytes).
 `run` is stopped (`--older-than-days N` overrides the idle limit, `--dry-run` only shows
 what it would delete and collect). `doctor` shows the number of mirrors and their size.
 
+**Free space.** A run needs room for its mirror's fetch, its clone and, with Docker, its
+sandbox's writable layer. Before it accepts a run, `run` reads the free space (`statvfs`) of the
+file system of its data directory and, with the Docker executor and Docker Engine on this
+machine (Linux, a local socket, not Docker Desktop), of Docker's data root (`docker info`'s
+`DockerRootDir`). When either has less than `TINFIRM_RUNNER_MIN_FREE_DISK` free (bytes, or a
+number with `K`, `M`, `G` or `T`, powers of 1024; default `2G`; `0` turns the check off), it
+rejects the run with `DISK_SPACE_LOW` and a reason that says which and how much is free, and
+logs a warning with the path. The server sends the run to another host, and tries this one
+again after its back-off, doubling up to five minutes (`TINFIRM_RUN_REJECT_BACKOFF_MAX`), as for
+any rejection ([ADR-0117](../docs/adr/0117-a-host-reports-that-it-can-take-no-run.md)). A space that
+cannot be read is not counted as low. The disk is not yet one of the
+causes a host reports in `host.health` (planned, ADR-0117's open questions): its card shows
+**Online**, and each run it rejects says why.
+
 ## Runner images
 
 | Image | Contents | Command |
@@ -2588,9 +2602,11 @@ new session (`resumeOutcome` `NO_SESSION`).
    slot (their [effective values](#capacity-ceilings-and-tinfirm-settings)). Otherwise it
    sends `run.rejected` with a reason and a `code`: `DRAINING`, `STALE_EPOCH`,
    `UNKNOWN_CREDENTIAL`, `CREDENTIAL_UNAVAILABLE`, `INVALID_ASSIGNMENT`, `IMAGE_MISSING`,
-   `DOCKER_UNAVAILABLE`, `TASK_RUN_ACTIVE`, `NO_FREE_SLOT` or `POOL_FULL`. The last three
+   `DOCKER_UNAVAILABLE`, `TASK_RUN_ACTIVE`, `NO_FREE_SLOT`, `POOL_FULL` or `DISK_SPACE_LOW`
+   (the host's disk has less room than it keeps, [Disk maintenance](#disk-maintenance)).
+   `TASK_RUN_ACTIVE`, `NO_FREE_SLOT` and `POOL_FULL`
    are checked while the run takes its slot, so two assignments cannot both take the last
-   one. The image check comes after that, in the run's own task, and so does the wait for
+   one. The image and disk checks come after that, in the run's own task, and so does the wait for
    the stale copy of a run assigned again with a newer epoch (the new execution starts once
    the old one has stopped, or after 20 s): the connection never waits for Docker or for
    another run. The workspace and the attachments are the run's, whatever its epoch: a stale

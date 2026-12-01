@@ -146,6 +146,7 @@ Besides the variables of the options above:
 | `TINFIRM_RUNNER_MIRROR_MAX_BYTES` | no cap | The most bytes of all mirrors, such as `50G` (`K`, `M`, `G`, `T` are powers of 1024). The least recently used are deleted beyond it. |
 | `TINFIRM_RUNNER_HOME_MAX_IDLE_DAYS` | `30` | Days without use after which an agent's home of a conversation is deleted |
 | `TINFIRM_RUNNER_SKILL_CACHE_MAX_IDLE_DAYS` | `14` | Days without use after which a cached skill is deleted |
+| `TINFIRM_RUNNER_MIN_FREE_DISK` | `2G` | The free space the host keeps on the file system of its data directory and, with Docker Engine on this machine, of Docker's data root, such as `10G` (`K`, `M`, `G`, `T` are powers of 1024). Below it the host rejects runs with `DISK_SPACE_LOW`. `0` turns the check off. |
 | `TINFIRM_RUNNER_GIT_PROXY_BIND` | the sandbox network's gateway, or `127.0.0.1` with Docker Desktop | The address the git proxy and the model proxy's listeners bind, an IP with an optional port. Must be an address of this machine, never `0.0.0.0` or `::`. |
 | `TINFIRM_RUNNER_GIT_PROXY_HOST` | the detected address, or `host.docker.internal` with Docker Desktop | The host name or IP at which sandboxes reach those listeners |
 | `TINFIRM_RUNNER_SANDBOX_NETWORK` | `tinfirm-sandbox-egress`, the egress proxy's internal network (bridge `tinfirm-sbx0`), or Docker's `bridge` with `--open-network` | The Docker network of the sandboxes. With the egress proxy it must be internal, without traffic between its containers; `host` (which binds the listeners on `127.0.0.1`) needs `--open-network`; `none` is refused. |
@@ -252,6 +253,7 @@ A host refuses a run it was sent with one of these codes; the server sends it ag
 | `TASK_RUN_ACTIVE` | A run of the same conversation is still active on the host |
 | `IMAGE_MISSING` | The runtime's image is not built |
 | `DOCKER_UNAVAILABLE` | Docker does not answer |
+| `DISK_SPACE_LOW` | The data directory, or Docker's data root, has less free space than `TINFIRM_RUNNER_MIN_FREE_DISK` |
 | `UNKNOWN_CREDENTIAL`, `CREDENTIAL_UNAVAILABLE` | The credential is not on the host, does not serve the runtime, or is invalid or cooling down after a usage limit |
 | `INVALID_ASSIGNMENT` | The run is not valid for this host |
 | `STALE_EPOCH` | The host already has a newer assignment of the same run |
