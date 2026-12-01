@@ -154,28 +154,108 @@ class AuthIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void twoLoginsOfOneUserAtTheSameMomentBothSucceed() throws Exception {
-        String email = uniqueEmail("twice");
+    void fiveSignInsOfOneUserAtTheSameMomentAllSucceed() throws Exception {
+        String email = uniqueEmail("five");
         createUser(admin(), email, false);
+        // Each records itself without the user's version: none conflicts with another (the test report's F-4, where
+        // four at once still answered 500 now and then). Five is what the throttle lets one email have in flight.
+        for (int round = 0; round < 20; round++) {
+            assertThat(signInsAtOnce(email, 5)).as("round %d", round).containsOnly(200);
+        }
+    }
+
+    @Test
+    void eightSignInsOfOneUserAtOnceAreAnsweredOrThrottledNeverFailed() throws Exception {
+        String email = uniqueEmail("eight");
+        createUser(admin(), email, false);
+        for (int round = 0; round < 5; round++) {
+            List<Integer> statuses = signInsAtOnce(email, 8);
+            assertThat(statuses).as("round %d", round).allMatch(status -> status == 200 || status == 429);
+            assertThat(statuses.stream().filter(status -> status == 200).count()).as("round %d", round)
+                .isGreaterThanOrEqualTo(5);
+        }
+    }
+
+    @Test
+    void aSignInAtTheMomentAnAdminChangesTheUserLeavesBothChanges() throws Exception {
+        ApiClient admin = admin();
+        String email = uniqueEmail("renamed");
+        UUID userId = createUser(admin, email, false);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            // Both update the user's row: before the retry, one of two such logins failed with 500 about every other
-            // time (the release test of 1.0.0-rc.2, F-4).
             for (int round = 0; round < 8; round++) {
+                String name = "Renamed " + round;
                 CyclicBarrier together = new CyclicBarrier(2);
-                List<Future<Integer>> logins = new ArrayList<>();
-                for (int i = 0; i < 2; i++) {
-                    ApiClient browser = client().withClientIp(ApiClient.randomIp());
-                    logins.add(pool.submit(() -> {
-                        browser.fetchCsrfToken();
-                        together.await(10, TimeUnit.SECONDS);
-                        return browser.login(email, PASSWORD).status();
-                    }));
-                }
-                for (Future<Integer> login : logins) {
-                    assertThat(login.get(30, TimeUnit.SECONDS)).isEqualTo(200);
-                }
+                ApiClient browser = client().withClientIp(ApiClient.randomIp());
+                Future<Integer> login = pool.submit(() -> {
+                    browser.fetchCsrfToken();
+                    together.await(10, TimeUnit.SECONDS);
+                    return browser.login(email, PASSWORD).status();
+                });
+                Future<Integer> rename = pool.submit(() -> {
+                    together.await(10, TimeUnit.SECONDS);
+                    return admin.patch("/api/admin/users/" + userId, Map.of("displayName", name)).status();
+                });
+                assertThat(login.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(200);
+                assertThat(rename.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(200);
+                JsonNode user = admin.patch("/api/admin/users/" + userId, Map.of("displayName", name)).json();
+                assertThat(user.get("displayName").asString()).isEqualTo(name);
+                assertThat(user.get("lastLoginAt").isNull()).as("the sign-in is kept").isFalse();
             }
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void aSignInAtTheMomentTheUserIsDeactivatedIsRefusedOrComesBeforeIt() throws Exception {
+        ApiClient admin = admin();
+        String email = uniqueEmail("leaving");
+        UUID userId = createUser(admin, email, false);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CyclicBarrier together = new CyclicBarrier(2);
+            ApiClient browser = client().withClientIp(ApiClient.randomIp());
+            Future<Integer> login = pool.submit(() -> {
+                browser.fetchCsrfToken();
+                together.await(10, TimeUnit.SECONDS);
+                return browser.login(email, PASSWORD).status();
+            });
+            Future<Integer> deactivate = pool.submit(() -> {
+                together.await(10, TimeUnit.SECONDS);
+                return admin.patch("/api/admin/users/" + userId, Map.of("active", false)).status();
+            });
+            assertThat(deactivate.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(login.get(30, TimeUnit.SECONDS)).isIn(200, 401);
+            // Whichever came first, the user's session is not usable afterwards.
+            assertThat(browser.get("/api/me").status()).isEqualTo(401);
+            assertThat(client().login(email, PASSWORD).status()).isEqualTo(401);
+        }
+        finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** The statuses of {@code count} sign-ins of one user from as many client addresses, sent at the same moment. */
+    private List<Integer> signInsAtOnce(String email, int count) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(count);
+        try {
+            CyclicBarrier together = new CyclicBarrier(count);
+            List<Future<Integer>> logins = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                ApiClient browser = client().withClientIp(ApiClient.randomIp());
+                logins.add(pool.submit(() -> {
+                    browser.fetchCsrfToken();
+                    together.await(10, TimeUnit.SECONDS);
+                    return browser.login(email, PASSWORD).status();
+                }));
+            }
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> login : logins) {
+                statuses.add(login.get(30, TimeUnit.SECONDS));
+            }
+            return statuses;
         }
         finally {
             pool.shutdownNow();

@@ -45,6 +45,13 @@ class ExternalProvisioningTest {
 
     private final UserRepository users = mock(UserRepository.class);
 
+    /** A known user's sign-in is recorded by one statement (F-4); the user is active. */
+    @org.junit.jupiter.api.BeforeEach
+    void signInsAreRecorded() {
+        when(users.recordSignIn(any(), any())).thenReturn(1);
+        when(users.recordSignIn(any(), any(), any(), any())).thenReturn(1);
+    }
+
     private final LoginAudit loginAudit = mock(LoginAudit.class);
 
     private final AuditLog auditLog = mock(AuditLog.class);
@@ -61,9 +68,24 @@ class ExternalProvisioningTest {
         ExternalProvisioning.Outcome outcome = provisioning(true).provision(login("sub-1", "other@example.com", true, null));
 
         assertThat(outcome).isEqualTo(new ExternalProvisioning.Granted(user.getId()));
-        assertThat(user.getLastLoginAt()).isEqualTo(time.now());
+        verify(users).recordSignIn(eq(user.getId()), eq(time.now()), isNull(), isNull());
         verify(loginAudit).succeeded(user.getId(), "oidc", "acme", java.util.Set.of());
         verify(users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aUserDeactivatedSinceItWasReadIsRejected() {
+        UserEntity user = UserEntity.oidc(UUID.randomUUID(), "leaving@example.com", "Leaving", ISSUER, "sub-9",
+                time.now());
+        when(users.findByOidcIssuerAndOidcSubject(ISSUER, "sub-9")).thenReturn(Optional.of(user));
+        when(users.recordSignIn(eq(user.getId()), any(), any(), any())).thenReturn(0);
+
+        ExternalProvisioning.Outcome outcome = provisioning(true).provision(login("sub-9", "leaving@example.com", true,
+                null));
+
+        assertThat(outcome).isEqualTo(failed("inactive"));
+        verify(loginAudit).failed(user.getId(), "inactive", "acme");
+        verify(loginAudit, never()).succeeded(any(), any(), any(), any());
     }
 
     @Test
@@ -606,7 +628,7 @@ class ExternalProvisioningTest {
 
             assertThat(outcome).isEqualTo(new ExternalProvisioning.Denied("role_not_mapped",
                     OidcLoginDeniedException.ROLE_NOT_MAPPED));
-            assertThat(user.getLastLoginAt()).isNull();
+            verify(users, never()).recordSignIn(any(), any(), any(), any());
             verify(loginAudit).failed(user.getId(), "role_not_mapped", registrationId);
             verify(loginAudit, never()).succeeded(any(), any(), any(), any());
         }

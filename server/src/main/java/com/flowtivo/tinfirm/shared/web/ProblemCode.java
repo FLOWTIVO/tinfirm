@@ -15,6 +15,12 @@ public enum ProblemCode {
      * instead, never this ({@link ServerBusy}).
      */
     SERVER_BUSY,
+    /**
+     * 409: another request changed the same versioned record between this one's read and its write (two admins, or an
+     * admin and SCIM, saving one user at the same moment); nothing of this request was saved, and it may be sent again
+     * after a fresh read. A sign-in never causes it (F-4).
+     */
+    CONCURRENT_CHANGE,
     DUPLICATE_EMAIL,
     DUPLICATE_SECRET_NAME,
     /**

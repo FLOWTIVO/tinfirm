@@ -7343,7 +7343,10 @@ components:
             `LICENCE_KEY_INVALID` (400), `LICENCE_KEY_EXPIRED`, `LICENCE_KEY_SUPERSEDED` and `LICENCE_SEATS_TOO_FEW`
             (409, `details.required`, `details.licensed`). SCIM (ADR-0087): `SCIM_NOT_ENABLED` and `SCIM_TOKEN_LIMIT`
             (409). Personal access tokens (ADR-0045): `TOKEN_LIMIT` and `TOKEN_EXPIRED` (409),
-            `RECENT_SIGN_IN_REQUIRED` (403). Any operation: `SERVER_BUSY` (503 with `Retry-After`) when the server
+            `RECENT_SIGN_IN_REQUIRED` (403). Any change: `CONCURRENT_CHANGE` (409) when another request changed the
+            same record between this one's read and its write (two admins, or an admin and SCIM, saving one user at the
+            same moment); nothing of this request was saved, and it may be sent again after a fresh read. Any
+            operation: `SERVER_BUSY` (503 with `Retry-After`) when the server
             found no free database connection in time, for a GET, HEAD or OPTIONS, and for any other method only
             while no change of the request can be saved yet: such a request may be sent again. Once a change of a
             write may be saved, a failure for want of a connection, or of a step kept for after the commit, is a 500
