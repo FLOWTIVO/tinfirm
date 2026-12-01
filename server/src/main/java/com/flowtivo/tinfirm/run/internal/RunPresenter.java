@@ -9,17 +9,25 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.principal.Principals;
+import com.flowtivo.tinfirm.run.RunCosts;
 import com.flowtivo.tinfirm.shared.api.model.Run;
+import com.flowtivo.tinfirm.shared.api.model.RunCost;
 import com.flowtivo.tinfirm.shared.api.model.RunEvent;
 import com.flowtivo.tinfirm.shared.api.model.RunEventType;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Builds the Runs API's DTOs; the names of the person and the payer are resolved at read time. */
+/**
+ * Builds the Runs API's DTOs; the names of the person and the payer are resolved at read time, and so are a run's cost
+ * ({@link RunCosts}, the governance module's, looked up when used: none without it) and its model's context window
+ * ({@link ModelRelay#contextWindows}), ADR-0121. In the caller's transaction.
+ */
 @Component
 class RunPresenter {
 
@@ -36,11 +44,18 @@ class RunPresenter {
 
     private final RunCommandStore commands;
 
-    RunPresenter(Principals principals, RunRepositoryStore repositories, RunMapper mapper, RunCommandStore commands) {
+    private final ObjectProvider<RunCosts> costs;
+
+    private final ModelRelay relay;
+
+    RunPresenter(Principals principals, RunRepositoryStore repositories, RunMapper mapper, RunCommandStore commands,
+            ObjectProvider<RunCosts> costs, ModelRelay relay) {
         this.commands = commands;
         this.principals = principals;
         this.repositories = repositories;
         this.mapper = mapper;
+        this.costs = costs;
+        this.relay = relay;
     }
 
     Run run(RunStore.RunRow run) {
@@ -57,13 +72,20 @@ class RunPresenter {
             people.add(run.actingPrincipalId());
             people.add(run.payerPrincipalId());
         });
-        Map<UUID, String> names = principals.displayNames(runs.getFirst().companyId(), people);
+        UUID companyId = runs.getFirst().companyId();
+        Map<UUID, String> names = principals.displayNames(companyId, people);
         List<UUID> runIds = runs.stream().map(RunStore.RunRow::id).toList();
         Map<UUID, List<RunRepositoryStore.RepositoryRow>> workspaces = repositories.ofRuns(runIds);
         Map<UUID, List<RunCommandStore.GitRevocation>> revocations = commands.revocationsOfRuns(runIds);
+        RunCosts cost = costs.getIfAvailable();
+        Map<UUID, RunCost> spent = cost != null
+                ? cost.of(companyId, runs.stream().map(RunStore.RunRow::info).toList()) : Map.of();
+        // The gateway's window of a run's model: of a run paid by a budget, whose requests the relay passed.
+        List<UUID> relayed = runs.stream().filter(RunStore.RunRow::budget).map(RunStore.RunRow::id).toList();
+        Map<UUID, Long> windows = relayed.isEmpty() ? Map.of() : relay.contextWindows(companyId, relayed);
         return runs.stream()
             .map(run -> mapper.toDto(details(run, names, workspaces.getOrDefault(run.id(), List.of()),
-                    revocations.getOrDefault(run.id(), List.of()))))
+                    revocations.getOrDefault(run.id(), List.of()), spent.get(run.id()), windows.get(run.id()))))
             .toList();
     }
 
@@ -73,7 +95,8 @@ class RunPresenter {
     }
 
     private static RunViews.RunDetails details(RunStore.RunRow run, Map<UUID, String> names,
-            List<RunRepositoryStore.RepositoryRow> workspace, List<RunCommandStore.GitRevocation> revocations) {
+            List<RunRepositoryStore.RepositoryRow> workspace, List<RunCommandStore.GitRevocation> revocations,
+            @Nullable RunCost cost, @Nullable Long contextWindow) {
         RunViews.UsageDetails usage = run.inputTokens() != null || run.outputTokens() != null
                 ? new RunViews.UsageDetails(orZero(run.inputTokens()), orZero(run.outputTokens()),
                         run.cachedInputTokens(), run.cacheWriteTokens(), run.costUsd())
@@ -92,7 +115,7 @@ class RunPresenter {
                             repository.pushed(), repository.headSha(), repository.commits(),
                             gitRevoked(repository, revocations)))
                     .toList(),
-                usage,
+                usage, cost, contextWindow,
                 run.relay() != null ? new RunViews.RelayDetails(run.relay().requests(), run.relay().requestBytes(),
                         run.relay().responseBytes()) : null,
                 counts != null ? new RunViews.CountsDetails(counts.toolCalls(), counts.messages(), counts.thoughts())

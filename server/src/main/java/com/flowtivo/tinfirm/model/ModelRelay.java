@@ -1,6 +1,8 @@
 package com.flowtivo.tinfirm.model;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -91,6 +93,18 @@ public interface ModelRelay {
      * days.
      */
     List<ModelUsage> usageByModel(UUID companyId, UUID runId);
+
+    /** {@link #usageByModel} of several runs of the company at once; a run the relay never served is absent. */
+    Map<UUID, List<ModelUsage>> usageByModel(UUID companyId, Collection<UUID> runIds);
+
+    /**
+     * The context window of each run's model, as the gateway names it ({@code max_input_tokens}, ADR-0121): of the
+     * model the relay passed most of the run's prompt tokens to, a runtime's main model beside its small one. From the
+     * prices this replica keeps ({@link SpendLogs#cachedPrices}), never a call to the gateway. A run the relay passed
+     * nothing of, or whose model the gateway names no window for, is absent. In the caller's tenant context and
+     * transaction.
+     */
+    Map<UUID, Long> contextWindows(UUID companyId, Collection<UUID> runIds);
 
     /**
      * The model the gateway last answered it does not serve, for a request of the run's execution of this epoch:

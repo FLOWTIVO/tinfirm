@@ -11480,7 +11480,42 @@ components:
         outputTokens: { type: integer, format: int64 }
         cachedInputTokens: { type: integer, format: int64, nullable: true }
         cacheWriteTokens: { type: integer, format: int64, nullable: true }
-        costUsd: { type: number, format: double, nullable: true, description: Estimate reported by the runtime; null when unknown }
+        costUsd:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            The runtime's own figure, as it reported it; null when it reported none. Not a cost, and never shown as one:
+            some runtimes count a resumed session's earlier turns in it, or price at their own list. The run's cost is
+            `Run.cost` (ADR-0121)
+    RunCostSource:
+      type: string
+      enum: [GATEWAY, RELAY, ESTIMATE, SUBSCRIPTION]
+      description: |
+        `GATEWAY`, `RELAY` and `SUBSCRIPTION` are `SpendSource`'s, once the run's spend settled: the gateway's records,
+        the relay's own count at the gateway's prices, a subscription's run at no cost. `ESTIMATE`: not settled yet, the
+        relay's count so far at the gateway's prices. An unsettled subscription's run is `SUBSCRIPTION` too
+    RunCost:
+      type: object
+      description: |
+        What the run cost (ADR-0121), within what the caller sees of spend, as `Conversation.cost` (G1). Once its spend
+        settled, minutes after it ended: the gateway's figure (`GATEWAY`), else, when the gateway's records did not
+        come within an hour, the relay's own count at the gateway's prices (`RELAY`), its `run_spend` as `getSpend`
+        counts it. Until then, for a run paid by a budget, a figure the server calculates as an estimate: the relay's
+        token counts so far per model at the gateway's prices, a prompt above a tiered model's threshold at its tier's
+        prices, as the relay's settlement would price them now (`ESTIMATE`). A subscription's run costs nothing
+        (`SUBSCRIPTION`). The runtime's own figure (`RunUsage.costUsd`) is never the cost
+      required: [source, settled]
+      properties:
+        costUsd:
+          type: number
+          nullable: true
+          description: |
+            In USD, of the models the gateway names a price for. Null for a subscription's run, for a run whose models
+            have no price, and for an estimate while the server keeps none of the gateway's prices yet (it reads them
+            in the background, within moments)
+        source: { $ref: '#/components/schemas/RunCostSource' }
+        settled: { type: boolean, description: 'Whether its spend settled; an ESTIMATE never has' }
     RunRelayUsage:
       type: object
       required: [requests, requestBytes, responseBytes]
@@ -12132,6 +12167,20 @@ components:
         usage:
           allOf: [{ $ref: '#/components/schemas/RunUsage' }]
           nullable: true
+        cost:
+          allOf: [{ $ref: '#/components/schemas/RunCost' }]
+          nullable: true
+          description: |
+            What it cost (ADR-0121): settled, else an estimate the server calculates. Null when the caller does not see
+            its spend (G1), and for a run paid by a budget that the relay passed no request of yet
+        contextWindow:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The context window of its model, in tokens, as the gateway names it (`max_input_tokens`; ADR-0121): of the
+            model the relay passed most of its prompts' tokens to. Null for a subscription's run, for one the relay
+            passed nothing of, and while the server keeps none of the gateway's prices
         relay:
           allOf: [{ $ref: '#/components/schemas/RunRelayUsage' }]
           nullable: true
@@ -12354,8 +12403,8 @@ components:
         What the conversation cost so far: the spend of its settled turns, as `getSpend` with its `conversationId`
         counts it over all time, within what the caller sees of spend (G1; a turn outside it counts nothing, as an
         unknown one). A turn's spend settles minutes after it ended, from LiteLLM's records, else the relay's count;
-        until then the turn is not in `turns`, and its `usage.costUsd` is the runtime's estimate. A subscription's turn
-        settles at once, with its tokens and no cost.
+        until then the turn is not in `turns`, and its `Run.cost` is the server's estimate (ADR-0121), never the
+        runtime's `usage.costUsd`. A subscription's turn settles at once, with its tokens and no cost.
       required: [costUsd, tokens, subscriptionTokens, turns]
       properties:
         costUsd: { type: number, description: 'Of its GATEWAY and RELAY spend' }

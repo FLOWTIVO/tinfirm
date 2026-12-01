@@ -253,6 +253,60 @@ class SpendQueryService {
             String source) {
     }
 
+    // ---- a run's cost (ADR-0121) -----------------------------------------------------------------------------------
+
+    /** Whether the caller sees a run's spend, by what {@code run_spend} copies of the run. */
+    @FunctionalInterface
+    interface RunScope {
+
+        boolean sees(UUID payerPrincipalId, @Nullable UUID triggerId, boolean personal, UUID actingPrincipalId);
+    }
+
+    /**
+     * The caller's scope (G1), for one run at a time, settled or not: {@link #scope} and {@link #notOthersPersonal} as
+     * one test, on the run's payer, its trigger, whether its conversation is personal and its acting principal, the
+     * columns of {@code run_spend} they test. In the caller's transaction.
+     */
+    RunScope runScope(UUID companyId) {
+        Caller caller = caller(companyId);
+        UUID me = caller.principalId();
+        return (payer, trigger, personal, acting) -> switch (caller.view()) {
+            case OWNER -> true;
+            case ADMIN -> !personal || acting.equals(me);
+            case MEMBER -> me != null && (me.equals(payer) || trigger != null && caller.triggers().contains(trigger));
+        };
+    }
+
+    /**
+     * A run's settled spend: the cost of its {@code GATEWAY} and {@code RELAY} rows, null when none of them has one (a
+     * subscription's, or a model without a price), and its source.
+     */
+    record SettledRun(@Nullable BigDecimal costUsd, String source) {
+    }
+
+    /**
+     * The settled spend of each of the runs that has any, by run; read for runs the caller's {@link #runScope} sees. In
+     * the caller's transaction.
+     */
+    Map<UUID, SettledRun> settledRuns(UUID companyId, Collection<UUID> runIds) {
+        Map<UUID, SettledRun> settled = new HashMap<>();
+        if (runIds.isEmpty()) {
+            return settled;
+        }
+        jdbc.sql("""
+                SELECT run_id, sum(cost_usd) FILTER (WHERE source <> 'SUBSCRIPTION') AS cost_usd, min(source) AS source
+                  FROM run_spend
+                 WHERE company_id = :company AND run_id IN (:runs)
+                 GROUP BY run_id""")
+            .param("company", companyId)
+            .param("runs", Set.copyOf(runIds))
+            .query(rs -> {
+                settled.put(rs.getObject("run_id", UUID.class),
+                        new SettledRun(rs.getBigDecimal("cost_usd"), rs.getString("source")));
+            });
+        return settled;
+    }
+
     // ---- the caller ------------------------------------------------------------------------------------------------
 
     private Caller caller(UUID companyId) {

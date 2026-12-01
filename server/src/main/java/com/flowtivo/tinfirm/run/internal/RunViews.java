@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.api.model.RunCost;
+
 /** Read models of the Runs API, with every display value resolved; enums as their names. */
 final class RunViews {
 
@@ -20,6 +22,7 @@ final class RunViews {
             @Nullable QueueReasonDetails queueReason, Instant createdAt, @Nullable Instant startedAt,
             @Nullable Instant finishedAt, @Nullable String summary, @Nullable ResultDetails result,
             @Nullable String branch, List<RepositoryDetails> repositories, @Nullable UsageDetails usage,
+            @Nullable RunCost cost, @Nullable Long contextWindow,
             @Nullable RelayDetails relay, @Nullable CountsDetails counts, @Nullable Boolean resumed,
             @Nullable String resumeOutcome, long lastEventSeq, @Nullable Instant textsPurgedAt,
             @Nullable Instant eventsPurgedAt, @Nullable String isolationLevel, @Nullable String placementNote) {
