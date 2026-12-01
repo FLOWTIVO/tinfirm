@@ -187,7 +187,7 @@ class SessionBundlesImpl implements SessionBundles {
         }
         try {
             if (!acquire(uploads, Duration.ofSeconds(30))) {
-                throw new IOException("Too many session bundles are being stored at once");
+                throw new BundleObjects.Unavailable("Too many session bundles are being stored at once", null);
             }
             try {
                 return Optional.of(store(run, host, epoch, sessionId, new Within(body, READ_DEADLINE,

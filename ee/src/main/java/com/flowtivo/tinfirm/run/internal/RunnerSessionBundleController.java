@@ -2,9 +2,13 @@ package com.flowtivo.tinfirm.run.internal;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -48,6 +52,18 @@ class RunnerSessionBundleController {
 
     static final String PATH = "/api/runner/v1/runs/{runId}/session-bundle";
 
+    private static final Logger log = LoggerFactory.getLogger(RunnerSessionBundleController.class);
+
+    /** How long a host waits before it tries a store that was out again. */
+    static final Duration RETRY_AFTER = Duration.ofSeconds(30);
+
+    /** At most one warning of an out store a minute. */
+    static final Duration WARN_EVERY = Duration.ofMinutes(1);
+
+    private final AtomicLong lastWarning = new AtomicLong(System.nanoTime() - WARN_EVERY.toNanos());
+
+    private final AtomicLong unwarned = new AtomicLong();
+
     static final String SHA256_HEADER = "X-Content-SHA256";
 
     private final RunnerAuthentication authentication;
@@ -68,8 +84,14 @@ class RunnerSessionBundleController {
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) @Nullable String authorization)
             throws IOException {
         ConnectedHost host = host(authorization, runId);
-        SessionBundlesImpl.Download bundle = bundles.download(host, runId, epoch)
-            .orElseThrow(() -> ApiException.notFound("Session bundle not found"));
+        SessionBundlesImpl.Download bundle;
+        try {
+            bundle = bundles.download(host, runId, epoch)
+                .orElseThrow(() -> ApiException.notFound("Session bundle not found"));
+        }
+        catch (BundleObjects.Unavailable ex) {
+            throw unavailable("read", ex);
+        }
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType("application/gzip"))
             .contentLength(bundle.sizeBytes())
@@ -90,9 +112,36 @@ class RunnerSessionBundleController {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, null, "A session bundle is at most "
                     + RunnerMessages.MAX_SESSION_BUNDLE_BYTES + " bytes");
         }
-        SessionBundlesImpl.UploadAnswer answer = bundles.upload(host, runId, epoch, sessionId, body)
-            .orElseThrow(() -> ApiException.notFound("Run not found"));
+        SessionBundlesImpl.UploadAnswer answer;
+        try {
+            answer = bundles.upload(host, runId, epoch, sessionId, body)
+                .orElseThrow(() -> ApiException.notFound("Run not found"));
+        }
+        catch (BundleObjects.Unavailable ex) {
+            throw unavailable("store", ex);
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(answer);
+    }
+
+    /**
+     * The answer to a host while the store is out (O-6): 503 with {@code Retry-After}; the host goes on without the
+     * bundle, as for any answer but 2xx. One log line, without a stack, and at most one a minute, with the count of
+     * those it left out.
+     */
+    private ApiException unavailable(String what, BundleObjects.Unavailable ex) {
+        long now = System.nanoTime();
+        long last = lastWarning.get();
+        if (now - last >= WARN_EVERY.toNanos() && lastWarning.compareAndSet(last, now)) {
+            long more = unwarned.getAndSet(0);
+            log.warn("Cannot {} a session bundle now: {}{}", what, ex.getMessage(),
+                    more > 0 ? " (and " + more + " more since the last such line)" : "");
+        }
+        else {
+            unwarned.incrementAndGet();
+        }
+        log.debug("Cannot {} a session bundle now", what, ex);
+        return ApiException.unavailable(RETRY_AFTER, "The session bundle store cannot " + what
+                + " the bundle now. The turn goes on without it.");
     }
 
     /**

@@ -42,7 +42,11 @@ Any storage that speaks the S3 API: DigitalOcean Spaces, AWS S3, MinIO, Ceph RGW
 | `TINFIRM_SESSION_BUNDLES_DIRECTORY` | The `filesystem` store's directory, writable by the server's user (uid 10001 in the image) and by nothing else | empty |
 | `TINFIRM_SESSION_BUNDLES_RETENTION` | How long after a conversation's last turn its bundles go | `P30D` |
 
-The server does not start with `s3` and no bucket or key, or with `filesystem` and no directory. `filesystem` is for one server on one machine and for the tests: several replicas need one store they all reach.
+The server does not start with `s3` and no bucket or key, or with `filesystem` and no directory. Use an `https` endpoint: the bundles are sealed, but a plain-`http` one off the server's machine sends their names and sizes, and the signed requests, in the clear, and the server warns about it at start.
+
+While the store cannot be reached, a runner host's upload or download of a bundle is answered `503` with `Retry-After: 30`, and the turn goes on without it: a turn on another host starts a new session from the conversation. The server logs one warning line, at most one a minute with the count of those it left out, and no stack trace; the sweeper deletes what it could not delete meanwhile at a later pass. The same `503` answers an upload while the server stores as many bundles as it may at once.
+
+`filesystem` is for one server on one machine and for the tests: several replicas need one store they all reach.
 
 **Memory.** An upload streams ([ADR-0101](../adr/0101-closing-the-elastic-runners-gaps.md)): the server scans it as it arrives, and seals and writes it to the store a chunk at a time. An upload holds about a 1 MiB chunk of the bundle and of its ciphertext, the scan's window, and for S3 an 8 MiB part. At most 4 uploads run at once, so the bundles add about 50 MiB at most, whatever their size. The object is committed only once the scan found the bundle clean. A company host uploads one bundle at a time, and a body must arrive within 30 seconds, so a slow host holds one of the 4 uploads for at most that long and never holds up its own other runs for more than their turn (the security review of 2026-10-27, L24).
 
