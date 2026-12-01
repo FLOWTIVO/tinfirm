@@ -1202,11 +1202,14 @@ fn login(paths: &Paths, server: &str, token: Option<String>) -> Result<()> {
         "Saved the server URL ({server}) and the host token to {}.",
         paths.config_file().display()
     );
-    println!(
-        "Next: add a credential (`credential add claude|codex …`), then `images build`, `doctor` and `run`."
-    );
+    // The host cannot tell a company host from a personal one: the steps every host takes,
+    // and the credential only where it applies.
+    println!("{LOGIN_NEXT_STEPS}");
     Ok(())
 }
+
+/// What `login` prints last (O-2 of the rc.3 test report).
+const LOGIN_NEXT_STEPS: &str = "Next: `images build`, `doctor` and `run`. On a personal host, first `credential add claude|codex|anthropic-api-key|openai-api-key …`; a company host needs none: Tinfirm gives its runs their model.";
 
 fn check_pool(pool: u32) -> Result<u32> {
     if pool == 0 || pool > MAX_CAPACITY {

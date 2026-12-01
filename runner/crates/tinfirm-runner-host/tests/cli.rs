@@ -67,6 +67,18 @@ fn login_reads_the_token_from_stdin_without_a_warning() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(!text(&out).contains("omit --token"), "{}", text(&out));
     assert!(!text(&out).contains(HOST_TOKEN));
+    // The next steps of every host, and a credential only for a personal one (O-2).
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed.contains("Next: `images build`, `doctor` and `run`."),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("On a personal host, first `credential add ")
+            && printed.contains("a company host needs none"),
+        "{printed}"
+    );
+    assert!(!printed.contains("Next: add a credential"), "{printed}");
     let saved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("config/config.json")).unwrap()).unwrap();
     assert_eq!(saved["token"], HOST_TOKEN);
