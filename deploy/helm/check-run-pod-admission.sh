@@ -76,7 +76,8 @@ for policy in "${policies[@]}"; do
   [ -z "$warnings" ] || fail "$policy: the type check warns: $warnings"
 done
 
-configs_list="$(IFS=:; echo "${configs[*]}")"
+configs_list="$(printf '%s:' "${configs[@]}")"
+configs_list="${configs_list%:}"
 test_name=kubernetes::spec::tests::a_cluster_admits_the_run_pod_and_refuses_the_battery
 if [ -n "${TEST:-}" ]; then
   read -r -a test <<< "$TEST"
