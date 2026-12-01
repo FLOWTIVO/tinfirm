@@ -1635,6 +1635,8 @@ impl Shared {
                 message: format!("unexpected message type `{}`", other.message_type()),
                 run_id: None,
                 epoch: None,
+                seq: None,
+                retry_after_ms: None,
             })),
         }
     }
@@ -1731,6 +1733,8 @@ impl Shared {
                     message,
                     run_id: None,
                     epoch: None,
+                    seq: None,
+                    retry_after_ms: None,
                 }));
             }
         }
@@ -2228,6 +2232,8 @@ impl Shared {
                     message: "this runner host has no such run (it may have restarted)".into(),
                     run_id: Some(cancel.run_id),
                     epoch: Some(cancel.epoch),
+                    seq: None,
+                    retry_after_ms: None,
                 }));
             }
         }
@@ -2317,6 +2323,27 @@ impl Shared {
                 match error.epoch {
                     Some(epoch) => self.abort_execution(run_id, epoch, "unknown to the server"),
                     None => self.request_stop(run_id, StopRequest::Abort),
+                }
+            }
+            tinfirm_protocol::TOO_MANY_REQUESTS if error.seq.is_some() => {
+                let (Some(run_id), Some(epoch), Some(seq)) = (error.run_id, error.epoch, error.seq)
+                else {
+                    tracing::warn!(message = %error.message, "the server refused an event without naming its run");
+                    return;
+                };
+                let hold = Duration::from_millis(error.retry_after_ms.unwrap_or(1000));
+                if self.outbox.retry_event(run_id, epoch, seq, hold) {
+                    tracing::debug!(run_id = %run_id, epoch, seq, ?hold, "the server refused an event for its rates; it goes again after the wait");
+                    let outbox = Arc::clone(&self.outbox);
+                    let wait = hold.min(crate::outbox::MAX_RETRY_HOLD);
+                    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                        runtime.spawn(async move {
+                            tokio::time::sleep(wait).await;
+                            outbox.wake();
+                        });
+                    }
+                } else {
+                    tracing::warn!(run_id = %run_id, epoch, seq, "the server refused an event that this host no longer holds; it is lost");
                 }
             }
             "UNKNOWN_CREDENTIAL" => {
@@ -2787,6 +2814,8 @@ pub fn features(v2: bool, executor: &Executor, bridged: bool) -> Vec<String> {
     if crate::health::lists_feature(executor) {
         features.push(feature::HOST_HEALTH.to_string());
     }
+    // Every executor: the outbox sends a refused event again (R20-1).
+    features.push(feature::RUN_EVENT_RETRY.to_string());
     features
 }
 

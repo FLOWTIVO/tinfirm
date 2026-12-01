@@ -1937,8 +1937,9 @@ The host speaks one runner protocol version per connection and names it in
   ([Session bundles](#session-bundles-protocol-v2)), `run.git.revoke`
   ([Revoked git tokens](#revoked-git-tokens-protocol-v2)), `run.git.refresh`
   ([Git tokens that expire](#git-tokens-that-expire-protocol-v2)), with Docker or a VM per run,
-  `run.skills` ([Skills](#skills-protocol-v2)), and with a VM per run `host.health`
-  ([A driver that can make no VM](#a-vm-per-run)); a v1 host lists nothing. A feature that the host
+  `run.skills` ([Skills](#skills-protocol-v2)), with a VM per run `host.health`
+  ([A driver that can make no VM](#a-vm-per-run)), and `run.event.retry` (a refused event goes
+  again, below); a v1 host lists nothing. A feature that the host
   sends frames for, as `host.health`, is used only with a server that lists it in
   `welcome.features`.
 - **Per-kind waits.** A `run.request` of kind `ASK`, `ACCESS`, `NETWORK`, `ARTIFACT` or `GIT_TOKEN` waits 30 s for
@@ -1962,7 +1963,7 @@ Three numbers, each moved by something else
 
 **This server** accepts protocol versions 1 and 2, and runs conversations on hosts of protocol 2.
 It uses the features `run.steer`, `run.skills`, `session.bundle`, `run.git.revoke`, `run.git.refresh`,
-`host.health`, `sandbox.bridge`, `sandbox.pool` and `sandbox.elastic` (the last two only with elastic runners, Pro and Enterprise,
+`host.health`, `run.event.retry`, `sandbox.bridge`, `sandbox.pool` and `sandbox.elastic` (the last two only with elastic runners, Pro and Enterprise,
 [ADR-0114](../docs/adr/0114-the-secure-sandbox-is-in-the-core.md)). A host that lists none of them
 still takes turns; it only misses what they add.
 
@@ -2727,7 +2728,11 @@ usage limit) keeps the run on the host just the same: nothing is pushed or saved
 fails with the earlier cause's failure, or with `CREDENTIAL_LEAK` when it was cancelled.
 
 If the connection drops, runs keep going; events are buffered (up to 10 000 per run) and
-flushed after the reconnect, with the last 500 frames of each run written again. The backoff
+flushed after the reconnect, with the last 500 frames of each run written again. The server
+lets that replay pass its rates. An event it refuses for its rates at another time comes back
+in an `error` `TOO_MANY_REQUESTS` with its `seq` and `retryAfterMs`, from a server that lists
+`run.event.retry`: the host puts it back before the run's unsent items and holds that run (no
+other) for that long, at most a minute, so that no event is lost to a rate. The backoff
 grows from 1 s to 30 s, but stays at most 5 s while the host holds runs (runs that execute,
 or whose end the server may not have yet), so they are back well within the server's
 reconnect grace. The protocol has no ack of `run.finished`, so a finished run stays in
