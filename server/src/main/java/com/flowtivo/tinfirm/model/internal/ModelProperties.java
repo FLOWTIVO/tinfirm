@@ -92,8 +92,9 @@ record ModelProperties(@Nullable String gatewayAdminUrl, @Nullable String gatewa
      * {@code advanced-tool-use-*} (programmatic tool calls in a code container), {@code advisor-tool-*},
      * {@code skills-*}, {@code files-api-*}, {@code message-batches-*}, {@code oauth-*} or
      * {@code oidc-federation-*}, nor the betas of Anthropic's other APIs (managed agents, environments, memory,
-     * tunnels). Each list item is checked where it was found: Claude Code 2.1.287 (claude-agent-acp 0.87.0), pi 1.0.4
-     * (pi-ai), and the Anthropic SDK of OpenCode 2.0.29.
+     * tunnels). Each list item is checked where it was found: Claude Code 2.1.287 and 2.1.293 (claude-agent-acp 0.87.0
+     * and 0.89.1, the same betas), pi 1.0.4 and 1.7.0 (pi-ai; 1.7.0 adds one, which it sends only to
+     * api.anthropic.com, never through the relay), and the Anthropic SDK of OpenCode 2.0.29.
      */
     static final List<String> ANTHROPIC_BETAS = List.of(
             // Claude Code: its own, and the features it asks for.

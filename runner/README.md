@@ -2285,7 +2285,7 @@ causes a host reports in `host.health` (planned, ADR-0117's open questions): its
 | Image | Contents | Command |
 |---|---|---|
 | `tinfirm-runner-base:local` | `node:26.13.0-trixie-slim` (Debian 13) with Node 26, git, build-essential, ripgrep, jq, curl…; Debian's OpenJDK 21 (`JAVA_HOME=/usr/lib/jvm/default-jdk`), Maven 3.9.16, Gradle 9.8.0, Python 3 with pip, venv and uv 0.12.22; Docker Engine 29.8.2 with containerd, buildx and compose; user `agent` (uid/gid 1000, `HOME=/home/agent`) | `bash` |
-| `tinfirm-runner-claude:local` | `@agentclientprotocol/claude-agent-acp@0.87.0`, which pins `@anthropic-ai/claude-agent-sdk@0.3.287`, which ships **Claude Code 2.1.287** as its platform binary | `claude-agent-acp` |
+| `tinfirm-runner-claude:local` | `@agentclientprotocol/claude-agent-acp@0.89.1`, which pins `@anthropic-ai/claude-agent-sdk@0.3.293`, which ships **Claude Code 2.1.293** as its platform binary | `claude-agent-acp` |
 | `tinfirm-runner-codex:local` | `@agentclientprotocol/codex-acp@1.13.1` and `@openai/codex@0.156.1` (`CODEX_PATH`) | `codex-acp` |
 | `tinfirm-runner-pi:local` | `@earendil-works/pi-coding-agent@1.7.0` and `tinfirm-pi-acp`, Tinfirm's ACP adapter for pi ([below](#the-pi-adapter)) | `tinfirm-pi-acp` |
 | `tinfirm-runner-opencode:local` | `@opencode/cli@2.0.29` (OpenCode 2, [ADR-0061](../docs/adr/0061-opencode-2.md)), OpenCode's own ACP agent, which starts OpenCode's server as a child on 127.0.0.1 | `opencode acp` |
@@ -2390,7 +2390,7 @@ change in one pull request:
    ([Anthropic's instructions](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing)):
 
    ```sh
-   VERSION=2.1.287
+   VERSION=2.1.293
    export GNUPGHOME="$(mktemp -d)"
    curl -fsSL https://downloads.claude.ai/keys/claude-code.asc | gpg --import
    gpg --fingerprint security@anthropic.com   # must be 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE
@@ -2404,7 +2404,7 @@ change in one pull request:
 4. Check that the locked npm tarballs hold the same binary, so the SDK and the manifest agree:
 
    ```sh
-   SDK=0.3.287
+   SDK=0.3.293
    for arch in x64 arm64; do
      curl -fsSL -o "sdk-$arch.tgz" \
        "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-$arch/-/claude-agent-sdk-linux-$arch-$SDK.tgz"

@@ -321,7 +321,7 @@ pub const CLAUDE_CODE_DISALLOWED_TOOLS: &[&str] = &["WebSearch"];
 
 /// The `_meta` of `session/new` and `session/load` for a run of `runtime`, or `None`. Claude
 /// Code gets, whatever its model access
-/// `{"claudeCode": {"options": {"disallowedTools": ["WebSearch"]}}}`: `claude-agent-acp` (0.87.0,
+/// `{"claudeCode": {"options": {"disallowedTools": ["WebSearch"]}}}`: `claude-agent-acp` (0.89.1,
 /// the version the CLAUDE image pins) passes `_meta.claudeCode.options` to the Agent SDK, whose
 /// `disallowedTools` removes the tool from the model's context, the documented way to turn a
 /// built-in tool off. The session's settings files cannot add it back: a disallowed tool stays

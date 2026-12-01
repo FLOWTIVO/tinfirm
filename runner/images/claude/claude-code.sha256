@@ -12,9 +12,9 @@
 # also the binary of the tarball that package-lock.json locks. runner/README.md, "Updating Claude
 # Code", gives the commands.
 #
-# 2.1.287: checked on 2026-11-07 (manifest signed 2026-10-01; equal to the binaries of
-# claude-agent-sdk-linux-x64 and -linux-arm64 0.3.287 from registry.npmjs.org).
+# 2.1.293: checked on 2026-12-01 (the manifest's signature verified with the key above; equal to
+# the binaries of claude-agent-sdk-linux-x64 and -linux-arm64 0.3.293 from registry.npmjs.org).
 #
 # <sha256>  <version>  <platform>
-3920489a5109cff5786a1a392c25277408ff22bc796d5edb9c16a60e5a1718f0  2.1.287  linux-x64
-e4daf793d1e74fb0d9874dd09e98690bbfd7be515f78a87fd05b9e2b4bb33b03  2.1.287  linux-arm64
+8968405e26db478af44eabc4635ab5ca557057b702a54460a59c13e1b253e978  2.1.293  linux-x64
+a43629e888f0a7d96c5e8de62abf44852433a7ff2481574688db3e5b6399491f  2.1.293  linux-arm64

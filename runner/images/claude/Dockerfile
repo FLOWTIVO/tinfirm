@@ -13,11 +13,11 @@
 FROM tinfirm-runner-base:local
 
 # The adapter's version: package-lock.json pins it (and the build checks that they agree).
-ARG CLAUDE_AGENT_ACP_VERSION=0.87.0
+ARG CLAUDE_AGENT_ACP_VERSION=0.89.1
 # The Claude Code version bundled by the SDK that CLAUDE_AGENT_ACP_VERSION pins. The build
 # checks the binary against its SHA-256 in claude-code.sha256 for this version, then its
 # `--version`.
-ARG CLAUDE_CODE_VERSION=2.1.287
+ARG CLAUDE_CODE_VERSION=2.1.293
 # The npm registry, or a mirror of it, for a host without internet access.
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 
