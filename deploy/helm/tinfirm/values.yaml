@@ -709,8 +709,9 @@ runner:
       #   rules; the chart renders no policy. The driver's own check, server-side dry runs of
       #   pods that must be refused, then decides whether it starts.
       admission: validatingAdmissionPolicy
-      # The ResourceQuota's `hard`. Empty: maxConcurrentRuns + pool.maxReady pods of the
-      # template vm.template, with their CPU, memory, ephemeral storage and devices.
+      # The ResourceQuota's `hard`. Empty: maxConcurrentRuns + pool.maxReady + 1 pods of the
+      # template vm.template, with their CPU, memory, ephemeral storage and devices. The one
+      # more is for a deleted pod that is still ending: a new pod need not wait for it.
       quota:
         hard: {}
     # The run pod (ADR-0115, decision 2), with driver `pod`: its image, its sizes, its tap

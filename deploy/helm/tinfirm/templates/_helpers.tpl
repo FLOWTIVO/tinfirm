@@ -708,9 +708,11 @@ The pod driver's configuration file, pod-driver.json, as PodConfig reads it
 
 {{/*
 The runs' ResourceQuota's `hard`: runner.vm.cluster.quota.hard, else maxConcurrentRuns +
-pool.maxReady run pods of the template runner.vm.template, each with what spec.rs's pod
+pool.maxReady + 1 run pods of the template runner.vm.template, each with what spec.rs's pod
 requests: the VM's vCPUs, its memory plus 208 MiB (VMM_OVERHEAD_MIB, VM_POD_MIB,
 RUN_VOLUME_MIB), 64 MiB of logs plus the disk in an emptyDir (LOGS_MIB), and one of each device.
+The one more pod is for a deleted pod that is still ending, so that a new pod need not wait for
+it (the test report of 1.0.0-rc.3, O-4).
 */}}
 {{- define "tinfirm.runs.quotaHard" -}}
 {{- $r := .Values.runner }}
@@ -719,7 +721,7 @@ RUN_VOLUME_MIB), 64 MiB of logs plus the disk in an emptyDir (LOGS_MIB), and one
 {{- else }}
 {{- $p := $r.vm.pod }}
 {{- $t := get $p.templates (toString $r.vm.template) }}
-{{- $n := add (int $r.maxConcurrentRuns) (int $r.pool.maxReady) }}
+{{- $n := add (int $r.maxConcurrentRuns) (int $r.pool.maxReady) 1 }}
 {{- $memory := mul $n (add (int $t.memoryMib) 208) }}
 {{- $storage := mul $n (add 64 (ternary (int $t.diskMib) 0 (eq $p.disk.volume "emptyDir"))) }}
 {{- $cpu := mul $n (int $t.vcpus) }}
