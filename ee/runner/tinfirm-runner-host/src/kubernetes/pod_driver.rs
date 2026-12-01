@@ -1358,15 +1358,39 @@ mod tests {
         // Placement: only where the scheduler puts it, on the workers for runs, never beside
         // the runner pod.
         let affinity = &spec["affinity"];
+        // The configured tolerations, and those the API server's plugins add, each in exactly
+        // its plugin's shape (plugins, below).
         let tolerations = json!(config.tolerations);
+        let plugins_add = |t: &Value| {
+            let key = t["key"].as_str().unwrap_or_default();
+            let mut shape = json!({"key": key, "operator": "Exists"});
+            if key == "node.kubernetes.io/not-ready" || key == "node.kubernetes.io/unreachable" {
+                shape["effect"] = json!("NoExecute");
+                if let Some(seconds) = t.get("tolerationSeconds") {
+                    shape["tolerationSeconds"] = seconds.clone();
+                }
+            } else if [
+                spec::MEMORY_PRESSURE_TAINT,
+                &config.devices.kvm,
+                &config.devices.tun,
+            ]
+            .contains(&key)
+            {
+                shape["effect"] = json!("NoSchedule");
+            } else {
+                return false;
+            }
+            *t == shape
+        };
         let tolerations_ok = spec["tolerations"]
             .as_array()
             .into_iter()
             .flatten()
             .all(|t| {
-                tolerations
-                    .as_array()
-                    .is_some_and(|known| known.contains(t))
+                plugins_add(t)
+                    || tolerations
+                        .as_array()
+                        .is_some_and(|known| known.contains(t))
             });
         let anti_ok = affinity["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
             .as_array()
@@ -1405,6 +1429,73 @@ mod tests {
             && claims_ok
             && containers_ok
             && placement_ok
+    }
+
+    /// The API server's mutating admission plugins as AKS runs them, before any validation:
+    /// - DefaultTolerationSeconds (on everywhere): the not-ready and unreachable taints,
+    ///   NoExecute, for 300 s, unless the pod tolerates them already;
+    /// - ExtendedResourceToleration: one toleration for each extended resource a container
+    ///   requests (a name with a domain, not Kubernetes' own), Exists, NoSchedule;
+    /// - PodTolerationRestriction: the memory-pressure taint, Exists, NoSchedule, on a pod that
+    ///   is not BestEffort.
+    fn plugins(pod: &mut Value) {
+        let mut added = Vec::new();
+        for key in [
+            "node.kubernetes.io/not-ready",
+            "node.kubernetes.io/unreachable",
+        ] {
+            let tolerated = pod["spec"]["tolerations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|t| {
+                    (t["key"] == key || (t.get("key").is_none() && t["operator"] == "Exists"))
+                        && (t["effect"] == "NoExecute" || t.get("effect").is_none())
+                });
+            if !tolerated {
+                added.push(
+                    json!({"key": key, "operator": "Exists", "effect": "NoExecute",
+                                  "tolerationSeconds": 300}),
+                );
+            }
+        }
+        let mut extended = std::collections::BTreeSet::new();
+        let mut best_effort = true;
+        for list in ["containers", "initContainers"] {
+            for container in pod["spec"][list].as_array().into_iter().flatten() {
+                for kind in ["requests", "limits"] {
+                    let names = container["resources"][kind].as_object().into_iter();
+                    for name in names.flat_map(|resources| resources.keys()) {
+                        best_effort &= !matches!(name.as_str(), "cpu" | "memory");
+                        if kind == "requests"
+                            && name.contains('/')
+                            && !name.contains("kubernetes.io/")
+                        {
+                            extended.insert(name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for key in extended {
+            added.push(json!({"key": key, "operator": "Exists", "effect": "NoSchedule"}));
+        }
+        if !best_effort {
+            added.push(
+                json!({"key": spec::MEMORY_PRESSURE_TAINT, "operator": "Exists",
+                              "effect": "NoSchedule"}),
+            );
+        }
+        let tolerations = &mut pod["spec"]["tolerations"];
+        if !tolerations.is_array() {
+            *tolerations = json!([]);
+        }
+        let tolerations = tolerations.as_array_mut().expect("an array");
+        for toleration in added {
+            if !tolerations.contains(&toleration) {
+                tolerations.push(toleration);
+            }
+        }
     }
 
     /// The kubelet, as far as the driver sees it: a pod waits for its Secret, then runs, then
@@ -1492,19 +1583,22 @@ mod tests {
                         ),
                     );
                 }
+                // The pod as the admission plugins changed it, which validation then sees.
+                let mut body = seen.body.clone();
+                plugins(&mut body);
                 if dry {
                     let accept = match cluster.admission {
-                        Admission::Sound => sound(&cluster.config, &seen.body),
+                        Admission::Sound => sound(&cluster.config, &body),
                         Admission::LetsHostPathIn => {
-                            sound(&cluster.config, &seen.body)
-                                || seen.body["spec"]["volumes"]
+                            sound(&cluster.config, &body)
+                                || body["spec"]["volumes"]
                                     .as_array()
                                     .is_some_and(|v| v.iter().any(|v| v.get("hostPath").is_some()))
                         }
                         Admission::RefusesAll => false,
                     };
                     return if accept {
-                        Reply::Json(201, seen.body.clone())
+                        Reply::Json(201, body)
                     } else {
                         Reply::Json(
                             422,
@@ -1516,8 +1610,8 @@ mod tests {
                         )
                     };
                 }
-                let name = seen.body["metadata"]["name"].as_str().unwrap().to_string();
-                let mut pod = seen.body.clone();
+                let name = body["metadata"]["name"].as_str().unwrap().to_string();
+                let mut pod = body;
                 pod["metadata"]["uid"] = json!(format!("0000-{:04}", cluster.next_uid));
                 cluster.next_uid += 1;
                 pod["status"] = json!({"phase": "Pending"});

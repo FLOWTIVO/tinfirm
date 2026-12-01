@@ -57,9 +57,10 @@ count() { grep -c -E '^kind: ValidatingAdmissionPolicy(Binding)?$' || true; }
 
 # The pod policy's rules of placement, of the disk's claim, of Multus's annotations and of
 # what a container runs, in every configuration of the two ci/ files: the battery's pods for
-# them (spec.rs, admission_battery) are refused each by its rule only in a cluster, which the
-# kind test shows; here each rule is there, with the configured values in it. The commands and
-# the environment's names are spec.rs's, whose own test reads them in the template.
+# them (spec.rs, admission_battery) are refused each by its rule only in a cluster, which
+# check-run-pod-admission.sh shows (the kind job of ci.yml); here each rule is there, with the
+# configured values in it. The commands and the environment's names are spec.rs's, whose own
+# test reads them in the template.
 has_rule() { # <what> <fixed string of the rendered policy>
   grep -q -F -e "$2" <<< "$policy" || fail "$name: the pod policy lacks its rule on $1 ($2)"
 }
@@ -76,7 +77,11 @@ for name in multus ephemeral init init-emptydir; do
   has_rule "the scheduler" "object.spec.schedulerName == 'default-scheduler'"
   has_rule "the nodeSelector" 'object.spec.nodeSelector == {"tinfirm.flowtivo.com/kvm":"true"}'
   has_rule "the default tolerations" "t.key == 'node.kubernetes.io/not-ready' || t.key == 'node.kubernetes.io/unreachable'"
+  has_rule "the plugins' tolerations" 't.key in ["node.kubernetes.io/memory-pressure","devices.example.com/kvm","devices.example.com/tun"]'
+  has_rule "the plugins' tolerations' shape" "&& has(t.effect) && t.effect == 'NoSchedule' && !has(t.tolerationSeconds))"
   has_rule "the configured toleration" "|| (has(t.key) && t.key == 'tinfirm.flowtivo.com/kvm'"
+  has_rule "the tolerations it refuses" "variables.otherTolerations.size() == 0"
+  has_rule "the names of the tolerations it refuses" "+ variables.otherTolerations.map(t, (has(t.key) ? t.key : 'every taint')"
   has_rule "the anti-affinity" 't.labelSelector.matchLabels == {"app.kubernetes.io/component":"runner","app.kubernetes.io/instance":"tinfirm","app.kubernetes.io/name":"tinfirm"}'
   has_rule "the anti-affinity's namespace" 't.namespaceSelector.matchLabels == {"kubernetes.io/metadata.name":"tinfirm"}'
   has_rule "the anti-affinity's topology" "t.topologyKey == 'kubernetes.io/hostname'"

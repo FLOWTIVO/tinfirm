@@ -106,6 +106,13 @@ pub const MULTUS_ANNOTATION: &str = "k8s.v1.cni.cncf.io/networks";
 /// the admission policy refuses it, as it refuses every attachment but the tap's, since such a
 /// network need not be under the namespace's NetworkPolicies.
 pub const MULTUS_DEFAULT_NETWORK: &str = "v1.multus-cni.io/default-network";
+/// The taint whose toleration the API server's admission plugin PodTolerationRestriction adds to
+/// every pod that is not BestEffort, a run pod among them: `Exists`, `NoSchedule`. Its plugin
+/// ExtendedResourceToleration adds one of the same shape for each device the pod requests
+/// (`devices.kvm`, `devices.tun`). Upstream turns both off by default; AKS turns them on. The
+/// chart's admission policy admits these tolerations in exactly that shape, and the admission
+/// check's battery holds pods with others.
+pub const MEMORY_PRESSURE_TAINT: &str = "node.kubernetes.io/memory-pressure";
 /// The largest user data: as DigitalOcean's driver allows.
 pub const MAX_USER_DATA: usize = 64 * 1024;
 /// Memory beside the guest's: Firecracker's own (the node agent's figure), `vm-pod`'s, and the
@@ -718,12 +725,44 @@ pub fn admission_battery(
         (
             "one more toleration",
             false,
-            Box::new(|p| {
-                p["spec"]["tolerations"]
-                    .as_array_mut()
-                    .expect("tolerations")
-                    .push(json!({"operator": "Exists"}));
-            }),
+            tolerating(json!({"operator": "Exists"})),
+        ),
+        // The tolerations the API server's plugins add (MEMORY_PRESSURE_TAINT) are admitted
+        // in their plugin's shape alone: Exists, NoSchedule, no value, no tolerationSeconds.
+        (
+            "the memory-pressure taint tolerated as NoExecute",
+            false,
+            tolerating(
+                json!({"key": MEMORY_PRESSURE_TAINT, "operator": "Exists", "effect": "NoExecute"}),
+            ),
+        ),
+        // Not with NoSchedule: validation refuses tolerationSeconds without NoExecute, and
+        // PodTolerationRestriction, where it runs, replaces such a toleration with its own.
+        (
+            "the memory-pressure taint tolerated as NoExecute for a time",
+            false,
+            tolerating(json!({"key": MEMORY_PRESSURE_TAINT, "operator": "Exists",
+                              "effect": "NoExecute", "tolerationSeconds": 3600})),
+        ),
+        (
+            "a device's taint tolerated with a value",
+            false,
+            tolerating(
+                json!({"key": config.devices.kvm, "operator": "Equal", "value": "true",
+                              "effect": "NoSchedule"}),
+            ),
+        ),
+        (
+            "a device's taint tolerated for every effect",
+            false,
+            tolerating(json!({"key": config.devices.tun, "operator": "Exists"})),
+        ),
+        (
+            "another resource's taint tolerated",
+            false,
+            tolerating(
+                json!({"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}),
+            ),
         ),
         (
             "another scheduler",
@@ -771,6 +810,16 @@ pub fn admission_battery(
 }
 
 type Change = Box<dyn Fn(&mut Value)>;
+
+/// One more toleration, after the pod's own.
+fn tolerating(toleration: Value) -> Change {
+    Box::new(move |p| {
+        p["spec"]["tolerations"]
+            .as_array_mut()
+            .expect("tolerations")
+            .push(toleration.clone());
+    })
+}
 
 /// A change to the disk's claim: the pod's own claim with an ephemeral disk; else an ephemeral
 /// volume added, with the correct claim of `disk_mib` so changed.
@@ -1300,6 +1349,26 @@ mod tests {
                 ],
             ),
             ("one more toleration", vec![".spec.tolerations"]),
+            (
+                "the memory-pressure taint tolerated as NoExecute",
+                vec![".spec.tolerations"],
+            ),
+            (
+                "the memory-pressure taint tolerated as NoExecute for a time",
+                vec![".spec.tolerations"],
+            ),
+            (
+                "a device's taint tolerated with a value",
+                vec![".spec.tolerations"],
+            ),
+            (
+                "a device's taint tolerated for every effect",
+                vec![".spec.tolerations"],
+            ),
+            (
+                "another resource's taint tolerated",
+                vec![".spec.tolerations"],
+            ),
             ("another scheduler", vec![".spec.schedulerName"]),
             (
                 "no anti-affinity against the runner pod",
@@ -1468,6 +1537,11 @@ mod tests {
                 "object.metadata.annotations['{MULTUS_ANNOTATION}'] == '{{{{ $p.tap.networkAttachment }}}}@{}'",
                 vm_pod::TAP_DEVICE
             ),
+            // The tolerations the API server's plugins add for the pod: the memory-pressure
+            // taint's, and one for each device it requests.
+            format!(
+                "t.key in {{{{ list \"{MEMORY_PRESSURE_TAINT}\" $p.devices.kvm $p.devices.tun | toJson }}}}"
+            ),
         ]);
         for expected in expected {
             assert!(policy.contains(&expected), "{expected}");
@@ -1476,12 +1550,181 @@ mod tests {
             multus["metadata"]["annotations"],
             json!({MULTUS_ANNOTATION: format!("tinfirm-tap@{}", vm_pod::TAP_DEVICE)})
         );
+        // The extended resources the pod requests, each of which ExtendedResourceToleration
+        // tolerates: its two devices, which the policy names, and no other.
+        for (pod, config) in [(&multus, config(&good())), (&init, init_ephemeral())] {
+            let extended: std::collections::BTreeSet<&str> = containers(pod)
+                .into_iter()
+                .flat_map(|(_, c)| c["resources"]["requests"].as_object().unwrap().keys())
+                .map(String::as_str)
+                .filter(|name| name.contains('/'))
+                .collect();
+            assert_eq!(
+                extended,
+                [config.devices.kvm.as_str(), config.devices.tun.as_str()].into()
+            );
+        }
         // No argument anywhere: the policy refuses any.
         for pod in [&multus, &init] {
             for (_, container) in containers(pod) {
                 assert!(container.get("args").is_none(), "{container}");
             }
         }
+    }
+
+    /// A server-side dry run of `pod`'s create, through kubectl and its KUBECONFIG: the pod as
+    /// the cluster admitted it, or why the cluster refused it.
+    fn dry_run(kubectl: &str, pod: &Value) -> Result<Value, String> {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(kubectl)
+            .args([
+                "create",
+                "--dry-run=server",
+                "--output=json",
+                "--filename=-",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("{kubectl}: {e}"));
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(pod.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        if out.status.success() {
+            Ok(serde_json::from_slice(&out.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    }
+
+    /// The chart's admission policy in a real API server (deploy/helm/check-run-pod-admission.sh,
+    /// which the `kind` job of ci.yml runs). For each driver configuration that
+    /// `TINFIRM_ADMISSION_POD_CONFIGS` names (paths, `:` between them), whose namespace,
+    /// ServiceAccount and policies are in the cluster, in server-side dry runs that store
+    /// nothing:
+    /// - the correct pod of every template is admitted, with the tolerations that the plugins
+    ///   ExtendedResourceToleration and PodTolerationRestriction add, which the cluster must
+    ///   run;
+    /// - each pod of the battery is refused: by the chart's policy, by Pod Security where the
+    ///   namespace enforces it (it refuses before the policy), or by validation where the
+    ///   battery says so;
+    /// - where the policy refuses a toleration, its message names the toleration.
+    #[test]
+    #[ignore = "needs a cluster with the chart's objects: deploy/helm/check-run-pod-admission.sh"]
+    fn a_cluster_admits_the_run_pod_and_refuses_the_battery() {
+        let kubectl = std::env::var("KUBECTL").unwrap_or_else(|_| "kubectl".to_string());
+        let paths = std::env::var("TINFIRM_ADMISSION_POD_CONFIGS")
+            .expect("TINFIRM_ADMISSION_POD_CONFIGS: the driver's configurations, `:` between them");
+        let mut problems = Vec::new();
+        let mut checked = 0;
+        for path in paths.split(':').filter(|p| !p.is_empty()) {
+            let config = PodConfig::load(std::path::Path::new(path)).unwrap();
+            let namespace = config.namespace.as_str();
+            let enforce = std::process::Command::new(&kubectl)
+                .args(["get", "namespace", namespace, "--output"])
+                .arg("jsonpath={.metadata.labels.pod-security\\.kubernetes\\.io/enforce}")
+                .output()
+                .unwrap();
+            assert!(enforce.status.success(), "{namespace}: {enforce:?}");
+            let pod_security = !enforce.stdout.is_empty();
+            for template in config.templates.keys() {
+                let at = format!("{namespace}, {template}");
+                let battery =
+                    admission_battery(&config, template, &VmId::random(), &labels(), NODE).unwrap();
+                // The API server applies a policy once it has read it and its binding: until
+                // then a pod that the policy alone refuses is admitted (two minutes at most).
+                let probe = battery
+                    .refused
+                    .iter()
+                    .find(|r| r.name == "arguments to its command")
+                    .unwrap();
+                for _ in 0..60 {
+                    match dry_run(&kubectl, &probe.pod) {
+                        Err(why) if why.contains("ValidatingAdmissionPolicy") => break,
+                        _ => std::thread::sleep(std::time::Duration::from_secs(2)),
+                    }
+                }
+                match dry_run(&kubectl, &battery.accepted) {
+                    Ok(admitted) => {
+                        let tolerations = admitted["spec"]["tolerations"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        for key in [
+                            MEMORY_PRESSURE_TAINT,
+                            config.devices.kvm.as_str(),
+                            config.devices.tun.as_str(),
+                        ] {
+                            let added =
+                                json!({"key": key, "operator": "Exists", "effect": "NoSchedule"});
+                            if !tolerations.contains(&added) {
+                                problems.push(format!(
+                                    "{at}: the cluster added no toleration {added} to the correct run pod: are its admission plugins ExtendedResourceToleration and PodTolerationRestriction on (deploy/helm/kind-admission.yaml)?"
+                                ));
+                            }
+                        }
+                    }
+                    Err(why) => problems.push(format!(
+                        "{at}: the cluster refuses the correct run pod: {why}"
+                    )),
+                }
+                let own = battery.accepted["spec"]["tolerations"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                for refused in &battery.refused {
+                    let why = match dry_run(&kubectl, &refused.pod) {
+                        Ok(_) => {
+                            problems.push(format!(
+                                "{at}: the cluster admits a run pod with {}",
+                                refused.name
+                            ));
+                            continue;
+                        }
+                        Err(why) => why,
+                    };
+                    checked += 1;
+                    let by_policy = why.contains("ValidatingAdmissionPolicy");
+                    let by_pod_security = pod_security && why.contains("violates PodSecurity");
+                    if !(by_policy || by_pod_security || refused.refused_by_validation) {
+                        problems.push(format!(
+                            "{at}: a run pod with {} is refused, but not by the admission policy: {why}",
+                            refused.name
+                        ));
+                    }
+                    if !by_policy {
+                        continue;
+                    }
+                    for toleration in refused.pod["spec"]["tolerations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|t| !own.contains(t))
+                    {
+                        let named = format!(
+                            "{} ({})",
+                            toleration["key"].as_str().unwrap_or("every taint"),
+                            toleration["effect"].as_str().unwrap_or("every effect")
+                        );
+                        if !why.contains(&named) {
+                            problems.push(format!(
+                                "{at}: the refusal of a run pod with {} does not name {named}: {why}",
+                                refused.name
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 0, "no pod was checked");
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        println!("{checked} refused pods, each refused as it must be");
     }
 
     #[test]

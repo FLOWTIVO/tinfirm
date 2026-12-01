@@ -9,6 +9,8 @@
 #   docker build -f runner/ci.Dockerfile --target test .
 #   docker build -f runner/ci.Dockerfile --target licences .
 #
+# and one output, the library's test binary for the `kind` job (stage `cluster-tests`).
+#
 # Why in Docker: ring's build script and the linker need a C toolchain, which this image has,
 # so a CI runner needs none; nothing here writes into the runner's checkout or into the $HOME
 # that a self-hosted runner shares between jobs. Locally, `make runner-test` runs the same
@@ -80,6 +82,25 @@ RUN --mount=type=cache,id=tinfirm-runner-ci-registry,target=/usr/local/cargo/reg
     cargo test --workspace --locked \
     && TINFIRM_TEST_SANDBOX_BRIDGE=1 cargo test --locked -p tinfirm-runner-host --test local_runs \
     && TINFIRM_TEST_VM_EXECUTOR=1 cargo test --locked -p tinfirm-runner-host --test local_runs
+
+# The runner host's library tests, built and not run, for the tests that need a Kubernetes
+# cluster: the `kind` job of ci.yml runs the admission check's test of the binary against its
+# cluster (deploy/helm/check-run-pod-admission.sh). Linked against this image's glibc, which
+# the CI runner's is no older than.
+#
+#   docker build -f runner/ci.Dockerfile --target cluster-tests --output type=local,dest=<dir> .
+FROM source AS cluster-tests-build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN --mount=type=cache,id=tinfirm-runner-ci-registry,target=/usr/local/cargo/registry,sharing=private \
+    --mount=type=cache,id=tinfirm-runner-ci-target,target=/src/runner/target,sharing=private \
+    mkdir -p /out \
+ && cargo test --locked -p tinfirm-runner-host --lib --no-run --message-format=json \
+    | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' > /tmp/executables \
+ && [ "$(wc -l < /tmp/executables)" = 1 ] \
+ && cp "$(cat /tmp/executables)" /out/tinfirm-runner-host-tests
+
+FROM scratch AS cluster-tests
+COPY --from=cluster-tests-build /out/ /
 
 # ---- 4. The crates' licences (ADR-0082) ------------------------------------------------
 # cargo-about, pinned by version, reads the licences of the crates the binary is built with
