@@ -35,7 +35,7 @@ class ConversationStore {
             + " active_run_id, last_run_id, last_turn_at, result_outcome, result_summary,"
             + " result_next_steps::text AS result_next_steps, result_open_questions::text AS result_open_questions,"
             + " failure_class, failure_cause, created_at, updated_at, created_by, content_purged_at, erased_at,"
-            + " trigger_id, author_principal_id, chain_depth, place_ref::text AS place_ref";
+            + " trigger_id, author_principal_id, chain_depth, place_ref::text AS place_ref, branch";
 
     private static final String MESSAGE_COLUMNS = "id, company_id, conversation_id, kind, author_principal_id, body,"
             + " answers_open_questions, run_id, decision_id, unanswered, created_at, purged_at, external_id,"
@@ -198,9 +198,9 @@ class ConversationStore {
                                           payer_principal_id, model_access, subscription_host_id, subscription_label,
                                           workspace, granted_hosts, state, waiting_on, turn_count, created_at,
                                           updated_at, created_by, trigger_id, author_principal_id, chain_depth,
-                                          place_ref)
+                                          place_ref, branch)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS varchar(260)[]),
-                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))""")
+                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?)""")
             .params(conversation.id(), conversation.companyId(), conversation.agentId(), conversation.key(),
                     conversation.title(), conversation.place().name(), conversation.origin().name(),
                     conversation.personPrincipalId(), subject != null ? subject.systemId() : null,
@@ -212,7 +212,7 @@ class ConversationStore {
                     ConversationJson.workspace(conversation.workspace()),
                     conversation.grantedHosts().toArray(String[]::new), ts(conversation.createdAt()),
                     ts(conversation.updatedAt()), createdBy, conversation.triggerId(), conversation.authorPrincipalId(),
-                    conversation.chainDepth(), placeRef)
+                    conversation.chainDepth(), placeRef, conversation.branch())
             .update();
     }
 
@@ -741,7 +741,7 @@ class ConversationStore {
                 rs.getObject("active_run_id", UUID.class), rs.getObject("last_run_id", UUID.class),
                 nullableInstant(rs, "last_turn_at"), instant(rs, "created_at"), instant(rs, "updated_at"),
                 rs.getObject("trigger_id", UUID.class), rs.getObject("author_principal_id", UUID.class),
-                rs.getInt("chain_depth"));
+                rs.getInt("chain_depth"), rs.getString("branch"));
         return new ConversationRow(info, rs.getString("result_outcome"), rs.getString("result_summary"),
                 ConversationJson.strings(rs.getString("result_next_steps")),
                 ConversationJson.strings(rs.getString("result_open_questions")), rs.getString("failure_class"),

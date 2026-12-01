@@ -47,7 +47,11 @@ class ConversationIntegrationTest extends ConversationTestBench {
             // I12: {base}-{n}, the subject's key as a slug and the agent's handle; the title is the first line.
             assertThat(key).isEqualTo("shop-123-" + handle + "-1");
             assertThat(conversation.get("title").asString()).isEqualTo("Fix the checkout");
-            assertThat(conversation.get("branch").asString()).isEqualTo("agent/" + key);
+            // Its own branch: the key and a suffix of its id, so that no other conversation ever shares it (R20-6).
+            String branch = conversation.get("branch").asString();
+            assertThat(branch).isEqualTo(com.flowtivo.tinfirm.conversation.ConversationInfo.newBranch(key,
+                    UUID.fromString(id)))
+                .matches("agent/" + key + "-[a-z2-7]{6}");
             assertThat(conversation.get("payer").get("principalId").asString())
                 .isEqualTo(bench.memberPrincipal().toString());
             assertThat(conversation.get("payer").get("modelAccess").asString()).isEqualTo("BUDGET");
@@ -72,14 +76,14 @@ class ConversationIntegrationTest extends ConversationTestBench {
 
             JsonNode assign = runner.expect("run.assign");
             assertThat(assign.get("runId").asString()).isEqualTo(runId);
-            // workItem.id and job.id are the conversation's, its key and title, its branch agent/{key} (I12).
+            // workItem.id and job.id are the conversation's, its key and title, its own branch (I12, R20-6).
             assertThat(assign.get("workItem").get("id").asString()).isEqualTo(id);
             assertThat(assign.get("job").get("id").asString()).isEqualTo(id);
             assertThat(assign.get("workItem").get("key").asString()).isEqualTo(key);
             assertThat(assign.get("workItem").get("title").asString()).isEqualTo("Fix the checkout");
             assertThat(assign.get("workspaces")).singleElement().satisfies(workspace -> {
                 assertThat(workspace.get("componentId").asString()).isEqualTo(git[1].toString());
-                assertThat(workspace.get("branch").asString()).isEqualTo("agent/" + key);
+                assertThat(workspace.get("branch").asString()).isEqualTo(branch);
                 assertThat(workspace.get("readOnly").asBoolean()).isFalse();
                 assertThat(workspace.get("git").get("token").asString()).isEqualTo("test-own-git-token");
                 assertThat(workspace.get("authorName").asString()).contains("via Tinfirm agent");
@@ -95,7 +99,7 @@ class ConversationIntegrationTest extends ConversationTestBench {
             assertThat(prompt).startsWith("You build the shop.");
             assertThat(prompt).contains("# Conversation " + key + "\n", "SHOP-123: Cart loses items",
                     "# Request\n> # Fix the checkout", "# Accounts", "own account", "# Repositories",
-                    "on branch `agent/" + key + "`", "# How to work");
+                    "on branch `" + branch + "`", "# How to work");
             assertThat(prompt.indexOf("# Request")).isLessThan(prompt.indexOf("# Accounts"));
 
             // RUNNING: the agent works; a message meanwhile waits for the next turn.

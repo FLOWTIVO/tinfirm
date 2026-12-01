@@ -664,7 +664,7 @@ class TurnSourceImpl implements TurnSource {
         PromptRenderer.Context context = new PromptRenderer.Context(agent.name(), settings.agent().instructions(),
                 settings.instructions(), personName, conversation.key(), about, projects,
                 requestMessages, requestText, recentMessages, Math.max(total, 0),
-                answersSection, accounts, "agent/" + conversation.key(), promptRepositories, !requestable.isEmpty(),
+                answersSection, accounts, conversation.branchName(), promptRepositories, !requestable.isEmpty(),
                 filesSection,
                 turnTools.stream()
                     .filter(tool -> !MemoryTools.handles(tool.name()))

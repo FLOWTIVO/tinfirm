@@ -232,7 +232,7 @@ class ConversationViews {
             .runtime(AgentRuntime.fromValue(info.runtime().name()))
             .payer(payer(row, names))
             .cost(cost(companyId, info.id()))
-            .branch("agent/" + info.key())
+            .branch(info.branchName())
             .state(ConversationState.fromValue(info.state().name()))
             .endedReason(info.endedReason() != null ? ConversationEndedReason.fromValue(info.endedReason().name())
                     : null)

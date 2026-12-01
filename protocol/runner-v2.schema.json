@@ -469,7 +469,7 @@
             },
             "key": {
               "type": "string",
-              "description": "The conversation's key, `{base}-{n}`, e.g. `shop-123-dev-1`; its branch is `agent/{key}`"
+              "description": "The conversation's key, `{base}-{n}`, e.g. `shop-123-dev-1`; its branch, since the server of 1.0.0-rc.4, is the conversation's own `agent/{key}-{suffix}` (ADR-0120)"
             },
             "title": {
               "type": "string",
@@ -824,7 +824,7 @@
         },
         "branch": {
           "type": "string",
-          "description": "The conversation's branch `agent/<key>`, the same in every repository of the workspace",
+          "description": "The conversation's branch (`agent/<key>-<suffix>`, or `agent/<key>` for a conversation from before 1.0.0-rc.4), the same in every repository of the workspace",
           "examples": [
             "agent/MYCO-12"
           ]

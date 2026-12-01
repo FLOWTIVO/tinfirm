@@ -198,7 +198,7 @@ class TurnService implements ConversationTurns, TurnEnded, TurnSteered {
         Optional<UUID> runId = turns.start(new NewTurn(companyId, conversationId, conversation.key(),
                 conversation.agentId(), conversation.runtime(), reason, number, conversation.actingPrincipalId(),
                 conversation.payerPrincipalId(), conversation.modelAccess(), createdBy, conversation.triggerId(),
-                scheduled));
+                scheduled, conversation.branchName()));
         if (runId.isEmpty()) {
             return Optional.empty();
         }

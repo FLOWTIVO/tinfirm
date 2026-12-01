@@ -90,7 +90,7 @@ class TurnStarter implements Turns {
         RunStore.NewRun run = new RunStore.NewRun(Ids.newId(), turn.companyId(), turn.conversationId(),
                 turn.conversationKey(), turn.agentId(), turn.runtime(), turn.reason(), turn.number(),
                 turn.actingPrincipalId(), turn.payerPrincipalId(), turn.modelAccess(),
-                Branches.of(turn.conversationKey()), turn.createdBy(), time.now(), turn.triggerId(),
+                turn.branch() != null ? turn.branch() : Branches.of(turn.conversationKey()), turn.createdBy(), time.now(), turn.triggerId(),
                 scheduled != null ? scheduled.at() : null, scheduled != null
                         ? QueueReason.retryScheduled(scheduled.at(), scheduled.attempt(), scheduled.attempts())
                         : null);

@@ -3,7 +3,7 @@
 The runner host connects out to a Tinfirm server over a WebSocket, receives runs, and runs
 each one in its own Docker container: it clones the repositories of the work, starts the
 agent's ACP adapter in the container, streams the agent's progress to the server, serves the
-agent's platform tools, and pushes the run's branch (`agent/<key>`) of each changed repository
+agent's platform tools, and pushes the run's branch (the conversation's own, `agent/<key>-<suffix>`) of each changed repository
 when the agent is done. The agent is Claude Code, Codex, [pi](https://pi.dev) or [OpenCode](https://opencode.ai)
 ([ADR-0041](../docs/adr/0041-pi-and-opencode-runtimes.md)). Subscription credentials (Claude
 Pro/Max, ChatGPT Plus/Pro) stay on this machine, and a run paid by a budget reaches its model

@@ -167,6 +167,7 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
                     "Fix the totals");
             String id = started.get("id").asString();
             String key = started.get("key").asString();
+            String branch = started.get("branch").asString();
             JsonNode assign = runner.expect("run.assign");
             assertThat(assign.get("workspaces").get(0).get("git").get("token").asString())
                 .isEqualTo("test-github-token-of-the-member");
@@ -175,7 +176,7 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
             runner.accepted(UUID.fromString(runId), epoch);
             awaitConversation(bench.member(), bench, id, now -> "RUNNING".equals(now.path("turnStatus").asString()));
             Map<String, Object> finished = new LinkedHashMap<>(finished(runId, epoch, "SUCCEEDED", "Fixed the totals."));
-            finished.put("git", List.of(Map.of("componentId", repositoryId, "branch", "agent/" + key, "pushed", true,
+            finished.put("git", List.of(Map.of("componentId", repositoryId, "branch", branch, "pushed", true,
                     "headSha", "abc123", "commits", 2)));
             runner.send(finished);
 
@@ -193,7 +194,7 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
             JsonNode request = JSON.readTree(GitHubStub.server().findAll(postRequestedFor(urlEqualTo(pulls)))
                 .getFirst()
                 .getBodyAsString());
-            assertThat(request.get("head").asString()).isEqualTo("agent/" + key);
+            assertThat(request.get("head").asString()).isEqualTo(branch);
             assertThat(request.get("base").asString()).isEqualTo("main");
             assertThat(request.get("title").asString()).isEqualTo("Fix the totals");
             assertThat(request.get("body").asString()).startsWith("Fixed the totals.\n\nhttp")

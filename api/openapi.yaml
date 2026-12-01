@@ -12125,7 +12125,7 @@ components:
         result:
           allOf: [{ $ref: '#/components/schemas/RunResult' }]
           nullable: true
-        branch: { type: string, nullable: true, description: "The conversation's branch `agent/{key}` in every repository of the run" }
+        branch: { type: string, nullable: true, description: "The conversation's branch in every repository of the run (Conversation.branch)" }
         repositories:
           type: array
           items: { $ref: '#/components/schemas/RunRepository' }
@@ -12276,7 +12276,7 @@ components:
       required: [id, key, title, agentId, agentName, state, waitingOn, turnCount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
-        key: { type: string, description: '`{base}-{n}`; the branch `agent/{key}`' }
+        key: { type: string, description: '`{base}-{n}`, unique in the company; its branch is `branch`' }
         title: { type: string }
         agentId: { type: string, format: uuid }
         agentName: { type: string }
@@ -12619,7 +12619,7 @@ components:
           allOf: [{ $ref: '#/components/schemas/ConversationCost' }]
           nullable: true
           description: What its settled turns cost; null when spend is not read
-        branch: { type: string, description: 'The branch of its turns in every repository: `agent/{key}`' }
+        branch: { type: string, description: 'The branch of its turns in every repository, fixed at its start: `agent/{key}-{suffix}`, the suffix six characters of its id''s hash, so that no other conversation shares it (ADR-0120); `agent/{key}` for a conversation from before 1.0.0-rc.4' }
         state: { $ref: '#/components/schemas/ConversationState' }
         endedReason:
           allOf: [{ $ref: '#/components/schemas/ConversationEndedReason' }]

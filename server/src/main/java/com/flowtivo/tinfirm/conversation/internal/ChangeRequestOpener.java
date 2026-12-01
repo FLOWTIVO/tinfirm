@@ -411,9 +411,9 @@ class ChangeRequestOpener implements ChangeRequestOpening {
                 ConversationMessages.Kind.SYSTEM, null, message, runId, null));
     }
 
-    /** The conversation's branch, {@code agent/{key}}: its key is a valid branch name already (V005, I12). */
+    /** The conversation's branch, its own or {@code agent/{key}} for one from before (R20-6). */
     static String branch(ConversationInfo conversation) {
-        return "agent/" + conversation.key();
+        return conversation.branchName();
     }
 
     /** The conversation's page in the app. */
