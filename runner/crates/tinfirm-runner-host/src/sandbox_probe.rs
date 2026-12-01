@@ -552,8 +552,8 @@ pub struct Listener {
     pub port: u16,
     /// The address a sandbox dials it on.
     pub target: IpAddr,
-    /// It is the runner host's own: a socket of `run` or of a process it started, or a port
-    /// of `--sandbox-bridge-ports`.
+    /// It is the runner host's own: a socket of `run` or of a process it started, one of `run`'s
+    /// user on the gateway address while `run` runs, or a port of `--sandbox-bridge-ports`.
     pub own: bool,
 }
 
@@ -562,6 +562,8 @@ pub struct Listener {
 struct Socket {
     address: IpAddr,
     port: u16,
+    /// The uid of its owner.
+    uid: u32,
     inode: u64,
 }
 
@@ -577,8 +579,11 @@ fn listening_sockets(table: &str) -> Vec<Socket> {
         let Some((address, port)) = fields[1].split_once(':') else {
             continue;
         };
-        let (Ok(port), Ok(inode)) = (u16::from_str_radix(port, 16), fields[9].parse::<u64>())
-        else {
+        let (Ok(port), Ok(uid), Ok(inode)) = (
+            u16::from_str_radix(port, 16),
+            fields[7].parse::<u32>(),
+            fields[9].parse::<u64>(),
+        ) else {
             continue;
         };
         let words: Option<Vec<[u8; 4]>> = (0..address.len() / 8)
@@ -600,14 +605,23 @@ fn listening_sockets(table: &str) -> Vec<Socket> {
         sockets.push(Socket {
             address,
             port,
+            uid,
             inode,
         });
     }
     sockets
 }
 
+/// The effective uid of the process `pid`, from its `status`, which every user may read.
+fn uid_of(pid: u32) -> Option<u32> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status.lines().find(|line| line.starts_with("Uid:"))?;
+    line.split_whitespace().nth(2)?.parse().ok()
+}
+
 /// The inodes of the sockets that `pid` and the processes it started hold, as far as this
-/// user may read them.
+/// user may read them: `run` makes itself not dumpable (crate::confine), so its own are not
+/// readable to another process of its user, those of the processes it started may be.
 fn socket_inodes_of(pid: u32) -> HashSet<u64> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     if let Ok(entries) = std::fs::read_dir("/proc") {
@@ -661,13 +675,16 @@ fn socket_inodes_of(pid: u32) -> HashSet<u64> {
 /// The services of this machine that a sandbox on a network whose gateway is `gateway` may
 /// reach: a socket that listens on every address or on the gateway, and on an open network
 /// (`open`) one on any other address of this machine but loopback and link-local. Each is the
-/// runner host's own when `run` (`run_pid`) or a process it started holds it, or its port is
-/// in `own_ports` (`--sandbox-bridge-ports`).
+/// runner host's own when `run` or a process it started holds it (`own_inodes`), when it
+/// listens on the gateway as `run`'s user while `run` runs (`run_uid`: `run` binds its listeners
+/// to the gateway alone, and hides its descriptors), or when its port is in `own_ports`
+/// (`--sandbox-bridge-ports`).
 fn listeners_from(
     sockets: &[Socket],
     gateway: IpAddr,
     open: bool,
     own_inodes: &HashSet<u64>,
+    run_uid: Option<u32>,
     own_ports: Option<(u16, u16)>,
 ) -> Vec<Listener> {
     let mut found = BTreeSet::new();
@@ -684,6 +701,7 @@ fn listeners_from(
             continue;
         };
         let own = own_inodes.contains(&socket.inode)
+            || (run_uid == Some(socket.uid) && socket.address == gateway)
             || own_ports.is_some_and(|(from, to)| (from..=to).contains(&socket.port));
         found.insert(Listener {
             bound: socket.address,
@@ -722,7 +740,8 @@ pub fn listeners(
         }
     }
     let own = run_pid.map(socket_inodes_of).unwrap_or_default();
-    listeners_from(&sockets, gateway, open, &own, own_ports)
+    let run_uid = run_pid.and_then(uid_of);
+    listeners_from(&sockets, gateway, open, &own, run_uid, own_ports)
 }
 
 /// How `doctor` probes the sandboxes' network: as `run` would place them.
@@ -1167,7 +1186,7 @@ mod tests {
         let own = HashSet::from([1003]);
         // On the internal network: SSH on every address (once for both families), and the
         // runner host's two listeners on the gateway, one by its socket, one by its range.
-        let internal = listeners_from(&sockets, gateway, false, &own, Some((29400, 29463)));
+        let internal = listeners_from(&sockets, gateway, false, &own, None, Some((29400, 29463)));
         assert_eq!(
             internal
                 .iter()
@@ -1180,13 +1199,46 @@ mod tests {
             ]
         );
         // On an open network another address of this machine is reached too; loopback never.
-        let open = listeners_from(&sockets, gateway, true, &HashSet::new(), None);
+        let open = listeners_from(&sockets, gateway, true, &HashSet::new(), None, None);
         assert!(
             open.iter()
                 .any(|l| l.target == ip("10.0.0.5") && l.port == 443 && !l.own)
         );
         assert!(open.iter().all(|l| !l.target.is_loopback()));
         assert_eq!(open.iter().filter(|l| l.own).count(), 0);
+        // While `run` runs as uid 1990, whose descriptors no other process reads: what its user
+        // holds on the gateway is its own, what it holds on every address is not.
+        let running = listeners_from(&sockets, gateway, false, &HashSet::new(), Some(1990), None);
+        assert_eq!(
+            running.iter().map(|l| (l.port, l.own)).collect::<Vec<_>>(),
+            vec![(22, false), (29440, true), (40987, true)]
+        );
+        let stranger = Socket {
+            address: ip("0.0.0.0"),
+            port: 8080,
+            uid: 1990,
+            inode: 7,
+        };
+        assert!(
+            !listeners_from(
+                &[stranger],
+                gateway,
+                false,
+                &HashSet::new(),
+                Some(1990),
+                None
+            )[0]
+            .own
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_uid_of_this_process_is_read_from_its_status() {
+        assert_eq!(
+            uid_of(std::process::id()),
+            Some(rustix::process::geteuid().as_raw())
+        );
     }
 
     #[test]
