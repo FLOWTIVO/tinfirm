@@ -25,7 +25,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - A runner host sends an event again that the server refused for its rates (the protocol 2 feature `run.event.retry`).
 - A VM driver may say that a `create` found no room while a VM of the host's is still ending (the error's `data.roomComing`): the ready VMs then try again at their next pass instead of pausing. `vm-driver pod` does, and its `create` waits for that room while the pod is ending.
 - Runs no longer make requests they don't need: OpenCode keeps its bundled model catalogue, and Codex runs without its update check, analytics and plugins. A refused request to OpenCode's catalogue is logged as info.
-- Claude Code 2.1.293 (`claude-agent-acp` 0.89.1, Agent SDK 0.3.293), which knows Claude Haiku 5.5, its price and its 1M context window. pi 1.7.0, which knows Claude Haiku 5.5, without the undici override. Hosts rebuild the claude, pi and multi images at their next start.
+- Claude Code 2.1.293 (`claude-agent-acp` 0.89.1, Agent SDK 0.3.293), which knows Claude Haiku 5.5, its price and its 1M context window. pi 1.7.0, which knows Claude Haiku 5.5, without the undici override, and with cross-spawn 7.1.2 and minimatch 11.0.10 over the versions it pins (CVE-2026-137199, CVE-2026-140008). Hosts rebuild the claude, pi and multi images at their next start.
 
 **Ansible role**
 

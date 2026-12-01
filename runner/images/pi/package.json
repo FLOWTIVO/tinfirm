@@ -4,5 +4,9 @@
   "description": "The npm packages of the PI runtime image, installed with npm ci --ignore-scripts from package-lock.json.",
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.7.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.10"
   }
 }
