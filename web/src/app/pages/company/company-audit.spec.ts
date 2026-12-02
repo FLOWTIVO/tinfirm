@@ -13,7 +13,6 @@ import {
 } from '../../testing/test-helpers';
 import { words } from '../../testing/words';
 import { CompanyAudit } from './company-audit';
-import { dayKey } from './audit/days';
 
 const EVENTS = '/api/companies/c1/audit-events';
 const ALICE = '0192f0c4-7d1e-7c3a-9b4e-2f1a3c5d7e9f';
@@ -247,32 +246,41 @@ describe('CompanyAudit', () => {
   });
 
   it('filters by days picked on the calendar, both included', async () => {
-    await open({ when: 'today' });
-    const custom = q('custom-days')!;
-    expect(custom.getAttribute('aria-expanded')).toBe('false');
-    custom.click();
-    await settle();
-    await fixture.whenStable();
-    expect(custom.getAttribute('aria-expanded')).toBe('true');
-    const popover = overlay().querySelector<HTMLElement>('[data-testid=day-range]')!;
-    expect(popover.getAttribute('role')).toBe('dialog');
-    const days = popover.querySelectorAll<HTMLButtonElement>('[data-day]');
-    const first = days[0].getAttribute('data-day')!;
-    const last = days[days.length - 1].getAttribute('data-day')!;
-    days[days.length - 1].click();
-    await settle();
-    expect(words(popover.querySelector('[role=status]'))).toMatch(/Pick the last day\.$/);
-    expect(popover.querySelector<HTMLButtonElement>('[data-testid=apply-days]')!.disabled).toBe(
-      true,
-    );
-    days[0].click();
-    await settle();
-    expect(words(popover.querySelector('[role=status]'))).toMatch(/both days included\.$/);
-    popover.querySelector<HTMLButtonElement>('[data-testid=apply-days]')!.click();
-    await settle();
-    expect(lastQuery()).toMatchObject({ when: null, from: first, to: last });
-    expect(custom.getAttribute('aria-expanded')).toBe('false');
-    expect(first <= dayKey(new Date())).toBe(true);
+    // The calendar opens on today's month, up to today: on the 1st it offers one day only. Mid
+    // October, before the page reads the day, it offers the 1st to the 15th.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 15, 9));
+    try {
+      await open({ when: 'today' });
+      const custom = q('custom-days')!;
+      expect(custom.getAttribute('aria-expanded')).toBe('false');
+      custom.click();
+      await settle();
+      await fixture.whenStable();
+      expect(custom.getAttribute('aria-expanded')).toBe('true');
+      const popover = overlay().querySelector<HTMLElement>('[data-testid=day-range]')!;
+      expect(popover.getAttribute('role')).toBe('dialog');
+      const days = popover.querySelectorAll<HTMLButtonElement>('[data-day]');
+      expect(days[0].getAttribute('data-day')).toBe('2026-10-01');
+      expect(days[days.length - 1].getAttribute('data-day')).toBe('2026-10-15');
+      days[days.length - 1].click();
+      await settle();
+      expect(words(popover.querySelector('[role=status]'))).toBe('From 15 Oct. Pick the last day.');
+      expect(popover.querySelector<HTMLButtonElement>('[data-testid=apply-days]')!.disabled).toBe(
+        true,
+      );
+      days[0].click();
+      await settle();
+      expect(words(popover.querySelector('[role=status]'))).toBe(
+        '1 Oct to 15 Oct, both days included.',
+      );
+      popover.querySelector<HTMLButtonElement>('[data-testid=apply-days]')!.click();
+      await settle();
+      expect(lastQuery()).toMatchObject({ when: null, from: '2026-10-01', to: '2026-10-15' });
+      expect(custom.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('opens the other filters, and filters by a target and whom it concerns', async () => {
