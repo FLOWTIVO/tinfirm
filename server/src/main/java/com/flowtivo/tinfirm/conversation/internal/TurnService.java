@@ -198,7 +198,7 @@ class TurnService implements ConversationTurns, TurnEnded, TurnSteered {
         Optional<UUID> runId = turns.start(new NewTurn(companyId, conversationId, conversation.key(),
                 conversation.agentId(), conversation.runtime(), reason, number, conversation.actingPrincipalId(),
                 conversation.payerPrincipalId(), conversation.modelAccess(), createdBy, conversation.triggerId(),
-                scheduled));
+                scheduled, conversation.branchName()));
         if (runId.isEmpty()) {
             return Optional.empty();
         }
@@ -704,6 +704,24 @@ class TurnService implements ConversationTurns, TurnEnded, TurnSteered {
         messages.system(run.companyId(), run.conversationId(), "The turn goes on: its runner host still runs it.",
                 run.runId());
         return true;
+    }
+
+    /**
+     * The conversation's session could not be kept (R20-7): one {@code SYSTEM} message, at the first refusal in a row,
+     * so that the person knows why a turn on another runner host may not remember everything.
+     */
+    @Override
+    public void sessionNotKept(UUID companyId, UUID conversationId, UUID runId, @Nullable String why) {
+        messages.system(companyId, conversationId, sessionNotKeptMessage(why), runId);
+    }
+
+    /** The words of {@link #sessionNotKept}. */
+    static String sessionNotKeptMessage(@Nullable String why) {
+        return "The agent's session could not be kept for the next turn: "
+                + (why != null ? why : "the runner host found what looks like a credential in it")
+                + ". A turn on another runner host starts a new session from this conversation's recent messages, so "
+                + "the agent may not remember everything it did. Keep credentials in the company's secrets, not in "
+                + "messages.";
     }
 
     /** The agent's message at the end of a turn: the summary, then the next steps and the open questions. */

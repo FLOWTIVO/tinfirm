@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -84,6 +85,9 @@ public class TestTurns implements TurnSource, TurnEnded, RunRequests {
         public final List<TurnEnd> ends = new CopyOnWriteArrayList<>();
 
         public final List<ActiveRun> resumed = new CopyOnWriteArrayList<>();
+
+        /** The reasons of the conversation's notices that its session was not kept (R20-7); "" for the host's own. */
+        public final List<String> sessionsNotKept = new CopyOnWriteArrayList<>();
 
         /** Whether each answer of a request or a tool call ran inside a transaction. */
         public final List<Boolean> requestsInTransaction = new CopyOnWriteArrayList<>();
@@ -206,6 +210,16 @@ public class TestTurns implements TurnSource, TurnEnded, RunRequests {
             return;
         }
         conversation(end.conversationId()).ends.add(end);
+    }
+
+    @Override
+    public void sessionNotKept(UUID companyId, UUID conversationId, UUID runId, @Nullable String why) {
+        TurnEnded real = real(TurnEnded.class);
+        if (!scripted(conversationId) && real != null) {
+            real.sessionNotKept(companyId, conversationId, runId, why);
+            return;
+        }
+        conversation(conversationId).sessionsNotKept.add(why != null ? why : "");
     }
 
     @Override

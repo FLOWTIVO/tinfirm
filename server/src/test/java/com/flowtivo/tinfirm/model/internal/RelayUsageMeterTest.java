@@ -141,6 +141,40 @@ class RelayUsageMeterTest {
         }
     }
 
+    /**
+     * The prompt's size, which a model's tiered prices go by (ADR-0121): Anthropic's input, cache reads and cache
+     * writes together, as LiteLLM counts its {@code prompt_tokens}; OpenAI's prompt as reported. And Anthropic's writes
+     * to the 1-hour cache, reported by lifetime in {@code cache_creation}.
+     */
+    @Test
+    void thePromptsSizeAndTheWritesToTheOneHourCache() {
+        String stream = """
+                event: message_start
+                data: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":2000,\
+                "cache_creation_input_tokens":8000,"cache_read_input_tokens":140000,"cache_creation":\
+                {"ephemeral_5m_input_tokens":3000,"ephemeral_1h_input_tokens":5000},"output_tokens":1}}}
+
+                event: message_delta
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1000}}
+
+                """;
+        for (int size : new int[] {1, 17, 4096}) {
+            RelayUsageMeter.Answered answered = meter(RelayTokenStore.RelayFormat.ANTHROPIC, "ANTHROPIC_MESSAGES",
+                    stream, size, null);
+            assertThat(answered.promptTokens()).isEqualTo(150_000);
+            assertThat(answered.cacheWriteTokens()).isEqualTo(8000);
+            assertThat(answered.cacheWrite1hTokens()).isEqualTo(5000);
+            assertThat(answered.outputTokens()).isEqualTo(1000);
+        }
+
+        RelayUsageMeter.Answered chat = meter(RelayTokenStore.RelayFormat.OPENAI, "OPENAI_CHAT_COMPLETIONS", """
+                {"model":"gpt-5.4","usage":{"prompt_tokens":300000,"completion_tokens":70,
+                 "prompt_tokens_details":{"cached_tokens":250000}}}""", 64, null);
+        assertThat(chat.promptTokens()).isEqualTo(300_000);
+        assertThat(chat.inputTokens()).isEqualTo(50_000);
+        assertThat(chat.cacheWrite1hTokens()).isZero();
+    }
+
     @Test
     void aPlainAnthropicAnswerAndOneWithoutUsage() {
         RelayUsageMeter.Answered plain = meter(RelayTokenStore.RelayFormat.ANTHROPIC, "ANTHROPIC_MESSAGES", """

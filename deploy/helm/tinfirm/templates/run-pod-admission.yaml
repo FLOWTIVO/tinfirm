@@ -25,7 +25,8 @@ does not start.
 # driver's environment variables by name, no Secret in the environment, no privilege, every
 # capability dropped, none added but NET_ADMIN in the init container of tap mode `init`, and
 # no host port; placed by the default scheduler on the workers for runs, off the runner pod's
-# node. A rule whose field is missing fails closed (failurePolicy Fail). The driver's own check
+# node, with no toleration but the configured ones and those the API server's admission plugins
+# add. A rule whose field is missing fails closed (failurePolicy Fail). The driver's own check
 # creates refused pods with dryRun at each check and starts no VM while one is admitted.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -51,6 +52,20 @@ spec:
       expression: >-
         object.metadata.name.startsWith('tinfirm-vm-')
         ? 'tinfirm-ticket-' + object.metadata.name.substring(11) : ''
+    # The pod's tolerations that the rule on tolerations (below) does not admit, which its
+    # message names.
+    - name: otherTolerations
+      expression: >-
+        (has(object.spec.tolerations) ? object.spec.tolerations : []).filter(t, !(
+        (has(t.key) && (t.key == 'node.kubernetes.io/not-ready' || t.key == 'node.kubernetes.io/unreachable')
+        && has(t.operator) && t.operator == 'Exists' && !has(t.value)
+        && has(t.effect) && t.effect == 'NoExecute')
+        || (has(t.key) && t.key in {{ list "node.kubernetes.io/memory-pressure" $p.devices.kvm $p.devices.tun | toJson }}
+        && has(t.operator) && t.operator == 'Exists' && !has(t.value)
+        && has(t.effect) && t.effect == 'NoSchedule' && !has(t.tolerationSeconds))
+        {{- range $p.tolerations }}
+        || ({{ include "tinfirm.runs.tolerationRule" . }})
+        {{- end }}))
   validations:
     - expression: "object.metadata.name.matches('^tinfirm-vm-[0-9a-f]{32}$')"
       message: "a run pod's name is tinfirm-vm- and 32 hex digits"
@@ -134,18 +149,28 @@ spec:
     - expression: >-
         has(object.spec.nodeSelector) && object.spec.nodeSelector == {{ $p.nodeSelector | toJson }}
       message: "a run pod's nodeSelector is runner.vm.pod.nodeSelector, the workers for runs"
-    # The API server adds the two tolerations of not-ready and unreachable nodes, NoExecute, with
-    # their tolerationSeconds, before this policy sees the pod; they decide only when a pod is
-    # evicted.
-    - expression: >-
-        !has(object.spec.tolerations) || object.spec.tolerations.all(t,
-        (has(t.key) && (t.key == 'node.kubernetes.io/not-ready' || t.key == 'node.kubernetes.io/unreachable')
-        && has(t.operator) && t.operator == 'Exists' && !has(t.value)
-        && has(t.effect) && t.effect == 'NoExecute')
-        {{- range $p.tolerations }}
-        || ({{ include "tinfirm.runs.tolerationRule" . }})
-        {{- end }})
-      message: "a run pod tolerates no taint but those of runner.vm.pod.tolerations and the API server's two defaults"
+    # The tolerations (the variable otherTolerations, above): those of runner.vm.pod.tolerations,
+    # and those the API server's admission plugins add before this policy sees the pod, each in
+    # exactly the plugin's shape.
+    # - DefaultTolerationSeconds, on by default: not-ready and unreachable nodes, NoExecute, with
+    #   their tolerationSeconds. They decide only when a pod is evicted.
+    # - ExtendedResourceToleration: one for each extended resource the pod requests, its devices
+    #   (runner.vm.pod.devices), Exists, NoSchedule.
+    # - PodTolerationRestriction: node.kubernetes.io/memory-pressure, Exists, NoSchedule, on
+    #   every pod that is not BestEffort.
+    # Upstream turns the last two off by default; AKS turns them on. A NoSchedule toleration
+    # only lets the pod onto a node with that taint: the nodeSelector and the affinities below
+    # still decide which nodes. A toleration of another shape, another effect, a value or a
+    # tolerationSeconds is refused, as is one that a namespace's default tolerations
+    # (PodTolerationRestriction's annotation) add.
+    - expression: "variables.otherTolerations.size() == 0"
+      message: "a run pod tolerates no taint but those of runner.vm.pod.tolerations, the API server's not-ready and unreachable (NoExecute), and its plugins' memory-pressure and the pod's devices (Exists, NoSchedule)"
+      messageExpression: >-
+        "a run pod tolerates no taint but those of runner.vm.pod.tolerations, the API server's not-ready
+        and unreachable (NoExecute), and its plugins' memory-pressure and the pod's devices (Exists,
+        NoSchedule), and this one tolerates "
+        + variables.otherTolerations.map(t, (has(t.key) ? t.key : 'every taint')
+        + ' (' + (has(t.effect) ? t.effect : 'every effect') + ')').join(', ')
     - expression: >-
         has(object.spec.affinity) && has(object.spec.affinity.podAntiAffinity)
         && has(object.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution)

@@ -7328,7 +7328,9 @@ components:
         title: { type: string }
         status: { type: integer, format: int32 }
         detail: { type: string }
-        instance: { type: string }
+        instance:
+          type: string
+          description: The request's path, without its query. A problem written outside the API's handlers (SCIM's, a busy answer outside the session) has none.
         code:
           type: string
           description: |
@@ -7343,7 +7345,10 @@ components:
             `LICENCE_KEY_INVALID` (400), `LICENCE_KEY_EXPIRED`, `LICENCE_KEY_SUPERSEDED` and `LICENCE_SEATS_TOO_FEW`
             (409, `details.required`, `details.licensed`). SCIM (ADR-0087): `SCIM_NOT_ENABLED` and `SCIM_TOKEN_LIMIT`
             (409). Personal access tokens (ADR-0045): `TOKEN_LIMIT` and `TOKEN_EXPIRED` (409),
-            `RECENT_SIGN_IN_REQUIRED` (403). Any operation: `SERVER_BUSY` (503 with `Retry-After`) when the server
+            `RECENT_SIGN_IN_REQUIRED` (403). Any change: `CONCURRENT_CHANGE` (409) when another request changed the
+            same record between this one's read and its write (two admins, or an admin and SCIM, saving one user at the
+            same moment); nothing of this request was saved, and it may be sent again after a fresh read. Any
+            operation: `SERVER_BUSY` (503 with `Retry-After`) when the server
             found no free database connection in time, for a GET, HEAD or OPTIONS, and for any other method only
             while no change of the request can be saved yet: such a request may be sent again. Once a change of a
             write may be saved, a failure for want of a connection, or of a step kept for after the commit, is a 500
@@ -11475,7 +11480,42 @@ components:
         outputTokens: { type: integer, format: int64 }
         cachedInputTokens: { type: integer, format: int64, nullable: true }
         cacheWriteTokens: { type: integer, format: int64, nullable: true }
-        costUsd: { type: number, format: double, nullable: true, description: Estimate reported by the runtime; null when unknown }
+        costUsd:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            The runtime's own figure, as it reported it; null when it reported none. Not a cost, and never shown as one:
+            some runtimes count a resumed session's earlier turns in it, or price at their own list. The run's cost is
+            `Run.cost` (ADR-0121)
+    RunCostSource:
+      type: string
+      enum: [GATEWAY, RELAY, ESTIMATE, SUBSCRIPTION]
+      description: |
+        `GATEWAY`, `RELAY` and `SUBSCRIPTION` are `SpendSource`'s, once the run's spend settled: the gateway's records,
+        the relay's own count at the gateway's prices, a subscription's run at no cost. `ESTIMATE`: not settled yet, the
+        relay's count so far at the gateway's prices. An unsettled subscription's run is `SUBSCRIPTION` too
+    RunCost:
+      type: object
+      description: |
+        What the run cost (ADR-0121), within what the caller sees of spend, as `Conversation.cost` (G1). Once its spend
+        settled, minutes after it ended: the gateway's figure (`GATEWAY`), else, when the gateway's records did not
+        come within an hour, the relay's own count at the gateway's prices (`RELAY`), its `run_spend` as `getSpend`
+        counts it. Until then, for a run paid by a budget, a figure the server calculates as an estimate: the relay's
+        token counts so far per model at the gateway's prices, a prompt above a tiered model's threshold at its tier's
+        prices, as the relay's settlement would price them now (`ESTIMATE`). A subscription's run costs nothing
+        (`SUBSCRIPTION`). The runtime's own figure (`RunUsage.costUsd`) is never the cost
+      required: [source, settled]
+      properties:
+        costUsd:
+          type: number
+          nullable: true
+          description: |
+            In USD, of the models the gateway names a price for. Null for a subscription's run, for a run whose models
+            have no price, and for an estimate while the server keeps none of the gateway's prices yet (it reads them
+            in the background, within moments)
+        source: { $ref: '#/components/schemas/RunCostSource' }
+        settled: { type: boolean, description: 'Whether its spend settled; an ESTIMATE never has' }
     RunRelayUsage:
       type: object
       required: [requests, requestBytes, responseBytes]
@@ -12120,13 +12160,27 @@ components:
         result:
           allOf: [{ $ref: '#/components/schemas/RunResult' }]
           nullable: true
-        branch: { type: string, nullable: true, description: "The conversation's branch `agent/{key}` in every repository of the run" }
+        branch: { type: string, nullable: true, description: "The conversation's branch in every repository of the run (Conversation.branch)" }
         repositories:
           type: array
           items: { $ref: '#/components/schemas/RunRepository' }
         usage:
           allOf: [{ $ref: '#/components/schemas/RunUsage' }]
           nullable: true
+        cost:
+          allOf: [{ $ref: '#/components/schemas/RunCost' }]
+          nullable: true
+          description: |
+            What it cost (ADR-0121): settled, else an estimate the server calculates. Null when the caller does not see
+            its spend (G1), and for a run paid by a budget that the relay passed no request of yet
+        contextWindow:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            The context window of its model, in tokens, as the gateway names it (`max_input_tokens`; ADR-0121): of the
+            model the relay passed most of its prompts' tokens to. Null for a subscription's run, for one the relay
+            passed nothing of, and while the server keeps none of the gateway's prices
         relay:
           allOf: [{ $ref: '#/components/schemas/RunRelayUsage' }]
           nullable: true
@@ -12271,7 +12325,7 @@ components:
       required: [id, key, title, agentId, agentName, state, waitingOn, turnCount, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
-        key: { type: string, description: '`{base}-{n}`; the branch `agent/{key}`' }
+        key: { type: string, description: '`{base}-{n}`, unique in the company; its branch is `branch`' }
         title: { type: string }
         agentId: { type: string, format: uuid }
         agentName: { type: string }
@@ -12349,8 +12403,8 @@ components:
         What the conversation cost so far: the spend of its settled turns, as `getSpend` with its `conversationId`
         counts it over all time, within what the caller sees of spend (G1; a turn outside it counts nothing, as an
         unknown one). A turn's spend settles minutes after it ended, from LiteLLM's records, else the relay's count;
-        until then the turn is not in `turns`, and its `usage.costUsd` is the runtime's estimate. A subscription's turn
-        settles at once, with its tokens and no cost.
+        until then the turn is not in `turns`, and its `Run.cost` is the server's estimate (ADR-0121), never the
+        runtime's `usage.costUsd`. A subscription's turn settles at once, with its tokens and no cost.
       required: [costUsd, tokens, subscriptionTokens, turns]
       properties:
         costUsd: { type: number, description: 'Of its GATEWAY and RELAY spend' }
@@ -12614,7 +12668,7 @@ components:
           allOf: [{ $ref: '#/components/schemas/ConversationCost' }]
           nullable: true
           description: What its settled turns cost; null when spend is not read
-        branch: { type: string, description: 'The branch of its turns in every repository: `agent/{key}`' }
+        branch: { type: string, description: 'The branch of its turns in every repository, fixed at its start: `agent/{key}-{suffix}`, the suffix six characters of its id''s hash, so that no other conversation shares it (ADR-0120); `agent/{key}` for a conversation from before 1.0.0-rc.4' }
         state: { $ref: '#/components/schemas/ConversationState' }
         endedReason:
           allOf: [{ $ref: '#/components/schemas/ConversationEndedReason' }]

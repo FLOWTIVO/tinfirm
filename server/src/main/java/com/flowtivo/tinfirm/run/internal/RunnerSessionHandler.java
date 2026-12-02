@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.run.RunEvents;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnEnded;
 import com.flowtivo.tinfirm.runner.ConnectedHost;
+import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RunnerProperties;
 import com.flowtivo.tinfirm.runner.RunnerSessionListener;
@@ -120,6 +121,14 @@ class RunnerSessionHandler implements RunnerSessionListener {
 
     private final RunnerFloodControl flood;
 
+    private final RunnerConnections connections;
+
+    /**
+     * How long a host that lists {@code run.event.retry} waits before it sends a refused event again: a second refills
+     * at least a run's rate.
+     */
+    static final java.time.Duration EVENT_RETRY_AFTER = java.time.Duration.ofSeconds(1);
+
     private final GitRevocationService revocations;
 
     RunnerSessionHandler(RunStore runs, RunLocks locks, RunEventStore events, RunCommandStore commands,
@@ -127,8 +136,9 @@ class RunnerSessionHandler implements RunnerSessionListener {
             RunEventHub hub, RunMetrics metrics, ApplicationEventPublisher publisher, SystemTransactions transactions,
             RunnerProperties runnerProperties, RunProperties properties, TimeSource time,
             PublicSuffixPush publicSuffixes, RunPorts ports, SessionBundleCleanup bundles, RunnerFloodControl flood,
-            GitRevocationService revocations) {
+            GitRevocationService revocations, RunnerConnections connections) {
         this.revocations = revocations;
+        this.connections = connections;
         this.flood = flood;
         this.ports = ports;
         this.bundles = bundles;
@@ -285,6 +295,7 @@ class RunnerSessionHandler implements RunnerSessionListener {
             Instant now = time.now();
             Map<UUID, RunnerMessages.ActiveRun> reported = new HashMap<>();
             activeRuns.forEach(active -> reported.put(active.runId(), active));
+            Map<UUID, RunnerMessages.ActiveRun> announcedRuns = Map.copyOf(reported);
             List<RunnerMessages.Outbound> replies = new ArrayList<>();
             publicSuffixes.forHost(host, publicSuffixSha256).ifPresent(replies::add);
             List<UUID> kept = new ArrayList<>();
@@ -342,6 +353,14 @@ class RunnerSessionHandler implements RunnerSessionListener {
                 }
                 else {
                     replies.add(new RunnerMessages.RunCancel(other.runId(), other.epoch()));
+                }
+            }
+            // What the host sends next of each kept run is mostly a replay of its outbox: it passes the rates (R20-1).
+            for (UUID runId : kept) {
+                RunnerMessages.ActiveRun announced = announcedRuns.get(runId);
+                if (announced != null) {
+                    runs.find(runId).ifPresent(run -> flood.allowReplay(runId, announced.lastSeq(),
+                            run.lastEventSeq()));
                 }
             }
             // A revocation goes before a cancel: a cancelled run pushes its work (ADR-0116).
@@ -455,12 +474,21 @@ class RunnerSessionHandler implements RunnerSessionListener {
             return List.of(RunnerMessages.ProtocolError.of(RunnerMessages.PAYLOAD_TOO_LARGE,
                     "Event " + event.seq() + ": " + tooLarge, event.runId()));
         }
-        if (!flood.admitEvent(host, event.runId())) {
+        if (!flood.admitEvent(host, event.runId(), event.seq())) {
             metrics.refused(RunMetrics.EVENT, RunMetrics.RATE);
-            return event.eventType() == RunnerMessages.EventType.LOG ? List.of()
-                    : List.of(RunnerMessages.ProtocolError.of(RunnerMessages.TOO_MANY_REQUESTS, "Event "
-                            + event.seq() + " was not stored: this run, its runner host or its company sends more "
-                            + "events than the server takes.", event.runId()));
+            String refusal = "Event " + event.seq() + " was not stored: this run, its runner host or its company sends "
+                    + "more events than the server takes.";
+            // Kept until it comes again; the timeline shows where what never came is missing.
+            flood.refused(event.runId(), event.seq());
+            if (event.eventType() == RunnerMessages.EventType.LOG) {
+                return List.of();
+            }
+            if (retries(host)) {
+                // The host sends it again after the wait.
+                return List.of(RunnerMessages.ProtocolError.eventRefused(event.runId(), event.epoch(), event.seq(),
+                        EVENT_RETRY_AFTER.toMillis(), refusal + " Send it again later."));
+            }
+            return List.of(RunnerMessages.ProtocolError.of(RunnerMessages.TOO_MANY_REQUESTS, refusal, event.runId()));
         }
         return transactions.inCompany(host.companyId(), () -> storeEvent(host, event, payload, bytes));
     }
@@ -488,8 +516,14 @@ class RunnerSessionHandler implements RunnerSessionListener {
                     host.runnerHostId());
             return List.of();
         }
+        // Refused before and sent again (or a copy of one stored before): it is no longer missing.
+        flood.stored(run.id(), event.seq());
         if (events.exists(run.id(), event.seq())) {
             return List.of();
+        }
+        if (!retries(host)) {
+            // A host that sends no refused event again: what was refused before this one is missing for good.
+            run = showRefused(run);
         }
         long budget = runnerProperties.eventsMaxBytes().toBytes();
         long used = runs.eventBytes(run.id());
@@ -531,6 +565,54 @@ class RunnerSessionHandler implements RunnerSessionListener {
                 : List.of(RunnerMessages.ProtocolError.of(RunnerMessages.RUN_EVENTS_FULL, "Event " + event.seq()
                         + " was not stored: the run's events reached the server's limit of " + budget + " bytes.",
                         run.id()));
+    }
+
+    /**
+     * Shows the run's events that a rate refused since the last time (R20-1): one {@code LOG} warning in the first
+     * refused event's place, so that the timeline shows the gap rather than skipping it. Nothing when the place was
+     * filled since (the host sent the event again) or the run's byte budget is spent.
+     *
+     * @return the run as it is now
+     */
+    private RunStore.RunRow showRefused(RunStore.RunRow run) {
+        RunnerFloodControl.Refused gap = flood.takeRefused(run.id());
+        if (gap == null || events.exists(run.id(), gap.firstSeq())) {
+            return run;
+        }
+        String payload = refusedWarning(gap);
+        long bytes = RunnerFloodControl.utf8Length(payload);
+        if (runs.eventBytes(run.id()) + bytes > runnerProperties.eventsMaxBytes().toBytes()) {
+            return run;
+        }
+        Instant now = time.now();
+        Stored stored = store(run, gap.firstSeq(), RunnerMessages.EventType.LOG, now, payload, true);
+        if (!stored.inserted()) {
+            return run;
+        }
+        log.warn("Run {} on runner host {}: {} events between {} and {} were refused by the server's rates and not "
+                + "stored", run.id(), run.runnerHostId(), gap.count(), gap.firstSeq(), gap.lastSeq());
+        runs.recordEvents(run.id(), stored.added(), bytes, gap.firstSeq(), lease(now));
+        hub.changedAfterCommit(run.id());
+        return runs.find(run.id()).orElse(run);
+    }
+
+    /** Whether the host sends a refused event again ({@code run.event.retry}). */
+    private boolean retries(ConnectedHost host) {
+        return connections.supports(host.runnerHostId(), RunnerMessages.FEATURE_RUN_EVENT_RETRY);
+    }
+
+    /** The {@code LOG} payload that tells the run's viewers that events of the run are missing, and why. */
+    static String refusedWarning(RunnerFloodControl.Refused gap) {
+        String which = gap.count() == 1 ? "1 event of the run is"
+                : gap.count() + " events of the run, between " + gap.firstSeq() + " and " + gap.lastSeq() + ", are";
+        return JSON.createObjectNode()
+            .put("level", "warn")
+            .put("message", "Missing here: " + which + " not stored. The run, its runner host or its company sent "
+                    + "more events than the server takes.")
+            .put("refusedEvents", gap.count())
+            .put("firstSeq", gap.firstSeq())
+            .put("lastSeq", gap.lastSeq())
+            .toString();
     }
 
     /** The {@code LOG} payload that tells the run's viewers its later events are not kept. */
@@ -705,15 +787,36 @@ class RunnerSessionHandler implements RunnerSessionListener {
             }
             run = runs.find(run.id()).orElseThrow();
         }
+        // Events refused since the last stored one show before the run ends: a late event is dropped afterwards.
+        run = showRefused(run);
         RunStore.Outcome outcome = outcome(finished);
         completion.finish(run, outcome, outputFiles(finished));
         // A session reported without its bundle stored leaves no older bundle behind (ADR-0097).
         bundles.finished(run.conversationId(), run.agentId(), run.id(), finished.sessionId(),
                 finished.sessionBundle());
+        sessionBundleOutcome(run, finished.sessionBundle());
         metrics.runFinished(outcome.resumed(), outcome.resumeOutcome(), run.runtime());
         log.info("Run {} of conversation {} finished on runner host {}: {}", run.id(), run.conversationKey(),
                 host.runnerHostId(), finished.outcome());
         return List.of();
+    }
+
+    /**
+     * Keeps what became of the run's session bundle, and tells the conversation once when its session stops being kept:
+     * at the first refusal after a run whose bundle was not refused (R20-7). A refused bundle makes the next turn on
+     * another host start a new session, and the conversation's history that the new session reads usually holds what
+     * was refused, so the refusals come in a row.
+     */
+    private void sessionBundleOutcome(RunStore.RunRow run, RunnerMessages.@Nullable SessionBundleOutcome outcome) {
+        if (outcome == null) {
+            return;
+        }
+        boolean refusedBefore = runs.sessionBundleRefusedBefore(run.conversationId(), run.id());
+        runs.recordSessionBundle(run.id(), outcome.name());
+        if (outcome == RunnerMessages.SessionBundleOutcome.REFUSED && !refusedBefore) {
+            ports.ended().sessionNotKept(run.companyId(), run.conversationId(), run.id(),
+                    runs.sessionBundleRefusal(run.id()).orElse(null));
+        }
     }
 
     /** The files of {@code /output} a v2 host lists in {@code run.finished.artifacts}, for the conversation. */

@@ -24,6 +24,8 @@ fn run(dir: &Path, args: &[&str], stdin: Option<&str>, path: Option<&str>) -> Ou
         .env("TINFIRM_RUNNER_DATA_DIR", dir.join("data"))
         .env("TINFIRM_RUNNER_LOG", "warn")
         .env_remove("TINFIRM_RUNNER_PROTOCOL_VERSION")
+        .env_remove("TINFIRM_RUNNER_SERVER")
+        .env_remove("TINFIRM_RUNNER_TOKEN_FILE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -65,6 +67,18 @@ fn login_reads_the_token_from_stdin_without_a_warning() {
     assert!(out.status.success(), "{}", text(&out));
     assert!(!text(&out).contains("omit --token"), "{}", text(&out));
     assert!(!text(&out).contains(HOST_TOKEN));
+    // The next steps of every host, and a credential only for a personal one (O-2).
+    let printed = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        printed.contains("Next: `images build`, `doctor` and `run`."),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("On a personal host, first `credential add ")
+            && printed.contains("a company host needs none"),
+        "{printed}"
+    );
+    assert!(!printed.contains("Next: add a credential"), "{printed}");
     let saved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("config/config.json")).unwrap()).unwrap();
     assert_eq!(saved["token"], HOST_TOKEN);
@@ -315,6 +329,86 @@ fn doctor_reports_failures() {
     assert!(report.contains("mode 755"), "{report}");
 }
 
+/// `doctor` reads the server and the token as `run` does: `--server` with `--token-file`, or
+/// `TINFIRM_RUNNER_SERVER` and `TINFIRM_RUNNER_TOKEN_FILE`, as in the Helm chart's runner pod,
+/// which has no config.json. While a `run` holds `run.lock` (as in that pod), it opens no
+/// second connection and only warns.
+#[test]
+fn doctor_takes_the_server_and_token_file_that_run_takes() {
+    // TEST-ONLY value, of the form a token file must hold (`tfr_` + 43 base64url characters).
+    const TOKEN: &str = "tfr_TESTONLYdoctortoken0123456789abcdefghijklmn";
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let token_file = dir.join("token");
+    std::fs::write(&token_file, format!("{TOKEN}\n")).unwrap();
+    let token_path = token_file.to_str().unwrap();
+    let env = [
+        ("TINFIRM_RUNNER_SERVER", "http://127.0.0.1:9"),
+        ("TINFIRM_RUNNER_TOKEN_FILE", token_path),
+    ];
+    let doctor = |args: &[&str], env: &[(&str, &str)]| {
+        let mut all = vec!["doctor"];
+        all.extend_from_slice(args);
+        run_with_env(dir, &all, env)
+    };
+
+    // Without them and without `login`, nothing to check the server with.
+    let report = text(&doctor(&[], &[]));
+    assert!(report.contains("[FAIL] server: not logged in"), "{report}");
+
+    // With the variables, or the options, the server is asked with that token.
+    for (args, env) in [
+        (vec![], &env[..]),
+        (
+            vec!["--server", "http://127.0.0.1:9", "--token-file", token_path],
+            &[][..],
+        ),
+    ] {
+        let report = text(&doctor(&args, env));
+        assert!(!report.contains("not logged in"), "{report}");
+        assert!(
+            report.contains("[FAIL] server: ws://127.0.0.1:9/"),
+            "{report}"
+        );
+        assert!(!report.contains(TOKEN), "{report}");
+    }
+
+    // A file that holds no token, and one option without the other, are refused as by `run`.
+    let not_a_token = dir.join("not-a-token");
+    std::fs::write(&not_a_token, "hello").unwrap();
+    let report = text(&doctor(
+        &[],
+        &[
+            ("TINFIRM_RUNNER_SERVER", "http://127.0.0.1:9"),
+            ("TINFIRM_RUNNER_TOKEN_FILE", not_a_token.to_str().unwrap()),
+        ],
+    ));
+    assert!(
+        report.contains("[FAIL] server:") && report.contains("does not hold a runner host token"),
+        "{report}"
+    );
+    let out = doctor(&["--server", "http://127.0.0.1:9"], &[]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("--token-file"), "{}", text(&out));
+
+    // A `run` of this config directory holds run.lock: no second connection, a warning.
+    let config = dir.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(config.join("run.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let report = text(&doctor(&[], &env));
+    assert!(
+        report.contains("[warn] server: a `run` process is active"),
+        "{report}"
+    );
+    assert!(!report.contains("[FAIL] server"), "{report}");
+}
+
 #[test]
 fn run_without_login_fails_clearly() {
     let tmp = tempfile::tempdir().unwrap();
@@ -508,6 +602,8 @@ fn host_env<'a>(cmd: &'a mut Command, dir: &Path, env: &[(&str, &str)]) -> &'a m
         .env_remove("TINFIRM_RUNNER_SANDBOX_DOCKER")
         .env_remove("TINFIRM_RUNNER_SANDBOX_ENV")
         .env_remove("TINFIRM_RUNNER_PROTOCOL_VERSION")
+        .env_remove("TINFIRM_RUNNER_SERVER")
+        .env_remove("TINFIRM_RUNNER_TOKEN_FILE")
         .env_remove("TINFIRM_RUNNER_MODEL_PROXY")
         .env_remove("TINFIRM_RUNNER_MODEL_PROXY_LOCAL_GATEWAY")
         .env_remove("TINFIRM_RUNNER_EXECUTOR")
@@ -519,6 +615,12 @@ fn host_env<'a>(cmd: &'a mut Command, dir: &Path, env: &[(&str, &str)]) -> &'a m
         .env_remove("TINFIRM_NODE_DRIVER_CONFIG")
         .env_remove("TINFIRM_RUNNER_SANDBOX_BRIDGE")
         .env_remove("TINFIRM_RUNNER_ALLOW_UNCONFINED_READER")
+        .env_remove("TINFIRM_RUNNER_EGRESS_PROXY")
+        .env_remove("TINFIRM_RUNNER_OPEN_NETWORK")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC")
+        .env_remove("TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE")
+        .env_remove("TINFIRM_RUNNER_SANDBOX_NETWORK")
         .envs(env.iter().copied())
         .stdin(Stdio::null())
 }
@@ -570,6 +672,131 @@ fn the_model_proxy_is_always_on_and_its_old_option_does_nothing() {
         ),
         "{help}"
     );
+}
+
+#[test]
+fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    const NO_EFFECT: &str = "--egress-proxy (TINFIRM_RUNNER_EGRESS_PROXY) has no effect";
+    const OFF: &str =
+        "TINFIRM_RUNNER_EGRESS_PROXY=0 (or --egress-proxy=false) turns the egress proxy off";
+    let info = ("TINFIRM_RUNNER_LOG", "info");
+    // The old opt-in, as service files have it: accepted, with a line that it does nothing.
+    // Each `run` here stops because it is not logged in, after its options were taken.
+    for (args, env) in [
+        (&["run", "--egress-proxy"][..], &[info][..]),
+        (
+            &["run"][..],
+            &[info, ("TINFIRM_RUNNER_EGRESS_PROXY", "1")][..],
+        ),
+        (
+            &[
+                "run",
+                "--egress-proxy",
+                "--egress-allow",
+                "registry.npmjs.org",
+            ][..],
+            &[info][..],
+        ),
+    ] {
+        let message = text(&run_with_env(dir, args, env));
+        assert!(message.contains("not logged in"), "{args:?}: {message}");
+        assert!(message.contains(NO_EFFECT), "{args:?}: {message}");
+        assert!(!message.contains(OFF), "{args:?}: {message}");
+    }
+    // An explicit 0 of the old variable is an open network, warned; --open-network says it.
+    let message = text(&run_with_env(
+        dir,
+        &["run"],
+        &[("TINFIRM_RUNNER_EGRESS_PROXY", "0")],
+    ));
+    assert!(
+        message.contains("not logged in") && message.contains(OFF),
+        "{message}"
+    );
+    for (args, env) in [
+        (&["run", "--open-network"][..], &[][..]),
+        (&["run"][..], &[("TINFIRM_RUNNER_OPEN_NETWORK", "1")][..]),
+        (&["run", "--egress-allow-public"][..], &[][..]),
+        (
+            &["run", "--egress-allow", "registry.npmjs.org"][..],
+            &[][..],
+        ),
+        (
+            &["run", "--open-network", "--egress-allow-private"][..],
+            &[][..],
+        ),
+    ] {
+        let message = text(&run_with_env(dir, args, env));
+        assert!(message.contains("not logged in"), "{args:?}: {message}");
+        assert!(
+            !message.contains(NO_EFFECT) && !message.contains(OFF),
+            "{args:?}: {message}"
+        );
+    }
+    // What needs the proxy is refused without it, and so is a contradiction: before the login.
+    for (args, env, refusal) in [
+        (
+            &[
+                "run",
+                "--open-network",
+                "--egress-allow",
+                "registry.npmjs.org",
+            ][..],
+            &[][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--open-network", "--egress-allow-public"][..],
+            &[][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--egress-allow-public"][..],
+            &[("TINFIRM_RUNNER_EGRESS_PROXY", "false")][..],
+            "need the egress proxy, which --open-network turns off",
+        ),
+        (
+            &["run", "--open-network", "--egress-proxy"][..],
+            &[][..],
+            "ask for opposite things",
+        ),
+        (
+            &["run", "--sandbox-env", "HTTPS_PROXY=http://proxy.corp:3128"][..],
+            &[][..],
+            "needs --open-network",
+        ),
+    ] {
+        let out = run_with_env(dir, args, env);
+        let message = text(&out);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(message.contains(refusal), "{args:?}: {message}");
+        assert!(!message.contains("not logged in"), "{args:?}: {message}");
+    }
+    // An operator's own proxy is for an open network.
+    let message = text(&run_with_env(
+        dir,
+        &[
+            "run",
+            "--open-network",
+            "--sandbox-env",
+            "HTTPS_PROXY=http://proxy.corp:3128",
+        ],
+        &[],
+    ));
+    assert!(message.contains("not logged in"), "{message}");
+    // --help says so.
+    let out = run_with_env(dir, &["run", "--help"], &[]);
+    assert!(out.status.success(), "{}", text(&out));
+    let help = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+    for wanted in [
+        "--open-network",
+        "--egress-allow-public",
+        "Deprecated, no effect: the sandboxes reach the network only through the egress proxy",
+    ] {
+        assert!(help.contains(wanted), "{wanted}: {help}");
+    }
 }
 
 #[test]
@@ -692,10 +919,12 @@ fn docker_in_the_sandbox_is_refused_without_a_kata_runtime() {
 fn sandbox_env_is_checked() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
+    // A proxy of the operator's own is for an open network: the egress proxy sets them.
     let out = run_with_env(
         dir,
         &[
             "run",
+            "--open-network",
             "--sandbox-env",
             "TINFIRM_SANDBOX_NPM_REGISTRY=https://nexus.example/repository/npm/",
             "--sandbox-env",
@@ -708,10 +937,13 @@ fn sandbox_env_is_checked() {
     let out = run_with_env(
         dir,
         &["run"],
-        &[(
-            "TINFIRM_RUNNER_SANDBOX_ENV",
-            "TINFIRM_SANDBOX_PIP_INDEX=https://nexus.example/pypi/simple\nNO_PROXY=.internal\n",
-        )],
+        &[
+            (
+                "TINFIRM_RUNNER_SANDBOX_ENV",
+                "TINFIRM_SANDBOX_PIP_INDEX=https://nexus.example/pypi/simple\nNO_PROXY=.internal\n",
+            ),
+            ("TINFIRM_RUNNER_OPEN_NETWORK", "1"),
+        ],
     );
     assert!(text(&out).contains("not logged in"), "{}", text(&out));
 

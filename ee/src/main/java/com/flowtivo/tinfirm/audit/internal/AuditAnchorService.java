@@ -19,7 +19,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -100,17 +102,45 @@ class AuditAnchorService implements AuditAnchors, DisposableBean {
         if (sink != null) {
             sink.checkAtStart();
             log.info("The audit chains are anchored to {} ({}), signed with the key {}; the keys that verify: {}"
-                    + " (ADR-0111)", sink.location(), properties.sink().name().toLowerCase(Locale.ROOT),
+                    + " (ADR-0111)", sink.location(), properties.sinkOrNone().name().toLowerCase(Locale.ROOT),
                     keys.activeId().orElse("-"), publicKeys());
         }
+    }
+
+    /**
+     * At the start, without a sink, where the licence holds the anchor: a warning while the operator has not decided
+     * on one ({@code TINFIRM_AUDIT_ANCHOR_SINK} unset or empty), one line at {@code INFO} where they chose
+     * {@code none}. Nothing under a licence without the anchor, Community's, where the operator cannot act on it.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    void atTheStart() {
+        if (sink != null) {
+            return;
+        }
+        boolean held;
+        try {
+            held = licensing.has(Feature.AUDIT_ANCHOR);
+        }
+        catch (RuntimeException ex) {
+            log.warn("The audit anchor could not read the licence at the start: {}", reason(ex));
+            return;
+        }
+        if (!held) {
+            return;
+        }
+        if (properties.decided()) {
+            log.info("The audit chains are not anchored outside the database: TINFIRM_AUDIT_ANCHOR_SINK is none"
+                    + " (ADR-0111)");
+        }
         else {
-            log.warn("The audit chains are not anchored outside the database: TINFIRM_AUDIT_ANCHOR_SINK is none"
-                    + " (ADR-0111, threat model 2.8)");
+            log.warn("The audit chains are not anchored outside the database, and no one decided whether they"
+                    + " should be: set TINFIRM_AUDIT_ANCHOR_SINK (Helm: auditAnchor.sink) to s3, file or syslog, or"
+                    + " to none to keep the audit in the database alone (ADR-0111, threat model 2.8)");
         }
     }
 
     private static @Nullable AnchorSink sinkOf(AuditAnchorProperties properties, Clock clock) {
-        return switch (properties.sink()) {
+        return switch (properties.sinkOrNone()) {
             case NONE -> null;
             case FILE -> new FileAnchorSink(properties.file().dir());
             case S3 -> new S3AnchorSink(properties.s3(), properties.s3().retention(), properties.s3().requireLock(),
@@ -416,7 +446,7 @@ class AuditAnchorService implements AuditAnchors, DisposableBean {
         sorted.forEach((id, key) -> publicKeys.add(new AuditAnchorKey(id, AnchorKeys.publicPem(key),
                 id.equals(keys.activeId().orElse(null)))));
         AuditAnchorStatus status = new AuditAnchorStatus(inForce(),
-                AuditAnchorStatus.SinkEnum.fromValue(properties.sink().name()), publicKeys, 0)
+                AuditAnchorStatus.SinkEnum.fromValue(properties.sinkOrNone().name()), publicKeys, 0)
             .location(sink != null ? sink.location() : null)
             .activeKeyId(keys.activeId().orElse(null));
         store.state().ifPresent(state -> status.instanceId(state.instanceId())

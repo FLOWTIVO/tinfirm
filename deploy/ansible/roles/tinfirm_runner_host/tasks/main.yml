@@ -1,8 +1,9 @@
 ---
 # A Tinfirm runner host on a Linux VM with nested virtualisation: Docker Engine, Kata
-# Containers with Cloud Hypervisor as Docker's `kata` runtime, the runner host binary as a
-# systemd service with `--sandbox-runtime kata --sandbox-docker --egress-proxy
-# --sandbox-bridge` under systemd sandboxing, and the runner images.
+# Containers with Cloud Hypervisor as Docker's `kata` runtime, the sandboxes' internal network
+# and the sandbox firewall, the runner host binary as a systemd service with
+# `--sandbox-runtime kata --sandbox-docker --sandbox-bridge` (and the egress proxy, `run`'s
+# default) under systemd sandboxing, and the runner images.
 #
 # Or, with tinfirm_runner_host_executor `vm` (control-host.yml), a control host (ADR-0112): the
 # binary, the node driver's configuration and client certificate, and the service with
@@ -18,6 +19,12 @@
 
 - name: Install Kata Containers and register its runtime with Docker
   ansible.builtin.import_tasks: kata.yml
+  when: not (_tinfirm_runner_host_vm | bool)
+
+# Before the runner host is installed or started: no sandbox runs before its network and its
+# firewall are there.
+- name: Make the sandboxes' network and firewall
+  ansible.builtin.import_tasks: firewall.yml
   when: not (_tinfirm_runner_host_vm | bool)
 
 - name: Install the packages of a control host

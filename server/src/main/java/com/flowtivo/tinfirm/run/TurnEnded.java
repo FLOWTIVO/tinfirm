@@ -34,6 +34,18 @@ public interface TurnEnded {
     boolean turnResumed(ActiveRun run);
 
     /**
+     * The run's session could not be kept for the next turn: its bundle was refused (ADR-0097; R20-7), and the run
+     * before it in the conversation did not end so too. In the transaction of the run's end, after
+     * {@link #turnEnded}. The conversation tells its person once, so that they know why a turn on another host may not
+     * remember everything; later refusals in a row say nothing.
+     *
+     * @param why the server's reason ("it holds what looks like a credential (AWS access key)"); null when the runner
+     *            host refused to send it itself
+     */
+    default void sessionNotKept(UUID companyId, UUID conversationId, UUID runId, @Nullable String why) {
+    }
+
+    /**
      * The end of a turn's run.
      *
      * @param modelAccess    who paid; null for a subscription whose host was removed

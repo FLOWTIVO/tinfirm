@@ -40,8 +40,9 @@ import com.flowtivo.tinfirm.runner.RunnerProperties;
  * frames from the dispatcher, the reaper and request threads never interleave.
  * <p>
  * Keep-alive: every heartbeat interval each session gets a ping, and a session that has sent nothing (not even a
- * pong) for three intervals, or that has not said hello within that time, is closed. A vanished host therefore
- * stops receiving assignments within about half a minute.
+ * pong) for three intervals, or that has not said hello within that time, is closed. A host silent for two intervals
+ * takes no new run until it answers again ({@link #isConfigured}), and the reaper closes a silent host's connection
+ * when it notices first ({@link #closeIfStillSilent}), so that its runs always get the reconnect grace.
  * <p>
  * Liveness: every frame of a registered connection, a pong included, is recorded ({@link #lastInbound}), and at most
  * once per {@link RunnerProperties#leaseRenewalInterval()} it asks for the leases of the host's runs to be renewed
@@ -57,6 +58,9 @@ class RunnerConnectionRegistry implements RunnerConnections {
     private static final Logger log = LoggerFactory.getLogger(RunnerConnectionRegistry.class);
 
     private static final int SILENCE_LIMIT_INTERVALS = 3;
+
+    /** A host silent for this many heartbeat intervals missed a pong, and takes no new run until it answers again. */
+    static final int RESPONSIVE_INTERVALS = 2;
 
     /**
      * ADR-0117, decision 7: a connection sends at most 12 {@code host.health} frames a minute, 12 at once and one more
@@ -273,7 +277,27 @@ class RunnerConnectionRegistry implements RunnerConnections {
     @Override
     public boolean isConfigured(UUID runnerHostId) {
         Connection connection = connection(runnerHostId);
-        return connection != null && connection.configured && connection.session.isOpen();
+        return connection != null && connection.configured && connection.session.isOpen()
+                && !connection.lastInbound.isBefore(
+                        clock.instant().minus(properties.heartbeatInterval().multipliedBy(RESPONSIVE_INTERVALS)));
+    }
+
+    @Override
+    public boolean closeIfStillSilent(UUID runnerHostId, Instant lastHeard) {
+        Connection connection = connection(runnerHostId);
+        if (connection == null || connection.lastInbound.isAfter(lastHeard)) {
+            return false;
+        }
+        closeSilent(connection, clock.instant());
+        return true;
+    }
+
+    /** Closes a connection that has sent nothing for too long; its host reconnects, its runs wait for the grace. */
+    private void closeSilent(Connection connection, Instant now) {
+        log.info("Runner host {} was silent for {}; closing its connection", connection.host.machineId(),
+                Duration.between(connection.lastInbound, now));
+        unregister(connection.host.machineId(), connection.session.getId());
+        close(connection.session, CloseStatus.SESSION_NOT_RELIABLE);
     }
 
     @Override
@@ -388,10 +412,7 @@ class RunnerConnectionRegistry implements RunnerConnections {
         });
         for (Connection connection : byHost.values()) {
             if (connection.lastInbound.isBefore(silentSince)) {
-                log.info("Runner host {} was silent for {}; closing its connection", connection.host.machineId(),
-                        Duration.between(connection.lastInbound, now));
-                unregister(connection.host.machineId(), connection.session.getId());
-                close(connection.session, CloseStatus.SESSION_NOT_RELIABLE);
+                closeSilent(connection, now);
                 continue;
             }
             try {

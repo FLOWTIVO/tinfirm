@@ -3,7 +3,7 @@
   "private": true,
   "description": "The npm packages of the CLAUDE_CODE runner image, installed with npm ci --ignore-scripts from package-lock.json.",
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.87.0"
+    "@agentclientprotocol/claude-agent-acp": "0.89.1"
   },
   "overrides": {
     "zod": "4.6.7"

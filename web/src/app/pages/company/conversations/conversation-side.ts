@@ -59,10 +59,10 @@ export function costNotes(cost: CostSummary): string[] {
     const settled = cost.settledTurns > 0 ? `${usd(cost.settled)} settled, and ` : '';
     const note =
       cost.estimated > 0
-        ? `${settled}~${usd(cost.estimated)} the runtime’s estimate for ${turns} whose spend ` +
-          `settles a few minutes after it ends, with the tokens it reported.`
-        : `${settled}${turns} still to settle, a few minutes after it ends: the runtime gave no ` +
-          `estimate of its cost.`;
+        ? `${settled}~${usd(cost.estimated)} estimated for ${turns} whose spend settles a few ` +
+          `minutes after it ends: the relay’s tokens at the gateway’s prices.`
+        : `${settled}${turns} still to settle, a few minutes after it ends: no estimate of its ` +
+          `cost yet.`;
     notes.push(note.charAt(0).toUpperCase() + note.slice(1));
   } else if (cost.settledTurns > 0) {
     notes.push(`The settled spend of ${plural(cost.settledTurns, 'turn')}.`);
@@ -86,8 +86,8 @@ const COUNT = 'text-muted-foreground font-mono text-xs tabular-nums';
  * in sentence case: W4c's outputs (change requests with their state, documents previewed and
  * downloaded, links) and files (add, preview, download, delete), then the workspace (each
  * repository, read-only and why), the network hosts its next turn may reach, what it cost so far
- * (settled spend and tokens, and the runtime's estimate and reported tokens of turns not settled yet,
- * marked as one), and the turns
+ * (settled spend and tokens, and the server's estimate and the reported tokens of turns not settled
+ * yet, marked as one), and the turns
  * (each a link to its run). A file added or deleted is told to the page (`changed`), which reads the
  * conversation again; `pickFile()` opens the file picker of its files, for the composer's
  * attach button.

@@ -42,7 +42,7 @@ data:
   # The audit anchor (ADR-0111); its keys and the bucket's key come from Secrets.
   TINFIRM_AUDIT_ANCHOR_SINK: {{ .sink | quote }}
   TINFIRM_AUDIT_ANCHOR_INTERVAL: {{ .interval | quote }}
-  {{- if ne .sink "none" }}
+  {{- if and .sink (ne .sink "none") }}
   TINFIRM_AUDIT_ANCHOR_ACTIVE_KEY: {{ required "auditAnchor.activeKey is required with a sink" .activeKey | quote }}
   {{- end }}
   {{- if eq .sink "s3" }}

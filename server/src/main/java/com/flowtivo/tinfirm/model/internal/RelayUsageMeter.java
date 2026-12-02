@@ -41,7 +41,9 @@ import tools.jackson.databind.json.JsonMapper;
  * totals: Anthropic's {@code message_start} and {@code message_delta}, OpenAI's final chunk ({@code usage} with
  * {@code prompt_tokens}) and the Responses API's {@code response.completed}; a total never falls, and a gateway may
  * report a field it no longer counts as 0 (Bifrost's {@code message_delta} reports {@code input_tokens: 0}). An answer
- * without usage counts a request and no tokens. Never sees a key: the key's LiteLLM id is its SHA-256.
+ * without usage counts a request and no tokens. It also tells the prompt's size, which a model's tiered prices go by,
+ * and Anthropic's cache writes kept an hour ({@code cache_creation.ephemeral_1h_input_tokens}). Never sees a key: the
+ * key's LiteLLM id is its SHA-256.
  */
 final class RelayUsageMeter {
 
@@ -65,9 +67,16 @@ final class RelayUsageMeter {
 
     private static final byte[] MODEL = "\"model\"".getBytes(StandardCharsets.US_ASCII);
 
-    /** An answer of a run, metered: published as an event of this module, which {@link RelayUsageStore} records. */
+    /**
+     * An answer of a run, metered: published as an event of this module, which {@link RelayUsageStore} records.
+     *
+     * @param promptTokens       the prompt's size, as the gateway compares it with the thresholds of a model's tiered
+     *                           prices: its input, cache reads and cache writes together
+     * @param cacheWrite1hTokens of {@code cacheWriteTokens}, those written to the 1-hour cache (Anthropic's
+     *                           {@code cache_creation.ephemeral_1h_input_tokens})
+     */
     record Answered(UUID companyId, UUID runId, String model, String keyId, long inputTokens, long outputTokens,
-            long cachedInputTokens, long cacheWriteTokens) {
+            long cachedInputTokens, long cacheWriteTokens, long cacheWrite1hTokens, long promptTokens) {
     }
 
     private final UUID companyId;
@@ -338,22 +347,28 @@ final class RelayUsageMeter {
             shown = shown.substring(0, 200);
         }
         long cached = field("cache_read_input_tokens") + field("cached_tokens");
+        long cacheWrite = field("cache_creation_input_tokens");
         long input;
         long output;
+        long prompt;
         if (format == RelayTokenStore.RelayFormat.ANTHROPIC) {
             input = field("input_tokens");
             output = field("output_tokens");
+            // Anthropic's input counts neither the cache's reads nor its writes; LiteLLM adds both to the prompt.
+            prompt = input + cached + cacheWrite;
         }
         else if (fields.containsKey("prompt_tokens")) {
             input = Math.max(0, field("prompt_tokens") - cached);
             output = field("completion_tokens");
+            prompt = Math.max(field("prompt_tokens"), input + cached);
         }
         else {
             input = Math.max(0, field("input_tokens") - cached);
             output = field("output_tokens");
+            prompt = Math.max(field("input_tokens"), input + cached);
         }
-        return new Answered(companyId, runId, shown, keyId, input, output, cached,
-                field("cache_creation_input_tokens"));
+        return new Answered(companyId, runId, shown, keyId, input, output, cached, cacheWrite,
+                Math.min(field("ephemeral_1h_input_tokens"), cacheWrite), prompt);
     }
 
     private long field(String name) {
@@ -468,6 +483,12 @@ final class RelayUsageMeter {
             if (cached != null && cached.isNumber()) {
                 fields.merge("cached_tokens", cached.asLong(), Math::max);
             }
+        }
+        // Anthropic's cache writes by lifetime: the 1-hour cache's cost more than the 5-minute cache's.
+        JsonNode lifetimes = usage.get("cache_creation");
+        JsonNode oneHour = lifetimes != null ? lifetimes.get("ephemeral_1h_input_tokens") : null;
+        if (oneHour != null && oneHour.isNumber()) {
+            fields.merge("ephemeral_1h_input_tokens", oneHour.asLong(), Math::max);
         }
     }
 }

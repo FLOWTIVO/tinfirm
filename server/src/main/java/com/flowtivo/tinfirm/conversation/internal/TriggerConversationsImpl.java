@@ -135,7 +135,7 @@ class TriggerConversationsImpl implements TriggerConversations {
                 ConversationInfo.Origin.TRIGGER, null, subject, start.runtime(), start.payerPrincipalId(), access, label,
                 start.workspace(), List.of(), ConversationInfo.State.OPEN, null, null, null,
                 ConversationInfo.WaitingOn.NONE, null, null, 0, null, null, null, now, now, start.triggerId(),
-                start.authorPrincipalId(), start.chainDepth());
+                start.authorPrincipalId(), start.chainDepth()).withNewBranch();
         store.insert(conversation, subscriptionHost, start.startedBy(), placeRef(start));
         store.lock(companyId, id);
         auditLog.record(AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED, CurrentActor.actor())

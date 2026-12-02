@@ -13,7 +13,9 @@ import {
   formatCost,
   formatTokens,
   isRunActive,
+  runCostText,
   runDuration,
+  SETTLED_FROM,
   shortSha,
   stoppedAtTimeLimit,
   turnReasonPhrase,
@@ -261,7 +263,7 @@ export interface TurnLine {
   readonly changeRequests: readonly { readonly url: string; readonly label: string }[];
   /**
    * "4e40758 · $0.420": the pushed commit of a one-repository turn, and the cost: its settled
-   * spend, else the runtime's estimate, marked "~"; "subscription" for a subscription's turn.
+   * spend, else the server's estimate, marked "~"; "subscription" for a subscription's turn.
    */
   readonly shaAndCost: string | null;
   readonly usageTitle: string | null;
@@ -275,16 +277,11 @@ function changeRequestText(output: Output): string {
   return output.url ? changeRequestLabel(output.url) : output.title;
 }
 
-/** Where a settled turn's cost comes from, for the cost's title. */
-const SETTLED_FROM: Record<string, string> = {
-  GATEWAY: 'the gateway’s records',
-  RELAY: 'Tinfirm’s own count',
-};
-
 /**
- * A turn's cost and its title: its settled spend (`Conversation.cost`) when it has one, else the
- * runtime's estimate, marked "~" as an estimate (PRODUCT.md, honest numbers); a subscription's turn
- * no amount, since it costs nothing; the tokens either way.
+ * A turn's cost and its title: its settled spend (`Conversation.cost`) when it has one, else what
+ * `Run.cost` says (ADR-0121): the server's estimate, marked "~" as an estimate (PRODUCT.md, honest
+ * numbers), or a cost settled since; a subscription's turn no amount, since it costs nothing; the
+ * tokens either way. Never the runtime's own figure (`usage.costUsd`), which is not a cost.
  */
 function turnCost(
   run: Run,
@@ -307,12 +304,9 @@ function turnCost(
       title: [tokens, from ? `Settled from ${from}` : null].filter(Boolean).join(' · '),
     };
   }
-  const estimate = formatCost(usage?.costUsd);
-  if (!estimate) return { text: null, title: tokens };
-  return {
-    text: `~${estimate}`,
-    title: [tokens, 'Estimated by the runtime'].filter(Boolean).join(' · '),
-  };
+  const shown = runCostText(run.cost);
+  if (!shown) return { text: null, title: tokens };
+  return { text: shown.text, title: [tokens, shown.title].filter(Boolean).join(' · ') };
 }
 
 /**
@@ -414,16 +408,16 @@ export function liveRun(run: Run | null | undefined): boolean {
 
 /**
  * What a conversation cost so far: the settled spend and tokens of its turns (`Conversation.cost`,
- * from the gateway's records or Tinfirm's own count, as the reader sees spend), and the runtime's
- * estimate and reported tokens of its finished turns on a budget whose spend has not settled yet,
- * which settles minutes after a turn ends. A subscription's turns cost nothing; their tokens count
- * in the tokens, and are told apart too.
+ * from the gateway's records or Tinfirm's own count, as the reader sees spend), and the server's
+ * estimate (`Run.cost`, ADR-0121) and the reported tokens of its finished turns on a budget whose
+ * spend has not settled yet, which settles minutes after a turn ends. A subscription's turns cost
+ * nothing; their tokens count in the tokens, and are told apart too.
  */
 export interface CostSummary {
   /** Settled and estimated together, in USD. */
   readonly total: number;
   readonly settled: number;
-  /** The runtime's estimate of the pending turns' cost; 0 when it gave none. */
+  /** The server's estimate of the pending turns' cost; 0 while it has none. */
   readonly estimated: number;
   /** The finished turns on a budget not settled yet, counted by what the runtime reported. */
   readonly pendingTurns: number;
@@ -453,13 +447,14 @@ export function conversationCost(
       cachedInputTokens: run.usage?.cachedInputTokens ?? 0,
       outputTokens: run.usage?.outputTokens ?? 0,
     };
-    const estimate = run.usage?.costUsd;
+    // The server's estimate (`Run.cost`, ADR-0121), never the runtime's own figure.
+    const estimate = run.cost?.source === 'ESTIMATE' ? run.cost.costUsd : null;
     const priced = typeof estimate === 'number' && Number.isFinite(estimate) && estimate > 0;
-    // A turn whose requests the relay passed settles, whatever its runtime reported (tokens
-    // without a cost, or nothing); one that relayed none never does. Without the relay's count,
-    // what the runtime reported tells.
+    // A turn whose requests the relay passed settles, whatever its runtime reported (tokens, or
+    // nothing); one that relayed none never does. Without the relay's count, the server's
+    // estimate, else what the runtime reported, tells.
     const relayed = run.relay?.requests;
-    if (relayed === 0 || (relayed == null && !priced && tokenTotal(used) === 0)) continue;
+    if (relayed === 0 || (relayed == null && !run.cost && tokenTotal(used) === 0)) continue;
     pendingTurns++;
     if (priced) estimated += estimate;
     tokens.inputTokens += used.inputTokens;

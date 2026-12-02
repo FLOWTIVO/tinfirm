@@ -6,7 +6,7 @@
   },
   "disk": {
     "variant": "copy",
-    "volume": "emptyDir"
+    "volume": "ephemeral"
   },
   "image": "registry.example.com:5000/tinfirm/vm-pod@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "isolationStatement": "the workers for runs hold nothing else",

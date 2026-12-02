@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -49,9 +51,11 @@ import tools.jackson.databind.json.JsonMapper;
  * the writer signs a checkpoint of the heads that moved and writes it to the sink; a chain that whoever writes the
  * database rewrote and recomputed, or cut, then fails the daily check ({@code ANCHOR_MISMATCH}), the verification on
  * demand and the offline tool, though it recomputes; a failing sink stops no audit event, is counted, and the next
- * write succeeds; Community writes nothing and its status is {@code 403 EDITION_REQUIRED}, Pro writes.
+ * write succeeds; Community writes nothing and its status is {@code 403 EDITION_REQUIRED}, Pro writes. Without a sink,
+ * the start warns while no one decided on one and the licence holds the anchor, says {@code none} once at INFO, and
+ * says nothing in Community.
  */
-@ExtendWith(EnterpriseLicence.class)
+@ExtendWith({ EnterpriseLicence.class, OutputCaptureExtension.class })
 class AuditAnchorTest extends IntegrationTest {
 
     private static final KeyPair KEY = AnchorKeys.generate();
@@ -383,6 +387,44 @@ class AuditAnchorTest extends IntegrationTest {
             assertThat(anchors.write()).isIn(AuditAnchorService.Outcome.WRITTEN,
                     AuditAnchorService.Outcome.UNCHANGED);
             assertThat(admin().get("/api/admin/audit-anchor").status()).isEqualTo(200);
+        }
+        finally {
+            TestLicences.hold("ENTERPRISE", null, today.minusYears(1), today.plusYears(1));
+        }
+    }
+
+    @Test
+    void withoutASinkTheStartWarnsUntilSomeoneDecidesAndCommunityHearsNothing(CapturedOutput output) {
+        AuditAnchorService undecided = new AuditAnchorService(AnchorFixtures.properties(null, null, "", Map.of()),
+                null, store, events, transactions, licensing, time, tinfirm);
+        AuditAnchorService none = new AuditAnchorService(AnchorFixtures.properties(AuditAnchorProperties.Sink.NONE,
+                null, "", Map.of()), null, store, events, transactions, licensing, time, tinfirm);
+        String warning = "no one decided whether they should be: set TINFIRM_AUDIT_ANCHOR_SINK";
+        String decided = "not anchored outside the database: TINFIRM_AUDIT_ANCHOR_SINK is none";
+
+        int start = output.getOut().length();
+        undecided.atTheStart();
+        none.atTheStart();
+        List<String> logged = output.getOut().substring(start).lines().toList();
+        assertThat(logged.stream().filter(line -> line.contains(warning)))
+            .as("%s", logged)
+            .singleElement()
+            .satisfies(line -> assertThat(line).contains("WARN"));
+        assertThat(logged.stream().filter(line -> line.contains(decided)))
+            .as("%s", logged)
+            .singleElement()
+            .satisfies(line -> assertThat(line).contains("INFO").doesNotContain("WARN"));
+        // Neither writes, as before.
+        assertThat(undecided.write()).isEqualTo(AuditAnchorService.Outcome.SKIPPED);
+        assertThat(none.write()).isEqualTo(AuditAnchorService.Outcome.SKIPPED);
+
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        try {
+            TestLicences.clear();
+            start = output.getOut().length();
+            undecided.atTheStart();
+            none.atTheStart();
+            assertThat(output.getOut().substring(start)).doesNotContain(warning).doesNotContain(decided);
         }
         finally {
             TestLicences.hold("ENTERPRISE", null, today.minusYears(1), today.plusYears(1));

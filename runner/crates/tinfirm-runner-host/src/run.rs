@@ -861,9 +861,9 @@ fn redact_the_runs_secrets(shared: &Arc<Shared>, assign: &RunAssign, mut secrets
 }
 
 /// The mirror fetch and the clone of each repository ([`clone_all`]). A repository that cannot
-/// be cloned fails the run with `GIT_ERROR`; a stop meanwhile ends it, cancelled, or with no
-/// report after an abort. A run that ends here reports the repositories cloned so far,
-/// unchanged.
+/// be cloned fails the run with `GIT_ERROR`, or with `INFRA` when the host's disk was full
+/// (crate::disk); a stop meanwhile ends it, cancelled, or with no report after an abort. A run
+/// that ends here reports the repositories cloned so far, unchanged.
 async fn clone_repositories<'a>(
     run: &mut Run<'a>,
     dirs: &RunDirs,
@@ -876,8 +876,8 @@ async fn clone_repositories<'a>(
             result = clone_all(shared, &mut run.sink, assign, run.tokens, &dirs.workspace, &mut repos) => Some(result),
             _ = wait_for_stop(&mut run.stop_rx) => None,
         };
-        if let Some(Err(message)) = &cloned {
-            run.failure.set(FailureClass::GitError, message.clone());
+        if let Some(Err((class, message))) = &cloned {
+            run.failure.set(*class, message.clone());
         }
         if !matches!(cloned, Some(Ok(()))) {
             // The workspace's path is the run's, whatever its epoch: one that a newer execution
@@ -1576,11 +1576,23 @@ async fn a_new_front_takes_the_sandbox_back(
 /// The sandbox is gone, and with it the need to fetch or to call the platform tools: the
 /// run's access goes ([`SandboxAccess`], in the order of its fields). The agent's last
 /// `finish_run` is the run's result (docs/archive/v1/CONVENTIONS.md §15.6); the hosts that the
-/// egress proxy refused are a warning.
+/// egress proxy refused are a warning, except the runtime's own requests that no run needs
+/// ([`crate::runtime_env::runtime_own_host`]), which are information.
 fn close_the_access(run: &mut Run<'_>, access: SandboxAccess) -> Option<RunResult> {
     let result = access.tools.as_ref().and_then(|tools| tools.result());
     if let Some(egress) = &access.egress {
-        let denied = egress.denied();
+        let runtime = run.assign.agent.runtime;
+        let (own, denied) = runtimes_own_refusals(runtime, egress.denied());
+        if !own.is_empty() {
+            run.sink.log(
+                LogLevel::Info,
+                format!(
+                    "the egress proxy refused {}'s own requests to: {}, which the run does not need",
+                    runtime_name(runtime),
+                    own.join(", ")
+                ),
+            );
+        }
         if !denied.is_empty() {
             run.sink.log(
                 LogLevel::Warn,
@@ -1593,6 +1605,17 @@ fn close_the_access(run: &mut Run<'_>, access: SandboxAccess) -> Option<RunResul
     }
     drop(access);
     result
+}
+
+/// The egress proxy's refused destinations (`host:port`) split into the runtime's own requests
+/// that no run needs ([`crate::runtime_env::runtime_own_host`]) and the others.
+fn runtimes_own_refusals(runtime: Runtime, denied: Vec<String>) -> (Vec<String>, Vec<String>) {
+    denied.into_iter().partition(|destination| {
+        let host = destination
+            .rsplit_once(':')
+            .map_or(destination.as_str(), |(host, _)| host);
+        crate::runtime_env::runtime_own_host(runtime, host)
+    })
 }
 
 /// What the agent's phase leaves for the rest of the run ([`agent_outcome`]).
@@ -2620,6 +2643,10 @@ async fn store_session_bundle(
     // Its folders change with every run; a record names them only once they are stored again.
     session_bundles::forget(home_dir);
     let Some(session_id) = session_id else {
+        sink.log(
+            LogLevel::Info,
+            "the agent reported no session, so no session bundle is kept: a turn on another host starts a new session",
+        );
         return Outcome::None;
     };
     if leak {
@@ -2653,7 +2680,17 @@ async fn store_session_bundle(
             return Outcome::Refused;
         }
         Ok(Ok((session_bundles::Packed::Bundle(bundle), false))) => bundle,
-        Ok(Ok((session_bundles::Packed::Empty, _))) => return Outcome::None,
+        Ok(Ok((session_bundles::Packed::Empty, _))) => {
+            sink.log(
+                LogLevel::Info,
+                format!(
+                    "no session folder of {} to keep ({}): a turn on another host starts a new session",
+                    runtime_name(runtime),
+                    session_bundles::session_dirs(runtime).0.join(", ")
+                ),
+            );
+            return Outcome::None;
+        }
         Ok(Ok((session_bundles::Packed::TooLarge, _))) => {
             sink.log(
                 LogLevel::Warn,
@@ -2716,6 +2753,16 @@ async fn store_session_bundle(
     }
 }
 
+/// A runtime's name, as people know it, for the run's log.
+fn runtime_name(runtime: Runtime) -> &'static str {
+    match runtime {
+        Runtime::ClaudeCode => "Claude Code",
+        Runtime::Codex => "Codex",
+        Runtime::Pi => "pi",
+        Runtime::Opencode => "OpenCode",
+    }
+}
+
 async fn wait_for_abort(stop_rx: &mut watch::Receiver<Option<StopRequest>>) {
     if stop_rx
         .wait_for(|stop| *stop == Some(StopRequest::Abort))
@@ -2769,7 +2816,9 @@ fn prepare_dirs(
 }
 
 /// Mirror fetch and clone of every repository, in `workspaces` order (docs/archive/v1/CONVENTIONS.md §15.4
-/// step 2). The first repository that cannot be cloned fails the run; `Err` is its message.
+/// step 2). The first repository that cannot be cloned fails the run; `Err` is its failure:
+/// `GIT_ERROR`, or `INFRA` when the fetch or the clone failed on a full disk
+/// ([`crate::disk::failed_for_space`]), the host's fault and not the repository's.
 async fn clone_all<'a>(
     shared: &Arc<Shared>,
     sink: &mut EventSink,
@@ -2777,7 +2826,7 @@ async fn clone_all<'a>(
     tokens: &Arc<RunGitTokens>,
     workspace_dir: &Path,
     repos: &mut Vec<Repo<'a>>,
-) -> Result<(), String> {
+) -> Result<(), (FailureClass, String)> {
     for ws in &assign.workspaces {
         let mut git = Git::new(
             workspace_dir.join(&ws.dir),
@@ -2789,7 +2838,10 @@ async fn clone_all<'a>(
         let authorization = match git.authorization() {
             Ok(authorization) => authorization,
             Err(revocation) => {
-                return Err(sink.redact(&format!("cannot clone {}: {revocation}", repo_label(ws))));
+                return Err((
+                    FailureClass::GitError,
+                    sink.redact(&format!("cannot clone {}: {revocation}", repo_label(ws))),
+                ));
             }
         };
         let cloned = async {
@@ -2823,7 +2875,16 @@ async fn clone_all<'a>(
                 });
             }
             Err(e) => {
-                return Err(sink.redact(&format!("cannot clone {}: {e:#}", repo_label(ws))));
+                let message = sink.redact(&format!("cannot clone {}: {e:#}", repo_label(ws)));
+                let opts = &shared.opts;
+                let full =
+                    crate::disk::failed_for_space(&e, &opts.paths.data_dir, opts.min_free_disk);
+                return Err(if full {
+                    let message = format!("{}: {message}", crate::disk::DISK_FULL);
+                    (FailureClass::Infra, message)
+                } else {
+                    (FailureClass::GitError, message)
+                });
             }
         }
     }
@@ -2839,7 +2900,7 @@ struct SandboxAccess {
     tools: Option<Arc<RunTools>>,
     /// Docker `extra_hosts` for the listener's host name.
     extra_hosts: Vec<String>,
-    /// The run's egress proxy listener, with `run --egress-proxy`.
+    /// The run's egress proxy listener, unless `run --open-network`.
     egress: Option<EgressGuard>,
     /// The run's model proxy listener, when its model access is a gateway.
     model_proxy: Option<ModelProxyGuard>,
@@ -2891,7 +2952,7 @@ fn no_front(why: &str) -> anyhow::Error {
 }
 
 /// An address of the sandbox network's reserved test range (RFC 5737) on which nothing answers.
-const UNREACHABLE_DNS: &str = "192.0.2.1";
+pub(crate) const UNREACHABLE_DNS: &str = "192.0.2.1";
 
 /// Starts the run's model proxy when its model access is a gateway (crate::model_proxy, always
 /// on), so that the gateway's key stays on this host. `Ok(None)` for any other model access and
@@ -2945,7 +3006,7 @@ async fn start_model_proxy(
     Ok(Some(guard))
 }
 
-/// With `run --egress-proxy` (ADR-0044): starts the run's egress proxy listener, allowed to
+/// With the egress proxy (ADR-0044, ADR-0119): starts the run's egress proxy listener, allowed to
 /// reach the host-wide hosts and the run's model (`model`: what the runtime reaches it with; a
 /// gateway behind the model proxy needs no host), and points the sandbox's tools at it. The
 /// sandbox is on an internal network, so a run whose proxy cannot start has no network: it
@@ -5797,6 +5858,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_request_of_the_runtimes_own_is_no_warning() {
+        let denied = || {
+            vec![
+                "models.opencode.ai:443".to_string(),
+                "registry.npmjs.org:443".to_string(),
+            ]
+        };
+        assert_eq!(
+            runtimes_own_refusals(Runtime::Opencode, denied()),
+            (
+                vec!["models.opencode.ai:443".to_string()],
+                vec!["registry.npmjs.org:443".to_string()]
+            )
+        );
+        assert_eq!(
+            runtimes_own_refusals(Runtime::Codex, denied()),
+            (Vec::new(), denied())
+        );
+    }
+
+    #[test]
     fn host_credentials_set_the_variables_of_their_kind() {
         let env = |kind, runtime| runtime_env(runtime, host_credential(kind).access(), None, None);
         // A Claude login signs the runtime in through the mounted credentials file.
@@ -5810,14 +5892,20 @@ mod tests {
             pairs(&[
                 ("OPENAI_API_KEY", "s3cret-value"),
                 ("DEFAULT_AUTH_REQUEST", r#"{"methodId":"api-key"}"#),
-                ("CODEX_CONFIG", r#"{"web_search":"disabled"}"#),
+                (
+                    "CODEX_CONFIG",
+                    &crate::runtime_env::expected_codex_config(serde_json::json!({}))
+                ),
             ])
         );
         // A ChatGPT login needs no variable to sign in, but Codex's web search is off in every
         // run (ADR-0108).
         assert_eq!(
             env(CredentialKind::CodexChatgptAuth, Runtime::Codex),
-            pairs(&[("CODEX_CONFIG", r#"{"web_search":"disabled"}"#)])
+            pairs(&[(
+                "CODEX_CONFIG",
+                &crate::runtime_env::expected_codex_config(serde_json::json!({}))
+            )])
         );
         // An API key of this host also serves pi and OpenCode.
         assert_eq!(

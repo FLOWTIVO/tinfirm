@@ -53,7 +53,7 @@ Plan your firewalls and network policies from this table. Every connection is TL
 | The server | Company systems: Jira, GitHub, GitLab, MCP servers, Slack's and Teams' APIs | HTTPS 443, or the system's port | Tool calls, polls of trackers, writing results back, the bot's replies |
 | Runner hosts | Code hosts | HTTPS 443 | Fetching and pushing git |
 | Sandboxes | The runner host's git proxy, platform tools and model proxy | Ports on the Docker bridge's gateway | Git fetches, tool calls and model calls of the agent |
-| Sandboxes | The internet | As the agent needs | Package registries and documentation. With the host's egress proxy on, only the hosts you allow. |
+| Sandboxes | The internet | As the agent needs | Package registries and documentation, through the host's egress proxy: only the hosts you allow, or every public one with `--egress-allow-public`; any with `--open-network`. |
 
 The server's port 8081, with health and metrics, is never exposed through the ingress. LiteLLM is never exposed outside the deployment: runner hosts reach models only through the server.
 

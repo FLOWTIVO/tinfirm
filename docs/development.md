@@ -214,7 +214,7 @@ For an external database, see [operations/external-database.md](operations/exter
 ### 5.2 Migrations
 
 - Put Flyway files in `server/src/main/resources/db/migration/`. Name them `V001__short_name.sql`, `V002__…`.
-- Never edit a released migration. Add a new one.
+- Never edit, rename or remove a migration once it is on `main` or deployed anywhere: add a new one, and its line to the lock `server/src/test/resources/db/migrations.sha256` (CONVENTIONS §7).
 - Each migration that creates a table also grants `tinfirm_app` exactly the privileges it needs. Do not use `ALTER DEFAULT PRIVILEGES` for this. It would give the runtime role more than it needs, for example `UPDATE` on `audit_event`.
 - Flyway creates the Spring Session tables. Spring must not initialize them itself.
 - Identifiers are UUIDv7, generated in the application. Timestamps are `timestamptz` in UTC.

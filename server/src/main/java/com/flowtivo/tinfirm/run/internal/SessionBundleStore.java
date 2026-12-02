@@ -31,6 +31,13 @@ class SessionBundleStore {
     record Due(UUID companyId, UUID conversationId, UUID agentId, UUID objectName) {
     }
 
+    /** Keeps on the run why the server refused its session bundle (R20-7): names, never a value. */
+    void recordRefusal(UUID runId, String why) {
+        jdbc.sql("UPDATE run SET session_bundle_refusal = ? WHERE id = ?")
+            .params(why.length() > 500 ? why.substring(0, 500) : why, runId)
+            .update();
+    }
+
     /** Deletes the conversation agent's bundle; answers its object. */
     Optional<UUID> delete(UUID conversationId, UUID agentId) {
         return jdbc.sql("DELETE FROM session_bundle WHERE conversation_id = ? AND agent_id = ? RETURNING object_name")

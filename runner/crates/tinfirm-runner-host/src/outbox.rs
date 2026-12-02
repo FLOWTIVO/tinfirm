@@ -34,6 +34,8 @@ pub const RESEND_WINDOW: usize = 500;
 /// (2 minutes) and the host's silence limit (45 s), so that a finish lost in a dying
 /// connection, or with a server that restarted, is delivered again.
 pub const DEFAULT_FINISHED_RETENTION: Duration = Duration::from_secs(180);
+/// The longest a refused event holds its run back (`retryAfterMs` is at most a minute).
+pub const MAX_RETRY_HOLD: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 enum Item {
@@ -59,6 +61,12 @@ struct RunQueue {
     event_items: usize,
     finished_pushed: bool,
     finished_sent_at: Option<Instant>,
+    /// `run.event.retry`: the run's items wait until then, after the server refused one of
+    /// its events for its rates ([`Outbox::retry_event`]).
+    held_until: Option<Instant>,
+    /// How many of the unsent items, from `next_unsent` on, are events the server refused
+    /// and that go out again first, in the order of their refusals.
+    retries_ahead: usize,
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +154,8 @@ impl Outbox {
             event_items: 0,
             finished_pushed: false,
             finished_sent_at: None,
+            held_until: None,
+            retries_ahead: 0,
         });
         drop(inner);
         self.notify.notify_one();
@@ -167,6 +177,8 @@ impl Outbox {
             event_items: 0,
             finished_pushed: false,
             finished_sent_at: None,
+            held_until: None,
+            retries_ahead: 0,
         });
         drop(inner);
         self.notify.notify_one();
@@ -284,6 +296,27 @@ impl Outbox {
         None
     }
 
+    /// [`tinfirm_protocol::feature::RUN_EVENT_RETRY`]: the server refused the event `seq` of
+    /// the execution `(run_id, epoch)` for its rates, and takes it again after `hold`. The event
+    /// goes out again before the run's later items, which wait until then, so that a rate
+    /// refuses none of the run's events for good. `false` when the event is no longer here
+    /// (another execution, or dropped by the run's cap): then it is lost, and the server's
+    /// timeline shows where.
+    pub fn retry_event(&self, run_id: Uuid, epoch: i64, seq: u64, hold: Duration) -> bool {
+        let until = Instant::now() + hold.min(MAX_RETRY_HOLD);
+        let mut inner = self.lock();
+        inner
+            .runs
+            .iter_mut()
+            .find(|q| q.run_id == run_id && q.epoch == epoch)
+            .is_some_and(|q| q.requeue_event(seq, until))
+    }
+
+    /// Wakes the connection writer, as a new item does (the end of a run's hold).
+    pub fn wake(&self) {
+        self.notify.notify_one();
+    }
+
     /// The connection ended: until the next `welcome` no time counts towards the retention of
     /// finished runs, whose end may have been lost with the connection.
     pub fn on_disconnect(&self) {
@@ -304,6 +337,9 @@ impl Outbox {
         for q in &mut inner.runs {
             q.next_unsent = q.next_unsent.saturating_sub(RESEND_WINDOW);
             q.finished_sent_at = None;
+            // The replay of a reconnect passes the server's rates (its allowance at `hello`).
+            q.held_until = None;
+            q.retries_ahead = 0;
         }
     }
 
@@ -466,8 +502,14 @@ impl RunQueue {
     /// The next item that is not written yet; `run.accepted` is written only once, also
     /// after a reconnect.
     fn take_next(&mut self, now: Instant) -> Option<Message> {
+        match self.held_until {
+            Some(until) if now < until => return None,
+            Some(_) => self.held_until = None,
+            None => {}
+        }
         while let Some(item) = self.items.get_mut(self.next_unsent) {
             self.next_unsent += 1;
+            self.retries_ahead = self.retries_ahead.saturating_sub(1);
             match item {
                 Item::Accepted { msg, sent_once } => {
                     if !*sent_once {
@@ -484,6 +526,29 @@ impl RunQueue {
             }
         }
         None
+    }
+
+    /// Puts the refused event `seq` back among the unsent items, after the refused ones before
+    /// it, and holds the run until `until`. An event that is still unsent only holds the run.
+    fn requeue_event(&mut self, seq: u64, until: Instant) -> bool {
+        let Some(i) = self
+            .items
+            .iter()
+            .position(|item| matches!(item, Item::Event(e) if e.seq == seq))
+        else {
+            return false;
+        };
+        if i < self.next_unsent {
+            let Some(item) = self.items.remove(i) else {
+                return false;
+            };
+            self.next_unsent -= 1;
+            let at = (self.next_unsent + self.retries_ahead).min(self.items.len());
+            self.items.insert(at, item);
+            self.retries_ahead += 1;
+        }
+        self.held_until = Some(self.held_until.map_or(until, |held| held.max(until)));
+        true
     }
 
     fn enforce_cap(&mut self) {
@@ -688,6 +753,8 @@ mod tests {
             message: "x".into(),
             run_id: None,
             epoch: None,
+            seq: None,
+            retry_after_ms: None,
         }));
         assert!(matches!(outbox.take_next(), Some(Message::Error(_))));
         assert!(matches!(outbox.take_next(), Some(Message::RunAccepted(r)) if r.run_id == b));
@@ -893,6 +960,85 @@ mod tests {
             .count();
         // 100 LOG events were dropped; every message event survived.
         assert_eq!(logs, (MAX_BUFFERED_EVENTS_PER_RUN + 100) / 2 - 100);
+    }
+
+    #[test]
+    fn a_refused_event_goes_again_before_the_runs_later_items_in_order() {
+        let outbox = Outbox::new();
+        let run = Uuid::new_v4();
+        outbox.open_run(RunAccepted {
+            run_id: run,
+            epoch: 1,
+        });
+        for seq in 1..=6 {
+            outbox.push_event(event(run, seq, false));
+        }
+        let _ = take_all(&outbox);
+        for seq in 7..=8 {
+            outbox.push_event(event(run, seq, false));
+        }
+        // The server refused 3 and then 5, written before 7 and 8.
+        assert!(outbox.retry_event(run, 1, 3, Duration::ZERO));
+        assert!(outbox.retry_event(run, 1, 5, Duration::ZERO));
+        assert_eq!(
+            event_ids(&take_all(&outbox)),
+            vec![(run, 3), (run, 5), (run, 7), (run, 8)]
+        );
+        // Another execution's refusal, or an event no longer held, changes nothing.
+        assert!(!outbox.retry_event(run, 2, 4, Duration::ZERO));
+        assert!(!outbox.retry_event(run, 1, 99, Duration::ZERO));
+        assert!(take_all(&outbox).is_empty());
+    }
+
+    #[test]
+    fn a_refused_event_holds_its_run_but_not_the_others() {
+        let outbox = Outbox::new();
+        let held = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        for run in [held, other] {
+            outbox.open_run(RunAccepted {
+                run_id: run,
+                epoch: 1,
+            });
+            outbox.push_event(event(run, 1, false));
+        }
+        let _ = take_all(&outbox);
+        assert!(outbox.retry_event(held, 1, 1, Duration::from_secs(30)));
+        outbox.push_event(event(held, 2, false));
+        outbox.push_event(event(other, 2, false));
+        assert_eq!(event_ids(&take_all(&outbox)), vec![(other, 2)]);
+        // At the end of the hold the refused one goes first, then the rest.
+        let now = Instant::now() + Duration::from_secs(31);
+        let mut inner = outbox.lock();
+        let q = inner.runs.iter_mut().find(|q| q.run_id == held).unwrap();
+        let mut sent = Vec::new();
+        while let Some(Message::RunEvent(e)) = q.take_next(now) {
+            sent.push(e.seq);
+        }
+        assert_eq!(sent, vec![1, 2]);
+        // A refusal's hold is at most a minute.
+        drop(inner);
+        assert!(outbox.retry_event(held, 1, 2, Duration::from_secs(3600)));
+        let inner = outbox.lock();
+        let q = inner.runs.iter().find(|q| q.run_id == held).unwrap();
+        assert!(q.held_until.unwrap() <= Instant::now() + MAX_RETRY_HOLD);
+    }
+
+    #[test]
+    fn a_reconnect_ends_the_hold() {
+        let outbox = Outbox::new();
+        let run = Uuid::new_v4();
+        outbox.open_run(RunAccepted {
+            run_id: run,
+            epoch: 1,
+        });
+        outbox.push_event(event(run, 1, false));
+        let _ = take_all(&outbox);
+        assert!(outbox.retry_event(run, 1, 1, Duration::from_secs(30)));
+        assert!(take_all(&outbox).is_empty());
+        outbox.on_reconnect();
+        // The replay passes the server's rates: the run's window goes out at once.
+        assert_eq!(event_ids(&take_all(&outbox)), vec![(run, 1)]);
     }
 
     #[test]

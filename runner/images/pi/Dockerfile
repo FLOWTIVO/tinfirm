@@ -8,7 +8,7 @@
 FROM tinfirm-runner-base:local
 
 # The version package-lock.json pins (the build checks that they agree).
-ARG PI_VERSION=1.0.4
+ARG PI_VERSION=1.7.0
 # The npm registry, or a mirror of it, for a host without internet access.
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 
@@ -17,12 +17,11 @@ COPY tinfirm-pi-acp.mjs /usr/local/lib/tinfirm/tinfirm-pi-acp.mjs
 # The packages and their versions are those of package-lock.json (generated with npm 11's
 # `npm install --package-lock-only --ignore-scripts` from package.json): `npm ci` installs
 # exactly them, checked against the lockfile's integrity hashes, and runs no install script, as
-# pi's own install instructions do: of the two in its tree, @google/genai's preinstall is a no-op
-# and protobufjs's postinstall only warns about its dependents' version ranges. pi takes its
-# sibling packages (@earendil-works/pi-ai, pi-agent-core, pi-tui and the others) with ^1.0.4:
-# the lockfile holds the newest in range when it was generated, 1.5.0. pi pins undici 8.10.2
-# exactly, which GHSA-2m5v-pch6-74hx and other advisories name (fixed in 8.12.2); package.json's
-# overrides moves it to 8.12.3, the version pi 1.5.0 pins.
+# pi's own install instructions do: the one in its tree, protobufjs's postinstall, only warns
+# about its dependents' version ranges. pi 1.7.0 pins its sibling packages
+# (@earendil-works/pi-ai, pi-agent-core, pi-tui and the others) at 1.7.0, and undici at 8.12.4,
+# past the advisories that 8.10.2, which pi 1.0.4 pinned, has (GHSA-2m5v-pch6-74hx and others,
+# fixed in 8.12.2): package.json needs no override.
 COPY package.json package-lock.json /opt/tinfirm/pi/
 RUN cd /opt/tinfirm/pi \
  && { npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" \
@@ -41,8 +40,9 @@ RUN cd /opt/tinfirm/pi \
  && chown -R agent:0 /home/agent \
  && chmod -R g=u /home/agent
 
-# No version check and no telemetry. pi refreshes its model catalog unless PI_OFFLINE is set,
-# which the runner host does for a gateway (as it keeps Claude Code to the gateway).
+# No version check and no telemetry (pi 1.7.0 has none, and ignores PI_TELEMETRY). pi refreshes
+# its model catalog unless PI_OFFLINE is set, which the runner host does for a gateway (as it
+# keeps Claude Code to the gateway).
 ENV PI_SKIP_VERSION_CHECK=1 \
     PI_TELEMETRY=0
 

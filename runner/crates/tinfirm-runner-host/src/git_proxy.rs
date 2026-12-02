@@ -305,7 +305,7 @@ async fn network_gateway(docker: &Docker, name: &str) -> Result<IpAddr> {
 }
 
 /// The gateway of a Docker network (its IPAM config), IPv4 first.
-fn gateway_of(network: &NetworkInspect) -> Option<IpAddr> {
+pub(crate) fn gateway_of(network: &NetworkInspect) -> Option<IpAddr> {
     let gateways: Vec<IpAddr> = network
         .ipam
         .as_ref()?

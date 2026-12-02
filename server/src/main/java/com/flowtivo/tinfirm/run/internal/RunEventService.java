@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.run.RunVisibility;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
 import com.flowtivo.tinfirm.shared.access.CompanyPermission;
+import com.flowtivo.tinfirm.shared.api.model.Run;
 import com.flowtivo.tinfirm.shared.api.model.RunEventPage;
 import com.flowtivo.tinfirm.shared.api.model.RunEventType;
 import com.flowtivo.tinfirm.shared.security.SessionWatch;
@@ -286,7 +287,9 @@ class RunEventService {
         }
 
         private void sendStatus(RunStore.RunRow run) throws IOException {
-            emitter.send(SseEmitter.event().name("run-status").data(presenter.run(run), MediaType.APPLICATION_JSON));
+            // Built in a read of its own, as a request's: its cost reads the spend in the caller's scope (ADR-0121).
+            Run shown = readOnly.execute(status -> presenter.run(run));
+            emitter.send(SseEmitter.event().name("run-status").data(shown, MediaType.APPLICATION_JSON));
         }
     }
 }

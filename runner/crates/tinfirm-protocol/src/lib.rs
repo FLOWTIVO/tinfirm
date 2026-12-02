@@ -200,6 +200,9 @@ pub mod reject_code {
     pub const NO_FREE_SLOT: &str = "NO_FREE_SLOT";
     /// Every slot of the credential's pool is in use (effective `poolSize`).
     pub const POOL_FULL: &str = "POOL_FULL";
+    /// The host's data directory, or its local Docker's data root, has less free space than
+    /// the host keeps (`TINFIRM_RUNNER_MIN_FREE_DISK`).
+    pub const DISK_SPACE_LOW: &str = "DISK_SPACE_LOW";
 }
 
 /// The agent's working directory in the sandbox. Each repository of the task is cloned into
@@ -798,6 +801,10 @@ pub mod feature {
     /// The host reports with [`super::HostHealth`] that it can take no run, and when it can
     /// again (ADR-0117); sent only to a server whose `welcome.features` lists it.
     pub const HOST_HEALTH: &str = "host.health";
+    /// The host sends a `run.event` again that the server refused with
+    /// [`super::TOO_MANY_REQUESTS`] naming its `seq`, after the error's `retryAfterMs` (the test
+    /// report of 1.0.0-rc.3, R20-1); sent only to a server whose `welcome.features` lists it.
+    pub const RUN_EVENT_RETRY: &str = "run.event.retry";
 }
 
 /// `error.code` before `welcome`: the server's licence does not hold a feature the hello
@@ -2613,7 +2620,17 @@ pub struct ErrorMessage {
     /// The epoch the error refers to, when it concerns one execution of a run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<i64>,
+    /// [`feature::RUN_EVENT_RETRY`]: with [`TOO_MANY_REQUESTS`] about a `run.event`, the refused
+    /// event's `seq`, which the host sends again after [`ErrorMessage::retry_after_ms`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// [`feature::RUN_EVENT_RETRY`]: how long the host waits before it sends the event again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
 }
+
+/// `error.code`: the server takes no more of these frames now (its flood controls).
+pub const TOO_MANY_REQUESTS: &str = "TOO_MANY_REQUESTS";
 
 #[cfg(test)]
 mod tests {

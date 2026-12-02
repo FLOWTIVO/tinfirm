@@ -3,13 +3,16 @@ package com.flowtivo.tinfirm.run.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -139,7 +142,7 @@ class RunnerSessionIntegrationTest extends RunTestBench {
             barrier(runner, turn);
             long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - start) + 1;
             List<JsonNode> refused = errors(runner, "TOO_MANY_REQUESTS");
-            int stored = events(bench, turn.runId()).size();
+            int stored = hostEvents(events(bench, turn.runId())).size();
             assertThat(stored).isBetween(10, (int) (10 + seconds));
             assertThat(refused).hasSize(25 - stored)
                 .allSatisfy(error -> assertThat(error.get("runId").asString()).isEqualTo(turn.runId().toString()));
@@ -150,9 +153,114 @@ class RunnerSessionIntegrationTest extends RunTestBench {
             }
             barrier(runner, turn);
             assertThat(errors(runner, "TOO_MANY_REQUESTS")).hasSameSizeAs(refused);
-            assertThat(events(bench, turn.runId()).size()).isLessThan(stored + 15);
+            assertThat(hostEvents(events(bench, turn.runId())).size()).isLessThan(stored + 15);
+
+            // At the run's end every refused event shows in the timeline: a warning in place of each gap's first.
+            runner.send(finished(turn.runId(), 1, "SUCCEEDED", 40, "Done.", "session-f"));
+            awaitRun(bench, turn.runId(), "SUCCEEDED");
+            List<JsonNode> all = events(bench, turn.runId());
+            List<JsonNode> markers = all.stream().filter(RunnerSessionIntegrationTest::refusedMarker).toList();
+            long missing = 40 - hostEvents(all).size();
+            assertThat(missing).isPositive();
+            assertThat(markers).isNotEmpty()
+                .allSatisfy(marker -> assertThat(marker.get("payload").get("message").asString())
+                    .startsWith("Missing here:"));
+            assertThat(markers.stream().mapToLong(marker -> marker.get("payload").get("refusedEvents").asLong())
+                .sum()).isEqualTo(missing);
+            assertThat(markers).allSatisfy(marker -> assertThat(marker.get("seq").asLong())
+                .isEqualTo(marker.get("payload").get("firstSeq").asLong()));
             runner.assertFramesValid();
         }
+    }
+
+    @Test
+    void aReconnectingHostsReplayPassesTheRatesButItsLiveEventsDoNot() {
+        Bench bench = bench(true);
+        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.companyId(), unique("host"), "COMPANY");
+        Turn turn;
+        try (FakeRunner runner = connect(host, RUNNER_VERSION, 4)) {
+            turn = running(bench, runner);
+            for (int seq = 1; seq <= 5; seq++) {
+                runner.event(turn.runId(), 1, seq, "AGENT_MESSAGE", Map.of("text", "before " + seq));
+            }
+            barrier(runner, turn);
+            runner.abort();
+        }
+        // The host was away and made 60 more events; it reconnects and sends them with its resend window (1 to 5).
+        try (FakeRunner again = FakeRunner.connect(port, host.token())) {
+            again.helloV2AndWelcome(List.of(), List.of(Map.of("runId", turn.runId().toString(), "epoch", 1,
+                    "lastSeq", 65)), RUNNER_VERSION, 4);
+            awaitConfigured(host.id());
+            for (int seq = 1; seq <= 65; seq++) {
+                again.event(turn.runId(), 1, seq, "AGENT_MESSAGE", Map.of("text", "replayed " + seq));
+            }
+            barrier(again, turn);
+            assertThat(errors(again, "TOO_MANY_REQUESTS")).isEmpty();
+            assertThat(hostEvents(events(bench, turn.runId()))).hasSize(65);
+
+            // What it makes now is live: a flood of it meets the rate (one a second, ten at once) as before.
+            for (int seq = 66; seq <= 85; seq++) {
+                again.event(turn.runId(), 1, seq, "AGENT_MESSAGE", Map.of("text", "live " + seq));
+            }
+            barrier(again, turn);
+            assertThat(errors(again, "TOO_MANY_REQUESTS")).isNotEmpty();
+            again.assertFramesValid();
+        }
+    }
+
+    @Test
+    void aHostThatSendsRefusedEventsAgainIsToldWhichOnesAndShownNothingMissing() {
+        Bench bench = bench(true);
+        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.companyId(), unique("host"), "COMPANY");
+        try (FakeRunner runner = FakeRunner.connect(port, host.token())) {
+            Map<String, Object> hello = FakeRunner.helloV2(List.of(), List.of(), RUNNER_VERSION, 4);
+            hello.put("features", List.of(RunnerMessages.FEATURE_RUN_EVENT_RETRY));
+            runner.send(hello);
+            JsonNode welcome = runner.expect("welcome");
+            assertThat(welcome.get("features").toString()).contains(RunnerMessages.FEATURE_RUN_EVENT_RETRY);
+            awaitConfigured(host.id());
+            Turn turn = running(bench, runner);
+            for (int seq = 1; seq <= 15; seq++) {
+                runner.event(turn.runId(), 1, seq, "AGENT_MESSAGE", Map.of("text", "chunk " + seq));
+            }
+            barrier(runner, turn);
+            List<JsonNode> refused = errors(runner, "TOO_MANY_REQUESTS");
+            assertThat(refused).isNotEmpty().allSatisfy(error -> {
+                assertThat(error.get("runId").asString()).isEqualTo(turn.runId().toString());
+                assertThat(error.get("epoch").asLong()).isEqualTo(1);
+                assertThat(error.get("seq").asLong()).isBetween(1L, 15L);
+                assertThat(error.get("retryAfterMs").asLong()).isEqualTo(1000);
+            });
+
+            // As a host does, it sends again only what is still missing, after retryAfterMs: every event is stored,
+            // and no warning says one is missing. (A duplicate meets the rate before the server drops it.)
+            await().atMost(WAIT).pollInterval(Duration.ofMillis(1500)).untilAsserted(() -> {
+                Set<Long> stored = hostEvents(events(bench, turn.runId())).stream()
+                    .map(event -> event.get("seq").asLong())
+                    .collect(Collectors.toSet());
+                for (long seq = 1; seq <= 15; seq++) {
+                    if (!stored.contains(seq)) {
+                        runner.event(turn.runId(), 1, seq, "AGENT_MESSAGE", Map.of("text", "again " + seq));
+                    }
+                }
+                barrier(runner, turn);
+                assertThat(hostEvents(events(bench, turn.runId()))).hasSize(15);
+            });
+            runner.send(finished(turn.runId(), 1, "SUCCEEDED", 15, "Done.", "session-r"));
+            awaitRun(bench, turn.runId(), "SUCCEEDED");
+            assertThat(events(bench, turn.runId())).noneMatch(RunnerSessionIntegrationTest::refusedMarker);
+            runner.assertFramesValid();
+        }
+    }
+
+    /** A warning the server stored in place of events a rate refused. */
+    private static boolean refusedMarker(JsonNode event) {
+        return "LOG".equals(event.get("type").asString()) && event.get("payload").has("refusedEvents");
+    }
+
+    /** The events the host sent, without the server's warnings about refused ones. */
+    private static List<JsonNode> hostEvents(List<JsonNode> events) {
+        return events.stream().filter(event -> !refusedMarker(event)).toList();
     }
 
     @Test

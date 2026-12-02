@@ -1,11 +1,12 @@
 {
   "name": "tinfirm-runner-image-pi",
   "private": true,
-  "description": "The npm packages of the PI runner image, installed with npm ci --ignore-scripts from package-lock.json.",
+  "description": "The npm packages of the PI runtime image, installed with npm ci --ignore-scripts from package-lock.json.",
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.0.4"
+    "@earendil-works/pi-coding-agent": "1.7.0"
   },
   "overrides": {
-    "undici": "8.12.3"
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.10"
   }
 }

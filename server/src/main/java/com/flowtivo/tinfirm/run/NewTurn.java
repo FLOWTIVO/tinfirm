@@ -29,10 +29,12 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  *                          conversation, whose runs act for and are paid by its person
  * @param scheduled         an automatic retry's (ADR-0073): the run waits {@code RETRY_SCHEDULED} until its time; null
  *                          for a turn that may run at once
+ * @param branch            the conversation's branch ({@code ConversationInfo.branchName}); null for
+ *                          {@code agent/{key}}, a conversation from before branches carried a suffix
  */
 public record NewTurn(UUID companyId, UUID conversationId, String conversationKey, UUID agentId, RuntimeKind runtime,
         TurnReason reason, int number, UUID actingPrincipalId, UUID payerPrincipalId, ModelAccessChoice modelAccess,
-        @Nullable UUID createdBy, @Nullable UUID triggerId, @Nullable Scheduled scheduled) {
+        @Nullable UUID createdBy, @Nullable UUID triggerId, @Nullable Scheduled scheduled, @Nullable String branch) {
 
     /** The longest key: the branch {@code agent/{key}} fits a branch name of 100 characters. */
     public static final int MAX_KEY_LENGTH = 93;
@@ -50,6 +52,9 @@ public record NewTurn(UUID companyId, UUID conversationId, String conversationKe
         if (conversationKey.isBlank() || conversationKey.length() > MAX_KEY_LENGTH) {
             throw new IllegalArgumentException("A conversation key has 1 to " + MAX_KEY_LENGTH + " characters");
         }
+        if (branch != null && (branch.isBlank() || branch.length() > 100)) {
+            throw new IllegalArgumentException("A branch has 1 to 100 characters");
+        }
         if (number < 1) {
             throw new IllegalArgumentException("A turn's number starts at 1");
         }
@@ -59,6 +64,15 @@ public record NewTurn(UUID companyId, UUID conversationId, String conversationKe
         if (scheduled != null && (reason != TurnReason.RETRY || createdBy != null)) {
             throw new IllegalArgumentException("Only the system's retry of a turn waits until a time");
         }
+    }
+
+    /** A turn of a conversation whose branch is {@code agent/{key}}. */
+    public NewTurn(UUID companyId, UUID conversationId, String conversationKey, UUID agentId, RuntimeKind runtime,
+            TurnReason reason, int number, UUID actingPrincipalId, UUID payerPrincipalId,
+            ModelAccessChoice modelAccess, @Nullable UUID createdBy, @Nullable UUID triggerId,
+            @Nullable Scheduled scheduled) {
+        this(companyId, conversationId, conversationKey, agentId, runtime, reason, number, actingPrincipalId,
+                payerPrincipalId, modelAccess, createdBy, triggerId, scheduled, null);
     }
 
     /** A turn that may run at once. */

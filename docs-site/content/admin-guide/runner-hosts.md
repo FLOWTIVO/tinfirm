@@ -29,6 +29,8 @@ This page lists the company's hosts only. If you are also a member, your own hos
     tinfirm-runner-host run
     ```
 
+On Docker Desktop, or another engine in a VM, `doctor` and `run` need `--open-network`: the sandboxes' egress proxy needs Docker Engine on Linux ([The egress proxy](../operator-guide/runner-hosts.md#the-egress-proxy)).
+
 The host shows **Online** once it connects. Registering and removing hosts is recorded in the audit log.
 
 ## Read a host's card

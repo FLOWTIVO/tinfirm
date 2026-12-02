@@ -51,7 +51,9 @@ const COLD_STARTS_KEPT: usize = 20;
 /// The claims the host counts, served ready and served cold.
 const CLAIMS_KEPT_FOR: Duration = Duration::from_secs(24 * 3600);
 /// After a VM could not be created, the host starts no ready VM for this long, doubled with
-/// every further failure up to [`RETRY_MAX`]; a run that waits for a VM still gets one.
+/// every further failure up to [`RETRY_MAX`]; a run that waits for a VM still gets one. A
+/// create that found no room while a VM of the host's is still ending is no such failure: the
+/// room comes once that VM is gone, so the host tries again at its next pass, and counts none.
 const RETRY_FIRST: Duration = Duration::from_secs(30);
 const RETRY_MAX: Duration = Duration::from_secs(600);
 /// The lead time of a window before the host has measured a cold start.
@@ -488,8 +490,15 @@ impl Keeper for ReadyVms {
         state.retry_after = None;
     }
 
-    fn create_failed(&self) {
+    fn create_failed(&self, room_coming: bool) {
         let mut state = lock(&self.state);
+        if room_coming {
+            // A pass's time, so that a driver that answers at once is not asked at once again;
+            // a pause of a failure before stays.
+            let next = Instant::now() + RECONCILE_EVERY;
+            state.retry_after = Some(state.retry_after.map_or(next, |until| until.max(next)));
+            return;
+        }
         state.failures = state.failures.saturating_add(1);
         let pause = RETRY_FIRST
             .saturating_mul(1 << (state.failures - 1).min(5))

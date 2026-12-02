@@ -194,6 +194,100 @@
         tinfirm_runner_host_sandbox_bridge: false
         tinfirm_runner_host_sandbox_bridge_ports: 41000-41063
 
+    - name: Render the runner host's unit with an open network
+      ansible.builtin.template:
+        src: "{{ _host }}/templates/tinfirm-runner-host.service.j2"
+        dest: "{{ render_dir }}/tinfirm-runner-host.docker-open.service"
+        mode: "0644"
+      vars:
+        tinfirm_runner_host_executor: docker
+        tinfirm_runner_host_egress_proxy: false
+        tinfirm_runner_host_egress_allow: []
+
+    - name: Render the units with the egress proxy open to public addresses
+      ansible.builtin.template:
+        src: "{{ _host }}/templates/tinfirm-runner-host.service.j2"
+        dest: "{{ render_dir }}/tinfirm-runner-host.{{ item }}-public.service"
+        mode: "0644"
+      loop: [docker, vm]
+      vars:
+        tinfirm_runner_host_executor: "{{ item }}"
+        tinfirm_runner_host_egress_allow_public: true
+
+    # The sandbox firewall (ADR-0119): with the sandbox bridge's range (the role's default), without
+    # the bridge (the system's range for local ports, as /proc says it), and where the internal
+    # network was made before ADR-0119 (its bridge br-<id> too).
+    - name: Render the sandbox firewall
+      ansible.builtin.template:
+        src: "{{ _host }}/templates/sandbox-firewall.nft.j2"
+        dest: "{{ render_dir }}/sandbox-firewall.nft"
+        mode: "0644"
+
+    - name: Render the sandbox firewall without the sandbox bridge
+      ansible.builtin.template:
+        src: "{{ _host }}/templates/sandbox-firewall.nft.j2"
+        dest: "{{ render_dir }}/sandbox-firewall-nobridge.nft"
+        mode: "0644"
+      vars:
+        tinfirm_runner_host_sandbox_bridge: false
+        _tinfirm_runner_host_local_port_range:
+          content: MzI3NjgJNjA5OTkK
+
+    - name: Render the sandbox firewall for an internal network made before ADR-0119
+      ansible.builtin.template:
+        src: "{{ _host }}/templates/sandbox-firewall.nft.j2"
+        dest: "{{ render_dir }}/sandbox-firewall-older-network.nft"
+        mode: "0644"
+      vars:
+        _tinfirm_runner_host_network:
+          rc: 0
+          stdout: >-
+            [{"Name": "tinfirm-sandbox-egress", "Id": "0123456789abcdef0123456789abcdef",
+              "Driver": "bridge", "Internal": true,
+              "Options": {"com.docker.network.bridge.enable_icc": "false"}}]
+
+    - name: Write what the sandbox firewall's tasks take
+      ansible.builtin.copy:
+        content: "{{ _firewall | to_nice_json }}\n"
+        dest: "{{ render_dir }}/sandbox-firewall.json"
+        mode: "0644"
+      vars:
+        _firewall:
+          file: "{{ _tinfirm_runner_host_firewall_file }}"
+          network: "{{ _tinfirm_runner_host_network_name }}"
+          bridge: "{{ _tinfirm_runner_host_sandbox_bridge }}"
+          # The network as `docker network inspect` shows one made by the role or `run`.
+          # Where the role has just made the network: no other bridge to name.
+          named: "{{ _tinfirm_runner_host_network_bridge }}"
+
+    # What checks.yml takes of the egress options (ADR-0119), as `run` refuses them.
+    - name: Judge the egress options
+      ansible.builtin.set_fact:
+        _egress: "{{ _egress | default({}) | combine({item.case: _tinfirm_runner_host_egress_ok | bool}) }}"
+      loop:
+        - {case: proxy, proxy: true, allow: [registry.npmjs.org], public: false, env: {}, executor: docker}
+        - {case: proxy-public, proxy: true, allow: [], public: true, env: {}, executor: docker}
+        - {case: proxy-own-proxy, proxy: true, allow: [], public: false, env: {HTTPS_PROXY: "http://proxy.internal:3128"}, executor: docker}
+        - {case: open, proxy: false, allow: [], public: false, env: {}, executor: docker}
+        - {case: open-own-proxy, proxy: false, allow: [], public: false, env: {HTTPS_PROXY: "http://proxy.internal:3128"}, executor: docker}
+        - {case: open-allow, proxy: false, allow: [registry.npmjs.org], public: false, env: {}, executor: docker}
+        - {case: open-public, proxy: false, allow: [], public: true, env: {}, executor: docker}
+        - {case: vm, proxy: false, allow: [registry.npmjs.org], public: true, env: {}, executor: vm}
+      loop_control:
+        label: "{{ item.case }}"
+      vars:
+        tinfirm_runner_host_egress_proxy: "{{ item.proxy }}"
+        tinfirm_runner_host_egress_allow: "{{ item.allow }}"
+        tinfirm_runner_host_egress_allow_public: "{{ item.public }}"
+        tinfirm_runner_host_sandbox_env_extra: "{{ item.env }}"
+        tinfirm_runner_host_executor: "{{ item.executor }}"
+
+    - name: Write what checks.yml takes of the egress options
+      ansible.builtin.copy:
+        content: "{{ _egress | to_nice_json }}\n"
+        dest: "{{ render_dir }}/egress.json"
+        mode: "0644"
+
     # What checks.yml takes of tinfirm_runner_host_sandbox_bridge_ports, for each value, with
     # tinfirm_runner_host_max_concurrent_runs 8 (example-vars.yml).
     - name: Judge the sandbox bridge's ports

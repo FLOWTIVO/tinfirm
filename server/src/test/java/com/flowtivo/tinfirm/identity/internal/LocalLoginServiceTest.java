@@ -4,8 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,7 +26,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -35,8 +35,8 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 /**
  * L2: at most {@value LocalLoginService#CONCURRENT_HASHES} password checks run at once; one more attempt that finds no
  * slot in time is answered {@code 429 RATE_LIMITED}, before any Argon2id runs for it. A login with the right password
- * whose update of the user meets a concurrent one is recorded again, at most {@value LocalLoginService#LOGIN_ATTEMPTS}
- * times.
+ * records itself with one statement that leaves the user's version alone (F-4), and is refused when the user was
+ * deactivated since its password was checked.
  */
 class LocalLoginServiceTest {
 
@@ -84,33 +84,35 @@ class LocalLoginServiceTest {
     }
 
     @Test
-    void aLoginWhoseUpdateOfTheUserMeetsAConcurrentOneIsRecordedAgain() {
+    void aLoginRecordsItselfWithoutTheUsersVersionInOneTransaction() {
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-        // The first commit finds the row's version changed by another sign-in of the same user, as two at once do.
-        doThrow(new ObjectOptimisticLockingFailureException(UserEntity.class, UUID.randomUUID()))
-            .doNothing()
-            .when(transactions)
-            .commit(any());
         LoginAudit audit = mock(LoginAudit.class);
         UserEntity user = localUser();
-        LocalLoginService service = service(user, audit, transactions);
+        UserRepository users = users(user);
+        when(users.recordSignIn(eq(user.getId()), any())).thenReturn(1);
+        LocalLoginService service = service(users, audit, transactions);
 
         assertThat(service.authenticate(user.getEmail(), "right", "192.0.2.1").id()).isEqualTo(user.getId());
-        verify(transactions, times(2)).commit(any());
+        verify(users).recordSignIn(eq(user.getId()), any());
+        verify(transactions, times(1)).commit(any());
+        verify(audit).succeeded(user.getId(), "local", null);
+        assertThat(user.getLastLoginAt()).as("never written through the versioned entity").isNull();
     }
 
     @Test
-    void aLoginThatKeepsMeetingConcurrentUpdatesFailsAfterItsAttempts() {
+    void aUserDeactivatedSinceThePasswordCheckIsRefused() {
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
-        doThrow(new ObjectOptimisticLockingFailureException(UserEntity.class, UUID.randomUUID()))
-            .when(transactions)
-            .commit(any());
+        LoginAudit audit = mock(LoginAudit.class);
         UserEntity user = localUser();
-        LocalLoginService service = service(user, mock(LoginAudit.class), transactions);
+        UserRepository users = users(user);
+        when(users.recordSignIn(eq(user.getId()), any())).thenReturn(0);
+        LocalLoginService service = service(users, audit, transactions);
 
         assertThatThrownBy(() -> service.authenticate(user.getEmail(), "right", "192.0.2.1"))
-            .isInstanceOf(ObjectOptimisticLockingFailureException.class);
-        verify(transactions, times(LocalLoginService.LOGIN_ATTEMPTS)).commit(any());
+            .isInstanceOfSatisfying(ApiException.class,
+                    ex -> assertThat(ex.status().value()).isEqualTo(401));
+        verify(audit, never()).succeeded(any(), any(), any());
+        verify(audit).failed(user.getId(), "inactive", null);
     }
 
     private static UserEntity localUser() {
@@ -118,11 +120,15 @@ class LocalLoginServiceTest {
                 Instant.parse("2026-11-27T20:00:00Z"));
     }
 
-    private static LocalLoginService service(UserEntity user, LoginAudit audit,
-            PlatformTransactionManager transactions) {
+    private static UserRepository users(UserEntity user) {
         UserRepository users = mock(UserRepository.class);
         when(users.findByEmail(user.getEmail())).thenReturn(Optional.of(user));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        return users;
+    }
+
+    private static LocalLoginService service(UserRepository users, LoginAudit audit,
+            PlatformTransactionManager transactions) {
         PasswordHasher hasher = mock(PasswordHasher.class);
         when(hasher.matches("right", "hash")).thenReturn(true);
         AuthProperties.Limit many = new AuthProperties.Limit(1000, Duration.ofMinutes(1));

@@ -17,11 +17,11 @@ A host is a company host or a personal host, chosen when it is registered and ne
 
 ## What a host needs
 
-- Docker: Docker Engine on Linux, or Docker Desktop. Access to the Docker socket is root-equivalent: run the host as a user you trust with that.
+- Docker: Docker Engine on Linux, or Docker Desktop, which needs `--open-network` ([The egress proxy](#the-egress-proxy)). Access to the Docker socket is root-equivalent: run the host as a user you trust with that.
 - `git`.
 - An outbound connection to the server's public URL over https. A host needs no inbound port.
 - Disk for the runner images, the repository mirrors and the workspaces.
-- On Linux, the agent runs as uid 1000. Without `--sandbox-bridge` the workspaces are directories of the host's user: run the host as uid 1000, or the agent may not write them (`doctor` warns). With the bridge they travel over it, and a company host's user needs no uid of the sandbox's.
+- On Linux, the agent runs as uid 1000. Without `--sandbox-bridge` the workspaces are directories of the host's user, mounted into the sandbox: `run` checks at its start, with a container of a runner image, that the sandbox's user can write such a directory, and refuses to start where it cannot (`doctor` fails the same way). That fails where the host's user is not uid 1000, and under rootless Docker or `userns-remap` even at uid 1000. The ways out: `--sandbox-bridge`, running the host as uid 1000, or rootful Docker without `userns-remap`. With the bridge the workspaces travel over it, and a company host's user needs no uid of the sandbox's; a Claude or Codex login stays a mount, so a host that holds one is checked with the bridge as well.
 
 Each Tinfirm release carries the binary for these platforms on its [GitHub Release](https://github.com/FLOWTIVO/tinfirm/releases), with `SHA256SUMS`, which lists every archive, its signature `SHA256SUMS.sig`, and `REVISION`, which names the commit. The current release is v1.0.0, whose archives are `tinfirm-runner-host-1.0.0-<platform>`. The prerelease `rolling` carries the same files for every commit of the development branch: a development channel, not a release.
 
@@ -79,7 +79,7 @@ On Kubernetes, the Helm chart can run a company host for you, as a pod whose san
     tinfirm-runner-host images build
     ```
 
-6. **Check the setup**: directories and their modes, git, Docker and its runtimes, the images, the credentials, and the connection to the server, without calling a model. On a company host it warns that there are no credentials; that is expected.
+6. **Check the setup**: directories and their modes, git, Docker and its runtimes, the images, what a sandbox reaches on its network and whether it writes what the host mounts, the credentials, and the connection to the server, without calling a model. Give it the options `run` will have. On a company host it warns that there are no credentials; that is expected. It fails where a sandbox reaches a cloud metadata service or a service of the machine that is not the runner host's ([Firewalls](#firewalls)), and warns on an open network.
 
     ```sh
     tinfirm-runner-host doctor
@@ -90,6 +90,8 @@ On Kubernetes, the Helm chart can run a company host for you, as a pod whose san
     ```sh
     tinfirm-runner-host run --max-concurrent-runs 4
     ```
+
+    The sandboxes reach the network only through the host's [egress proxy](#the-egress-proxy). On Docker Desktop, or another engine in a VM, add `--open-network`: `run` refuses to start without it there.
 
     The host shows **Online** on its page in the web app. `Ctrl-C` or SIGTERM cancels the active runs, pushes their work in progress and exits; a second `Ctrl-C` exits at once. SIGHUP, or `tinfirm-runner-host drain` from another terminal, lets them finish instead ([Drain and upgrade](#drain-and-upgrade)). Only one `run` can serve a config directory at a time.
 
@@ -123,23 +125,24 @@ Settings that are not options of the unit's command go in its environment (`Envi
 
 **A company host is a tier-0 asset.** It receives the git token and the prompt of every conversation it runs, so harden it like the server. The Ansible role does by default, and a unit you write yourself should too:
 
-- `--egress-proxy` and `--sandbox-bridge` on the command line: the sandboxes reach only what the egress proxy allows, and the host's listeners only through each sandbox's own bridge. With the bridge the host reads what a sandbox sends in confined processes, which takes Linux 5.19 or later with Landlock enabled at boot: `run` refuses to start on a machine without it. `tinfirm-runner-host doctor --sandbox-bridge` says beforehand whether the machine has it (its lines `reader` and `front`), and the role asks it before it starts the service; the first kernel of Ubuntu 22.04 (5.15) is too old;
+- no `--open-network`, and `--sandbox-bridge` on the command line: the sandboxes reach only what the egress proxy allows, and the host's listeners only through each sandbox's own bridge. With the bridge the host reads what a sandbox sends in confined processes, which takes Linux 5.19 or later with Landlock enabled at boot: `run` refuses to start on a machine without it. `tinfirm-runner-host doctor --sandbox-bridge` says beforehand whether the machine has it (its lines `reader` and `front`), and the role asks it before it starts the service; the first kernel of Ubuntu 22.04 (5.15) is too old;
 - the service sandboxed by systemd: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, and `ReadWritePaths=` the host's config and data directories (outside `/home`);
 - a service user whose uid is not 1000, the sandbox's, when the bridge is on;
+- the sandbox firewall: a table of nftables that drops what the sandboxes send to the machine but TCP to the runner host's own ports ([Firewalls](#firewalls));
 - every download checked: the release's `SHA256SUMS` against its signature `SHA256SUMS.sig` and FLOWTIVO's public key (`tinfirm_runner_host_public_key`, the key shipped with the role; `tinfirm_runner_host_allow_unsigned` admits a release without a signature), then the archive against `SHA256SUMS`, Kata's tarball against its SHA-256, Docker's repository key by its fingerprint.
 
-The role's variables turn each of them off (`tinfirm_runner_host_egress_proxy`, `tinfirm_runner_host_sandbox_bridge`, `tinfirm_runner_host_uid`); `deploy/ansible/README.md` lists them.
+The role's variables turn each of them off (`tinfirm_runner_host_egress_proxy`, `tinfirm_runner_host_sandbox_bridge`, `tinfirm_runner_host_sandbox_firewall`, `tinfirm_runner_host_uid`); `deploy/ansible/README.md` lists them.
 
 **A sandbox node is a tier-1 asset.** A node runs the VMs of a control host and holds no credential: no git token, no host token and no model token. Whoever takes a node over reads the files and prompts of the runs on it and can change the work they hand back, which the control host then pushes to each run's own branch. So a node is a lower tier than the control host, with the same administrators: give its administration only to the people who administer the control host, admit nothing to it but the control host and your one management address, and replace its image on a schedule. The node's role does the second and makes the third easy ([Sandbox nodes on your own machines](sandbox-nodes.md#who-administers-a-node)). Sandbox nodes are not ready for production yet ([With sandbox nodes](helm.md#with-sandbox-nodes)).
 
 ## What a run does
 
 1. **Accepts or refuses it.** The host refuses a run while it drains, when it or the credential's pool has no free slot, when an image is missing, or when the same conversation still has a run on it; the server then tries again.
-2. **Clones the repositories.** It fetches its own mirror of each repository with that repository's token, then clones a plain copy into the run's workspace and checks out the branch `agent/<key>`. A fetch that fails, a `401` or `403` included, fails the run before the agent starts.
+2. **Clones the repositories.** It fetches its own mirror of each repository with that repository's token, then clones a plain copy into the run's workspace and checks out the branch `agent/<key>-<suffix>`. A fetch that fails, a `401` or `403` included, fails the run before the agent starts.
 3. **Starts the sandbox** with the conversation's files, the agent's [skills](../user-guide/skills.md) and the agent's session from the previous turn, if the host has it, and speaks to the agent over its standard input and output. Skills are downloaded once per version, checked against their hash, and mounted read-only.
 4. **Streams the work** to the server: text, tool calls, usage. The agent fetches through the host's fetch-only git proxy: it can never push, and git credentials never enter the sandbox.
 5. **Stops the run** at the turn's time limit (the agent's, up to 1,440 minutes, else the server's default of 60), after more tool calls than the server allows, after the same tool call 5 times in a row, or after 20 minutes without any message from the agent (`TINFIRM_RUNNER_INACTIVITY_TIMEOUT`).
-6. **Pushes the result.** It saves the files of `/output` as documents of the conversation, commits what the agent left uncommitted, scans the outgoing commits and the agent's output for credentials, and pushes `agent/<key>` to each repository it changed, never with a plain force: when someone else changed that branch during the run, the push is refused. A credential found anywhere stops the run with nothing pushed.
+6. **Pushes the result.** It saves the files of `/output` as documents of the conversation, commits what the agent left uncommitted, scans the outgoing commits and the agent's output for credentials, and pushes `agent/<key>-<suffix>` to each repository it changed, never with a plain force: when someone else changed that branch during the run, the push is refused. A credential found anywhere stops the run with nothing pushed.
 
 Every credential the host itself holds (its own token, the turn's git tokens, a subscription's login), raw, base64 or URL-encoded, is replaced with `[REDACTED]` before anything leaves the host; when the agent's output or a commit to push contains one, the turn stops with `CREDENTIAL_LEAK` and nothing is pushed. A secret the host does not know, such as one written in a repository, is not recognised: keep secrets out of prompts and repositories. When the connection drops, runs keep going, and their events are sent after the host reconnects.
 
@@ -196,7 +199,7 @@ By default a sandbox is a container under Docker's default runtime, runc, which 
 
 ## The egress proxy
 
-Without `--egress-proxy` a sandbox can connect to any host; the Ansible role turns the proxy on by default. With `--egress-proxy`, sandboxes run on an internal Docker network, `tinfirm-sandbox-egress`, and reach the network only through a proxy of the host, which lets a connection out only to:
+Sandboxes run on an internal Docker network, `tinfirm-sandbox-egress` (its bridge named `tinfirm-sbx0`), and reach the network only through a proxy of the host, which lets a connection out only to:
 
 - the agent's model provider, for a credential of a personal host (a budget's model requests go through the [model proxy](#the-model-proxy) instead);
 - the package mirrors set with `--sandbox-env`;
@@ -204,15 +207,22 @@ Without `--egress-proxy` a sandbox can connect to any host; the Ansible role tur
 - the hosts that a person approved for the conversation or the agent, when the agent asked for network access.
 
 ```sh
-tinfirm-runner-host run --egress-proxy \
+tinfirm-runner-host run \
   --egress-allow registry.npmjs.org --egress-allow '*.maven.apache.org' \
   --egress-allow-private --egress-allow nexus.internal.example.com:8443
 ```
 
 Loopback and link-local addresses, cloud metadata among them, are always refused; private addresses only with `--egress-allow-private`. A wildcard over a public suffix, such as `*.github.io`, is refused. A run's log lists what the proxy refused. The proxy limits where data can go, not what it is.
 
-- It needs Docker Engine on Linux: with Docker Desktop, or any engine in a VM, `run` refuses it.
-- Tools in the sandbox use `HTTP_PROXY` and `HTTPS_PROXY`; a tool that ignores them has no network. An upstream corporate proxy is not supported yet.
+The proxy is on by default. Two options change it:
+
+- `--egress-allow-public` lets the proxy admit any host on any port whose addresses are public, for agents that need the open internet. Loopback, link-local, the cloud's metadata services and private addresses stay refused for such a destination, and the sandboxes still reach nothing but through the proxy.
+- `--open-network` turns the proxy off: the sandboxes get Docker's default bridge and a direct route to any host, the machine's services and the cloud's metadata service among them. `run` and `doctor` warn about it. Docker Desktop and engines in a VM need it, and so do sandboxes that must use a proxy of your own (`--sandbox-env HTTPS_PROXY=…`, which the egress proxy refuses). On a cloud VM, drop `169.254.0.0/16` and `168.63.129.16` from `docker0` in the machine's firewall (`iptables -I DOCKER-USER -i docker0 -d 169.254.0.0/16 -j DROP`), since the runner host cannot.
+
+`--egress-proxy`, the former opt-in, does nothing now; set to `0` it means `--open-network`, with a warning. Remove it from service files.
+
+- It needs Docker Engine on Linux: with Docker Desktop, or any engine in a VM, `run` refuses to start without `--open-network`.
+- Tools in the sandbox use `HTTP_PROXY` and `HTTPS_PROXY`; a tool that ignores them has no network. An upstream corporate proxy is not supported behind the egress proxy: use `--open-network` with your proxy in `--sandbox-env`.
 - With `--sandbox-docker`, the agent's Docker pulls through the proxy: allow your registry, or Docker Hub's hosts (`registry-1.docker.io`, `auth.docker.io`, `production.cloudfront.docker.com`).
 - A sandbox can still connect to any service of the machine that listens on the sandbox network's gateway address: see [Firewalls](#firewalls).
 
@@ -224,7 +234,7 @@ With `--sandbox-bridge` the host opens no listener for it: the sandbox reaches i
 
 | Setup | Listeners on | Sandboxes connect to |
 |---|---|---|
-| Docker Engine on Linux | The gateway of the sandbox network (`docker0`, usually `172.17.0.1`, or `tinfirm-sandbox-egress`) | That address |
+| Docker Engine on Linux | The gateway of the sandbox network (`tinfirm-sandbox-egress`, or `docker0`, usually `172.17.0.1`, with `--open-network`) | That address |
 | Docker Desktop, or an engine in a VM | `127.0.0.1` | `host.docker.internal` |
 | `TINFIRM_RUNNER_GIT_PROXY_BIND` and `_HOST` set | That address | The host name you set |
 
@@ -268,6 +278,8 @@ Fix the cause on the host's side (the driver's log, `tinfirm-runner-host doctor`
 
 A host of an older release does not report this: it rejects each run instead, and the run waits **Tries again** in its reason. Each further rejection of a run by the same host doubles the wait, up to five minutes (`TINFIRM_RUN_REJECT_BACKOFF_MAX`), so such a host costs one attempt per run every five minutes.
 
+A host whose disk is almost full ([Disk maintenance](#disk-maintenance)) is not reported this way yet: its card shows **Online**, and it rejects each run with `DISK_SPACE_LOW` and how much room is left, which the run's reason shows. Another host that can take the run takes it first.
+
 ## Drain and upgrade
 
 A **drain** lets the active runs finish instead of cancelling them:
@@ -293,10 +305,12 @@ To **upgrade**, install the new binary in place of the old, then drain: `systemc
 
 Mirrors in use are never deleted; the others are garbage-collected when due. `mirrors list` shows the mirrors and their size, and `mirrors prune` tidies them while `run` is stopped (`--dry-run` shows what it would do).
 
+A host keeps free space too. Before it takes a run, it checks the file system of its data directory and, with Docker Engine on the same machine, of Docker's data root (*Docker Root Dir* in `docker info`). When either has less than `TINFIRM_RUNNER_MIN_FREE_DISK` free (`2G` by default; `0` turns the check off), it rejects the run with `DISK_SPACE_LOW`, and its log has a warning with the path. Tinfirm sends the run to another host, and tries this one again later, as for any rejection ([A host that takes no runs](#a-host-that-takes-no-runs)). Free space with `docker system prune`, `mirrors prune`, or a lower `TINFIRM_RUNNER_MIRROR_MAX_BYTES`; the host takes runs again as soon as there is room, without a restart. A run whose clone still fails on a full disk fails with an **Infrastructure error**, "the runner host's disk is full", not with a git error.
+
 ## Firewalls
 
 - **Inbound:** a host needs no inbound port.
-- **From the sandboxes, with `--sandbox-bridge`:** they reach only their bridges' ports on the gateway address of the sandbox network; the git proxy, the platform tools, the model proxy and the egress proxy come through the bridge and need no rule. With ufw or firewalld, allow TCP from `docker0` (and `tinfirm-sandbox-egress` with the egress proxy) to that address on the range of `--sandbox-bridge-ports`, or, without it, on the system's range for local ports (`net.ipv4.ip_local_port_range`). During the first start after an upgrade from a release with one shared bridge port, that port (kept in `runs/bridge.json` in the data directory) is opened once more while the runs of the release before are taken back: keep it allowed until they have ended.
+- **From the sandboxes, with `--sandbox-bridge`:** they reach only their bridges' ports on the gateway address of the sandbox network; the git proxy, the platform tools, the model proxy and the egress proxy come through the bridge and need no rule. With ufw or firewalld, allow TCP from `tinfirm-sbx0` (the internal network's bridge; and `docker0` with `--open-network`) to that address on the range of `--sandbox-bridge-ports`, or, without it, on the system's range for local ports (`net.ipv4.ip_local_port_range`). During the first start after an upgrade from a release with one shared bridge port, that port (kept in `runs/bridge.json` in the data directory) is opened once more while the runs of the release before are taken back: keep it allowed until they have ended.
 - **From the sandboxes, without the bridge:** they reach the host's git proxy, its platform tools and, for runs paid by a budget, the model proxy's listeners on the gateway address of the sandbox network, the latter on ports the system picks. Allow traffic from those networks to that address on every port. A rule for one fixed port leaves the model proxy closed, and runs paid by a budget fail.
-- **Other services of the machine**, such as SSH or a metrics exporter, answer a sandbox when they listen on all interfaces. Bind them to other interfaces, or drop input from the sandbox bridges except for the runner host's own listeners.
+- **Other services of the machine**, such as SSH or a metrics exporter, answer a sandbox when they listen on all interfaces. What a sandbox sends to the machine is input, not forwarded, so Docker's `DOCKER-USER` chain never sees it. Bind such services to other interfaces, or drop input from the sandbox bridges (`tinfirm-sbx0`, `docker0`) except TCP to the runner host's own ports. The Ansible role does it with a table of nftables of its own, `inet tinfirm_runner_host`, loaded at every boot (`tinfirm_runner_host_sandbox_firewall`, on by default), and sets the bridge ports to `29400-29463`. `doctor` names every service that a sandbox still reaches, and fails on one that is not the runner host's. An internal network that an earlier release made has the bridge `br-<id>` instead of `tinfirm-sbx0`, which `run` and `doctor` warn about: drain, `docker network rm tinfirm-sandbox-egress`, and start again.
 - **Outbound:** the server's public URL over https, the git hosts of the company's repositories, and, for building images, Docker Hub and the package registries, or your mirrors of them ([Image build arguments](../reference/runner-host.md#image-build-arguments)).

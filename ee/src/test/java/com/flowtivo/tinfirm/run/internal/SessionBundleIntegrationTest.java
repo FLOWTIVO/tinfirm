@@ -44,6 +44,7 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
+import com.flowtivo.tinfirm.support.TestTurns;
 
 import tools.jackson.databind.JsonNode;
 
@@ -280,6 +281,10 @@ class SessionBundleIntegrationTest extends RunTestBench {
             runner.send(finished(new Turn(first.conversationId(), first.key(), secondRun), secondEpoch, "session-1",
                     "REFUSED"));
             awaitRun(bench, secondRun, "SUCCEEDED");
+            // The conversation is told once, with the server's reason, never the value (R20-7).
+            TestTurns.Script script = TestTurns.conversation(first.conversationId());
+            assertThat(script.sessionsNotKept).singleElement()
+                .satisfies(why -> assertThat(why).contains("DEPLOY_KEY").doesNotContain(secret));
 
             // Stored again, then a turn that reports the session without its bundle drops it.
             UUID thirdRun = next(bench, first, 3);
@@ -303,7 +308,28 @@ class SessionBundleIntegrationTest extends RunTestBench {
             awaitRun(bench, fourthRun, "SUCCEEDED");
             assertThat(bundleRows(bench)).isZero();
             await().atMost(WAIT).until(() -> objects().isEmpty());
+            assertThat(script.sessionsNotKept).as("a bundle too large is no refusal").hasSize(1);
+
+            // The host refuses to send the next one itself: told again, the run before was not refused; the one
+            // after, refused in a row, says nothing more.
+            UUID fifthRun = refusedByTheHost(bench, runner, first, 5);
+            assertThat(script.sessionsNotKept).hasSize(2).last().isEqualTo("");
+            refusedByTheHost(bench, runner, first, 6);
+            assertThat(script.sessionsNotKept).hasSize(2);
+            assertThat(query(bench.companyId(), "SELECT session_bundle FROM run WHERE id = ?", fifthRun))
+                .isEqualTo("REFUSED");
         }
+    }
+
+    /** The conversation's next turn, whose host reports its bundle refused without having sent it. */
+    private UUID refusedByTheHost(Bench bench, FakeRunner runner, Turn first, int number) {
+        UUID runId = next(bench, first, number);
+        long epoch = expectAssign(runner, runId).get("epoch").asLong();
+        runner.accepted(runId, epoch);
+        awaitRun(bench, runId, "RUNNING");
+        runner.send(finished(new Turn(first.conversationId(), first.key(), runId), epoch, "session-1", "REFUSED"));
+        awaitRun(bench, runId, "SUCCEEDED");
+        return runId;
     }
 
     /**

@@ -135,6 +135,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ProblemCode.RATE_LIMITED, detail, retryAfter, Map.of());
     }
 
+    /** 503 without a code, with {@code Retry-After}: something the request needs cannot be reached now. */
+    public static ApiException unavailable(Duration retryAfter, String detail) {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, null, detail, retryAfter, Map.of());
+    }
+
     /** 503 {@code SERVER_BUSY} with {@code Retry-After} ({@link ServerBusy}). */
     public static ApiException serverBusy(Duration retryAfter) {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ProblemCode.SERVER_BUSY,

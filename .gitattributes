@@ -1,0 +1,5 @@
+# The migrations and their lock (CONVENTIONS §7): the lock holds each migration's SHA-256 as
+# sha256sum computes it from the file's bytes, so a checkout never converts their line ends,
+# whatever core.autocrlf says.
+/server/src/main/resources/db/migration/** -text
+/server/src/test/resources/db/migrations.sha256 -text

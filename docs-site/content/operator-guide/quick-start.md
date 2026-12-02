@@ -10,6 +10,8 @@ This page starts Tinfirm on one machine: the server, PostgreSQL and the bundled 
 
 You need Docker with Compose v2, `curl` and `openssl`, and FLOWTIVO's public key [`cosign.pub`](../cosign.pub) to check the download ([Verify your images](verify-images.md)).
 
+**Decide the audit's anchor (Pro, Enterprise).** With a Pro or Enterprise licence, set `TINFIRM_AUDIT_ANCHOR_SINK` in `.env` before the stack serves anyone but you: `s3`, `syslog` or `file` to write signed checkpoints of the audit outside the database, which whoever can write the database cannot then rewrite unseen ([Anchor the audit](audit-anchor.md)), or `none` not to. `.env.example` leaves it empty: not decided, no checkpoints, and the server warns at every start while the licence holds the anchor. In Community, leave it empty; the server says nothing about it.
+
 ## 1. Start the stack
 
 Download the Compose files of the release, v1.0.0, check them against the release's signed `SHA256SUMS`, and unpack them:
@@ -95,7 +97,9 @@ Agents' turns run on runner hosts, not in the server. Without one, no turn paid 
     tinfirm-runner-host run
     ```
 
-    `images build` takes a few minutes the first time. `doctor` checks Docker, the images and the connection to the server.
+    `images build` takes a few minutes the first time. `doctor` checks Docker, the images, what a sandbox reaches and writes, and the connection to the server.
+
+    On Docker Desktop (macOS, Windows), add `--open-network` to `doctor` and `run`: the sandboxes' egress proxy, on by default, needs Docker Engine on Linux, and `run` refuses to start without it there. The sandboxes then have an open network ([The egress proxy](runner-hosts.md#the-egress-proxy)).
 
     Log the host in at `http://localhost:8080`, the server's `TINFIRM_PUBLIC_URL`, as the dialog shows: the host then reaches the model relay at that same address over plain http, which it takes from no other address ([Install and run runner hosts](runner-hosts.md)).
 

@@ -124,6 +124,57 @@ class RunnerFloodControlTest {
     }
 
     @Test
+    void aReplayAfterAReconnectPassesTheRatesWithinItsAllowance() {
+        RunnerFloodControl flood = new RunnerFloodControl(properties(4, 0, 0, 1, 1, 1), clock);
+        ConnectedHost host = companyHost(UUID.randomUUID());
+        UUID run = UUID.randomUUID();
+        for (long seq = 1; seq <= 10; seq++) {
+            assertThat(flood.admitEvent(host, run, seq)).isTrue();
+        }
+        assertThat(flood.admitEvent(host, run, 11)).as("the burst is spent").isFalse();
+
+        // The host comes back with 600 events the server lacks, and sends its resend window again before them.
+        flood.allowReplay(run, 610, 10);
+        for (long seq = 1; seq <= 610; seq++) {
+            assertThat(flood.admitEvent(host, run, seq)).as("replayed event %d", seq).isTrue();
+        }
+        assertThat(flood.admitEvent(host, run, 611)).as("a live event meets the rate").isFalse();
+        UUID other = UUID.randomUUID();
+        assertThat(flood.admitEvent(host, other, 1)).as("the replay took nothing of the host's bucket").isFalse();
+
+        // An allowance is the missing events and the resend window, never more.
+        flood.allowReplay(run, 610, 610);
+        int admitted = 0;
+        for (int i = 0; i < 600; i++) {
+            admitted += flood.admitEvent(host, run, 600) ? 1 : 0;
+        }
+        assertThat(admitted).isEqualTo((int) RunnerFloodControl.RESEND_WINDOW);
+    }
+
+    @Test
+    void theEventsARateRefusedAreCountedPerRunUntilTheyAreShown() {
+        RunnerFloodControl flood = new RunnerFloodControl(properties(4, 0, 0, 0, 0, 0), clock);
+        UUID run = UUID.randomUUID();
+        assertThat(flood.takeRefused(run)).isNull();
+        flood.refused(run, 12);
+        flood.refused(run, 9);
+        flood.refused(run, 15);
+        assertThat(flood.takeRefused(run)).isEqualTo(new RunnerFloodControl.Refused(3, 9, 15));
+        assertThat(flood.takeRefused(run)).as("shown once").isNull();
+
+        // An event sent again and stored is no longer missing.
+        flood.refused(run, 20);
+        flood.refused(run, 21);
+        flood.refused(run, 22);
+        flood.stored(run, 21);
+        flood.stored(run, 99);
+        assertThat(flood.takeRefused(run)).isEqualTo(new RunnerFloodControl.Refused(2, 20, 22));
+        flood.refused(run, 30);
+        flood.stored(run, 30);
+        assertThat(flood.takeRefused(run)).as("all came again").isNull();
+    }
+
+    @Test
     void zeroTurnsALimitOff() {
         RunnerFloodControl flood = new RunnerFloodControl(properties(4, 0, 0, 0, 0, 0), clock);
         ConnectedHost host = companyHost(UUID.randomUUID());

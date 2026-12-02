@@ -5,6 +5,7 @@
 - Sources: the owner's request of 2026-10-06 (support the pi.dev and OpenCode agents); PLATFORM.md §4.1 (an agent's runtime); CONVENTIONS §14.6, §14.8, §14.10; [ADR-0005](0005-acp-default-agent-protocol.md), [ADR-0027](0027-company-model-credentials.md), [ADR-0042](0042-provider-api-keys.md); runner/README.md
 - Changes: ADR-0005, which planned OpenCode for M2 on its native ACP: OpenCode runs on it now, and pi joins on an adapter of ours. PLATFORM.md §4.1, where `runtime` was `CLAUDE_CODE` or `CODEX`.
 - Amended by: [ADR-0061](0061-opencode-2.md), which moves the OpenCode image to OpenCode 2 (`@opencode/cli`): exact turn totals instead of the last request's, a refused key as `-32000`, OpenCode's kind of a provider error in `data.errorName`, and no `OPENCODE_DISABLE_SHARE`
+- Addendum: 2026-12-01, OpenCode 2's switch for its model catalogue ([below](#addendum-2026-12-01-opencode-2s-model-catalogue))
 
 ## Context
 
@@ -51,3 +52,7 @@
 - **pi in-process through its SDK** (a Node host that embeds `@earendil-works/pi-coding-agent`). Not chosen: the SDK does not load pi's built-in extensions (MCP among them) by itself, and couples us to pi's internal classes; the RPC protocol is the documented boundary.
 - **A wrapper that writes `mcp.json` and then runs `pi-acp`.** Not chosen: it gives the platform tools but keeps the missing usage and the success on a failed request.
 - **OpenCode through a server-side "native runtime"** (PLATFORM.md §14). Not now: OpenCode's own ACP agent covers what a run needs.
+
+## Addendum (2026-12-01): OpenCode 2's model catalogue
+
+The consequence "OpenCode has no such switch that keeps its catalogue working" predates OpenCode 2. OpenCode 2 (2.0.29, [ADR-0061](0061-opencode-2.md)) reads `OPENCODE_DISABLE_MODELS_FETCH`: with it, OpenCode does not download its model catalogue from models.opencode.ai at its start and uses the snapshot it bundles. Runs behind the egress proxy used that snapshot already, since the proxy refuses the host, and each such run logged the refusal as a warning (R20-8 of the rc.3 test report). The runner host now sets `OPENCODE_DISABLE_MODELS_FETCH=1` in every OpenCode run, whatever the model access, and `--sandbox-env` cannot change it. OpenCode then knows the models of its snapshot on every host, as it did behind the egress proxy: a newer model comes with an OpenCode release. A refusal of models.opencode.ai that still comes, from an OpenCode that ignores the variable (an image not rebuilt since ADR-0061), is an `info` LOG event of the run, not a warning. pi keeps `PI_OFFLINE=1` for a gateway only.

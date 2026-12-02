@@ -114,5 +114,5 @@ Beyond the public guides' rows:
 |---|---|
 | *{system} can no longer be used in this conversation* | `ACCOUNT_GONE` at step 5: the conversation's binding is gone, with why (`BindingTexts.gone`) |
 | Approving says the agent is paused | `409 AGENT_PAUSED` |
-| The agent never asks for a network host | The runner host runs without the egress proxy, so `request_network_access` is not listed |
+| The agent never asks for a network host | The runner host runs without the egress proxy (`run --open-network`), so `request_network_access` is not listed |
 | A save of settings is refused with `SETTINGS_WIDEN` | The agent changed while the person edited, and `agent_settings_widen_ck` refused the write |

@@ -60,7 +60,7 @@ Each time the agent works, it runs a **turn** on a runner host, in a sandbox of 
 - While it works, the line reads **Working**, then how long, the phase and its latest step, such as *Read src/app.ts*. What the agent says so far shows under it.
 - **Show work** unfolds every step in place: tool calls, thoughts, the plan, git. **View run** opens the run's own page.
 
-A finished turn stays in the thread as the agent speaking: what it said, **Show work** (*Worked for 6m 12s · 14 tool calls · 2 messages*), and a status line with the outcome, how long it took, what it pushed (*Pushed 2 commits to* its branch, or *No changes*), the change requests it opened, its commit and its cost. A cost marked `~` is the runtime's estimate until the gateway's record settles, a few minutes after the turn; *subscription* means it cost nothing. The turn's name line says why it ran: *first message*, *a new message*, *after a decision*, *after an account was connected*, *run again*.
+A finished turn stays in the thread as the agent speaking: what it said, **Show work** (*Worked for 6m 12s · 14 tool calls · 2 messages*), and a status line with the outcome, how long it took, what it pushed (*Pushed 2 commits to* its branch, or *No changes*), the change requests it opened, its commit and its cost. A cost marked `~` is Tinfirm's estimate, the tokens its relay counted at the gateway's prices, until the gateway's record settles, a few minutes after the turn; *subscription* means it cost nothing. The runtime's own figure is never shown as a cost. The turn's name line says why it ran: *first message*, *a new message*, *after a decision*, *after an account was connected*, *run again*.
 
 | Outcome | Meaning |
 |---|---|
@@ -85,7 +85,7 @@ A conversation that lives in a chat, such as a direct message to the Tinfirm bot
 
 ### The run page
 
-**View run** opens a turn on its own page: the agent and the turn, who it worked for and who paid (**For whom, paid by whom**), the runner host and the level of isolation it reports (**Isolation**), whether it resumed its earlier session, its tokens and branch, each repository with what git did, the full transcript as it happens, and the agent's **Result** with its **Next steps** and **Open questions**. While the turn is queued or running, **Cancel run** stops it.
+**View run** opens a turn on its own page: the agent and the turn, who it worked for and who paid (**For whom, paid by whom**), the runner host and the level of isolation it reports (**Isolation**), whether it resumed its earlier session, its tokens, its cost (Tinfirm's estimate, marked `~`, until the gateway's figure settles) and its branch, each repository with what git did, the full transcript as it happens, and the agent's **Result** with its **Next steps** and **Open questions**. While the turn is queued or running, **Cancel run** stops it.
 
 **Where a turn ran.** When a turn runs elsewhere than the level of isolation the agent's turns go to, the conversation says so. It says once that the conversation stays on the weaker runner host that holds its session, while that host can take its turns. When a turn starts a new session of the runtime on another level, because the agent's level is chosen or the session's host could not take it, the conversation says so each time; the conversation and its workspace are kept.
 

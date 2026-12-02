@@ -159,6 +159,10 @@ class SessionBundleCleanup {
             // What uploads that never committed left behind: a server that stopped during one (ADR-0101).
             deleted += objects.abandoned(orphanBefore);
         }
+        catch (BundleObjects.Unavailable ex) {
+            log.warn("The session bundle sweep failed; the next one tries again: {}", ex.getMessage());
+            log.debug("The session bundle sweep failed", ex);
+        }
         catch (IOException | RuntimeException ex) {
             log.warn("The session bundle sweep failed; the next one tries again", ex);
         }
@@ -180,6 +184,11 @@ class SessionBundleCleanup {
         try {
             objects.delete(objectName);
             return true;
+        }
+        catch (BundleObjects.Unavailable ex) {
+            log.warn("Cannot delete the session bundle object {}; the sweeper tries again: {}", objectName,
+                    ex.getMessage());
+            return false;
         }
         catch (IOException | RuntimeException ex) {
             log.warn("Cannot delete the session bundle object {}; the sweeper tries again", objectName, ex);

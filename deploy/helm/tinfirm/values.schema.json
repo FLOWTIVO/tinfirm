@@ -467,7 +467,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "sink": { "description": "TINFIRM_AUDIT_ANCHOR_SINK", "enum": ["none", "s3", "file", "syslog"] },
+        "sink": { "description": "TINFIRM_AUDIT_ANCHOR_SINK; empty: not decided, off", "enum": ["", "none", "s3", "file", "syslog"] },
         "interval": { "description": "TINFIRM_AUDIT_ANCHOR_INTERVAL, PT5M to P1D", "type": "string", "pattern": "^P" },
         "existingSecret": { "description": "The Secret of the keys: <kid>.key, and <kid>.pub for a retired key", "type": "string" },
         "activeKey": { "description": "TINFIRM_AUDIT_ANCHOR_ACTIVE_KEY", "type": "string", "pattern": "^([a-z0-9]{1,32})?$" },

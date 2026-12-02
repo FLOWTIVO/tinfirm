@@ -1,0 +1,38 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed }}
+# {{ _tinfirm_runner_host_firewall_file }}: what the sandboxes of this runner host reach of this
+# machine (ADR-0119; deploy/ansible/README.md, "Firewalls"). The role writes it, and
+# tinfirm-runner-host-firewall.service loads it at every boot, before Docker and the runner host.
+#
+# A sandbox reaches this machine on its network's gateway, an address of this machine, and on an
+# open network on every other address too. Docker's own chains (DOCKER-USER and the others) see
+# only what is forwarded, never what is addressed to this machine: that is this table's input
+# chain. It drops everything that comes in from the sandboxes' bridges but the answers to what
+# this machine opened and TCP to the runner host's own ports, so that SSH, an exporter or a Docker
+# API on TCP that listens on every address does not answer a sandbox.
+#
+# It is one table of its own, and loading it again replaces that table alone: ufw's, firewalld's
+# and Docker's tables stay as they are. A packet must pass every table's chain of a hook, and a
+# drop in one is final, so another firewall can narrow what this one admits, never widen it.
+
+# The bridges of the sandboxes: the internal network's, which `run` and the role name
+# tinfirm-sbx0, and Docker's default bridge, an open network's (`run --open-network`).
+define sandbox_bridges = { {{ _tinfirm_runner_host_firewall_bridges | map('to_json') | join(', ') }} }
+# The runner host's own ports: its sandboxes' bridge listeners (`run --sandbox-bridge-ports`),
+# or, without that range, the system's range for local ports, from which its listeners take
+# theirs.
+define runner_ports = { {{ _tinfirm_runner_host_firewall_ports }} }
+
+table inet tinfirm_runner_host
+delete table inet tinfirm_runner_host
+table inet tinfirm_runner_host {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname != $sandbox_bridges accept
+		ct state established,related accept
+		# IPv6's neighbour discovery, without which a network with IPv6 has no gateway.
+		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+		tcp dport $runner_ports ct state new accept
+		counter drop comment "dropped: from a sandbox to this machine"
+	}
+}

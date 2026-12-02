@@ -14,7 +14,7 @@ and [`protocol/runner-v2.schema.json`](../../protocol/runner-v2.schema.json), an
 | Tools the agent sees | `ask_human`, `finish_run`, `request_repository`, `create_task`, `upload_attachment`, `list_repositories` | The platform tools `ask`, `finish`, `request_access`, `request_network_access` (only on a host with the egress proxy), `save_artifact` and `list_repositories`, as far as `run.assign.platformTools` names them; plus the server-executed tools of `run.assign.tools`: the systems' tools (`jira_get`, `jira_search`, …) and, while the agent's memory is on, `remember`, `forget` and `recall` |
 | Documents | `upload_attachment` only | `/output` in the sandbox, saved as outputs of the conversation when the run ends (`run.finished.artifacts`), and `save_artifact` for files elsewhere and for links. The host refuses a file above `run --upload-max-bytes` (default 25 MiB, the server's default `TINFIRM_ATTACHMENT_MAX_FILE_SIZE`) before it reads it; set the two alike |
 | `run.assign` | `task {id, key, title}` | `workItem {id, key, title}` and `job {id}`, which carry the conversation (PLATFORM.md §11.1); `tools[]`; `platformTools[]`, the platform tools the agent may use (`finish` and `list_repositories` always); `allowedHosts[]`, the network hosts approved for the conversation or the agent; `skills[]` (feature `run.skills`, below); and `agent.effort` unless it is the runtime's default |
-| `hello.features` | none | The optional features the host implements: `run.steer`, `run.skills`, `run.git.revoke`, `host.health` and others (below) |
+| `hello.features` | none | The optional features the host implements: `run.steer`, `run.skills`, `run.git.revoke`, `host.health`, `run.event.retry` and others (below) |
 | `hello.isolationTiers` | `container`, `gvisor` (and `microvm`, which no v1 host sends); all placed as `container` | The host's level of isolation: `machine`, `vm-jail`, `container`, or `gvisor` (placed as `container`); `microvm` is refused. Beside it `hardened` and `isolationStated` (below) |
 | `welcome` | no version | `protocolVersion`: the version the server speaks |
 | Usage (USAGE events, `run.finished.usage`) | cache writes counted in `inputTokens` | `cacheWriteTokens` apart from `inputTokens` |
@@ -246,6 +246,13 @@ ships it.
   pushes the run's work only when `welcome.features` lists `run.git.revoke`; with an older server
   it pushes as before, without waiting.
 - **A host that can take no run** ([ADR-0117](../adr/0117-a-host-reports-that-it-can-take-no-run.md)).
+  A host that lists the feature `run.event.retry` sends a `run.event` again that the server refused
+  with `error` `TOO_MANY_REQUESTS`: the error names the event's `seq` and `retryAfterMs`, and the
+  host waits that long, holding back the run's later events, before it sends the event again. The
+  server names the `seq` only to a host that lists the feature; to any other host a refused event
+  is lost, and the run's timeline shows a warning where it is missing. A `LOG` event over the rate
+  is dropped without an answer, as before.
+
   A host that lists the feature `host.health`, today a host with a VM per run, tells the server
   when it can take no run, and when it can again:
 

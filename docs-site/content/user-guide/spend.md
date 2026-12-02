@@ -98,7 +98,7 @@ Where a cost comes from, **Counted from** tells: **The gateway's records**, the 
 
 ## What one conversation cost
 
-The **Cost** section beside a conversation shows what it cost so far, with its tokens: input, cache writes, cache reads and output. A turn's spend settles a few minutes after it ends; until then the total is marked `~` and holds the runtime's own estimate. A subscription's tokens are counted at no cost. Each finished turn shows its own cost on its status line, and the **Conversations** list shows what each conversation's settled turns cost.
+The **Cost** section beside a conversation shows what it cost so far, with its tokens: input, cache writes, cache reads and output. A turn's spend settles a few minutes after it ends; until then the total is marked `~` and holds Tinfirm's estimate of the turn: the tokens its relay counted, at the gateway's prices. A subscription's tokens are counted at no cost. Each finished turn shows its own cost on its status line, and the **Conversations** list shows what each conversation's settled turns cost.
 
 ## From your AI client
 

@@ -71,7 +71,8 @@ enum Command {
     Images(ImagesCommand),
     /// Check this host's setup as `run` would start it, with the same options and environment:
     /// its directories, the reader's and the front's confinement, git, the credentials and the
-    /// server connection; Docker and its images with the Docker executor, and the VM driver
+    /// server connection; Docker, its images, the sandboxes' network (a probe of what a sandbox
+    /// reaches) and what the sandbox's user writes with the Docker executor, and the VM driver
     /// (its configuration, a `verify` of the template and its room) with `--executor vm`,
     /// which needs no Docker.
     Doctor {
@@ -79,6 +80,8 @@ enum Command {
         /// as at `run`'s start.
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_HOST_CAPACITY)))]
         max_concurrent_runs: u32,
+        #[command(flatten)]
+        login: LoginArgs,
         #[command(flatten)]
         sandbox: SandboxArgs,
         // Boxed: the variant would be far larger than the enum's others.
@@ -101,25 +104,8 @@ enum Command {
         /// protocol v2). Default: `protocolVersion` of config.json, or 2.
         #[arg(long, env = "TINFIRM_RUNNER_PROTOCOL_VERSION", value_parser = clap::value_parser!(u32).range(1..=2))]
         protocol_version: Option<u32>,
-        /// The server's URL, with --token-file, in place of `login`'s config.json: for a host
-        /// whose settings come from its environment, such as the Helm chart's runner pod
-        /// (ADR-0101). https only, as `login` takes it.
-        #[arg(
-            long,
-            env = "TINFIRM_RUNNER_SERVER",
-            value_name = "URL",
-            requires = "token_file"
-        )]
-        server: Option<String>,
-        /// The file that holds the host's token (`tfr_…`), with --server: a mounted secret. It is
-        /// read once, at the start, and the token is in no setting of the process.
-        #[arg(
-            long,
-            env = "TINFIRM_RUNNER_TOKEN_FILE",
-            value_name = "FILE",
-            requires = "server"
-        )]
-        token_file: Option<PathBuf>,
+        #[command(flatten)]
+        login: LoginArgs,
         /// Do not rebuild the runner images when they were built from other Dockerfiles or
         /// build arguments than this binary's (for hosts whose images are built otherwise).
         #[arg(
@@ -286,6 +272,42 @@ enum VmPodStep {
     TapSetup,
 }
 
+/// The server and the host's token from the environment, in place of `login`'s config.json:
+/// `run` connects with them, and `doctor` checks them, so that both read the same settings.
+#[derive(Args)]
+struct LoginArgs {
+    /// The server's URL, with --token-file, in place of `login`'s config.json: for a host
+    /// whose settings come from its environment, such as the Helm chart's runner pod
+    /// (ADR-0101). https only, as `login` takes it.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_SERVER",
+        value_name = "URL",
+        requires = "token_file"
+    )]
+    server: Option<String>,
+    /// The file that holds the host's token (`tfr_…`), with --server: a mounted secret. It is
+    /// read once, at the start, and the token is in no setting of the process.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_TOKEN_FILE",
+        value_name = "FILE",
+        requires = "server"
+    )]
+    token_file: Option<PathBuf>,
+}
+
+impl LoginArgs {
+    /// The host's configuration: from `--server` and `--token-file` when both are given
+    /// ([`HostConfig::from_token_file`]), else `login`'s config.json.
+    fn config(&self, paths: &Paths) -> Result<HostConfig> {
+        match (&self.server, &self.token_file) {
+            (Some(server), Some(token_file)) => HostConfig::from_token_file(server, token_file),
+            _ => HostConfig::load(paths),
+        }
+    }
+}
+
 /// How `run` creates the sandboxes (docs/archive/v1/CONVENTIONS.md §15.3, ADR-0025).
 #[derive(Args)]
 struct SandboxArgs {
@@ -317,18 +339,36 @@ struct SandboxArgs {
         value_delimiter = '\n'
     )]
     sandbox_env: Vec<String>,
-    /// Let the sandboxes reach the network only through an egress proxy of this host
-    /// (ADR-0044): they run on an internal Docker network, and a connection leaves only to the
-    /// agent's model, the package mirrors of --sandbox-env and the --egress-allow hosts.
+    /// Deprecated, no effect: the sandboxes reach the network only through the egress proxy of
+    /// this host by default (ADR-0044, ADR-0119), and --open-network turns it off. Still
+    /// accepted, with a line in the log, so that service files that set it keep working; set to
+    /// 0 or false, it turns the proxy off as --open-network does, with a warning.
+    // `Option`: an operator who sets it to 0 to turn the proxy off gets an open network, warned.
     #[arg(
         long,
         env = "TINFIRM_RUNNER_EGRESS_PROXY",
+        value_name = "BOOL",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
         value_parser = clap::builder::BoolishValueParser::new()
     )]
-    egress_proxy: bool,
+    egress_proxy: Option<bool>,
+    /// Give the sandboxes of the Docker executor an open network: no egress proxy, Docker's
+    /// default bridge (or TINFIRM_RUNNER_SANDBOX_NETWORK), and a direct route to any host, this
+    /// machine's services and the cloud's metadata service among them (ADR-0119, threat model
+    /// R24). For Docker Desktop and engines in a VM, where the proxy cannot work, and for
+    /// sandboxes that must use a proxy of your own. Without it, the sandboxes reach only the
+    /// agent's model, the package mirrors of --sandbox-env and the --egress-allow hosts.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_OPEN_NETWORK",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    open_network: bool,
     /// A host that sandboxes may connect to, in addition: HOST[:PORT] (443 unless given;
     /// `:*` is every port), `*.example.com` for its subdomains, or an IP address; repeatable.
-    /// The environment variable takes one entry per line. Needs --egress-proxy.
+    /// The environment variable takes one entry per line. Not with --open-network.
     #[arg(
         long = "egress-allow",
         env = "TINFIRM_RUNNER_EGRESS_ALLOW",
@@ -336,8 +376,19 @@ struct SandboxArgs {
         value_delimiter = '\n'
     )]
     egress_allow: Vec<String>,
-    /// Let the model gateway that the model proxy reaches, and with --egress-proxy the allowed
-    /// hosts (registries), have private addresses (RFC 1918, 100.64.0.0/10, fc00::/7), for hosts
+    /// Let the egress proxy admit any host on any port whose addresses are public: for hosts
+    /// whose agents need the open internet, short of --open-network. Loopback, link-local, the
+    /// cloud's metadata services and private addresses (RFC 1918, 100.64.0.0/10, fc00::/7)
+    /// stay refused for such a destination, --egress-allow-private or not, and the sandboxes
+    /// still reach nothing but through the proxy. Not with --open-network.
+    #[arg(
+        long,
+        env = "TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    egress_allow_public: bool,
+    /// Let the model gateway that the model proxy reaches, and the --egress-allow hosts
+    /// (registries), have private addresses (RFC 1918, 100.64.0.0/10, fc00::/7), for hosts
     /// inside your network. Loopback and link-local addresses (cloud metadata) stay refused (a
     /// gateway on this machine: --model-proxy-local-gateway).
     #[arg(
@@ -1057,9 +1108,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
         }) => build_images(&paths, runtime, no_cache, &build_args).await,
         Command::Doctor {
             max_concurrent_runs,
+            login,
             sandbox,
             vm,
-        } => doctor(&paths, max_concurrent_runs, &sandbox, &vm).await,
+        } => doctor(&paths, max_concurrent_runs, &login, &sandbox, &vm).await,
         Command::Mirrors(MirrorsCommand::List) => list_mirrors(&paths),
         Command::Mirrors(MirrorsCommand::Prune {
             older_than_days,
@@ -1068,15 +1120,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Command::Run {
             max_concurrent_runs,
             protocol_version,
-            server,
-            token_file,
+            login,
             no_image_rebuild,
             upload_max_bytes,
             push_client,
             sandbox,
             vm,
         } => {
-            let login = server.zip(token_file);
             run(
                 &paths,
                 max_concurrent_runs,
@@ -1152,11 +1202,14 @@ fn login(paths: &Paths, server: &str, token: Option<String>) -> Result<()> {
         "Saved the server URL ({server}) and the host token to {}.",
         paths.config_file().display()
     );
-    println!(
-        "Next: add a credential (`credential add claude|codex …`), then `images build`, `doctor` and `run`."
-    );
+    // The host cannot tell a company host from a personal one: the steps every host takes,
+    // and the credential only where it applies.
+    println!("{LOGIN_NEXT_STEPS}");
     Ok(())
 }
+
+/// What `login` prints last (O-2 of the rc.3 test report).
+const LOGIN_NEXT_STEPS: &str = "Next: `images build`, `doctor` and `run`. On a personal host, first `credential add claude|codex|anthropic-api-key|openai-api-key …`; a company host needs none: Tinfirm gives its runs their model.";
 
 fn check_pool(pool: u32) -> Result<u32> {
     if pool == 0 || pool > MAX_CAPACITY {
@@ -1590,6 +1643,7 @@ impl Checks {
 async fn doctor(
     paths: &Paths,
     max_concurrent_runs: u32,
+    login: &LoginArgs,
     sandbox_args: &SandboxArgs,
     vm_args: &VmArgs,
 ) -> Result<()> {
@@ -1693,13 +1747,13 @@ async fn doctor(
             "docker",
             "not used: --executor vm creates a VM per run, and its images are the VM image's",
         );
-    } else {
-        doctor_docker(&mut checks, paths).await;
+    } else if let Some(docker) = doctor_docker(&mut checks, paths).await {
+        doctor_sandboxes(&mut checks, paths, sandbox_args, docker).await;
     }
     // The level of isolation that `run` reports with these settings (ADR-0113): after the VM
     // driver's check, whose `verify` says whether the nodes are hardened.
     doctor_isolation(&mut checks, sandbox_args, vm_args, hardening.as_ref());
-    doctor_credentials(&mut checks, paths).await;
+    doctor_credentials(&mut checks, paths, login).await;
     if checks.failed > 0 {
         bail!("{} check(s) failed", checks.failed);
     }
@@ -1831,7 +1885,8 @@ fn describe_hardening(hardening: &tinfirm_runner_host::vm::Hardening, template: 
 }
 
 /// With the Docker executor: Docker, its runtimes and the runner images.
-async fn doctor_docker(checks: &mut Checks, paths: &Paths) {
+/// Docker, its runtimes and the runner images; the connection to Docker, when it answered.
+async fn doctor_docker(checks: &mut Checks, paths: &Paths) -> Option<bollard::Docker> {
     // Docker and images.
     let docker = match docker::connect() {
         Ok(d) => match d.version().await {
@@ -1983,22 +2038,141 @@ async fn doctor_docker(checks: &mut Checks, paths: &Paths) {
             Err(e) => checks.fail("image MULTI", format!("{e:#}")),
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(meta) = std::fs::metadata(dirs::home_dir().unwrap_or_default())
-            && meta.uid() != 1000
-        {
-            checks.warn(
-                "file ownership",
-                "your uid is not 1000; the sandbox runs as 1000:1000 and may not be able to write the bind-mounted workspace",
-            );
+    docker
+}
+
+/// The sandboxes as `run` would place them with the Docker executor (ADR-0119): the egress
+/// proxy or an open network, the network's bridge, what a probe on it reaches (the cloud's
+/// metadata services, the internet, this machine's services), and what the sandbox's user
+/// (uid 1000) writes of what this host mounts: a run's workspace without the sandbox bridge, a
+/// Claude or Codex login with it too.
+async fn doctor_sandboxes(
+    checks: &mut Checks,
+    paths: &Paths,
+    sandbox_args: &SandboxArgs,
+    docker: bollard::Docker,
+) {
+    use tinfirm_runner_host::sandbox_probe::{self, Level, WriteTargets, Written};
+    let network = match tinfirm_runner_host::egress_proxy::choose_network(
+        sandbox_args.open_network,
+        sandbox_args.egress_proxy,
+        false,
+    ) {
+        Ok(network) => network,
+        Err(e) => {
+            checks.fail("sandbox network", format!("{e:#}"));
+            return;
         }
+    };
+    for note in &network.notes {
+        checks.info("sandbox network", note);
+    }
+    for warning in &network.warnings {
+        checks.warn("sandbox network", warning);
+    }
+    // The allowlist's options, as `run` refuses them.
+    let sandbox_env = parse_entries(
+        "--sandbox-env",
+        &sandbox_args.sandbox_env,
+        sandbox::parse_env_entry,
+    )
+    .unwrap_or_default();
+    if let Err(e) = EgressSettings::from_options(
+        network.proxy,
+        &sandbox_args.egress_allow,
+        sandbox_args.egress_allow_private && network.proxy,
+        sandbox_args.egress_allow_public,
+        &sandbox_env,
+    ) {
+        checks.fail("egress allowlist", format!("{e:#}"));
+    }
+    let image = sandbox_probe::probe_image(&docker).await;
+    let setup = sandbox_probe::NetworkSetup {
+        proxy: network.proxy,
+        network: std::env::var("TINFIRM_RUNNER_SANDBOX_NETWORK")
+            .ok()
+            .filter(|name| !name.trim().is_empty()),
+        runtime: sandbox_args.sandbox_runtime.clone(),
+        bridge_ports: sandbox_args
+            .sandbox_bridge_ports
+            .filter(|_| sandbox_args.sandbox_bridge),
+        // While `run` runs, its own listeners are on the gateway.
+        run_pid: match run_lock(paths, false) {
+            Ok(None) => read_pid(&paths.run_lock_file()),
+            _ => None,
+        },
+    };
+    for finding in sandbox_probe::check_network(&docker, image.as_deref(), &setup).await {
+        match finding.level {
+            Level::Ok => checks.ok(finding.what, finding.detail),
+            Level::Info => checks.info(finding.what, finding.detail),
+            Level::Warn => checks.warn(finding.what, finding.detail),
+            Level::Fail => checks.fail(finding.what, finding.detail),
+        }
+    }
+    // What the sandbox's user writes, as `run` probes it at its start.
+    let uid = sandbox_probe::effective_uid().map_or_else(
+        || "this host's user".to_string(),
+        |uid| format!("uid {uid}"),
+    );
+    let targets = WriteTargets::of(
+        sandbox_args.sandbox_bridge,
+        sandbox_probe::holds_mounted_login(paths),
+    );
+    if !targets.any() {
+        checks.info(
+            "sandbox writes",
+            format!(
+                "{uid}: with --sandbox-bridge a run's directories go into the sandbox, not as mounts, and this host holds no Claude or Codex login to mount"
+            ),
+        );
+        return;
+    }
+    let Some(image) = image else {
+        checks.info(
+            "sandbox writes",
+            "not probed: no runner image yet (`images build`)",
+        );
+        return;
+    };
+    match sandbox_probe::probe_writes(
+        &docker,
+        &image,
+        sandbox_args.sandbox_runtime.clone(),
+        paths,
+        targets,
+    )
+    .await
+    {
+        Ok(report) => match report.refusal(sandbox_probe::effective_uid()) {
+            Some(why) => checks.fail("sandbox writes", why),
+            None if report.unknown() => checks.warn(
+                "sandbox writes",
+                format!("the probe with {image} could not tell whether the sandbox's user writes what this host mounts"),
+            ),
+            None => {
+                let mut what = Vec::new();
+                if report.workspace == Some(Written::Yes) {
+                    what.push("a run's workspace");
+                }
+                if report.login_dir == Some(Written::Yes) {
+                    what.push("a login");
+                }
+                checks.ok(
+                    "sandbox writes",
+                    format!(
+                        "the sandbox's user (uid 1000) writes {} as this host ({uid}) makes it",
+                        what.join(" and ")
+                    ),
+                );
+            }
+        },
+        Err(e) => checks.warn("sandbox writes", format!("cannot probe: {e:#}")),
     }
 }
 
 /// The model credentials (presence and format only; no network call), and the server.
-async fn doctor_credentials(checks: &mut Checks, paths: &Paths) {
+async fn doctor_credentials(checks: &mut Checks, paths: &Paths, login: &LoginArgs) {
     let store = CredentialStore::new(paths);
     match store.list() {
         Ok(list) if list.is_empty() => {
@@ -2049,8 +2223,10 @@ async fn doctor_credentials(checks: &mut Checks, paths: &Paths) {
             format!("cannot be read ({why}); `credential remove <label>` deletes it, then add the credential again"),
         );
     }
-    // Server connection: WebSocket upgrade with the token, then close.
-    match HostConfig::load(paths) {
+    // Server connection: WebSocket upgrade with the token, then close. The server and the
+    // token are those `run` would take: `--server` with `--token-file` (or their variables),
+    // else config.json.
+    match login.config(paths) {
         Err(e) => checks.fail("server", format!("{e:#}")),
         Ok(cfg) => {
             if !config::token_looks_valid(cfg.token.expose()) {
@@ -2385,7 +2561,7 @@ async fn run(
     paths: &Paths,
     max_concurrent_runs: u32,
     protocol_version: Option<u32>,
-    login: Option<(String, PathBuf)>,
+    login: LoginArgs,
     no_image_rebuild: bool,
     upload_max_bytes: u64,
     push_client: tinfirm_runner_host::git_push::PushClient,
@@ -2428,15 +2604,28 @@ async fn run(
     let isolation_stated = stated_isolation(vm_args.isolation_level, vm_args.isolation_hardened);
     // Refused here, before any check: a statement where the host derives its own level.
     isolation::derive(sandboxes, isolation_stated).map_err(anyhow::Error::msg)?;
-    // A VM's firewall lets nothing out: the egress proxy is its only way to the network.
-    let egress_on = sandbox_args.egress_proxy || vm_options.is_some();
+    // The egress proxy is on unless `--open-network` says otherwise (ADR-0119); a VM's firewall
+    // lets nothing out, so the proxy is always its way to the network.
+    let network = tinfirm_runner_host::egress_proxy::choose_network(
+        sandbox_args.open_network,
+        sandbox_args.egress_proxy,
+        vm_options.is_some(),
+    )?;
+    for note in &network.notes {
+        tracing::info!("{note}");
+    }
+    for warning in &network.warnings {
+        tracing::warn!("{warning}");
+    }
+    let egress_on = network.proxy;
     // `--egress-allow-private` lets the model proxy, which is always on, reach a gateway inside
-    // the network, and with `--egress-proxy` the allowed hosts too.
+    // the network, and with the egress proxy the allowed hosts too.
     let allow_private = sandbox_args.egress_allow_private;
     let egress = EgressSettings::from_options(
         egress_on,
         &sandbox_args.egress_allow,
         allow_private && egress_on,
+        sandbox_args.egress_allow_public,
         &settings.env,
     )?;
     let model_proxy = ModelProxySettings::from_options(
@@ -2450,10 +2639,7 @@ async fn run(
             "--model-proxy (TINFIRM_RUNNER_MODEL_PROXY) has no effect and goes in a later release: the model proxy is always on, and nothing turns it off; remove the option"
         );
     }
-    let mut cfg = match &login {
-        Some((server, token_file)) => HostConfig::from_token_file(server, token_file)?,
-        None => HostConfig::load(paths)?,
-    };
+    let mut cfg = login.config(paths)?;
     if let Some(version) = protocol_version {
         cfg.protocol_version = config::validate_protocol_version(version)?;
     }
@@ -2883,9 +3069,10 @@ fn log_isolation(sandboxes: Sandboxes, reported: &isolation::Reported, protocol_
 }
 
 /// The host's options and its sandboxes' endpoint with this machine's Docker: Docker and its
-/// runtime are there, the bridge binary runs in the sandboxes, the images are current, and
-/// with the egress proxy the sandboxes' network is internal. `None`: a signal came during the
-/// image rebuild, and `run` ends.
+/// runtime are there, the bridge binary runs in the sandboxes, the images are current, the
+/// sandbox's user writes what this host mounts, and with the egress proxy (the default) the
+/// sandboxes' network is internal. `None`: a signal came during the image rebuild, and `run`
+/// ends.
 #[allow(clippy::too_many_arguments)]
 async fn docker_executor(
     paths: &Paths,
@@ -2945,17 +3132,34 @@ async fn docker_executor(
             }
         }
     }
+    // What the sandbox's user writes through mounts (ADR-0119): without the bridge a run's
+    // workspace, and a Claude or Codex login with it too. A host where it cannot is refused now,
+    // rather than every run later, with nothing pushed.
+    tinfirm_runner_host::sandbox_probe::check_writes(
+        &docker,
+        paths,
+        settings.runtime.clone(),
+        tinfirm_runner_host::sandbox_probe::WriteTargets::of(
+            bridge.is_some(),
+            tinfirm_runner_host::sandbox_probe::holds_mounted_login(paths),
+        ),
+    )
+    .await?;
     let mut opts = HostOptions::new(paths.clone(), Executor::Docker(docker.clone()));
     if egress.is_some() {
         // The sandbox's way out is the proxy: its network must have no other.
         let network = match opts.sandbox_network.clone() {
             None => docker::EGRESS_NETWORK.to_string(),
             Some(name) if name == "none" || name == "host" => bail!(
-                "--egress-proxy needs a Docker network that the sandboxes reach the proxy on; TINFIRM_RUNNER_SANDBOX_NETWORK={name} has none (leave it unset)"
+                "the egress proxy, on by default, needs a Docker network on which the sandboxes reach it; TINFIRM_RUNNER_SANDBOX_NETWORK={name} has none: leave it unset, or give the sandboxes an open network with --open-network (ADR-0119)"
             ),
             Some(name) => name,
         };
-        docker::ensure_internal_network(&docker, &network).await?;
+        let inspected = docker::ensure_internal_network(&docker, &network).await?;
+        // A network made before ADR-0119 has a bridge that a host firewall cannot name ahead.
+        if let Some(warning) = docker::unnamed_bridge_warning(&network, &inspected) {
+            tracing::warn!("{warning}");
+        }
         opts.sandbox_network = Some(network);
     }
     // Where the sandboxes reach this machine: the git proxy listens there, and so do the egress
@@ -2976,7 +3180,13 @@ async fn docker_executor(
             network = opts.sandbox_network.as_deref().unwrap_or_default(),
             allowed = ?egress.allow.iter().map(ToString::to_string).collect::<Vec<_>>(),
             allow_private = egress.allow_private,
-            "egress proxy on: sandboxes have no network but the proxy"
+            "egress proxy on (the default): sandboxes have no network but the proxy"
+        );
+    } else {
+        tracing::warn!(
+            network = opts.sandbox_network.as_deref().unwrap_or("bridge"),
+            "{}",
+            tinfirm_runner_host::egress_proxy::OPEN_NETWORK_RISK
         );
     }
     opts.bridge = bridge;

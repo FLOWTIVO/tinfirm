@@ -72,7 +72,12 @@ Builds `tinfirm-runner-base:local` and the runtime images from the Dockerfiles i
 tinfirm-runner-host doctor
 ```
 
-Checks the setup without calling a model: the directories and their modes, git, Docker and its runtimes, the images and which ones `run` would rebuild, the recorded build arguments, the credentials' presence and format, the mirrors' number and size, and the connection to the server. It skips the server check while `run` is active, since a second connection would replace the first. It exits non-zero when a check fails.
+Checks the setup without calling a model, with the same options and environment as `run`: the directories and their modes, git, Docker and its runtimes, the images and which ones `run` would rebuild, the recorded build arguments, the credentials' presence and format, the mirrors' number and size, and the connection to the server. It takes `run`'s options and variables, `--server` with `--token-file` (`TINFIRM_RUNNER_SERVER`, `TINFIRM_RUNNER_TOKEN_FILE`) included, so a host whose settings come from its environment is checked with the server and token that `run` uses. It skips the server check while `run` is active, since a second connection would replace the first: it warns "a `run` process is active". It exits non-zero when a check fails.
+
+With Docker it also starts throwaway containers of a runner image, with the sandboxes' runtime and user (uid 1000):
+
+- **On the sandboxes' network.** It fails where a sandbox reaches a cloud metadata service (`169.254.169.254`, `168.63.129.16`, `fd00:ec2::254`) or a service of the machine on all addresses or the gateway that is not the runner host's own, and, behind the egress proxy, where it gets out directly or resolves an external name. It warns on an open network (`--open-network`), and when the internal network's bridge is not `tinfirm-sbx0`. Where the internal network does not exist yet, `run` creates it at its start: run `doctor` again then.
+- **The writes.** Without `--sandbox-bridge`, or with a Claude or Codex login on the host, it fails where the sandbox's user cannot write what the host mounts (a run's workspace, the login), as `run` then refuses to start.
 
 ### mirrors
 
@@ -101,8 +106,10 @@ Connects to the server and runs agents. Before it connects, it rebuilds the imag
 | `--sandbox-runtime <name>` | `TINFIRM_RUNNER_SANDBOX_RUNTIME` | Docker's default (runc) | The Docker runtime of every sandbox, such as `kata`. Refused when Docker does not know it. |
 | `--sandbox-docker` | `TINFIRM_RUNNER_SANDBOX_DOCKER` | off | The agent's own Docker daemon in the sandbox. Needs a runtime whose name starts with `kata`. |
 | `--sandbox-env KEY=VALUE` | `TINFIRM_RUNNER_SANDBOX_ENV`, one per line | none | Repeatable. More environment of every sandbox, such as the [sandbox settings](#sandbox-settings). Never credentials. |
-| `--egress-proxy` | `TINFIRM_RUNNER_EGRESS_PROXY` | off | Sandboxes reach the network only through the host's egress proxy. Needs Docker Engine on Linux. |
-| `--egress-allow HOST[:PORT]` | `TINFIRM_RUNNER_EGRESS_ALLOW`, one per line | none | Repeatable, with `--egress-proxy`. A host sandboxes may reach: port 443 unless given, `:*` for every port; `*.example.com` for its subdomains; or an IP address. |
+| `--open-network` | `TINFIRM_RUNNER_OPEN_NETWORK` | off | No egress proxy: the sandboxes get Docker's default bridge (or `TINFIRM_RUNNER_SANDBOX_NETWORK`) and a direct route to any host, the machine's services and the cloud's metadata service among them. Without it the sandboxes reach the network only through the host's egress proxy, which needs Docker Engine on Linux: Docker Desktop and engines in a VM need this option. Refused with `--executor vm`, `--egress-allow` and `--egress-allow-public`. |
+| `--egress-proxy` | `TINFIRM_RUNNER_EGRESS_PROXY` | – | Former opt-in; no effect, with a line in the log. `0` or `false` means `--open-network`, with a warning. |
+| `--egress-allow-public` | `TINFIRM_RUNNER_EGRESS_ALLOW_PUBLIC` | off | The egress proxy admits any host on any port whose addresses are public; loopback, link-local, the metadata services and private addresses stay refused for such a destination. |
+| `--egress-allow HOST[:PORT]` | `TINFIRM_RUNNER_EGRESS_ALLOW`, one per line | none | Repeatable, not with `--open-network`. A host sandboxes may reach: port 443 unless given, `:*` for every port; `*.example.com` for its subdomains; or an IP address. |
 | `--egress-allow-private` | `TINFIRM_RUNNER_EGRESS_ALLOW_PRIVATE` | off | The model relay that the model proxy reaches, and the allowed hosts, may have private addresses (RFC 1918, `100.64.0.0/10`, `fc00::/7`). Loopback and link-local addresses stay refused. |
 | `--model-proxy-local-gateway <origin>` | `TINFIRM_RUNNER_MODEL_PROXY_LOCAL_GATEWAY` | none | The one gateway on this machine, such as the Tinfirm server on the same host: its https origin, `https://HOST[:PORT]`, without a path. Runs whose gateway has exactly this origin may reach it on this machine's addresses. |
 | `--model-proxy[=<bool>]` | `TINFIRM_RUNNER_MODEL_PROXY` | | Deprecated, no effect: the model proxy is always on. Logs a warning; a later release refuses it. |
@@ -139,9 +146,10 @@ Besides the variables of the options above:
 | `TINFIRM_RUNNER_MIRROR_MAX_BYTES` | no cap | The most bytes of all mirrors, such as `50G` (`K`, `M`, `G`, `T` are powers of 1024). The least recently used are deleted beyond it. |
 | `TINFIRM_RUNNER_HOME_MAX_IDLE_DAYS` | `30` | Days without use after which an agent's home of a conversation is deleted |
 | `TINFIRM_RUNNER_SKILL_CACHE_MAX_IDLE_DAYS` | `14` | Days without use after which a cached skill is deleted |
+| `TINFIRM_RUNNER_MIN_FREE_DISK` | `2G` | The free space the host keeps on the file system of its data directory and, with Docker Engine on this machine, of Docker's data root, such as `10G` (`K`, `M`, `G`, `T` are powers of 1024). Below it the host rejects runs with `DISK_SPACE_LOW`. `0` turns the check off. |
 | `TINFIRM_RUNNER_GIT_PROXY_BIND` | the sandbox network's gateway, or `127.0.0.1` with Docker Desktop | The address the git proxy and the model proxy's listeners bind, an IP with an optional port. Must be an address of this machine, never `0.0.0.0` or `::`. |
 | `TINFIRM_RUNNER_GIT_PROXY_HOST` | the detected address, or `host.docker.internal` with Docker Desktop | The host name or IP at which sandboxes reach those listeners |
-| `TINFIRM_RUNNER_SANDBOX_NETWORK` | Docker's `bridge`, or `tinfirm-sandbox-egress` with the egress proxy | The Docker network of the sandboxes. `host` binds the listeners on `127.0.0.1`; `none` is refused. |
+| `TINFIRM_RUNNER_SANDBOX_NETWORK` | `tinfirm-sandbox-egress`, the egress proxy's internal network (bridge `tinfirm-sbx0`), or Docker's `bridge` with `--open-network` | The Docker network of the sandboxes. With the egress proxy it must be an internal network of the `bridge` driver, without traffic between its containers; `host` (which binds the listeners on `127.0.0.1`) needs `--open-network`; `none` is refused. |
 | `TINFIRM_RUNNER_IMAGE_CLAUDE`, `_CODEX`, `_PI`, `_OPENCODE` | the built images | For development: another image for a runtime. `run` does not rebuild it. |
 | `TINFIRM_RUNNER_ALLOW_INSECURE_REPOS` | off | For development: `1` accepts `file://` and `http://` repositories |
 
@@ -245,6 +253,7 @@ A host refuses a run it was sent with one of these codes; the server sends it ag
 | `TASK_RUN_ACTIVE` | A run of the same conversation is still active on the host |
 | `IMAGE_MISSING` | The runtime's image is not built |
 | `DOCKER_UNAVAILABLE` | Docker does not answer |
+| `DISK_SPACE_LOW` | The data directory, or Docker's data root, has less free space than `TINFIRM_RUNNER_MIN_FREE_DISK` |
 | `UNKNOWN_CREDENTIAL`, `CREDENTIAL_UNAVAILABLE` | The credential is not on the host, does not serve the runtime, or is invalid or cooling down after a usage limit |
 | `INVALID_ASSIGNMENT` | The run is not valid for this host |
 | `STALE_EPOCH` | The host already has a newer assignment of the same run |

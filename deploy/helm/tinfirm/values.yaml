@@ -242,9 +242,11 @@ errorReports:
 # docs-site: operator-guide/audit-anchor): signed checkpoints of every chain's head, written
 # every interval while a head moved, to a sink the database's writer cannot change.
 auditAnchor:
-  # TINFIRM_AUDIT_ANCHOR_SINK: none (off), s3 (a bucket with object lock), file (a volume) or
-  # syslog (a collector of its own).
-  sink: none
+  # TINFIRM_AUDIT_ANCHOR_SINK: s3 (a bucket with object lock), file (a volume), syslog (a
+  # collector of its own), or none (off). Decide it with a Pro or Enterprise licence: empty, the
+  # default, is off as none, and the server warns at its start while the licence holds the
+  # anchor.
+  sink: ""
   # TINFIRM_AUDIT_ANCHOR_INTERVAL: PT5M to P1D.
   interval: PT1H
   # The Ed25519 keys (`tinfirm-audit-verify keygen <kid>`), from this Secret: `<kid>.key`, the
@@ -707,8 +709,9 @@ runner:
       #   rules; the chart renders no policy. The driver's own check, server-side dry runs of
       #   pods that must be refused, then decides whether it starts.
       admission: validatingAdmissionPolicy
-      # The ResourceQuota's `hard`. Empty: maxConcurrentRuns + pool.maxReady pods of the
-      # template vm.template, with their CPU, memory, ephemeral storage and devices.
+      # The ResourceQuota's `hard`. Empty: maxConcurrentRuns + pool.maxReady + 1 pods of the
+      # template vm.template, with their CPU, memory, ephemeral storage and devices. The one
+      # more is for a deleted pod that is still ending: a new pod need not wait for it.
       quota:
         hard: {}
     # The run pod (ADR-0115, decision 2), with driver `pod`: its image, its sizes, its tap
@@ -769,10 +772,14 @@ runner:
       disk:
         # `copy`, the only one built: a sparse copy of the image in the pod's image.
         variant: copy
-        # Where the root disk lives: `emptyDir`, on the worker's own storage, or `ephemeral`,
-        # a claim made for the pod and deleted with it, of storageClassName (empty: the
-        # cluster's default).
-        volume: emptyDir
+        # Where the root disk lives: `ephemeral`, a claim made for the pod and deleted with it,
+        # of storageClassName (empty: the cluster's default class, which must then exist), or
+        # `emptyDir`, on the worker's own storage. Each pod writes its whole disk at its start:
+        # in an emptyDir that is the worker's OS disk, where every pod that ends waits for the
+        # writes in its unmount (the test report of 1.0.0-rc.3, O-4). The class should bind at
+        # the pod's node (volumeBindingMode WaitForFirstConsumer) and delete its volumes
+        # (reclaimPolicy Delete).
+        volume: ephemeral
         storageClassName: ""
   # Ready VMs (ADR-0098), Pro's and Enterprise's with either driver, since each one waits,
   # and costs, on a provider or in a node's slot: the most that Tinfirm's admins may keep

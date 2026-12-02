@@ -1428,6 +1428,53 @@ async fn admission_rejects_unknown_credentials_mismatched_runtimes_and_full_host
     .await;
 }
 
+/// A host whose disk has less room than it keeps (`TINFIRM_RUNNER_MIN_FREE_DISK`) rejects a run
+/// with `DISK_SPACE_LOW`, so that the server places it elsewhere, before it clones anything; the
+/// same host takes it once the setting is within the room it has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_host_whose_disk_is_low_rejects_runs() {
+    with_timeout(120, async {
+        let repo = TestRepo::new();
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::local();
+        setup.options = Some(Box::new(|opts| opts.min_free_disk = u64::MAX));
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let spec = AssignSpec::new("happy", Some(&repo.url));
+        conn.send(spec.to_json());
+        let r = conn.expect("run.rejected").await;
+        assert_eq!(r["runId"], spec.run_id.to_string());
+        assert_eq!(r["code"], "DISK_SPACE_LOW", "{r}");
+        let reason = r["reason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("the runner host's disk is almost full: its data directory has "),
+            "{reason}"
+        );
+        assert!(reason.contains("TINFIRM_RUNNER_MIN_FREE_DISK"), "{reason}");
+        // Nothing of the run was made: no mirror, no workspace.
+        assert!(!host.paths.workspace(spec.run_id).exists());
+        assert!(
+            std::fs::read_dir(host.paths.mirrors_dir()).map_or(true, |mut d| d.next().is_none())
+        );
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::local();
+        setup.options = Some(Box::new(|opts| opts.min_free_disk = 1));
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        conn.send(spec.to_json());
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stale_epoch_aborts_the_run_without_pushing_or_reporting() {
     with_timeout(120, async {
@@ -1538,14 +1585,16 @@ async fn crash_auth_and_bad_token() {
 #[test]
 fn runtime_usage_modes() {
     use tinfirm_runner_host::usage::UsageMode;
+    // Claude Code's cost is the session's, as OpenCode 2's: none for a resumed session.
     assert_eq!(
         UsageMode::for_runtime(Runtime::ClaudeCode),
-        UsageMode::TurnTotals
+        UsageMode::SessionTurnTotals
     );
     assert_eq!(
         UsageMode::for_runtime(Runtime::Codex),
         UsageMode::LastRequestOnly
     );
+    assert_eq!(UsageMode::for_runtime(Runtime::Pi), UsageMode::TurnTotals);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3355,6 +3404,8 @@ async fn a_host_without_mounts_lists_no_skills_and_rejects_a_run_with_skills() {
         if bridged_tests() {
             features.push("sandbox.bridge");
         }
+        // Every v2 host sends a refused event again (R20-1).
+        features.push("run.event.retry");
         assert_eq!(hello["features"], json!(features));
         let skill = |name: &str| {
             json!({"skillId": Uuid::new_v4(), "version": 1, "name": name, "sha256": "0".repeat(64), "sizeBytes": 10})
@@ -4118,6 +4169,67 @@ async fn a_refused_session_bundle_is_reported_and_a_run_without_one_uploads_none
         let t = conn.until_finished(plain.run_id).await;
         assert!(t.finished().get("sessionBundle").is_none());
         assert!(session_bundle_upload(&server).is_none());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
+/// A run with no session to keep says why in its log, and uploads no bundle (O-7): the home has
+/// none of the runtime's session folders, or the agent reported no session at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_without_a_session_to_keep_says_why() {
+    with_timeout(120, async {
+        let infos = |t: &Transcript| -> Vec<String> {
+            t.events_of("LOG")
+                .iter()
+                .filter(|e| e["payload"]["level"] == "info")
+                .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut server = FakeServer::start().await;
+        let host = start_host(&server.url, HostSetup::v2()).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        // The fake agent keeps its sessions where Claude Code does, never in OpenCode's folder.
+        let mut spec = AssignSpec::v2("turn-usage", None).with_model_access("anthropic");
+        spec.runtime = "OPENCODE";
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        assert_eq!(t.finished()["sessionBundle"], "NONE", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        let logged = infos(&t);
+        assert!(
+            logged.iter().any(|m| m
+                == "no session folder of OpenCode to keep (.local/share/opencode): a turn on another host starts a new session"),
+            "{logged:?}"
+        );
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        // An agent that ends before it reports a session.
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::v2();
+        setup.executor = tinfirm_runner_host::sandbox::Executor::Local {
+            program: "node".into(),
+            args: vec!["-e".into(), "process.exit(3)".into()],
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let spec = AssignSpec::v2("happy", None);
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "FAILED", "{}", t.text());
+        assert_eq!(t.finished()["sessionBundle"], "NONE", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        let logged = infos(&t);
+        assert!(
+            logged.iter().any(|m| m
+                == "the agent reported no session, so no session bundle is kept: a turn on another host starts a new session"),
+            "{logged:?}"
+        );
         host.shutdown.cancel();
         host.handle.await.unwrap().unwrap();
     })

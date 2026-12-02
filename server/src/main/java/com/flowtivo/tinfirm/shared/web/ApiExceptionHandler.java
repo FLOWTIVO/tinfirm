@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -142,6 +143,18 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed multipart body");
         problem.setProperty(CODE, ProblemCode.VALIDATION_FAILED.name());
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    /**
+     * A versioned record changed between this request's read and its write: a conflict of two writers, not a failure
+     * of the server (F-4). Nothing of the request was saved; it may be sent again after a fresh read.
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ResponseEntity<ProblemDetail> handleConcurrentChange(OptimisticLockingFailureException ex) {
+        log.info("A concurrent change refused a request: {}", ex.getClass().getSimpleName());
+        return handleApiException(ApiException.conflict(ProblemCode.CONCURRENT_CHANGE,
+                "Someone else changed this at the same moment, so nothing was saved. Load it again and repeat the "
+                        + "change."));
     }
 
     @ExceptionHandler(Exception.class)

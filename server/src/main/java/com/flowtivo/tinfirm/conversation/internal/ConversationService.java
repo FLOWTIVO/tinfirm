@@ -331,7 +331,7 @@ class ConversationService {
         ConversationInfo conversation = new ConversationInfo(id, companyId, agent.id(), key, title(message),
                 input.place(), input.origin(), person, subject, effective.runtime(), person, choice, label, workspace,
                 List.of(), ConversationInfo.State.OPEN, null, null, null, ConversationInfo.WaitingOn.NONE, null, null,
-                0, null, null, null, now, now);
+                0, null, null, null, now, now).withNewBranch();
         store.insert(conversation, subscriptionHost, input.personUserId(),
                 input.placeRef() != null ? ConversationJson.write(input.placeRef()) : null);
         AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED,

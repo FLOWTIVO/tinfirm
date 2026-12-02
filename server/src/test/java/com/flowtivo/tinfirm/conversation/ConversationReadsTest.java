@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,9 @@ class ConversationReadsTest extends IntegrationTest {
         assertThat(reader.get("name").asString()).isNotBlank().isNotEqualTo("deleted user");
         assertThat(reader.get("reads").asLong()).isEqualTo(3);
         assertThat(reader.get("kinds")).extracting(JsonNode::asString).containsExactly("DETAIL", "EVENTS");
-        assertThat(reader.get("firstReadAt").asString()).isLessThanOrEqualTo(reader.get("lastReadAt").asString());
+        // As instants: the JSON drops a fraction's trailing zeros, so "…16.31Z" sorts after "…16.312824Z".
+        assertThat(Instant.parse(reader.get("firstReadAt").asString()))
+            .isBeforeOrEqualTo(Instant.parse(reader.get("lastReadAt").asString()));
         // OWNER sees the list too; ADMIN and anyone else get 404, as for the conversation.
         assertThat(loginAs(company.email("OWNER")).get(company.path("/conversations/" + conversationId + "/reads"))
             .json()).hasSize(1);

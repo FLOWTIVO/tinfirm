@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.identity.internal;
 import java.time.Instant;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -43,8 +44,10 @@ class UserEntity {
      * The Entra ID tenant and object of the last login through an Entra v2.0 issuer, read from the ID token itself
      * (the package 5 contract, §3.8); null otherwise. Teams links a chat user automatically by these two only.
      */
+    @Column(updatable = false)
     private @Nullable String oidcTenantId;
 
+    @Column(updatable = false)
     private @Nullable String oidcObjectId;
 
     private boolean instanceAdmin;
@@ -66,6 +69,11 @@ class UserEntity {
 
     private Instant updatedAt;
 
+    /**
+     * Written when the user is created, and from then on only by {@link UserRepository#recordSignIn}, as are the Entra
+     * tenant and object: never by an update of the entity, which checks the version (F-4).
+     */
+    @Column(updatable = false)
     private @Nullable Instant lastLoginAt;
 
     @Version
@@ -197,11 +205,12 @@ class UserEntity {
         return updatedAt;
     }
 
+    /** The sign-in of a user created by it, written by the insert; later ones by {@link UserRepository#recordSignIn}. */
     void recordLogin(Instant now) {
         this.lastLoginAt = now;
     }
 
-    /** The Entra tenant and object of this login; both null for a login that names none. */
+    /** The Entra tenant and object of a user created by a login; both null for a login that names none. */
     void recordEntra(@Nullable String tenantId, @Nullable String objectId) {
         this.oidcTenantId = tenantId != null && objectId != null ? tenantId : null;
         this.oidcObjectId = tenantId != null && objectId != null ? objectId : null;

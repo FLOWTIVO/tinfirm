@@ -6,6 +6,101 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [1.0.0-rc.4] - unreleased
+
+The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes of the test rounds 18 to 20 on 1.0.0-rc.2 and rc.3. Install 1.0.0, not this candidate.
+
+### Changed
+
+**Runner hosts**
+
+- **The egress proxy is the default** for the Docker executor's sandboxes ([ADR-0119](docs/adr/0119-the-egress-proxy-is-the-default.md), amending ADR-0044). `run --open-network` (`TINFIRM_RUNNER_OPEN_NETWORK`) turns it off; `--egress-proxy` now does nothing, and `TINFIRM_RUNNER_EGRESS_PROXY=0` means `--open-network`, with a warning. Read the upgrade notes below.
+- New `run --egress-allow-public`: the egress proxy admits any public host and port, but never loopback, link-local, a cloud metadata service, a private address or the machine's own addresses.
+- `run` creates the sandboxes' internal network with the bridge `tinfirm-sbx0`.
+- `doctor` probes the sandboxes' network from a throwaway container: it fails when a cloud metadata service, a service of the machine that is not the runner host's, or, behind the egress proxy, a direct route out or external DNS answers, and it warns on an open network.
+- Without `--sandbox-bridge`, `run` refuses to start and `doctor` fails when the sandbox's user (uid 1000) cannot write the workspace (another uid, rootless Docker, userns-remap). Hosts with a Claude or Codex login are checked with the bridge too.
+- A runner host rejects a run with `DISK_SPACE_LOW` while its data directory, or the data root of Docker on the same machine, has less than `TINFIRM_RUNNER_MIN_FREE_DISK` free (2 GiB by default; `0` turns the check off). The server places the run on another host.
+- `doctor` takes `--server` and `--token-file` (`TINFIRM_RUNNER_SERVER`, `TINFIRM_RUNNER_TOKEN_FILE`) as `run` does.
+- `login` names the next steps of every host, and a credential only for a personal host.
+- A runner host sends an event again that the server refused for its rates (the protocol 2 feature `run.event.retry`).
+- A VM driver may say that a `create` found no room while a VM of the host's is still ending (the error's `data.roomComing`): the ready VMs then try again at their next pass instead of pausing. `vm-driver pod` does, and its `create` waits for that room while the pod is ending.
+- Runs no longer make requests they don't need: OpenCode keeps its bundled model catalogue, and Codex runs without its update check, analytics and plugins. A refused request to OpenCode's catalogue is logged as info.
+- Claude Code 2.1.293 (`claude-agent-acp` 0.89.1, Agent SDK 0.3.293), which knows Claude Haiku 5.5, its price and its 1M context window. pi 1.7.0, which knows Claude Haiku 5.5, without the undici override, and with cross-spawn 7.1.2 and minimatch 11.0.10 over the versions it pins (CVE-2026-137199, CVE-2026-140008). Hosts rebuild the claude, pi and multi images at their next start.
+
+**Ansible role**
+
+- It loads a firewall for the sandboxes (`inet tinfirm_runner_host`, `tinfirm_runner_host_sandbox_firewall`, on by default): from the sandboxes' bridges it admits only the runner host's own ports.
+- It creates the internal network itself, and defaults `tinfirm_runner_host_sandbox_bridge_ports` to `29400-29463`.
+- New `tinfirm_runner_host_egress_allow_public`.
+
+**Server and web app**
+
+- **A run's cost comes from the server** ([ADR-0121](docs/adr/0121-the-cost-of-a-run-before-it-settles.md)): the gateway's figure once the run's spend settles, and until then an estimate from the relay's tokens at the gateway's prices, marked `~` and labelled as an estimate (`Run.cost`). The runtime's own figure is no longer shown as a cost. `Run.contextWindow` is the gateway's context window of the run's model, which the transcript's context bar measures against.
+- A conversation works on a branch of its own, `agent/{key}-{suffix}`, the suffix taken from its id ([ADR-0120](docs/adr/0120-a-conversations-own-branch.md)). Conversations started before keep `agent/{key}`.
+- A conversation is told once when its agent's session can no longer be kept between runner hosts: its bundle was refused, for example because it holds what looks like a credential.
+- The audit's anchor (`TINFIRM_AUDIT_ANCHOR_SINK`, `auditAnchor.sink`) defaults to empty, meaning not decided: no checkpoints, and a warning at start only under a licence that includes the anchor. `none` logs once at INFO; Community logs nothing. An existing `none` stays valid.
+- What still conflicts when two writers change one record at the same moment answers `409 CONCURRENT_CHANGE` instead of `500`.
+- A `GET`, `HEAD`, `DELETE` or `OPTIONS` request under `/api/` that declares a body of more than 64 KiB answers `413`. Tomcat sends `100 Continue` only once a handler reads the body, and Spring's form-content filter is off.
+- A session bundle store that cannot be reached answers a runner host `503` with `Retry-After`, and the server logs one warning a minute instead of an error with a stack trace. The server warns at start about a plain-http S3 endpoint off its own machine.
+
+**Helm chart**
+
+- **A run pod's disk is an ephemeral volume by default** (`runner.vm.pod.disk.volume: ephemeral`), of the cluster's default StorageClass unless `disk.storageClassName` names one. Read the upgrade notes below.
+- The runs' default quota has room for one pod more than `maxConcurrentRuns` plus `pool.maxReady`: for a deleted pod that is still ending.
+
+**Release and CI**
+
+- Migrations are locked by checksum (`server/src/test/resources/db/migrations.sha256`): a new migration adds its line, and CI and the release refuse a change to a migration on `main` or in the previous release.
+- A new CI job runs the chart's run-pod admission policy in a kind cluster with the admission plugins AKS turns on.
+
+### Fixed
+
+**Runs and runner hosts**
+
+- A network interruption of about 30 to 40 seconds could show "The turn was lost" and ask to retry while the run was still working; retrying then cancelled it. A silent host's runs now get the reconnect grace whichever of the server's checks notices the silence first, and a host that missed its pongs takes no new run.
+- After an outage longer than the reconnect grace, a run could lose hundreds of events for good: the server refused the host's replay as a flood. The replay now passes the server's rates, and an event a rate refuses shows in the run's timeline as a warning where it is missing.
+- A new conversation whose key repeated an earlier one's, after a restore, on a second instance or in another company working on the same repositories, built on that conversation's branch and took its pull request.
+- On hosts set up by the Ansible role, sandboxes reached SSH and other services of the host on their network's gateway.
+- Without `--sandbox-bridge`, a host whose sandbox user could not write the workspace ran every run read-only; a run that changed nothing ended `SUCCEEDED` without a push.
+- A clone or mirror fetch that failed on a full disk failed the run as `GIT_ERROR`, and the host kept taking runs. It now fails with `INFRA`, "the runner host's disk is full", and a host low on disk rejects runs.
+- With the pod driver, a deleted run pod lingered for about 2.5 minutes, holding its share of the quota, whenever another run pod on its worker was copying its disk into an `emptyDir`; ready VMs then waited minutes for room. The copy now sends its data to the volume every 64 MiB and drops it from the page cache, the disk is an ephemeral volume by default, and the driver logs when a pod that was still ending after its delete is gone, and how long after its delete.
+- `doctor` in the chart's runner pod failed with "not logged in". It now warns that a `run` process is active.
+- `doctor` read the owner of `$HOME` as the uid, and warned about a uid other than 1000 with `--sandbox-bridge`, where it does not matter.
+- A resumed Claude Code session reported the whole session's cost as the turn's, and the context bar used a 200K window for a 1M model.
+- A run that kept no session bundle said nothing about why.
+
+**Server**
+
+- Four sign-ins of one user at the same moment could still answer `500`, and so could an admin's or SCIM's change of a user who signed in at that moment.
+- Problem documents carry `instance`, the request's path, again.
+- The relay's fallback settlement priced prompts above a model's price tier (Claude Haiku 5.5 above 100K tokens) and writes to the 1-hour cache at the base prices.
+
+**Helm chart**
+
+- On AKS the run-pod admission policy refused every run pod, because it did not admit the tolerations that the ExtendedResourceToleration and PodTolerationRestriction plugins add. It admits exactly those now; any other toleration is still refused, and the message names it. `helm upgrade` is enough, and the workaround's three entries in `runner.vm.pod.tolerations` can be removed.
+
+### Upgrade notes
+
+- **Runner hosts that ran without `--egress-proxy` lose direct internet.** Package registries must be mirrors, `--egress-allow` entries or covered by `--egress-allow-public`; SSH git, raw TCP and UDP stop working. These need `--open-network`: Docker Desktop and other engines in a VM (personal hosts on a Mac or Windows), hosts whose sandboxes use a corporate proxy (`--sandbox-env HTTPS_PROXY=…`), and `TINFIRM_RUNNER_SANDBOX_NETWORK=host`.
+- **An existing `tinfirm-sandbox-egress` network** keeps its `br-<id>` bridge: drain the host, run `docker network rm tinfirm-sandbox-egress`, and start it again. Until then the role's firewall covers the old bridge.
+- **The role's firewall** cuts the host's services off from every container on `docker0`, a registry on the same machine included; another firewall must admit 29400-29463. `--open-network` and `--egress-allow-public` need a runner host of this release.
+- **Hosts without the sandbox bridge whose sandbox user cannot write** now refuse to start: use `--sandbox-bridge`, run as uid 1000, or use rootful Docker without userns-remap.
+- **The run pods' disks become ephemeral volumes** at `helm upgrade`, unless `runner.vm.pod.disk.volume` is set. The cluster needs a default StorageClass, or `runner.vm.pod.disk.storageClassName`, whose volumes bind on the pod's worker (`volumeBindingMode: WaitForFirstConsumer`) and are deleted with their claim (`reclaimPolicy: Delete`). Each run pod then has a volume of its template's `diskMib` while it runs; the volume's provisioning and attach add to its start, which is not measured yet. To keep the disks on the workers, set `runner.vm.pod.disk.volume: emptyDir`.
+- **Claude Code's small model:** Claude Code 2.1.293 knows Claude Haiku 5.5. If its turns fail with **The gateway does not serve the model**, serve the model name the conversation names.
+- **A dev-channel install that ran an image built from pull request #37's branch** (`claude/zen-faraday-irqn49`, built outside CI between 2026-11-18 and 2026-11-24) may stop at start with a Flyway checksum mismatch for V085, V087 or V088. Every image CI built (`main`, `rolling`, rc.2, rc.3) has the released files; nothing else is affected.
+  1. Back up the database.
+  2. As `tinfirm_owner`: `SELECT version, checksum, success FROM flyway_schema_history WHERE version IN ('085','087','088') ORDER BY version;`
+  3. The released checksums are 085 = −29385670, 087 = −615880642 and 088 = 1369202757.
+     - All three match: nothing to do.
+     - Only when 085 = −29385670, 088 = 1369202757 and 087 = 2022503913, as `tinfirm_owner`:
+       ```sql
+       BEGIN;
+       CREATE INDEX run_command_pending_idx ON run_command (run_id) WHERE status = 'PENDING';
+       UPDATE flyway_schema_history SET checksum = -615880642 WHERE version = '087' AND checksum = 2022503913;
+       COMMIT;
+       ```
+     - Any other value: do not change the checksums. Restore a backup from before V085 first ran and upgrade from there, or install again. An earlier V087 lacks a column, a table, its row policy, a grant and a backfill; an earlier V088 lacks a queue reason.
+
 ## [1.0.0-rc.3] - 2026-11-30
 
 The third release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.

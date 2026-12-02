@@ -57,16 +57,17 @@ count() { grep -c -E '^kind: ValidatingAdmissionPolicy(Binding)?$' || true; }
 
 # The pod policy's rules of placement, of the disk's claim, of Multus's annotations and of
 # what a container runs, in every configuration of the two ci/ files: the battery's pods for
-# them (spec.rs, admission_battery) are refused each by its rule only in a cluster, which the
-# kind test shows; here each rule is there, with the configured values in it. The commands and
-# the environment's names are spec.rs's, whose own test reads them in the template.
+# them (spec.rs, admission_battery) are refused each by its rule only in a cluster, which
+# check-run-pod-admission.sh shows (the kind job of ci.yml); here each rule is there, with the
+# configured values in it. The commands and the environment's names are spec.rs's, whose own
+# test reads them in the template.
 has_rule() { # <what> <fixed string of the rendered policy>
   grep -q -F -e "$2" <<< "$policy" || fail "$name: the pod policy lacks its rule on $1 ($2)"
 }
-for name in multus ephemeral init init-emptydir; do
+for name in multus multus-emptydir init init-emptydir; do
   case "$name" in
     multus) args=(-f "$values") ;;
-    ephemeral) args=(-f "$values" --set runner.vm.pod.disk.volume=ephemeral) ;;
+    multus-emptydir) args=(-f "$values" --set runner.vm.pod.disk.volume=emptyDir) ;;
     init) args=(-f "$chart/ci/runner-pod-init-values.yaml" --set runner.vm.cluster.admission=validatingAdmissionPolicy) ;;
     init-emptydir) args=(-f "$chart/ci/runner-pod-init-values.yaml" --set runner.vm.cluster.admission=validatingAdmissionPolicy
       --set runner.vm.pod.disk.volume=emptyDir --set runner.vm.pod.disk.storageClassName=) ;;
@@ -76,7 +77,11 @@ for name in multus ephemeral init init-emptydir; do
   has_rule "the scheduler" "object.spec.schedulerName == 'default-scheduler'"
   has_rule "the nodeSelector" 'object.spec.nodeSelector == {"tinfirm.flowtivo.com/kvm":"true"}'
   has_rule "the default tolerations" "t.key == 'node.kubernetes.io/not-ready' || t.key == 'node.kubernetes.io/unreachable'"
+  has_rule "the plugins' tolerations" 't.key in ["node.kubernetes.io/memory-pressure","devices.example.com/kvm","devices.example.com/tun"]'
+  has_rule "the plugins' tolerations' shape" "&& has(t.effect) && t.effect == 'NoSchedule' && !has(t.tolerationSeconds))"
   has_rule "the configured toleration" "|| (has(t.key) && t.key == 'tinfirm.flowtivo.com/kvm'"
+  has_rule "the tolerations it refuses" "variables.otherTolerations.size() == 0"
+  has_rule "the names of the tolerations it refuses" "+ variables.otherTolerations.map(t, (has(t.key) ? t.key : 'every taint')"
   has_rule "the anti-affinity" 't.labelSelector.matchLabels == {"app.kubernetes.io/component":"runner","app.kubernetes.io/instance":"tinfirm","app.kubernetes.io/name":"tinfirm"}'
   has_rule "the anti-affinity's namespace" 't.namespaceSelector.matchLabels == {"kubernetes.io/metadata.name":"tinfirm"}'
   has_rule "the anti-affinity's topology" "t.topologyKey == 'kubernetes.io/hostname'"
@@ -87,7 +92,7 @@ for name in multus ephemeral init init-emptydir; do
   has_rule "the container's environment" "c.env.map(e, e.name) == ['TINFIRM_POD_NAME', 'TINFIRM_POD_IP', 'TINFIRM_TAP_MODE', 'TINFIRM_TAP_CIDR', 'TINFIRM_BRIDGE_PORT', 'TINFIRM_VCPUS', 'TINFIRM_MEMORY_MIB', 'TINFIRM_DISK_MIB', 'TINFIRM_DISK_VARIANT']"
   has_rule "another default network" "!('v1.multus-cni.io/default-network' in object.metadata.annotations)"
   case "$name" in
-    multus | ephemeral)
+    multus | multus-emptydir)
       has_rule "the tap's attachment" "object.metadata.annotations['k8s.v1.cni.cncf.io/networks'] == 'kube-system/tinfirm-tap@tap0'"
       ;;
     *)
@@ -97,7 +102,7 @@ for name in multus ephemeral init init-emptydir; do
       ;;
   esac
   case "$name" in
-    ephemeral | init)
+    multus | init)
       has_rule "one claim" 'object.spec.volumes.filter(v, has(v.ephemeral)).size() == 1'
       for field in dataSource dataSourceRef volumeName selector; do
         has_rule "the claim's $field" "!has(v.ephemeral.volumeClaimTemplate.spec.$field)"

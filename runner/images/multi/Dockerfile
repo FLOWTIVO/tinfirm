@@ -10,11 +10,11 @@
 # NEVER pushed to any registry.
 FROM tinfirm-runner-base:local
 
-ARG CLAUDE_AGENT_ACP_VERSION=0.87.0
-ARG CLAUDE_CODE_VERSION=2.1.287
+ARG CLAUDE_AGENT_ACP_VERSION=0.89.1
+ARG CLAUDE_CODE_VERSION=2.1.293
 ARG CODEX_ACP_VERSION=1.13.1
 ARG CODEX_VERSION=0.156.1
-ARG PI_VERSION=1.0.4
+ARG PI_VERSION=1.7.0
 ARG OPENCODE_VERSION=2.0.29
 # The npm registry, or a mirror of it, for a host without internet access.
 ARG NPM_REGISTRY=https://registry.npmjs.org/
@@ -64,7 +64,7 @@ RUN cd /opt/tinfirm/codex \
  && installed="$(CODEX_HOME=/tmp/codex-version codex --version | awk '{print $NF}')" \
  && echo "codex-acp ${CODEX_ACP_VERSION} with codex ${installed}" \
  && test "${installed}" = "${CODEX_VERSION}"
-# pi, with Tinfirm's adapter; the lockfile holds undici at 8.12.3 (package.json's overrides).
+# pi, with Tinfirm's adapter; pi 1.7.0 pins undici at 8.12.4.
 COPY pi/package.json pi/package-lock.json /opt/tinfirm/pi/
 RUN cd /opt/tinfirm/pi \
  && { npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry "${NPM_REGISTRY}" \

@@ -1,6 +1,8 @@
 package com.flowtivo.tinfirm.model;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,14 +31,26 @@ public interface ModelRelay {
     }
 
     /**
-     * What the relay saw of a run's answers on one model with one key (the package 6 contract, §3.1): each answer's
-     * {@code usage} as its format reports it, summed. {@code inputTokens} counts the input that was neither read from
-     * nor written to the provider's cache.
+     * What the relay saw of a run's answers on one model with one key and of one tier of prompt (the package 6
+     * contract, §3.1): each answer's {@code usage} as its format reports it, summed. {@code inputTokens} counts the
+     * input that was neither read from nor written to the provider's cache.
      *
-     * @param keyId LiteLLM's id of the key the requests went with (its SHA-256); a rotation may fall within a run
+     * @param keyId              LiteLLM's id of the key the requests went with (its SHA-256); a rotation may fall
+     *                           within a run
+     * @param cacheWrite1hTokens of {@code cacheWriteTokens}, those written to the 1-hour cache, which costs more
+     * @param promptTier         the tier of the answers' prompts as the gateway's prices had it when they were counted
+     *                           ({@link SpendLogs.Price#tierOf}): the highest threshold of the model's tiered prices
+     *                           their prompts were above, 0 for none. Answers of another tier are counted apart, since
+     *                           LiteLLM prices every token of an answer at its tier's prices
      */
     record ModelUsage(String model, String keyId, long requests, long inputTokens, long outputTokens,
-            long cachedInputTokens, long cacheWriteTokens) {
+            long cachedInputTokens, long cacheWriteTokens, long cacheWrite1hTokens, long promptTier) {
+
+        /** Answers above no threshold, none written to the 1-hour cache. */
+        public ModelUsage(String model, String keyId, long requests, long inputTokens, long outputTokens,
+                long cachedInputTokens, long cacheWriteTokens) {
+            this(model, keyId, requests, inputTokens, outputTokens, cachedInputTokens, cacheWriteTokens, 0, 0);
+        }
     }
 
     /**
@@ -74,10 +88,23 @@ public interface ModelRelay {
     long answersUnderWay(UUID companyId, UUID runId);
 
     /**
-     * The relay's own count of the run's answers, per model and key (the package 6 contract, §5.1): what settles a
-     * run's spend when LiteLLM's spend logs do not. Empty for a run it never served; rows are kept 30 days.
+     * The relay's own count of the run's answers, per model, key and tier of prompt (the package 6 contract, §5.1):
+     * what settles a run's spend when LiteLLM's spend logs do not. Empty for a run it never served; rows are kept 30
+     * days.
      */
     List<ModelUsage> usageByModel(UUID companyId, UUID runId);
+
+    /** {@link #usageByModel} of several runs of the company at once; a run the relay never served is absent. */
+    Map<UUID, List<ModelUsage>> usageByModel(UUID companyId, Collection<UUID> runIds);
+
+    /**
+     * The context window of each run's model, as the gateway names it ({@code max_input_tokens}, ADR-0121): of the
+     * model the relay passed most of the run's prompt tokens to, a runtime's main model beside its small one. From the
+     * prices this replica keeps ({@link SpendLogs#cachedPrices}), never a call to the gateway. A run the relay passed
+     * nothing of, or whose model the gateway names no window for, is absent. In the caller's tenant context and
+     * transaction.
+     */
+    Map<UUID, Long> contextWindows(UUID companyId, Collection<UUID> runIds);
 
     /**
      * The model the gateway last answered it does not serve, for a request of the run's execution of this epoch:

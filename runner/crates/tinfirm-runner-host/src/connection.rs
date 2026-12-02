@@ -537,6 +537,8 @@ where
             message: mismatch.clone(),
             run_id: None,
             epoch: None,
+            seq: None,
+            retry_after_ms: None,
         });
         if write(&mut socket, &error).await.is_ok() {
             let _ = flush(&mut socket).await;
@@ -623,6 +625,8 @@ where
                                         message: e.to_string(),
                                         run_id: None,
                                         epoch: None,
+                                        seq: None,
+                                        retry_after_ms: None,
                                     }));
                                 }
                             }

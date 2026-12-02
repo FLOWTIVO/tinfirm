@@ -76,7 +76,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
                     RequestBody.fromBytes(content));
         }
         catch (SdkException ex) {
-            throw new IOException("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
+            throw new Unavailable("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
         }
     }
 
@@ -114,7 +114,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
             return removed;
         }
         catch (SdkException ex) {
-            throw new IOException("Cannot remove the session bundles' abandoned uploads: " + ex.getMessage(), ex);
+            throw new Unavailable("Cannot remove the session bundles' abandoned uploads: " + ex.getMessage(), ex);
         }
     }
 
@@ -183,7 +183,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
                 part.reset();
             }
             catch (SdkException ex) {
-                throw new IOException("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
+                throw new Unavailable("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
             }
         }
 
@@ -206,7 +206,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
                 committed = true;
             }
             catch (SdkException ex) {
-                throw new IOException("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
+                throw new Unavailable("Cannot write the session bundle object " + name + ": " + ex.getMessage(), ex);
             }
         }
 
@@ -222,7 +222,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
             }
             catch (SdkException ex) {
                 // The sweeper removes it ({@link #abandoned}).
-                throw new IOException("Cannot abort the upload of the session bundle object " + name + ": "
+                throw new Unavailable("Cannot abort the upload of the session bundle object " + name + ": "
                         + ex.getMessage(), ex);
             }
         }
@@ -237,7 +237,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
             return Optional.empty();
         }
         catch (SdkException ex) {
-            throw new IOException("Cannot read the session bundle object " + name + ": " + ex.getMessage(), ex);
+            throw new Unavailable("Cannot read the session bundle object " + name + ": " + ex.getMessage(), ex);
         }
     }
 
@@ -250,7 +250,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
             // Gone already.
         }
         catch (SdkException ex) {
-            throw new IOException("Cannot delete the session bundle object " + name + ": " + ex.getMessage(), ex);
+            throw new Unavailable("Cannot delete the session bundle object " + name + ": " + ex.getMessage(), ex);
         }
     }
 
@@ -286,7 +286,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
             return objects;
         }
         catch (SdkException ex) {
-            throw new IOException("Cannot list the session bundle objects: " + ex.getMessage(), ex);
+            throw new Unavailable("Cannot list the session bundle objects: " + ex.getMessage(), ex);
         }
     }
 

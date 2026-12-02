@@ -16,6 +16,20 @@ import org.jspecify.annotations.Nullable;
  */
 interface BundleObjects {
 
+    /**
+     * The store cannot take or give a bundle now: it cannot be reached or answers an error (an S3 store's outage), or
+     * the server stores as many bundles as it may at once. An expected condition, not a defect (the test report's O-6):
+     * the runner host's request is answered 503 with {@code Retry-After}, and the server logs one line, not a stack.
+     */
+    final class Unavailable extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        Unavailable(String message, @Nullable Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** Writes an object, replacing one of the same name. */
     void put(UUID name, byte[] content) throws IOException;
 

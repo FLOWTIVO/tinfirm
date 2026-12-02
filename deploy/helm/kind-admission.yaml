@@ -1,0 +1,18 @@
+# The kind cluster of the run pods' admission check (deploy/helm/check-run-pod-admission.sh, the
+# `kind` job of ci.yml): one node, whose API server also runs the two admission plugins that AKS
+# turns on and upstream does not, ExtendedResourceToleration and PodTolerationRestriction. Each
+# adds tolerations to a run pod before the chart's ValidatingAdmissionPolicy sees it.
+# NodeRestriction is kubeadm's own, which the list replaces. kubeadm's v1beta4 takes extraArgs
+# as a list (Kubernetes 1.31 and later).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        apiVersion: kubeadm.k8s.io/v1beta4
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            - name: enable-admission-plugins
+              value: NodeRestriction,ExtendedResourceToleration,PodTolerationRestriction

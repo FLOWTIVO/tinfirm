@@ -254,12 +254,51 @@ describe('RunPage', () => {
       }),
     );
     const tokens = el.querySelector('[data-testid=run-tokens] dd')!;
+    // The runtime's own figure is not a cost, and is not shown (ADR-0121).
     expect(tokens.textContent?.trim()).toBe(
-      '1,200 in · 18K cache read · 1,500 cache write · 340 out · $0.420',
+      '1,200 in · 18K cache read · 1,500 cache write · 340 out',
     );
     expect(tokens.getAttribute('title')).toBe(
       'Uncached input 1,200 · cache read 18K · cache write 1,500 · output 340 tokens',
     );
+    expect(el.querySelector('[data-testid=run-cost]')).toBeNull();
+  });
+
+  it.each<[string, Run['cost'], string | undefined, string | null]>([
+    [
+      'the server’s estimate as an estimate',
+      { source: 'ESTIMATE', settled: false, costUsd: 0.0207 },
+      '~$0.021 · Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
+      'Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
+    ],
+    [
+      'a settled cost as it is',
+      { source: 'GATEWAY', settled: true, costUsd: 0.38 },
+      '$0.380',
+      'Settled from the gateway’s records',
+    ],
+    [
+      'a subscription’s run without an amount',
+      { source: 'SUBSCRIPTION', settled: false },
+      'subscription',
+      null,
+    ],
+    // Not priced yet: no amount rather than a wrong one.
+    [
+      'no amount before the prices',
+      { source: 'ESTIMATE', settled: false, costUsd: null },
+      undefined,
+      null,
+    ],
+  ])('shows %s', async (_, cost, shown, title) => {
+    await open(
+      run({ ...RUNNING, usage: { inputTokens: 1, outputTokens: 1, costUsd: 9.99 }, cost }),
+    );
+    expect(text('run-cost')?.replace(/^Cost ?/, '')).toBe(shown);
+    if (title) {
+      expect(el.querySelector('[data-testid=run-cost] dd span')?.getAttribute('title')).toBe(title);
+    }
+    expect(el.textContent).not.toContain('$9.99');
   });
 
   it.each<[string, Partial<Run>, string]>([

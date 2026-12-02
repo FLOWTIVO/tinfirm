@@ -16,12 +16,15 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -100,6 +103,16 @@ class LiteLlm implements GatewayAdapter {
 
     /** Tinfirm's budget period ({@code model_settings_period_ck}). */
     private static final Pattern PERIOD = Pattern.compile("[1-9][0-9]{0,3}(h|d|w|mo)");
+
+    /**
+     * A price LiteLLM names for prompts above a threshold, as v1.110.4's cost calculator reads them
+     * ({@code _get_token_base_cost}): a token price's name, then {@code _above_}, the threshold in tokens, or in
+     * thousands with {@code k}, and {@code _tokens}. The same names with a service tier or batches after them
+     * ({@code _priority}, {@code _flex}, {@code _batches}) price requests the relay never sends, and do not match.
+     */
+    private static final Pattern TIERED_PRICE = Pattern.compile("^(input_cost_per_token|output_cost_per_token"
+            + "|cache_read_input_token_cost|cache_creation_input_token_cost|cache_creation_input_token_cost_above_1hr)"
+            + "_above_(\\d+(?:\\.\\d+)?)(k?)_tokens$");
 
     private final GatewayHttp http;
 
@@ -371,15 +384,28 @@ class LiteLlm implements GatewayAdapter {
     }
 
     /**
-     * The gateway's model prices from {@code GET /model/info} ({@code data[].model_name},
-     * {@code litellm_params.model}, {@code model_info.input_cost_per_token}, {@code output_cost_per_token},
-     * {@code cache_read_input_token_cost}, {@code cache_creation_input_token_cost}), by the model's name in the gateway,
-     * its provider's name, and that name without the provider's prefix.
+     * The gateway's model prices from {@code GET /model/info}, by the model's name in the gateway, its provider's name,
+     * and that name without the provider's prefix ({@link #prices(JsonNode)}).
      */
     @Override
     public Map<String, SpendLogs.Price> prices(Gateway gateway) {
-        JsonNode data = call(gateway, "GET", "/model/info", null).get("data");
-        Map<String, SpendLogs.Price> prices = new java.util.HashMap<>();
+        return prices(call(gateway, "GET", "/model/info", null));
+    }
+
+    /**
+     * The model prices of an answer of {@code GET /model/info}, as LiteLLM v1.110.4 serves them: for each of
+     * {@code data[]}, its {@code model_name} and {@code litellm_params.model}, and of its {@code model_info} the prices
+     * per token {@code input_cost_per_token}, {@code output_cost_per_token}, {@code cache_read_input_token_cost},
+     * {@code cache_creation_input_token_cost} and {@code cache_creation_input_token_cost_above_1hr} (a write to the
+     * 1-hour cache), the same names with {@code _above_<N>k_tokens} for prompts above a threshold (any threshold, in
+     * tokens or thousands: {@code 100k}, {@code 128k}, {@code 200k}, {@code 272k}…), and {@code max_input_tokens}. A
+     * model without an input or an output price has none. A tier's price it does not name is the one below it, and an
+     * {@code xai} model's prompt of exactly a threshold is above it, as LiteLLM computes the cost. LiteLLM's other
+     * forms of tiered prices ({@code tiered_pricing} tables, service tiers, off-peak hours) are not read.
+     */
+    static Map<String, SpendLogs.Price> prices(JsonNode answer) {
+        JsonNode data = answer.get("data");
+        Map<String, SpendLogs.Price> prices = new HashMap<>();
         if (data == null || !data.isArray()) {
             return prices;
         }
@@ -390,10 +416,16 @@ class LiteLlm implements GatewayAdapter {
             if (input == null || output == null) {
                 continue;
             }
-            SpendLogs.Price price = new SpendLogs.Price(input, output, decimal(info, "cache_read_input_token_cost"),
-                    decimal(info, "cache_creation_input_token_cost"));
-            String name = text(model, "model_name");
+            SpendLogs.Rates base = new SpendLogs.Rates(input, output, decimal(info, "cache_read_input_token_cost"),
+                    decimal(info, "cache_creation_input_token_cost"),
+                    decimal(info, "cache_creation_input_token_cost_above_1hr"));
             String provider = text(model.path("litellm_params"), "model");
+            boolean inclusive = "xai".equals(text(info, "litellm_provider"))
+                    || provider != null && provider.startsWith("xai/");
+            JsonNode window = info.get("max_input_tokens");
+            SpendLogs.Price price = new SpendLogs.Price(base, tiers(info, base), inclusive,
+                    window != null && window.isNumber() && window.asLong() > 0 ? window.asLong() : null);
+            String name = text(model, "model_name");
             if (provider != null) {
                 prices.putIfAbsent(provider, price);
                 int slash = provider.indexOf('/');
@@ -406,6 +438,39 @@ class LiteLlm implements GatewayAdapter {
             }
         }
         return prices;
+    }
+
+    /** The model's tiers, lowest threshold first: each one's prices as it names them, else the tier's below it. */
+    private static List<SpendLogs.Tier> tiers(JsonNode info, SpendLogs.Rates base) {
+        TreeMap<Long, Map<String, BigDecimal>> named = new TreeMap<>();
+        for (Map.Entry<String, JsonNode> field : info.properties()) {
+            Matcher matcher = TIERED_PRICE.matcher(field.getKey());
+            if (!matcher.matches() || !field.getValue().isNumber()) {
+                continue;
+            }
+            BigDecimal threshold = new BigDecimal(matcher.group(2));
+            if (!matcher.group(3).isEmpty()) {
+                threshold = threshold.multiply(BigDecimal.valueOf(1000));
+            }
+            if (threshold.signum() <= 0 || threshold.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
+                continue;
+            }
+            named.computeIfAbsent(threshold.longValue(), ignored -> new HashMap<>())
+                .put(matcher.group(1), field.getValue().decimalValue());
+        }
+        List<SpendLogs.Tier> tiers = new ArrayList<>();
+        SpendLogs.Rates below = base;
+        for (Map.Entry<Long, Map<String, BigDecimal>> tier : named.entrySet()) {
+            Map<String, BigDecimal> price = tier.getValue();
+            SpendLogs.Rates rates = new SpendLogs.Rates(price.getOrDefault("input_cost_per_token", below.input()),
+                    price.getOrDefault("output_cost_per_token", below.output()),
+                    price.getOrDefault("cache_read_input_token_cost", below.cacheRead()),
+                    price.getOrDefault("cache_creation_input_token_cost", below.cacheWrite()),
+                    price.getOrDefault("cache_creation_input_token_cost_above_1hr", below.cacheWrite1h()));
+            tiers.add(new SpendLogs.Tier(tier.getKey(), rates));
+            below = rates;
+        }
+        return tiers;
     }
 
     private static List<String> tags(@Nullable JsonNode node) {

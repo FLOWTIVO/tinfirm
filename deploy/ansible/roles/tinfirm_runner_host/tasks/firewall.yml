@@ -1,0 +1,150 @@
+---
+# The sandboxes' side of this machine (ADR-0119): the internal network of the egress proxy, made
+# here as `run` makes it, and the sandbox firewall, a table of nftables that lets the sandboxes
+# reach no port of this machine but the runner host's own (templates/sandbox-firewall.nft.j2).
+
+# --- The internal network ----------------------------------------------------------------------
+
+- name: Read the sandboxes' internal network
+  ansible.builtin.command:
+    argv: [docker, network, inspect, "{{ _tinfirm_runner_host_network_name }}"]
+  register: _tinfirm_runner_host_network
+  changed_when: false
+  failed_when: false
+  when: tinfirm_runner_host_egress_proxy | bool
+
+# As `run` creates it (docker.rs, `ensure_internal_network`): internal, no traffic between its
+# containers, and its bridge named tinfirm-sbx0, which the sandbox firewall names.
+- name: Create the sandboxes' internal network
+  ansible.builtin.command:
+    argv:
+      - docker
+      - network
+      - create
+      - --driver=bridge
+      - --internal
+      - --opt=com.docker.network.bridge.enable_icc=false
+      - --opt=com.docker.network.bridge.name={{ _tinfirm_runner_host_sandbox_bridge }}
+      - --label=dev.tinfirm.purpose=sandbox-egress
+      - "{{ _tinfirm_runner_host_network_name }}"
+  changed_when: true
+  when:
+    - tinfirm_runner_host_egress_proxy | bool
+    - _tinfirm_runner_host_network.rc != 0
+
+# `run` refuses such a network at its start; say it here, with what to do.
+- name: Check the sandboxes' internal network
+  ansible.builtin.assert:
+    that:
+      - _tinfirm_runner_host_network_inspected.Internal | default(false) | bool
+      - >-
+        (_tinfirm_runner_host_network_inspected.Options | default({}, true))['com.docker.network.bridge.enable_icc']
+        | default('') == 'false'
+    fail_msg: >-
+      The Docker network {{ _tinfirm_runner_host_network_name }} is not internal, or lets its containers
+      talk to each other: `run` refuses it, since a sandbox on it could get past the egress proxy. Drain
+      the runner host, remove the network (`docker network rm {{ _tinfirm_runner_host_network_name }}`)
+      and run the role again: it creates the network as `run` would.
+    quiet: true
+  when:
+    - tinfirm_runner_host_egress_proxy | bool
+    - _tinfirm_runner_host_network.rc == 0
+
+# A network that `run` made before ADR-0119 has the bridge br-<id>. The sandbox firewall names
+# that bridge too, so that it covers the network until it is made again.
+- name: Name the bridge of a network made before ADR-0119
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: the Docker network {{ _tinfirm_runner_host_network_name }} has the bridge
+      {{ _tinfirm_runner_host_network_bridge }}, not {{ _tinfirm_runner_host_sandbox_bridge }}. The sandbox
+      firewall names it for now. Drain the runner host (`systemctl reload tinfirm-runner-host`, until it
+      runs again with no run), stop it, remove the network (`docker network rm
+      {{ _tinfirm_runner_host_network_name }}`) and run the role again, so that it has the fixed name.
+  when:
+    - tinfirm_runner_host_egress_proxy | bool
+    - _tinfirm_runner_host_network.rc == 0
+    - _tinfirm_runner_host_network_bridge != _tinfirm_runner_host_sandbox_bridge
+
+# --- The sandbox firewall ------------------------------------------------------------------------
+
+- name: Install the sandbox firewall
+  when: tinfirm_runner_host_sandbox_firewall | bool
+  block:
+    - name: Install nftables
+      ansible.builtin.package:
+        name: nftables
+
+    # The runner host's listeners take their ports from it where no range of
+    # `--sandbox-bridge-ports` is set.
+    - name: Read the system's range for local ports
+      ansible.builtin.slurp:
+        src: /proc/sys/net/ipv4/ip_local_port_range
+      register: _tinfirm_runner_host_local_port_range
+
+    - name: Create /etc/tinfirm
+      ansible.builtin.file:
+        path: /etc/tinfirm
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    # nft checks the file before it is written; loading it again replaces that table alone.
+    - name: Write the sandbox firewall
+      ansible.builtin.template:
+        src: sandbox-firewall.nft.j2
+        dest: "{{ _tinfirm_runner_host_firewall_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+        validate: nft -c -f %s
+      notify: Reload the sandbox firewall
+
+    - name: Install the sandbox firewall's unit
+      ansible.builtin.copy:
+        src: tinfirm-runner-host-firewall.service
+        dest: /etc/systemd/system/tinfirm-runner-host-firewall.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload the sandbox firewall
+
+    - name: Load the sandbox firewall now and at every boot
+      ansible.builtin.systemd_service:
+        name: tinfirm-runner-host-firewall.service
+        enabled: true
+        state: started
+        daemon_reload: true
+
+# tinfirm_runner_host_sandbox_firewall: false takes the table away, and its unit, if an earlier
+# run of the role installed them.
+- name: Remove the sandbox firewall
+  when: not (tinfirm_runner_host_sandbox_firewall | bool)
+  block:
+    - name: Look for the sandbox firewall's unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/tinfirm-runner-host-firewall.service
+      register: _tinfirm_runner_host_firewall_unit
+
+    - name: Stop loading the sandbox firewall
+      ansible.builtin.systemd_service:
+        name: tinfirm-runner-host-firewall.service
+        enabled: false
+        state: stopped
+      when: _tinfirm_runner_host_firewall_unit.stat.exists
+
+    - name: Remove the sandbox firewall's unit and file
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/tinfirm-runner-host-firewall.service
+        - "{{ _tinfirm_runner_host_firewall_file }}"
+
+    - name: Remove the sandbox firewall's table
+      ansible.builtin.command:
+        argv: [nft, delete, table, inet, tinfirm_runner_host]
+      register: _tinfirm_runner_host_firewall_deleted
+      # No table (or no nft): nothing to remove.
+      changed_when: _tinfirm_runner_host_firewall_deleted.rc == 0
+      failed_when: false

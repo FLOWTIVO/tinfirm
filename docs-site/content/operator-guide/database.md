@@ -282,6 +282,7 @@ When you rotate the vault's master key, the live database stops using the old ke
 Then:
 
 - **Record the restore outside the database.** A restore to a point in time removes the newest events of the audit log. What remains is still a valid chain, so its verification cannot tell a restore from a removed tail.
+- **Mind the code hosts.** The conversations the restore removed may have pushed branches and opened pull requests since the backup; those stay on GitHub or GitLab, and Tinfirm no longer knows them. Each conversation works on a branch of its own (`agent/{key}-{suffix}`), so a conversation started after the restore never builds on one of them, even when its key repeats one of theirs. Close or delete them on the code host as you see fit.
 - **End the restored sessions** if you need to. Sessions from the backup are valid again until they time out. To end them all at once, run `DELETE FROM spring_session;` in Tinfirm's database as `tinfirm_owner`: everybody signs in again.
 
 ## Checklist

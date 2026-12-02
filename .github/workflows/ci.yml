@@ -16,11 +16,12 @@ name: CI
 # `runner` input. What the jobs need of a runner is Docker:
 #   - server needs a Docker daemon for Testcontainers: a real one, with no
 #     docker-in-docker and no privileged containers.
-#   - image, publish, runner, docs and the Linux builds of rolling build on that daemon. On
+#   - image, publish, runner, kind, docs and the Linux builds of rolling build on that daemon. On
 #     a self-hosted runner whose daemon persists, its BuildKit cache keeps the npm, Maven
 #     and cargo cache mounts between runs. runner checks in Docker (runner/ci.Dockerfile)
 #     and docs builds in Docker (docs-site/Dockerfile), so a runner needs no C toolchain
-#     and no Python.
+#     and no Python. kind also starts a kind cluster there, a privileged container of its
+#     own, which it deletes at its end.
 #   - web, helm, main-complete and the security scanners need nothing special of the
 #     runner. helm installs its linters as pinned binaries, not Docker Hub images.
 # Beyond this workflow, the macOS build of the release assets needs a macOS runner
@@ -100,6 +101,21 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: server/pom.xml
+      # Migrations are frozen once they are on main (CONVENTIONS §7): every line of the
+      # migration lock of the base, the branch a pull request goes into or the commit before a
+      # push to main, fetched alone, is still in this commit's lock; MigrationLockTest, in
+      # Verify, checks this commit's migrations against its lock. Not under the release gate,
+      # whose event is the caller's: the release compares with the previous release's tag
+      # instead (release.yml, `migrations`).
+      - name: Migrations only added since the base
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.base_ref) || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE//0/}" ]; then echo "No earlier commit to compare with."; exit 0; fi
+          git fetch --no-tags --depth=1 origin "$BASE"
+          .github/check-migration-lock.sh FETCH_HEAD
       # Compile, unit and integration tests (Testcontainers PostgreSQL 18, needs Docker),
       # Modulith verification.
       - name: Verify
@@ -510,7 +526,8 @@ jobs:
         timeout-minutes: 2
         run: |
           shellcheck deploy/compose/deploy-host.sh deploy/compose/smoke.sh deploy/compose/auto-deploy/*.sh deploy/release/assets.sh deploy/release/sign-images.sh runner/images/vm/setup.sh runner/images/vm/local-disk.sh \
-            ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh
+            ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/check-migration-lock.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh \
+            deploy/helm/check-run-pod-admission.sh
       - name: Workflow lint (actionlint)
         timeout-minutes: 2
         run: actionlint -color
@@ -596,6 +613,81 @@ jobs:
       # Cargo.lock gives it (cargo-about; `make runner-licences` writes it again).
       - name: Licences
         run: docker build --progress=plain --output type=cacheonly -f runner/ci.Dockerfile --target licences .
+
+  # The chart's admission policy for run pods (ADR-0115, decision 2) in a real API server: a
+  # kind cluster (deploy/helm/kind-admission.yaml) whose API server also runs the admission
+  # plugins that add tolerations to a pod and that AKS turns on, ExtendedResourceToleration and
+  # PodTolerationRestriction. deploy/helm/check-run-pod-admission.sh applies the chart's objects
+  # of the runs' namespace for two configurations of ci/ and runs the pod driver's admission
+  # battery against them as server-side dry runs: the correct run pod admitted, every pod of
+  # the battery refused. No pod runs, so the runner needs no KVM, only Docker.
+  # kind and kubectl are pinned binaries checked against these SHA-256 sums: kind's from its
+  # release's .sha256sum files, kubectl's from dl.k8s.io's .sha256 files. The node image is
+  # the one kind v0.33.0 names, Kubernetes 1.37.0, by digest; change the three together. The
+  # test is a binary of runner/ci.Dockerfile's stage `cluster-tests`, built as `runner` builds
+  # its checks (about 15 minutes on a daemon's first run).
+  kind:
+    name: Deploy · run pod admission in kind
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    env:
+      KIND_VERSION: 0.33.0
+      KIND_SHA256_AMD64: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KIND_SHA256_ARM64: 20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2
+      KUBECTL_VERSION: 1.37.0
+      KUBECTL_SHA256_AMD64: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      KUBECTL_SHA256_ARM64: 922df28df248cc00a9e025f947704f1d1482de64ece54cfe57e61f19eaf1eef3
+      KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.0
+      # Into this job's own temporary directory, as the helm job's linters.
+      - name: Install kind and kubectl
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sums=("$KIND_SHA256_AMD64" "$KUBECTL_SHA256_AMD64") ;;
+            aarch64) arch=arm64; sums=("$KIND_SHA256_ARM64" "$KUBECTL_SHA256_ARM64") ;;
+            *) echo "::error::no pinned kind and kubectl for $(uname -m)"; exit 1 ;;
+          esac
+          dir="${RUNNER_TEMP}/kind"
+          mkdir -p "$dir/bin"
+          fetch() {
+            curl -fsSL --retry 3 --max-time 120 -o "$dir/bin/$1" "$2"
+            echo "$3  $dir/bin/$1" | sha256sum -c -
+            chmod 755 "$dir/bin/$1"
+          }
+          fetch kind "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-${arch}" "${sums[0]}"
+          fetch kubectl "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${arch}/kubectl" "${sums[1]}"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+          "$dir/bin/kind" version
+          "$dir/bin/kubectl" version --client
+      - name: Build the test binary
+        run: |
+          docker build --progress=plain --output "type=local,dest=${RUNNER_TEMP}/cluster-tests" \
+            -f runner/ci.Dockerfile --target cluster-tests .
+      # A name of this run's own: a self-hosted runner's daemon may hold another job's cluster.
+      - name: Create the cluster
+        timeout-minutes: 10
+        run: |
+          echo "CLUSTER=tinfirm-admission-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          kind create cluster --name "tinfirm-admission-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --config deploy/helm/kind-admission.yaml --image "$KIND_NODE_IMAGE" \
+            --kubeconfig "${RUNNER_TEMP}/kubeconfig" --wait 300s
+      - name: The admission battery against the chart's policy
+        timeout-minutes: 10
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+        run: TEST="${RUNNER_TEMP}/cluster-tests/tinfirm-runner-host-tests" deploy/helm/check-run-pod-admission.sh
+      - name: Delete the cluster
+        if: always()
+        run: |
+          if [ -n "${CLUSTER:-}" ]; then kind delete cluster --name "$CLUSTER" --kubeconfig "${RUNNER_TEMP}/kubeconfig" || true; fi
 
   # After a push to main that passed the gate (not the security scans), two jobs publish the
   # commit for hosts that deploy main (docs/operations/auto-deploy.md):

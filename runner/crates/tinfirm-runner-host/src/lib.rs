@@ -16,6 +16,7 @@ pub mod connection;
 pub mod credentials;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/digitalocean.rs"]
 pub mod digitalocean;
+pub mod disk;
 pub mod docker;
 pub mod egress_proxy;
 pub mod front;
@@ -51,6 +52,7 @@ pub mod run;
 pub mod runtime_env;
 pub mod sandbox;
 pub mod sandbox_files;
+pub mod sandbox_probe;
 pub mod secret_eq;
 pub mod secret_hashes;
 pub mod secure_fs;

@@ -59,8 +59,9 @@ pub struct HostOptions {
     /// `TINFIRM_RUNNER_IMAGE_MULTI` (development and tests): the multi-runtime image's.
     pub multi_image_override: Option<String>,
     pub resources: Resources,
-    /// Docker network of the sandbox; `None` is Docker's default bridge (open egress, a v0
-    /// shortcut). `TINFIRM_RUNNER_SANDBOX_NETWORK` sets it, e.g. `none` for offline tests.
+    /// Docker network of the sandbox; `None` is Docker's default bridge, an open network
+    /// (`run --open-network`; with the egress proxy, its default, `run` sets the proxy's internal
+    /// network, ADR-0119). `TINFIRM_RUNNER_SANDBOX_NETWORK` sets it, e.g. `none` for offline tests.
     pub sandbox_network: Option<String>,
     /// Docker runtime, Docker in the sandbox and extra environment of the sandboxes
     /// (`run --sandbox-runtime`, `--sandbox-docker`, `--sandbox-env`; ADR-0025).
@@ -86,8 +87,9 @@ pub struct HostOptions {
     pub allow_insecure_repo_urls: bool,
     /// `TINFIRM_RUNNER_GIT_PROXY_BIND` and `TINFIRM_RUNNER_GIT_PROXY_HOST`.
     pub git_proxy: git_proxy::Overrides,
-    /// `run --egress-proxy`: the sandboxes reach the network only through the egress proxy
-    /// (ADR-0044). `None`: the sandbox's network is whatever `sandbox_network` is.
+    /// The egress proxy, `run`'s default (ADR-0044, ADR-0119): the sandboxes reach the network
+    /// only through it. `None` (`run --open-network`): the sandbox's network is whatever
+    /// `sandbox_network` is.
     pub egress: Option<EgressSettings>,
     /// The model proxy, always on: a run whose model access is a gateway reaches it through a
     /// listener of this host, which holds the key (crate::model_proxy), and the sandbox gets a
@@ -104,6 +106,10 @@ pub struct HostOptions {
     /// (`TINFIRM_RUNNER_MIRROR_MAX_IDLE_DAYS`, `TINFIRM_RUNNER_MIRROR_MAX_BYTES`,
     /// `TINFIRM_RUNNER_HOME_MAX_IDLE_DAYS`, `TINFIRM_RUNNER_SKILL_CACHE_MAX_IDLE_DAYS`).
     pub maintenance: maintenance::Settings,
+    /// The free bytes the host keeps on its data directory's file system and on its local
+    /// Docker's data root: below them it rejects a run with `DISK_SPACE_LOW` (crate::disk).
+    /// `TINFIRM_RUNNER_MIN_FREE_DISK`, 2 GiB by default; 0 turns the check off.
+    pub min_free_disk: u64,
     /// `run --sandbox-bridge` (ADR-0095): the adapter runs over the sandbox bridge, and the
     /// run's credentials leave the sandbox's settings. `None`: the host attaches to the
     /// adapter's stdio.
@@ -164,6 +170,7 @@ impl HostOptions {
             repository_request_timeout: REPOSITORY_REQUEST_TIMEOUT,
             tool_request_timeout: TOOL_REQUEST_TIMEOUT,
             maintenance: maintenance::Settings::from_env(),
+            min_free_disk: crate::disk::min_free_from_env(),
             bridge: None,
             ready_vms: crate::ready_vms::ReadyVmOptions::default(),
             vm_reprobe_after: crate::pool::REPROBE_AFTER,
@@ -421,6 +428,9 @@ pub struct Shared {
     rehello: watch::Sender<u64>,
     /// The Public Suffix List the server sent (`psl.update`), if the host holds one.
     public_suffix: Arc<PublicSuffixStore>,
+    /// The data root of the Docker Engine of the Docker executor, once asked, when the engine
+    /// runs on this machine (crate::disk); `None` for any other engine.
+    docker_root: tokio::sync::OnceCell<Option<std::path::PathBuf>>,
     /// Bare mirrors of the task repositories.
     pub mirrors: Mirrors,
     /// Session homes, and which of them runs hold.
@@ -537,6 +547,7 @@ impl Shared {
             credentials,
             capacity: Mutex::new(capacity),
             drain_requested: CancellationToken::new(),
+            docker_root: tokio::sync::OnceCell::new(),
             mirrors: Mirrors::new(opts.paths.mirrors_dir()),
             homes: SessionHomes::new(opts.paths.homes_dir()),
             skills: SkillCache::new(opts.paths.skills_dir()),
@@ -1633,6 +1644,8 @@ impl Shared {
                 message: format!("unexpected message type `{}`", other.message_type()),
                 run_id: None,
                 epoch: None,
+                seq: None,
+                retry_after_ms: None,
             })),
         }
     }
@@ -1729,6 +1742,8 @@ impl Shared {
                     message,
                     run_id: None,
                     epoch: None,
+                    seq: None,
+                    retry_after_ms: None,
                 }));
             }
         }
@@ -2139,6 +2154,14 @@ impl Shared {
         {
             refusal = Some((reject_code::NO_FREE_SLOT, reason));
         }
+        // A disk with too little room (crate::disk): the run would fail at its clone or at its
+        // sandbox's start. Rejected, the server places it on another host, and tries this one
+        // again after its back-off.
+        if refusal.is_none()
+            && let Some(reason) = self.disk_refusal().await
+        {
+            refusal = Some((reject_code::DISK_SPACE_LOW, reason));
+        }
         let mut runs = lock(&self.runs);
         let Some(entry) = runs
             .get_mut(&assign.run_id)
@@ -2178,6 +2201,28 @@ impl Shared {
             self.outbox.push_revoked(revoked);
         }
         true
+    }
+
+    /// Why the host's disk has too little room for a run (crate::disk::low_space): its data
+    /// directory's file system, and with the Docker executor the data root of an engine on this
+    /// machine. `None` when both have `min_free_disk` free.
+    async fn disk_refusal(&self) -> Option<String> {
+        if self.opts.min_free_disk == 0 {
+            return None;
+        }
+        let mut places = vec![crate::disk::Place::new(
+            "its data directory",
+            self.opts.paths.data_dir.clone(),
+        )];
+        if let Some(d) = self.docker()
+            && let Ok(Some(root)) = self
+                .docker_root
+                .get_or_try_init(|| docker_data_root(d))
+                .await
+        {
+            places.push(crate::disk::Place::new("Docker's data root", root.clone()));
+        }
+        crate::disk::low_space(&places, self.opts.min_free_disk)
     }
 
     fn handle_cancel(&self, cancel: RunCancel) {
@@ -2226,6 +2271,8 @@ impl Shared {
                     message: "this runner host has no such run (it may have restarted)".into(),
                     run_id: Some(cancel.run_id),
                     epoch: Some(cancel.epoch),
+                    seq: None,
+                    retry_after_ms: None,
                 }));
             }
         }
@@ -2315,6 +2362,27 @@ impl Shared {
                 match error.epoch {
                     Some(epoch) => self.abort_execution(run_id, epoch, "unknown to the server"),
                     None => self.request_stop(run_id, StopRequest::Abort),
+                }
+            }
+            tinfirm_protocol::TOO_MANY_REQUESTS if error.seq.is_some() => {
+                let (Some(run_id), Some(epoch), Some(seq)) = (error.run_id, error.epoch, error.seq)
+                else {
+                    tracing::warn!(message = %error.message, "the server refused an event without naming its run");
+                    return;
+                };
+                let hold = Duration::from_millis(error.retry_after_ms.unwrap_or(1000));
+                if self.outbox.retry_event(run_id, epoch, seq, hold) {
+                    tracing::debug!(run_id = %run_id, epoch, seq, ?hold, "the server refused an event for its rates; it goes again after the wait");
+                    let outbox = Arc::clone(&self.outbox);
+                    let wait = hold.min(crate::outbox::MAX_RETRY_HOLD);
+                    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                        runtime.spawn(async move {
+                            tokio::time::sleep(wait).await;
+                            outbox.wake();
+                        });
+                    }
+                } else {
+                    tracing::warn!(run_id = %run_id, epoch, seq, "the server refused an event that this host no longer holds; it is lost");
                 }
             }
             "UNKNOWN_CREDENTIAL" => {
@@ -2643,6 +2711,30 @@ impl PlatformRequester for HostRequester {
 }
 
 /// A git ref name we are willing to pass to git: no option-like or special syntax.
+/// The data root (`DockerRootDir`) of the Docker Engine behind `docker`, when that engine runs
+/// on this machine: Docker Engine on Linux, reached through a local socket, whose data root is
+/// a directory here. `Ok(None)` for Docker Desktop, an engine in a VM or on another machine
+/// (`DOCKER_HOST` other than `unix://`), whose disk this host cannot see. `Err` when Docker does
+/// not answer, so that a later admission asks again.
+async fn docker_data_root(docker: &bollard::Docker) -> Result<Option<std::path::PathBuf>> {
+    if !cfg!(target_os = "linux") {
+        return Ok(None);
+    }
+    if std::env::var("DOCKER_HOST")
+        .is_ok_and(|host| !host.is_empty() && !host.starts_with("unix://"))
+    {
+        return Ok(None);
+    }
+    let info = docker.info().await.context("cannot query Docker")?;
+    if info.operating_system.as_deref() == Some("Docker Desktop") {
+        return Ok(None);
+    }
+    Ok(info
+        .docker_root_dir
+        .map(std::path::PathBuf::from)
+        .filter(|root| root.is_absolute() && root.is_dir()))
+}
+
 fn safe_ref(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 200
@@ -2785,6 +2877,8 @@ pub fn features(v2: bool, executor: &Executor, bridged: bool) -> Vec<String> {
     if crate::health::lists_feature(executor) {
         features.push(feature::HOST_HEALTH.to_string());
     }
+    // Every executor: the outbox sends a refused event again (R20-1).
+    features.push(feature::RUN_EVENT_RETRY.to_string());
     features
 }
 
@@ -4299,7 +4393,8 @@ mod tests {
                 "run.skills",
                 "session.bundle",
                 "run.git.revoke",
-                "run.git.refresh"
+                "run.git.refresh",
+                "run.event.retry"
             ]
         );
         // The local test executor has no mounts.
@@ -4309,7 +4404,8 @@ mod tests {
                 "run.steer",
                 "session.bundle",
                 "run.git.revoke",
-                "run.git.refresh"
+                "run.git.refresh",
+                "run.event.retry"
             ]
         );
         assert!(features(false, &docker, false).is_empty());
@@ -4323,7 +4419,8 @@ mod tests {
                 "session.bundle",
                 "run.git.revoke",
                 "run.git.refresh",
-                "sandbox.bridge"
+                "sandbox.bridge",
+                "run.event.retry"
             ]
         );
         // A VM driver of this binary's paid ones says so, for the server's licence (ADR-0114);
@@ -4345,10 +4442,12 @@ mod tests {
                 "run.git.refresh",
                 "sandbox.bridge",
                 "sandbox.elastic",
-                "host.health"
+                "host.health",
+                "run.event.retry"
             ]
         );
-        // A VM per run reports its driver's state (ADR-0117); Docker reports none.
+        // A VM per run reports its driver's state (ADR-0117); Docker reports none. Every v2 host
+        // sends a refused event again (R20-1).
         assert_eq!(
             features(true, &vm("/usr/local/bin/my-driver --region x"), true),
             [
@@ -4358,7 +4457,8 @@ mod tests {
                 "run.git.revoke",
                 "run.git.refresh",
                 "sandbox.bridge",
-                "host.health"
+                "host.health",
+                "run.event.retry"
             ]
         );
 

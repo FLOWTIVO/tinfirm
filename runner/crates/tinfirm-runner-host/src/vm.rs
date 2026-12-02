@@ -807,13 +807,15 @@ async fn read_answers(
             continue;
         };
         let answer = match (message.get("result"), message.get("error")) {
-            (_, Some(error)) => Err(anyhow!(
-                "{}",
-                error
+            (_, Some(error)) => Err(DriverFailure {
+                message: error
                     .get("message")
                     .and_then(Value::as_str)
                     .unwrap_or("the driver failed without a message")
-            )),
+                    .to_string(),
+                room_coming: error["data"]["roomComing"].as_bool() == Some(true),
+            }
+            .into()),
             (Some(result), None) => Ok(result.clone()),
             (None, None) => Err(anyhow!("an answer with neither result nor error")),
         };
@@ -826,6 +828,26 @@ async fn read_answers(
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A method that failed at the driver, as this host reads it and as this binary's drivers
+/// answer it: the error's `message`, and its optional `data.roomComing`.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct DriverFailure {
+    pub message: String,
+    /// A `create` found no room, and the room is on its way: a VM of this host's is still
+    /// ending at the provider. The ready VMs then try again at their next pass, and do not
+    /// pause as after a failure (crate::ready_vms).
+    pub room_coming: bool,
+}
+
+/// Whether `error` is a driver's [`DriverFailure::room_coming`].
+pub fn room_coming(error: &anyhow::Error) -> bool {
+    error.chain().any(|e| {
+        e.downcast_ref::<DriverFailure>()
+            .is_some_and(|f| f.room_coming)
+    })
 }
 
 // ----- the driver's side of the protocol -------------------------------------------------
@@ -1006,7 +1028,11 @@ where
                         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
                         Err(e) => {
                             eprintln!("{method} failed: {e:#}");
-                            error_answer(id, DRIVER_ERROR, &format!("{e:#}"))
+                            let mut answer = error_answer(id, DRIVER_ERROR, &format!("{e:#}"));
+                            if room_coming(&e) {
+                                answer["error"]["data"] = json!({"roomComing": true});
+                            }
+                            answer
                         }
                     };
                     let _ = tx.send(answer);
@@ -2740,6 +2766,7 @@ while IFS= read -r line; do
   case "$method" in
     slow) (sleep 0.3; printf '{"jsonrpc":"2.0","id":%s,"result":{"ok":"slow"}}\n' "$id") & ;;
     fail) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":1,"message":"no such template"}}\n' "$id" ;;
+    full) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"no room","data":{"roomComing":true}}}\n' "$id" ;;
     quit) exit 0 ;;
     *) echo "log line for $method" >&2; printf '{"jsonrpc":"2.0","id":%s,"result":{"ok":"%s"}}\n' "$id" "$method" ;;
   esac
@@ -2769,6 +2796,47 @@ done
         assert!(
             format!("{error:#}").contains("no such template"),
             "{error:#}"
+        );
+        assert!(!room_coming(&error));
+        // A create without room that is on its way: the error says so (`data.roomComing`).
+        let error = driver
+            .call("full", json!({}), Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(format!("{error:#}"), "the VM driver's `full`: no room");
+        assert!(room_coming(&error.context("cannot create a sandbox VM")));
+    }
+
+    #[tokio::test]
+    async fn a_driver_of_this_binary_says_when_the_room_is_coming() {
+        let (mut ours, theirs) = tokio::io::duplex(64 * 1024);
+        let input: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"create\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"delete\"}\n";
+        serve_driver(input, theirs, |method, _| async move {
+            match method.as_str() {
+                "create" => Err(DriverFailure {
+                    message: "no room".into(),
+                    room_coming: true,
+                }
+                .into()),
+                _ => Err(anyhow!("no such VM")),
+            }
+        })
+        .await
+        .unwrap();
+        let mut out = String::new();
+        ours.read_to_string(&mut out).await.unwrap();
+        let mut answers: Vec<Value> = out
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        answers.sort_by_key(|a| a["id"].as_u64());
+        assert_eq!(
+            answers[0]["error"],
+            json!({"code": DRIVER_ERROR, "message": "no room", "data": {"roomComing": true}})
+        );
+        assert_eq!(
+            answers[1]["error"],
+            json!({"code": DRIVER_ERROR, "message": "no such VM"})
         );
     }
 

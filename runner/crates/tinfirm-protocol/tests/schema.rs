@@ -708,12 +708,16 @@ fn constructed_messages() -> Vec<Message> {
             message: "m".into(),
             run_id: None,
             epoch: None,
+            seq: None,
+            retry_after_ms: None,
         }),
         Message::Error(ErrorMessage {
             code: "STALE_EPOCH".into(),
             message: "m".into(),
             run_id: Some(run_id()),
             epoch: Some(2),
+            seq: None,
+            retry_after_ms: None,
         }),
     ];
     for (i, event) in all_payloads(true)

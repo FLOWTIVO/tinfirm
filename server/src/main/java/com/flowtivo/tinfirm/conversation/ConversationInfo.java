@@ -36,6 +36,10 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  * @param authorPrincipalId a trigger's conversation's author: its trigger's when it started (or when it was rebound);
  *                          null for a personal one
  * @param chainDepth        0, or the depth of a conversation fired by a subject Tinfirm created (§5.6), at most 3
+ * @param branch            the branch its runs work on, fixed at its start: {@code agent/{key}-{suffix}}, the suffix
+ *                          taken from its id ({@link #newBranch}), so that two conversations never share one, even with
+ *                          the same key (two instances, a restore, R20-6); null for a conversation from before, whose
+ *                          branch is {@code agent/{key}} ({@link #branchName})
  */
 public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
         Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
@@ -44,7 +48,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         @Nullable Instant endedAt, @Nullable TurnStatus turnStatus, WaitingOn waitingOn,
         @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
         @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
-        @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth) {
+        @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch) {
 
     /** The longest key: the branch {@code agent/{key}} fits a branch name of 100 characters. */
     public static final int MAX_KEY_LENGTH = 93;
@@ -58,12 +62,36 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
     /** The most hosts approved requests give one conversation. */
     public static final int MAX_GRANTED_HOSTS = 100;
 
+    /** A branch name is at most this long. */
+    public static final int MAX_BRANCH_LENGTH = 100;
+
+    /** The characters of a branch's suffix: RFC 4648's base32 alphabet, lower-cased. */
+    private static final String SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+
+    /** The length of a branch's suffix: 30 bits of the id's hash. */
+    static final int SUFFIX_LENGTH = 6;
+
     public ConversationInfo {
         workspace = List.copyOf(workspace);
         grantedHosts = List.copyOf(grantedHosts);
         if ((personPrincipalId == null) == (triggerId == null) || (triggerId == null) != (authorPrincipalId == null)) {
             throw new IllegalArgumentException("A conversation belongs to a person or to a trigger with its author (T4)");
         }
+    }
+
+    /** A conversation without a branch of its own: one from before branches carried a suffix, and the tests'. */
+    public ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
+            Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
+            UUID payerPrincipalId, @Nullable ModelAccessChoice modelAccess, @Nullable String subscriptionLabel,
+            List<WorkspaceEntry> workspace, List<String> grantedHosts, State state, @Nullable EndedReason endedReason,
+            @Nullable Instant endedAt, @Nullable TurnStatus turnStatus, WaitingOn waitingOn,
+            @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
+            @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
+            @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth) {
+        this(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject, runtime, payerPrincipalId,
+                modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason, endedAt, turnStatus,
+                waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId, lastTurnAt, createdAt,
+                updatedAt, triggerId, authorPrincipalId, chainDepth, null);
     }
 
     /** A personal conversation (package 3), with no trigger. */
@@ -82,6 +110,49 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
 
     public boolean open() {
         return state == State.OPEN;
+    }
+
+    /** The branch its runs work on: its own, or {@code agent/{key}} for a conversation from before. */
+    public String branchName() {
+        return branch != null ? branch : "agent/" + key;
+    }
+
+    /** This conversation with its own branch, {@link #newBranch} of its key and id. */
+    public ConversationInfo withNewBranch() {
+        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
+                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
+                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
+                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id));
+    }
+
+    /**
+     * The branch of a new conversation: {@code agent/{key}-{suffix}}, the suffix six characters of base32 of the
+     * SHA-256 of its id. The key is a valid branch name already (V005, I12) and is cut so that the whole fits
+     * {@value #MAX_BRANCH_LENGTH} characters. A key alone repeats across instances and after a restore resets the key
+     * counter; the id never does, so a new conversation never starts from another one's branch (R20-6).
+     */
+    public static String newBranch(String key, UUID id) {
+        byte[] hash;
+        try {
+            hash = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(id.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        }
+        catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is missing", ex);
+        }
+        long bits = ((hash[0] & 0xffL) << 24) | ((hash[1] & 0xffL) << 16) | ((hash[2] & 0xffL) << 8)
+                | (hash[3] & 0xffL);
+        StringBuilder suffix = new StringBuilder(SUFFIX_LENGTH);
+        for (int i = 0; i < SUFFIX_LENGTH; i++) {
+            suffix.append(SUFFIX_ALPHABET.charAt((int) ((bits >>> (27 - 5 * i)) & 31)));
+        }
+        String prefix = "agent/";
+        int room = MAX_BRANCH_LENGTH - prefix.length() - 1 - SUFFIX_LENGTH;
+        String base = key.length() > room ? key.substring(0, room) : key;
+        while (!base.isEmpty() && (base.endsWith("-") || base.endsWith("."))) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return prefix + (base.isEmpty() ? "work" : base) + "-" + suffix;
     }
 
     /** Whether a trigger started it (the package 4 contract, §3.4). */

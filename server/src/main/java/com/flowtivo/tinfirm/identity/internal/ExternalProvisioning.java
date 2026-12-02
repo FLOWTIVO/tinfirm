@@ -196,16 +196,16 @@ class ExternalProvisioning {
     }
 
     /**
-     * The provisionings a sign-in gets in all while concurrent requests provision the same identity or email, or update
-     * the same user: as many as a local sign-in's ({@link LocalLoginService#LOGIN_ATTEMPTS}).
+     * The provisionings a sign-in gets in all while concurrent requests provision the same identity or email, or bind
+     * the same SCIM user. A sign-in of a known user never conflicts: it records itself without the user's version
+     * ({@link UserRepository#recordSignIn}).
      */
-    static final int ATTEMPTS = LocalLoginService.LOGIN_ATTEMPTS;
+    static final int ATTEMPTS = 3;
 
     /**
      * Runs a sign-in's provisioning, and again on committed data when another request provisioned the same identity or
-     * email concurrently ({@link DataIntegrityViolationException}) or another sign-in of the same user updated its row
-     * ({@link OptimisticLockingFailureException}): up to {@link #ATTEMPTS} times in all, so that three sign-ins of one
-     * user at the same moment all get their outcome. The last conflict is thrown.
+     * email concurrently ({@link DataIntegrityViolationException}) or bound the same SCIM user
+     * ({@link OptimisticLockingFailureException}): up to {@link #ATTEMPTS} times in all. The last conflict is thrown.
      */
     static Outcome decidingAgain(Supplier<Outcome> provision) {
         for (int attempt = 1; ; attempt++) {
@@ -352,8 +352,10 @@ class ExternalProvisioning {
             if (refused != null) {
                 return refused;
             }
-            user.recordLogin(time.now());
-            recordEntra(user, login);
+            if (!recordSignIn(user, login)) {
+                // Deactivated since it was read.
+                return deny(login, user.getId(), "inactive", login.kind().failed);
+            }
             // The provider's companies may make this user their declared owner only when this login asserts their
             // email itself (ADR-0075): the stored one may come from another registration of the same issuer.
             loginAudit.succeeded(user.getId(), login.kind().method, login.provider(),
@@ -529,9 +531,10 @@ class ExternalProvisioning {
         else {
             user.bindOidc(login.issuer(), login.subject(), time.now());
         }
-        user.recordLogin(time.now());
-        recordEntra(user, login);
         users.flush();
+        if (!recordSignIn(user, login)) {
+            return deny(login, user.getId(), "inactive", login.kind().failed);
+        }
         auditLog.record(AuditRecord.company(companyId, AuditAction.USER_IDENTITY_BOUND, Actor.SYSTEM)
             .target("user", user.getId())
             .detail("userId", user.getId().toString())
@@ -562,27 +565,44 @@ class ExternalProvisioning {
     }
 
     /**
-     * Keeps an OIDC login's Entra tenant and object on the user, or clears them for a login that names none. Another
-     * user holding them (a second registration of the same tenant) keeps them, and this one gets none: Teams links
-     * automatically only when exactly one user has them. A SAML login leaves them as they are.
+     * Records the sign-in of a known user, with one statement that leaves the user's version alone (F-4): its time, and
+     * for an OIDC login the Entra tenant and object to keep ({@link #entraToKeep}). A SAML login leaves those as they
+     * are.
+     *
+     * @return false when the user is not active (any more)
      */
+    private boolean recordSignIn(UserEntity user, SignIn login) {
+        if (login.kind() != Kind.OIDC) {
+            return users.recordSignIn(user.getId(), time.now()) == 1;
+        }
+        EntraIdentity entra = entraToKeep(user.getId(), login);
+        return users.recordSignIn(user.getId(), time.now(), entra != null ? entra.tenantId() : null,
+                entra != null ? entra.objectId() : null) == 1;
+    }
+
+    /** A new user's Entra tenant and object, written by its insert: an OIDC login's ({@link #entraToKeep}). */
     private void recordEntra(UserEntity user, SignIn login) {
         if (login.kind() != Kind.OIDC) {
             return;
         }
+        EntraIdentity entra = entraToKeep(user.getId(), login);
+        user.recordEntra(entra != null ? entra.tenantId() : null, entra != null ? entra.objectId() : null);
+    }
+
+    /**
+     * The Entra tenant and object an OIDC login keeps on its user; null, which clears them, for a login that names none.
+     * Another user holding them (a second registration of the same tenant) keeps them, and this one gets none: Teams
+     * links automatically only when exactly one user has them.
+     */
+    private @Nullable EntraIdentity entraToKeep(UUID userId, SignIn login) {
         EntraIdentity entra = login.entra();
         if (entra == null) {
-            user.recordEntra(null, null);
-            return;
+            return null;
         }
         boolean other = users.findByOidcTenantIdAndOidcObjectId(entra.tenantId(), entra.objectId())
-            .filter(found -> !found.getId().equals(user.getId()))
+            .filter(found -> !found.getId().equals(userId))
             .isPresent();
-        if (other) {
-            user.recordEntra(null, null);
-            return;
-        }
-        user.recordEntra(entra.tenantId(), entra.objectId());
+        return other ? null : entra;
     }
 
     private Denied deny(SignIn login, @Nullable UUID userId, String reason, String code) {

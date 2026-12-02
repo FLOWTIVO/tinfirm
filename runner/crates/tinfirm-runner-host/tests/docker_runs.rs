@@ -1185,7 +1185,14 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
         let hello = conn.handshake(5).await;
         assert_eq!(
             hello["features"],
-            json!(["run.steer", "run.skills", "session.bundle", "run.git.revoke", "run.git.refresh"])
+            json!([
+                "run.steer",
+                "run.skills",
+                "session.bundle",
+                "run.git.revoke",
+                "run.git.refresh",
+                "run.event.retry"
+            ])
         );
 
         let zip = skill_zip("pdf");

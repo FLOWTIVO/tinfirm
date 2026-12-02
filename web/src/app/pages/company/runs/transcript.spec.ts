@@ -93,7 +93,12 @@ describe('Transcript', () => {
   });
 
   it('shows the rows, the phases, the token meter and a rate-limit banner', async () => {
-    source().send('run-status', { ...RUN, status: 'RUNNING' });
+    source().send('run-status', {
+      ...RUN,
+      status: 'RUNNING',
+      contextWindow: 100,
+      cost: { source: 'ESTIMATE', settled: false, costUsd: 0.021 },
+    });
     await send(
       runEvent(1, 'STATUS', { phase: 'cloning' }),
       runEvent(2, 'GIT', { action: 'cloned', branch: 'agent/SHOP-241' }),
@@ -137,10 +142,34 @@ describe('Transcript', () => {
     const meter = el.querySelector('[data-testid=token-meter]')!;
     expect(meter.textContent).toContain('12.3K');
     expect(meter.querySelector('[role=meter]')?.getAttribute('aria-valuenow')).toBe('90');
+    // The server's estimate, said as one (ADR-0121).
+    const cost = meter.querySelector('[data-testid=token-meter-cost]')!;
+    expect(cost.textContent).toContain('~$0.021');
+    expect(cost.getAttribute('title')).toBe(
+      'Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
+    );
     expect(el.querySelector('[role=alert]')?.textContent).toContain(
       'Close to the usage limit (five hour window): 90% used.',
     );
     expect(el.querySelector('[data-testid=agent-working]')).not.toBeNull();
+  });
+
+  it('leaves out what only the runtime says: its cost and its context window', async () => {
+    source().send('run-status', { ...RUN, status: 'RUNNING', contextWindow: null, cost: null });
+    await send(
+      runEvent(1, 'USAGE', {
+        inputTokens: 1200,
+        outputTokens: 340,
+        contextUsed: 150_000,
+        contextSize: 200_000,
+        costUsd: 4.2,
+      }),
+    );
+    const meter = el.querySelector('[data-testid=token-meter]')!;
+    expect(meter.textContent).toContain('1,200');
+    expect(meter.textContent).not.toContain('$');
+    expect(meter.querySelector('[role=meter]')).toBeNull();
+    expect(meter.getAttribute('title')).not.toContain('context');
   });
 
   it('renders the newest 300 entries and shows earlier ones on demand', async () => {

@@ -40,6 +40,13 @@ class SamlProvisioningTest {
 
     private final UserRepository users = mock(UserRepository.class);
 
+    /** A known user's sign-in is recorded by one statement (F-4); the user is active. */
+    @org.junit.jupiter.api.BeforeEach
+    void signInsAreRecorded() {
+        when(users.recordSignIn(any(), any())).thenReturn(1);
+        when(users.recordSignIn(any(), any(), any(), any())).thenReturn(1);
+    }
+
     private final LoginAudit loginAudit = mock(LoginAudit.class);
 
     private final AuditLog auditLog = mock(AuditLog.class);

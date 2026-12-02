@@ -64,7 +64,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * model, requests, tokens and LiteLLM's spend summed.</li>
  * <li>Otherwise it is tried again 2, 4, 8… minutes later; once {@code relayAfter} passed since its end, the relay's
  * own count settles it ({@link ModelRelay#usageByModel}), a {@code RELAY} row per model at LiteLLM's prices
- * ({@link SpendLogs#prices}; no cost for a model without one). With {@code tinfirm.spend.source} {@code RELAY} every
+ * ({@link SpendLogs#prices}; each tier of prompt at its tier's prices and the 1-hour cache's writes at theirs, as
+ * LiteLLM prices them; no cost for a model without one). With {@code tinfirm.spend.source} {@code RELAY} every
  * run settles from the relay at once, and so does every run of a company whose gateway keeps no spend logs Tinfirm
  * reads ({@link SpendLogs#recorded}: one whose keys its gateway team provides, ADR-0094).</li>
  * </ol>
@@ -382,21 +383,21 @@ public class SpendSync {
             List<ModelRelay.ModelUsage> usage) {
         Map<String, SpendLogs.Price> prices = usage.isEmpty() ? Map.of() : logs.prices(companyId);
         Map<String, long[]> tokens = new LinkedHashMap<>();
+        Map<String, BigDecimal> costs = new HashMap<>();
         for (ModelRelay.ModelUsage counted : usage) {
-            long[] sums = tokens.computeIfAbsent(model(counted.model()), ignored -> new long[5]);
+            String model = model(counted.model());
+            long[] sums = tokens.computeIfAbsent(model, ignored -> new long[5]);
             sums[0] += counted.requests();
             sums[1] += counted.inputTokens();
             sums[2] += counted.outputTokens();
             sums[3] += counted.cachedInputTokens();
             sums[4] += counted.cacheWriteTokens();
-        }
-        Map<String, BigDecimal> costs = new HashMap<>();
-        tokens.forEach((model, sums) -> {
+            // Each tier of prompt at its own prices, the 1-hour cache's writes at theirs (ADR-0121).
             SpendLogs.Price price = prices.get(model);
             if (price != null) {
-                costs.put(model, price.cost(sums[1], sums[2], sums[3], sums[4]));
+                costs.merge(model, price.cost(counted), BigDecimal::add);
             }
-        });
+        }
         return write(companyId, settlement, lease, tokens, costs, "RELAY");
     }
 
