@@ -79,7 +79,9 @@ impl Cluster {
         let Ok(id) = VmId::parse(pod["metadata"]["name"].as_str().unwrap_or_default()) else {
             return false;
         };
-        let expected = spec::pod(&self.config, TEMPLATE, &id, &BTreeMap::new(), RUNNER_NODE)
+        // With its own labels: an ephemeral disk's claim carries them in the pod's spec.
+        let labels = spec::protocol_labels(pod);
+        let expected = spec::pod(&self.config, TEMPLATE, &id, &labels, RUNNER_NODE)
             .expect("the configuration's template");
         pod["spec"] == expected["spec"]
             && pod["metadata"]["annotations"] == expected["metadata"]["annotations"]
