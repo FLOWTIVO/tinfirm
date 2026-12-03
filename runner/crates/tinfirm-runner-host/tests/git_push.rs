@@ -39,6 +39,10 @@ fn bin() -> PathBuf {
 }
 const BRANCH: &str = "agent/TEST-1";
 
+/// The run's reason for a push whose lease no longer holds
+/// ([`tinfirm_runner_host::run::push_failure`]), as a person reads it in `failureMessage`.
+const LEASE_LOST: &str = "the remote branch changed during the run (someone else pushed to it or deleted it); nothing was pushed and nothing was overwritten";
+
 /// Held shared by every test of this file for its whole body, and alone by a test that
 /// measures the memory of the whole process, which the tests of a file share: while one
 /// measures, no other runs.
@@ -462,22 +466,22 @@ async fn the_repository_checks_the_lease_again_when_the_branch_changes_after_the
             let out = host.push_with(BRANCH, None, &SETTINGS).await.unwrap();
             assert!(!out.status.success(), "{out:?}");
             assert_no_token(&out);
-            // As `git push --porcelain` words it, which the run's reasons read: a
-            // `[remote rejected]` update and the repository's own error.
+            // As `git push --porcelain` words it: a `[remote rejected]` update with the
+            // repository's own reason, whose words depend on the repository's git. Git 2.43
+            // answers `failed to update ref`, and `cannot lock ref … but expected` or
+            // `… reference already exists` on stderr; git 2.53 answers `incorrect old value
+            // provided` or `reference already exists` in the status, and nothing on stderr. So
+            // the test asks the reader of those words, as the run asks it for its reason.
+            assert!(out.stdout.contains("[remote rejected] ("), "{out:?}");
             assert!(
-                out.stdout
-                    .contains("[remote rejected] (failed to update ref)"),
+                out.stderr.contains("error: failed to push some refs to"),
                 "{out:?}"
             );
-            assert!(
-                out.stderr.contains("remote: error: cannot lock ref"),
-                "{out:?}"
+            assert_eq!(
+                tinfirm_runner_host::run::push_failure(&format!("{}\n{}", out.stdout, out.stderr)),
+                LEASE_LOST,
+                "existed {existed}: {out:?}"
             );
-            if existed {
-                assert!(out.stderr.contains("but expected"), "{out:?}");
-            } else {
-                assert!(out.stderr.contains("reference already exists"), "{out:?}");
-            }
             assert_eq!(scene.tip().as_deref(), Some(theirs.as_str()));
             assert_eq!(pushes(&scene.http().seen()).len(), 1);
             assert_eq!(assert_pushed_by(&scene.http().seen(), true), 2);
