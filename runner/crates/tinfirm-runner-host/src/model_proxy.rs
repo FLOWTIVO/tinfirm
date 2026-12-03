@@ -2473,14 +2473,14 @@ mod tests {
             assert!(body.contains("does not connect to"), "{url}: {body}");
         }
         assert!(gateway.seen().is_empty());
-        // The listener's own address is never the gateway, even with loopback allowed.
-        let own = TcpListener::bind("127.0.0.2:0").await.unwrap();
-        let guard = start_in(
-            mode,
-            ModelFormat::Anthropic,
-            &format!("http://{}", own.local_addr().unwrap()),
-        )
-        .await;
+        // The run's own listener is never the gateway, even with loopback allowed: its address
+        // with its port. A gateway beside it, on that address with another port, is another
+        // service of this machine, and answers. No request can aim at the listener itself: it
+        // gets its port when the run starts, and the run starts with its gateway. So the test
+        // asks the address rule of that run for the address where its request reached the
+        // proxy.
+        let beside = FakeGateway::start_on("127.0.0.2", Arc::new(|_: &Seen| Reply::ok("{}"))).await;
+        let guard = start_in(mode, ModelFormat::Anthropic, &beside.url("")).await;
         let (status, _, body) = request(
             &guard,
             Method::POST,
@@ -2489,7 +2489,12 @@ mod tests {
             "{}",
         )
         .await;
-        assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(beside.seen().len(), 1);
+        let own = listener_addr(&guard);
+        assert_eq!(own.ip(), beside.addr.ip());
+        assert_eq!(refusal(&guard.state, own), Some("the model proxy's own"));
+        assert_eq!(refusal(&guard.state, beside.addr), None);
     }
 
     async fn only_the_named_local_gateway_may_be_on_this_machine(mode: Mode) {
