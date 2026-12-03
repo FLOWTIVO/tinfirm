@@ -14,7 +14,7 @@ use bollard::models::ContainerCreateBody;
 use bollard::query_parameters::CreateContainerOptionsBuilder;
 use common::*;
 use serde_json::json;
-use tinfirm_protocol::Runtime;
+use tinfirm_protocol::{CredentialKind, Runtime, Secret};
 use tinfirm_runner_host::sandbox::Executor;
 use tinfirm_runner_host::{credentials, docker, images};
 use tokio::sync::OnceCell;
@@ -764,6 +764,26 @@ async fn docker_admission_rejects_a_missing_image() {
     .await;
 }
 
+/// Every frame until each of `runs` has its `run.finished`. A `run.rejected` fails the test at
+/// once, with the frame: a run that the host does not take never finishes, and the wait would
+/// end 90 s later with "no frame from the host in time" and no reason.
+async fn until_all_finished(conn: &mut Conn, runs: &[Uuid]) -> Transcript {
+    let mut waiting: Vec<String> = runs.iter().map(Uuid::to_string).collect();
+    let mut all = Transcript::default();
+    while !waiting.is_empty() {
+        let frame = conn.next().await.expect("connection open");
+        assert!(
+            frame["type"] != "run.rejected",
+            "the host rejected a run: {frame:#}"
+        );
+        if frame["type"] == "run.finished" {
+            waiting.retain(|id| frame["runId"] != id.as_str());
+        }
+        all.push(frame);
+    }
+    all
+}
+
 /// Smoke test of the REAL runner images (`images build` first), fully offline: the sandbox
 /// gets `--network none`, so no request reaches Anthropic or OpenAI and no credential is
 /// real. It proves that initialize and session/new work against claude-agent-acp (with the
@@ -824,15 +844,7 @@ async fn real_images_offline_smoke() {
         codex.credential = "openai-test";
         conn.send(claude.to_json());
         conn.send(codex.to_json());
-        let mut finished = Vec::new();
-        let mut all = Transcript::default();
-        while finished.len() < 2 {
-            let f = conn.next().await.expect("connection open");
-            if f["type"] == "run.finished" {
-                finished.push(f.clone());
-            }
-            all.push(f);
-        }
+        let all = until_all_finished(&mut conn, &[claude.run_id, codex.run_id]).await;
         all.assert_no_secrets();
         for run in [&claude, &codex] {
             let id = run.run_id.to_string();
@@ -873,8 +885,10 @@ async fn real_images_offline_smoke() {
 }
 
 /// The real pi and OpenCode images (ADR-0041) with the host's OpenAI API key, offline: the
-/// adapter starts, opens a session, and the turn fails at the model call. Run like
-/// `real_images_offline_smoke`, after `images build --runtime pi` and `--runtime opencode`.
+/// adapter starts, opens a session, and the turn fails at the model call. Run with
+/// `cargo test -p tinfirm-runner-host --test docker_runs -- --ignored real_pi_and_opencode`,
+/// after `images build --runtime pi` and `--runtime opencode`: the filter `real_images` of
+/// `real_images_offline_smoke` does not match this test.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs the real runner images (images build)"]
 async fn real_pi_and_opencode_images_offline_smoke() {
@@ -900,7 +914,16 @@ async fn real_pi_and_opencode_images_offline_smoke() {
             repository_request_timeout: None,
             tool_request_timeout: None,
             maintenance_every: None,
-            credentials: Vec::new(),
+            // One key pays both runs, which run at once: `openai-test` with a pool of 2 in place
+            // of the pool of 1 of `write_config`, which takes one run and rejects the other as
+            // `POOL_FULL`.
+            credentials: vec![credentials::Credential {
+                label: "openai-test".into(),
+                kind: CredentialKind::OpenaiApiKey,
+                pool_size: 2,
+                created_at: chrono::Utc::now(),
+                secret: Some(Secret::new(TEST_OPENAI_KEY)),
+            }],
             protocol_version: 2,
             model_proxy: ModelProxySettings::default(),
             bridge: None,
@@ -936,15 +959,7 @@ async fn real_pi_and_opencode_images_offline_smoke() {
         opencode.runtime = "OPENCODE";
         conn.send(pi.to_json());
         conn.send(opencode.to_json());
-        let mut finished = Vec::new();
-        let mut all = Transcript::default();
-        while finished.len() < 2 {
-            let f = conn.next().await.expect("connection open");
-            if f["type"] == "run.finished" {
-                finished.push(f.clone());
-            }
-            all.push(f);
-        }
+        let all = until_all_finished(&mut conn, &[pi.run_id, opencode.run_id]).await;
         all.assert_no_secrets();
         assert!(!all.text().contains(TEST_OPENAI_KEY));
         for run in [&pi, &opencode] {
