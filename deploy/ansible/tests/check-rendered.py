@@ -8,9 +8,11 @@ runner host's README, and the runner host's sandbox firewall, without a target m
 It checks helper.json and listener.json field by field against the tables of
 runner/crates/tinfirm-node-agent/README.md ("Configuration"), node-driver.json against
 runner/README.md ("Sandbox nodes"), the rendered firewall against the units' own file with the
-same values, the units' command lines and order, and the hardening's files for each switch
-(README.md of the node agent, "The hardening mark" and "Hardening at each boot"). Where nft can check a ruleset here (as root, or in a
-user and network namespace of its own), it checks both firewall files with `nft -c -f`.
+same values, the units' command lines and order, when systemd starts the runner host again
+(its unit's restart settings against the exit statuses of `run`), and the hardening's files for
+each switch (README.md of the node agent, "The hardening mark" and "Hardening at each boot").
+Where nft can check a ruleset here (as root, or in a user and network namespace of its own), it
+checks both firewall files with `nft -c -f`.
 """
 
 import ipaddress
@@ -23,6 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 UNITS = HERE.parent.parent.parent / "runner" / "crates" / "tinfirm-node-agent" / "units"
+EXIT_RS = HERE.parent.parent.parent / "runner" / "crates" / "tinfirm-runner-host" / "src" / "exit.rs"
 PLAIN_PATH = re.compile(r"^/[A-Za-z0-9/_.-]*$")
 TEMPLATE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 PIN = re.compile(r"^[0-9a-f]{64}$")
@@ -441,6 +444,37 @@ def confinement(out):
               f"doctor's answer {case}: the play {'goes on' if case in goes_on else 'stops'}")
 
 
+def restart(out):
+    """When systemd starts the runner host again, in every rendering of its unit: after a drain
+    (SIGHUP, `run` exits 0), a crash and any other failure (1), 5 seconds later and without an
+    end; and not after the two statuses `run` exits with when only a change on the machine cures
+    what the server said, a rejected token and a host that another process took
+    (runner/crates/tinfirm-runner-host/src/exit.rs), which leave the unit `failed`. The unit's
+    numbers are the binary's."""
+    statuses = {name: int(value) for name, value
+                in re.findall(r"^pub const ([A-Z]+): u8 = (\d+);$", EXIT_RS.read_text(), re.M)}
+    check(set(statuses) == {"FAILURE", "REPLACED", "REJECTED"} and statuses.get("FAILURE") == 1
+          and len(set(statuses.values())) == 3 and 0 not in statuses.values(),
+          "exit.rs: three statuses of `run`, FAILURE (1), REPLACED and REJECTED, none of them 0")
+    stops = sorted(statuses.get(name, -1) for name in ("REPLACED", "REJECTED"))
+    rendered = sorted(out.glob("tinfirm-runner-host.*.service"))
+    check({"tinfirm-runner-host.docker.service", "tinfirm-runner-host.vm.service"} <= {path.name for path in rendered},
+          "the runner host's unit is rendered for a Docker host and for a control host")
+    for path in rendered:
+        name = path.name[len("tinfirm-runner-host."):-len(".service")]
+        settings = [line.split("=", 1) for line in unit_lines(path.read_text()).splitlines()
+                    if "=" in line and not line.startswith("#")]
+        value = lambda key: [v for k, v in settings if k == key]
+        check(value("ExecReload") == ["/bin/kill -HUP $MAINPID"] and value("Restart") == ["always"]
+              and value("RestartSec") == ["5"]
+              and not any(k.startswith("StartLimit") or k in ("RestartSteps", "RestartMaxDelaySec") for k, _ in settings),
+              f"{name} unit: a drain (SIGHUP, exit 0), a crash and a failure start it again after 5 s, without a limit")
+        prevented = [sorted(int(s) if s.isdigit() else -1 for s in v.split()) for v in value("RestartPreventExitStatus")]
+        check(prevented == [stops] and not value("SuccessExitStatus") and not value("RestartForceExitStatus"),
+              f"{name} unit: not started again after `run`'s statuses {stops[0]} and {stops[1]} "
+              "(RestartPreventExitStatus, the numbers of exit.rs), and failed then")
+
+
 def node_checks(out):
     """What the sandbox node's checks.yml takes of the play's SSH connection, against the one
     connection its firewall admits, and which setuid programs hardening.yml strips: every one
@@ -489,6 +523,7 @@ def main():
     egress(out)
     sandbox_firewall(out)
     confinement(out)
+    restart(out)
     node_checks(out)
     for name in ("firewall.nft", "firewall-one-vm-static.nft", "sandbox-firewall.nft",
                  "sandbox-firewall-nobridge.nft", "sandbox-firewall-older-network.nft"):
