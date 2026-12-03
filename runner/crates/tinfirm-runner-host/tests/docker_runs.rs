@@ -16,7 +16,7 @@ use common::*;
 use serde_json::json;
 use tinfirm_protocol::Runtime;
 use tinfirm_runner_host::sandbox::Executor;
-use tinfirm_runner_host::{docker, images};
+use tinfirm_runner_host::{credentials, docker, images};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
@@ -194,12 +194,17 @@ async fn docker_container_settings_and_cancel() {
             Some(&server.runner_host_id.to_string())
         );
         let env = config.env.unwrap();
-        assert!(env.contains(&format!("CLAUDE_CODE_OAUTH_TOKEN={TEST_CLAUDE_TOKEN}")));
         assert!(env.contains(&"DISABLE_AUTOUPDATER=1".to_string()));
         assert!(env.contains(&"GIT_CONFIG_COUNT=1".to_string()));
         assert!(env.contains(&"GIT_CONFIG_KEY_0=safe.directory".to_string()));
         assert!(env.contains(&"GIT_CONFIG_VALUE_0=/workspace/repo".to_string()));
         let env_text = env.join("\n");
+        // A Claude login is in no variable (ADR-0085): it reaches the sandbox as Claude Code's
+        // own credentials file, one of the binds below.
+        assert!(
+            !env_text.contains("CLAUDE_CODE_OAUTH_TOKEN") && !env_text.contains(TEST_CLAUDE_TOKEN),
+            "a Claude login never enters the sandbox's environment"
+        );
         assert!(
             !env_text.contains(TEST_GIT_TOKEN),
             "git credentials never enter the sandbox"
@@ -227,6 +232,23 @@ async fn docker_container_settings_and_cancel() {
                 .any(|b| b == &format!("{}:/workspace:rw", workspace.display()))
         );
         assert!(binds.iter().any(|b| b.ends_with(":/home/agent:rw")));
+        // The Claude login (ADR-0085): the host's credentials file, read-write so that Claude
+        // Code renews the login in place, over the mount point that the host made in the run's
+        // home, a plain and empty file. The home itself holds nothing of the login.
+        let login = credentials::claude_credentials_file(&host.paths.claude_login("claude-test"));
+        assert!(
+            binds.contains(&format!(
+                "{}:{}:rw",
+                login.display(),
+                credentials::CLAUDE_CREDENTIALS_IN_SANDBOX
+            )),
+            "{binds:?}"
+        );
+        let home = host.paths.session_home(spec.agent_id, spec.task_id);
+        let mount_point =
+            std::fs::symlink_metadata(credentials::claude_credentials_file(&home.join(".claude")))
+                .expect("the mount point of the login in the run's home");
+        assert!(mount_point.is_file() && mount_point.len() == 0);
         // The repository is at /workspace/repo; its git config has no token (it went through
         // the per-command env) and nothing points at the host's mirror.
         let git_config = std::fs::read_to_string(workspace.join("repo/.git/config")).unwrap();
