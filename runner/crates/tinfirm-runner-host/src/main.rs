@@ -1005,7 +1005,12 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e:#}");
-            ExitCode::FAILURE
+            // 1, but after a rejected token and after another process took the host: each
+            // has a status of its own, after which the systemd unit does not start `run` again.
+            if let Some(advice) = tinfirm_runner_host::exit::advice(&e) {
+                eprintln!("{advice}");
+            }
+            ExitCode::from(tinfirm_runner_host::exit::status(&e))
         }
     }
 }
@@ -2756,13 +2761,20 @@ async fn run(
     let sandboxes = Sandboxes::of(&opts.executor, &opts.sandbox).map_err(anyhow::Error::msg)?;
     let reported = isolation::derive(sandboxes, isolation_stated).map_err(anyhow::Error::msg)?;
     log_isolation(sandboxes, &reported, cfg.protocol_version);
+    let connected_with = tinfirm_runner_host::exit::Login::of(&cfg);
     let host = Shared::new(opts, cfg);
     host.warn_operator_public_suffix_wildcards();
     let shutdown = CancellationToken::new();
     tokio::spawn(signals.handle(host.clone(), shutdown.clone()));
     let result = host::serve(host, shutdown).await;
     lock.hold_until_exit();
-    result
+    // A token that the server rejected stops the service, unless this machine holds another
+    // login by now, which the next start reads.
+    result.map_err(|e| {
+        tinfirm_runner_host::exit::unless_the_login_changed(e, &connected_with, || {
+            login.config(paths)
+        })
+    })
 }
 
 /// The host's ceiling for its executor, as `run` and `doctor` both check it: at most

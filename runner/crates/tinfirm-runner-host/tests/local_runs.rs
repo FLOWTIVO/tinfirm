@@ -10,7 +10,7 @@ use chrono::{TimeDelta, Utc};
 use common::*;
 use serde_json::json;
 use tinfirm_protocol::Runtime;
-use tinfirm_runner_host::maintenance;
+use tinfirm_runner_host::{exit, maintenance};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -1577,7 +1577,9 @@ async fn crash_auth_and_bad_token() {
             .await
             .expect("serve() returns after a 4401 close")
             .unwrap();
-        assert!(result.unwrap_err().to_string().contains("revoked"));
+        let error = result.unwrap_err();
+        assert!(error.to_string().contains("revoked"));
+        assert_eq!(exit::status(&error), exit::REJECTED);
     })
     .await;
 }
@@ -1847,8 +1849,12 @@ async fn close_4401_right_after_the_upgrade_is_fatal() {
             .await
             .expect("serve() returns after 4401")
             .unwrap();
-        let message = result.unwrap_err().to_string();
+        let error = result.unwrap_err();
+        let message = error.to_string();
         assert!(message.contains("4401"), "{message}");
+        // `run` exits with the status after which its unit is not started again: the next
+        // start would send the same token.
+        assert_eq!(exit::status(&error), 77);
         // No reconnect attempt.
         let again = tokio::time::timeout(Duration::from_secs(2), server.accept()).await;
         assert!(again.is_err(), "the host must not reconnect after 4401");
@@ -1877,7 +1883,10 @@ async fn close_4409_stops_without_reconnecting_or_pushing() {
             .await
             .expect("serve() returns after 4409")
             .unwrap();
-        assert!(result.unwrap_err().to_string().contains("4409"));
+        let error = result.unwrap_err();
+        assert!(error.to_string().contains("4409"));
+        // A status of its own: the next start would take the host back from the other process.
+        assert_eq!(exit::status(&error), 75);
         let again = tokio::time::timeout(Duration::from_secs(2), server.accept()).await;
         assert!(
             again.is_err(),
@@ -3797,6 +3806,9 @@ async fn a_v2_host_ends_the_connection_when_the_welcome_has_no_version() {
             format!("{err:#}").contains("welcome without protocolVersion"),
             "{err:#}"
         );
+        // An ordinary failure for a service manager: an upgrade of the server cures it with
+        // nothing done on this machine, so `run` is started again.
+        assert_eq!(exit::status(&err), exit::FAILURE);
         assert!(
             tokio::time::timeout(Duration::from_millis(500), server.accept())
                 .await
