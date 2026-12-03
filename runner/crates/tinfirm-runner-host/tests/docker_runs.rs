@@ -379,19 +379,8 @@ async fn docker_binary_sigterm_cancels_runs() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_tinfirm-runner-host"))
-            .args(["run", "--max-concurrent-runs", "1"])
-            .env("TINFIRM_RUNNER_CONFIG_DIR", &paths.config_dir)
-            .env("TINFIRM_RUNNER_DATA_DIR", &paths.data_dir)
-            .env("TINFIRM_RUNNER_IMAGE_CLAUDE", FAKE_IMAGE)
-            .env("TINFIRM_RUNNER_ALLOW_INSECURE_REPOS", "1")
-            .env("TINFIRM_RUNNER_LOG", "info")
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 1);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         let hello = conn.handshake(5).await;
         assert_eq!(hello["maxConcurrentRuns"], 1);
         let spec = AssignSpec::new("slow", Some(&repo.url));
@@ -415,25 +404,10 @@ async fn docker_binary_sigterm_cancels_runs() {
             .await
             .unwrap()
             .unwrap();
-        let mut stderr = String::new();
-        use tokio::io::AsyncReadExt;
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut stderr)
-            .await
-            .unwrap();
+        let stderr = logs.await.unwrap();
         assert!(exit.success(), "exit {exit:?}; stderr:\n{stderr}");
         // Logs are JSON lines and never contain a credential value.
-        for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
-            let parsed: serde_json::Value =
-                serde_json::from_str(line).unwrap_or_else(|_| panic!("not JSON: {line}"));
-            assert!(parsed.get("level").is_some());
-        }
-        for secret in [TEST_CLAUDE_TOKEN, TEST_HOST_TOKEN, TEST_GIT_TOKEN] {
-            assert!(!stderr.contains(secret));
-        }
+        assert_json_logs_without_secrets(&stderr);
         assert_eq!(
             repo.file_at("agent/TEST-1", "slow.txt").unwrap(),
             "work in progress\n"
@@ -446,6 +420,10 @@ const BIN: &str = env!("CARGO_BIN_EXE_tinfirm-runner-host");
 
 /// The real binary `run` with the fake image. Its stderr (JSON logs) is collected in the
 /// background, so a full pipe never blocks it.
+///
+/// With `--no-image-rebuild`: the machine may hold runner images of another version under the
+/// fixed tags `tinfirm-runner-*:local`, and `run` would rebuild each of them before it
+/// connects, for minutes. These tests run the fake image only.
 fn spawn_run(
     paths: &tinfirm_runner_host::paths::Paths,
     max_concurrent_runs: u32,
@@ -455,6 +433,7 @@ fn spawn_run(
             "run",
             "--max-concurrent-runs",
             &max_concurrent_runs.to_string(),
+            "--no-image-rebuild",
         ])
         .env("TINFIRM_RUNNER_CONFIG_DIR", &paths.config_dir)
         .env("TINFIRM_RUNNER_DATA_DIR", &paths.data_dir)
@@ -474,6 +453,30 @@ fn spawn_run(
         text
     });
     (child, logs)
+}
+
+/// The connection of the `run` that [`spawn_run`] started. A `run` that does not connect in
+/// time is stopped, and the failure carries its log: why it did not connect is there and
+/// nowhere else.
+async fn accept_run(
+    server: &mut FakeServer,
+    child: &mut tokio::process::Child,
+    logs: &mut tokio::task::JoinHandle<String>,
+) -> Conn {
+    if let Some(conn) = server.try_accept().await {
+        return conn;
+    }
+    let state = match child.try_wait() {
+        Ok(Some(exit)) => format!("it had exited: {exit}"),
+        _ => "it was still running".to_string(),
+    };
+    let _ = child.kill().await;
+    // The log ends when `run` has: its end of the pipe is closed then.
+    let stderr = match tokio::time::timeout(Duration::from_secs(10), logs).await {
+        Ok(Ok(stderr)) => stderr,
+        _ => "(not read: its stderr stayed open)".to_string(),
+    };
+    panic!("the host did not connect in time ({state}); its log:\n{stderr}");
 }
 
 /// `tinfirm-runner-host drain <args>` for the config of `paths`.
@@ -545,8 +548,8 @@ async fn docker_binary_sighup_drains_and_exits_0() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         let hello = conn.handshake(5).await;
         assert_eq!(hello["maxConcurrentRuns"], 2);
         let pid = child.id().unwrap();
@@ -624,8 +627,8 @@ async fn docker_binary_sighup_without_stderr_drains_and_exits_0() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         conn.handshake(5).await;
         // The terminal closes: the reader of stderr is gone.
         logs.abort();
@@ -668,8 +671,8 @@ async fn docker_drain_command_waits_for_run_to_exit() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         conn.handshake(5).await;
         let a = start_gate(&mut conn).await;
 

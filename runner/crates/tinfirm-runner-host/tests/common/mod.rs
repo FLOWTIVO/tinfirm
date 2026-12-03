@@ -417,10 +417,18 @@ impl FakeServer {
     }
 
     pub async fn accept(&mut self) -> Conn {
-        tokio::time::timeout(Duration::from_secs(60), self.conns.recv())
+        self.try_accept()
             .await
             .expect("the host did not connect in time")
-            .expect("server stopped")
+    }
+
+    /// [`FakeServer::accept`] for a test that can say more than "not in time": `None` when no
+    /// host connects within the same 60 s.
+    pub async fn try_accept(&mut self) -> Option<Conn> {
+        tokio::time::timeout(Duration::from_secs(60), self.conns.recv())
+            .await
+            .ok()
+            .map(|conn| conn.expect("server stopped"))
     }
 }
 
