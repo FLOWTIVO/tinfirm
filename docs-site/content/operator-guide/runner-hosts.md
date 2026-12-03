@@ -97,7 +97,7 @@ On Kubernetes, the Helm chart can run a company host for you, as a pod whose san
 
 ### Run it as a service
 
-With systemd, `systemctl reload` drains and systemd starts the binary installed now once `run` has exited; `stop` and `restart` send SIGTERM, which cancels the active runs. Keep `KillMode=mixed` in the unit: with systemd's default, the signal also goes to every process `run` started (git, the readers of what sandboxes send back, a VM driver), which `run` still needs to cancel its runs and push their work:
+With systemd, `systemctl reload` drains and systemd starts the binary installed now once `run` has exited; `stop` and `restart` send SIGTERM, which cancels the active runs. `Restart=always` also starts `run` again after a crash and after any failure, but keep `RestartPreventExitStatus=75 77` beside it: those are the two statuses `run` exits with when the server rejected the host's token or another process took the host, which only a change on the machine cures. The service then ends as `failed` where it would otherwise be started every 5 seconds for good ([A host that the server rejects](#a-host-that-the-server-rejects)). Keep `KillMode=mixed` in the unit too: with systemd's default, the signal also goes to every process `run` started (git, the readers of what sandboxes send back, a VM driver), which `run` still needs to cancel its runs and push their work:
 
 ```ini title="/etc/systemd/system/tinfirm-runner-host.service"
 [Unit]
@@ -112,6 +112,9 @@ ExecStart=/usr/local/bin/tinfirm-runner-host run --max-concurrent-runs 4
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 RestartSec=5
+# But not after what only a change on this machine cures: the server rejects the host's
+# token (77), or another process serves the host with the same token (75).
+RestartPreventExitStatus=75 77
 # SIGTERM cancels the runs and pushes their work in progress; give it time.
 TimeoutStopSec=180
 # The stop's SIGTERM goes to `run` alone, not to the processes it started.
@@ -279,6 +282,37 @@ Fix the cause on the host's side (the driver's log, `tinfirm-runner-host doctor`
 A host of an older release does not report this: it rejects each run instead, and the run waits **Tries again** in its reason. Each further rejection of a run by the same host doubles the wait, up to five minutes (`TINFIRM_RUN_REJECT_BACKOFF_MAX`), so such a host costs one attempt per run every five minutes.
 
 A host whose disk is almost full ([Disk maintenance](#disk-maintenance)) is not reported this way yet: its card shows **Online**, and it rejects each run with `DISK_SPACE_LOW` and how much room is left, which the run's reason shows. Another host that can take the run takes it first.
+
+## A host that the server rejects
+
+`run` reconnects by itself after a lost connection, and a service starts it again after a crash or a failure. Two ends are different: the server said something that only a change on the host's machine cures, and a start before that change is told the same or does harm. `run` then stops its runs without pushing, says why, and exits with a status of its own:
+
+| Status | What happened | What to do |
+|---|---|---|
+| `77` | The server rejected the host's token: someone removed the host on the **Runner hosts** page, which revokes its token at once, or the token on the machine is not this host's (`the server rejected the runner host token (close 4401: …)`) | Register the host again ([Runner hosts](../admin-guide/runner-hosts.md)), run `tinfirm-runner-host login` with the new token, and start the service |
+| `75` | Another process connected with this host's token and serves the host now (`another connection for this runner host replaced this one (close 4409: …)`) | Find the other process: a second service, a copy of the machine or of its config directory. Stop it, or register a host of its own for it, and start this one. Starting this one first would stop the other's runs |
+
+With the unit above, the service is then **failed** and stays so until you start it. On a host installed before 1.0.0-rc.4, whose unit has no `RestartPreventExitStatus=`, it is started every 5 seconds instead and never fails: add the line (the Ansible role's unit has it since that release).
+
+```console
+$ systemctl status tinfirm-runner-host
+× tinfirm-runner-host.service - Tinfirm runner host
+     Active: failed (Result: exit-code) since …
+   Main PID: 1316 (code=exited, status=77)
+$ journalctl -u tinfirm-runner-host -n 4 -o cat
+error: the server rejected the runner host token (close 4401: Invalid or revoked runner host token); register the host again and run `login`
+exiting with status 77: the next start would send the same token and be rejected again, so a service manager should not start `run` again by itself (systemd: RestartPreventExitStatus=75 77). Start it once this host is logged in again.
+tinfirm-runner-host.service: Main process exited, code=exited, status=77/NOPERM
+tinfirm-runner-host.service: Failed with result 'exit-code'.
+```
+
+Watch for it as for any failed unit: `systemctl is-failed tinfirm-runner-host`, `systemctl --failed`, or your monitoring's state of systemd units. In Tinfirm a host that is still registered shows **Offline · last seen** on its card, and the turns that only this host may run wait.
+
+Once the cause is fixed, **start** the service: `sudo systemctl start tinfirm-runner-host`. `systemctl reload` does nothing for a service that is not running. A start with nothing changed fails the same way within a second, and `systemctl start` itself still reports success, so look at the status afterwards.
+
+Everything else starts again as before: a drain (status 0), a crash, and any other failure (status 1), such as Docker that is not up yet or a proxy in front of the server that answered 401 or 403. So does a rejected token when the token on the machine changed while `run` was running: the next start reads the new one. And so does a host that the server refuses for another reason, which a change on the server's side alone can lift: a licence that does not hold a feature of the host (`EDITION_REQUIRED`: the host comes back when a key is entered), a runner protocol the server does not speak, a host the server tells to upgrade (`UPGRADE_REQUIRED`). Such a host is still started every 5 seconds until then, and its log says why. [Exit statuses of `run`](../reference/runner-host.md#exit-statuses-of-run) lists them all.
+
+**In Kubernetes**, nothing stops the chart's runner pod: the kubelet starts its container again after every exit, with a wait that doubles from 10 seconds up to 5 minutes. A pod whose token the server rejects shows `CrashLoopBackOff`, and `kubectl describe pod` shows `Exit Code: 77` under the container's last state; its log has the two lines above. That wait is also how a new token reaches the pod: after you put it in the Secret and restart the server ([The runner pod](helm.md#the-runner-pod)), the pod's next start reads it.
 
 ## Drain and upgrade
 

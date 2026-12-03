@@ -6,7 +6,9 @@
 //! with jitter; at most [`HOLDING_RUNS_MAX_BACKOFF`] while it holds runs) while runs keep
 //! going; their events are buffered in the [`Outbox`](crate::outbox::Outbox) and flushed
 //! after the next `welcome`. Close code 4401
-//! (bad token) and 4409 (replaced by another connection) are fatal. When everything is
+//! (bad token) and 4409 (replaced by another connection) are fatal, and so are 1002 and 1008;
+//! [`Rejection`] names the two that only a change on this machine cures, for which `run`
+//! exits with a status of its own ([`crate::exit`]). When everything is
 //! delivered after a shutdown or a drain, the host closes with 1000. It closes with 1000 too,
 //! and connects again at once, when it asks for a new hello: the hello is the one frame that
 //! carries the host's level of isolation, and the node driver's hardening mark can change
@@ -101,9 +103,50 @@ enum Ended {
     Rehello,
 }
 
+/// What the server said with a close code of its own when it ended a connection for good.
+/// Only a change on this machine cures either, and a new start of `run` before it is told
+/// the same or does harm: `run` exits with a status of its own for each ([`crate::exit`]), so
+/// that a service manager does not start it again and again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejection {
+    /// The server does not know the host's token, or revoked it (close 4401): the host needs
+    /// a new login.
+    Token,
+    /// Another connection with the host's token replaced this one (close 4409): another
+    /// process serves the host, and a new start here would replace it in turn.
+    Replaced,
+}
+
+/// The end of a connection after which this process does not connect again.
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct Fatal(pub String);
+#[error("{message}")]
+pub struct Fatal {
+    pub message: String,
+    /// `None` for an end that a change on the server's side can cure with nothing done on
+    /// this machine, so that `run` is worth starting again: the server refused the host's
+    /// hello (close 1002 or 1008: a licence that does not hold a feature of the host until a
+    /// key is entered, a protocol version the server speaks after its upgrade; 1008 also
+    /// closes a connection whose hello did not arrive in time), and an HTTP 401 or 403 to the
+    /// upgrade, which the server itself never answers (it accepts the upgrade and closes
+    /// with 4401), so that it is the answer of something in front of it.
+    pub rejection: Option<Rejection>,
+}
+
+impl Fatal {
+    fn rejected(rejection: Rejection, message: String) -> Fatal {
+        Fatal {
+            message,
+            rejection: Some(rejection),
+        }
+    }
+
+    fn refused(message: String) -> Fatal {
+        Fatal {
+            message,
+            rejection: None,
+        }
+    }
+}
 
 /// Installs the rustls crypto provider (once per process).
 pub fn init_tls() {
@@ -203,7 +246,7 @@ async fn connect(host: &Host, url: &str) -> Result<Socket> {
         Ok(Err(tungstenite::Error::Http(response))) => {
             let status = response.status().as_u16();
             if status == 401 || status == 403 {
-                Err(Fatal(format!(
+                Err(Fatal::refused(format!(
                     "the server rejected the runner host token (HTTP {status}); register the host again and run `login`"
                 ))
                 .into())
@@ -277,21 +320,29 @@ fn check_welcome_version(host_version: u32, welcome_version: Option<u32>) -> Res
     }
 }
 
-/// Close codes after which reconnecting cannot help.
+/// Close codes after which reconnecting cannot help. 4401 and 4409 are the server's own
+/// codes, with one meaning each ([`Rejection`]). 1002 and 1008 are WebSocket's, with which the
+/// server refuses a hello.
 fn close_error(frame: Option<&CloseFrame>) -> Option<Fatal> {
     let frame = frame?;
     let reason = &frame.reason;
     match u16::from(frame.code) {
-        CLOSE_BAD_TOKEN => Some(Fatal(format!(
-            "the server rejected the runner host token (close 4401: {reason}); register the host again and run `login`"
-        ))),
-        CLOSE_REPLACED => Some(Fatal(format!(
-            "another connection for this runner host replaced this one (close 4409: {reason}); not reconnecting"
-        ))),
-        1002 => Some(Fatal(format!(
+        CLOSE_BAD_TOKEN => Some(Fatal::rejected(
+            Rejection::Token,
+            format!(
+                "the server rejected the runner host token (close 4401: {reason}); register the host again and run `login`"
+            ),
+        )),
+        CLOSE_REPLACED => Some(Fatal::rejected(
+            Rejection::Replaced,
+            format!(
+                "another connection for this runner host replaced this one (close 4409: {reason}); not reconnecting"
+            ),
+        )),
+        1002 => Some(Fatal::refused(format!(
             "the server does not support this runner protocol version (close 1002: {reason}); update tinfirm-runner-host, or run it with --protocol-version 1 for a server that speaks v1 only"
         ))),
-        1008 => Some(Fatal(format!(
+        1008 => Some(Fatal::refused(format!(
             "the server refused this runner host's hello (close 1008: {reason})"
         ))),
         _ => None,
@@ -505,7 +556,7 @@ where
                 // The server's licence does not take this host (ADR-0100): another connection
                 // gets the same answer.
                 if let Some(message) = edition_required {
-                    return Err(Fatal(format!(
+                    return Err(Fatal::refused(format!(
                         "the server refused this runner host's hello (EDITION_REQUIRED): {message}"
                     ))
                     .into());
@@ -548,7 +599,7 @@ where
             reason: "protocol version mismatch".into(),
         }));
         let _ = tokio::time::timeout(WRITE_TIMEOUT, close).await;
-        return Err(Fatal(mismatch).into());
+        return Err(Fatal::refused(mismatch).into());
     }
     host.on_welcome(&welcome);
     host.outbox.on_reconnect();
@@ -1080,6 +1131,98 @@ mod tests {
             });
         assert_eq!(finished.active_run_count(), 0);
         assert!(holds_runs(&finished));
+    }
+
+    impl Server {
+        /// Closes the connection as the server does, and returns what the host's session
+        /// ended with: a fatal end's rejection and its message.
+        async fn close(mut self, code: u16, reason: &str) -> (Option<Rejection>, String) {
+            self.ws
+                .send(WsMessage::Close(Some(CloseFrame {
+                    code: CloseCode::from(code),
+                    reason: reason.to_string().into(),
+                })))
+                .await
+                .unwrap();
+            let ended = tokio::time::timeout(Duration::from_secs(30), &mut self.session)
+                .await
+                .expect("the session ends after the server's close")
+                .unwrap();
+            let Err(error) = ended else {
+                panic!("close {code} must end the session with an error");
+            };
+            let fatal = error
+                .downcast_ref::<Fatal>()
+                .unwrap_or_else(|| panic!("close {code} must be fatal: {error:#}"));
+            (fatal.rejection, fatal.message.clone())
+        }
+
+        async fn error(&mut self, code: &str, message: &str) {
+            self.send(json!({"type": "error", "code": code, "message": message}))
+                .await;
+        }
+    }
+
+    async fn connected(dir: &tempfile::TempDir) -> Server {
+        let host = test_host(dir.path(), local_executor());
+        Server::start(&host, tokio::io::duplex(64 * 1024)).await
+    }
+
+    /// The server's own close codes say one thing each, before the welcome and after it: the
+    /// next start of `run` would be told the same.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_rejected_token_and_a_replaced_connection_are_named() {
+        let dir = tempfile::tempdir().unwrap();
+        // Right after the upgrade, as for an unknown or revoked token.
+        let server = connected(&dir).await;
+        let (rejection, message) = server
+            .close(CLOSE_BAD_TOKEN, "Invalid or revoked runner host token")
+            .await;
+        assert_eq!(rejection, Some(Rejection::Token));
+        assert!(
+            message.contains("close 4401: Invalid or revoked runner host token"),
+            "{message}"
+        );
+        assert!(message.contains("run `login`"), "{message}");
+        // On a connection that was welcomed, as when the host is removed while it is connected.
+        let mut server = connected(&dir).await;
+        server.welcome().await;
+        let (rejection, _) = server.close(CLOSE_BAD_TOKEN, "Invalid or revoked").await;
+        assert_eq!(rejection, Some(Rejection::Token));
+        // Another connection with the host's token said hello.
+        let mut server = connected(&dir).await;
+        server.welcome().await;
+        let (rejection, message) = server
+            .close(
+                CLOSE_REPLACED,
+                "Replaced by a newer connection of this host",
+            )
+            .await;
+        assert_eq!(rejection, Some(Rejection::Replaced));
+        assert!(message.contains("close 4409"), "{message}");
+    }
+
+    /// A refused hello is fatal too, but a change on the server's side can cure it (a licence
+    /// key, an upgrade), so it is no rejection of its own: `run` exits with 1 and is started
+    /// again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_refused_hello_is_fatal_and_worth_a_new_start() {
+        let dir = tempfile::tempdir().unwrap();
+        for (code, close, reason) in [
+            ("UNSUPPORTED_PROTOCOL", 1002, "Unsupported protocol version"),
+            ("UPGRADE_REQUIRED", 1008, "Upgrade tinfirm-runner-host"),
+            (tinfirm_protocol::EDITION_REQUIRED, 1008, "Edition required"),
+        ] {
+            let mut server = connected(&dir).await;
+            server.error(code, "what the server refuses").await;
+            let (rejection, message) = server.close(close, reason).await;
+            assert_eq!(rejection, None, "{code}: {message}");
+        }
+        // The server closes a connection whose hello did not come in time with 1008.
+        let server = connected(&dir).await;
+        let (rejection, message) = server.close(1008, "No hello received").await;
+        assert_eq!(rejection, None, "{message}");
+        assert!(message.contains("close 1008"), "{message}");
     }
 
     #[test]

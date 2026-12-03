@@ -51,7 +51,10 @@ The role:
    `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, writable only its own directories),
    and starts it. A stop's signal goes to `run` alone (`KillMode=mixed`), which cancels its runs
    and pushes their work; sent to every process of the unit, it would also end the git commands
-   and the readers that `run` needs for that.
+   and the readers that `run` needs for that. systemd starts `run` again after a drain, a crash
+   and a failure (`Restart=always`), but not after the server rejected the host's token or gave
+   the host to another process (`RestartPreventExitStatus=75 77`): the service is then failed
+   ([A runner host that the server rejects](#a-runner-host-that-the-server-rejects)).
 
 A company runner host receives the git token and the prompt of every conversation it runs:
 treat it as a tier-0 asset beside the server (threat model 5.13). The role's defaults are
@@ -226,6 +229,64 @@ The main ones:
 - **Smoke test.** With `tinfirm_runner_host_kata_smoke_test_image` set (an image this VM can
   pull, such as a mirrored `alpine`), the role runs `uname -r` in it under Kata and checks
   that the kernel differs from the VM's.
+
+### A runner host that the server rejects
+
+systemd starts the service again 5 seconds after `run` ends, whatever ended it: a drain (exit
+status 0), a crash, or a failure that a new start may cure (status 1), such as Docker that is not
+up yet. Two ends are different: the server said something that only a change on this VM cures,
+and a start before that change is told the same or does harm. `run` exits with a status of its own
+for each, the unit names both in `RestartPreventExitStatus=75 77`, and the service is then
+**failed** until you start it. Before 1.0.0-rc.4 the unit started such a host every 5 seconds for
+good, and the service never failed.
+
+| `run` exits with | What happened | What to do |
+| --- | --- | --- |
+| `77` | The server rejected the host's token (close code 4401): the host was removed on the **Runner hosts** page, which revokes its token at once, or the token is not this host's | Register the host again, put the new token in `tinfirm_runner_host_token` (Ansible Vault) and run the play with `-e tinfirm_runner_host_relogin=true`: it logs in and starts the service |
+| `75` | Another process connected with this host's token and serves the host now (close code 4409) | Find it: a second unit, a `run` with a copy of the config directory, a clone of this VM. Stop it or register a host of its own for it, then `sudo systemctl start tinfirm-runner-host`. Starting this one first would stop the other's runs |
+
+What you see on the VM:
+
+```console
+$ systemctl status tinfirm-runner-host
+× tinfirm-runner-host.service - Tinfirm runner host
+     Active: failed (Result: exit-code) since …
+   Main PID: 1316 (code=exited, status=77)
+$ journalctl -u tinfirm-runner-host -n 4 -o cat
+error: the server rejected the runner host token (close 4401: Invalid or revoked runner host token); register the host again and run `login`
+exiting with status 77: the next start would send the same token and be rejected again, so a service manager should not start `run` again by itself (systemd: RestartPreventExitStatus=75 77). Start it once this host is logged in again.
+tinfirm-runner-host.service: Main process exited, code=exited, status=77/NOPERM
+tinfirm-runner-host.service: Failed with result 'exit-code'.
+```
+
+- **Watch for it** as for any failed unit: `systemctl is-failed tinfirm-runner-host`,
+  `systemctl --failed`, or the unit's state in your monitoring. After status 75 the journal reads
+  `status=75/TEMPFAIL`.
+- **Start it, do not reload it.** `systemctl reload` does nothing for a service that is not
+  running. The play starts a failed service each time it runs ("Start the runner host"), and so
+  does `sudo systemctl start tinfirm-runner-host`. By hand, without the play: log in as the
+  host's user (`sudo -u tinfirm env TINFIRM_RUNNER_CONFIG_DIR=/var/lib/tinfirm/config
+  TINFIRM_RUNNER_DATA_DIR=/var/lib/tinfirm/data tinfirm-runner-host login --server <URL>`, which
+  asks for the token), then start the service.
+- **A start with nothing changed fails again** within a second, and neither `systemctl start` nor
+  the play's task sees it: both return once the process has started. Check
+  `systemctl is-active tinfirm-runner-host` afterwards.
+- **A token changed while the host ran** is not this case: when the server rejects the token
+  `run` started with and the VM holds another one by then (a `login`, the play with
+  `tinfirm_runner_host_relogin`), `run` exits with status 1 and systemd starts it with the new
+  token.
+- **A host that the server refuses for another reason still starts again** every 5 seconds, with
+  status 1, as before: a licence that does not hold a feature of the host (`EDITION_REQUIRED`), a
+  runner protocol the server does not speak, a host the server tells to upgrade
+  (`UPGRADE_REQUIRED`). A licence key entered on the server or an upgrade of the server cures
+  these with nothing done on this VM, and the host must then come back by itself. The journal
+  says which it is.
+- **The runs** of a host that the server rejected are stopped without a push, as before: the
+  server no longer takes anything from this process.
+
+The unit of a control host (`control-host.yml`) is the same one and behaves the same. A runner host
+before 1.0.0-rc.4 exits with status 1 in all these cases: with it, the unit still starts it every
+5 seconds, as before.
 
 ### Checks after the first install
 
@@ -703,7 +764,11 @@ python3 -I deploy/ansible/tests/check-rendered.py /tmp/rendered
 `check-rendered.py` checks `helper.json` and `listener.json` field by field against the agent's
 README, `node-driver.json` against the runner host's, the rendered firewall against the units' own
 file with the same values, the control host's command line, the opt-out of the reader's
-confinement in both units and what the play takes of `doctor`'s answer (also of none), the units' order and copies, the
+confinement in both units and what the play takes of `doctor`'s answer (also of none), when
+systemd starts the runner host again in every rendering of its unit (after a drain, a crash and a
+failure, 5 seconds later and without a start limit; not after the two exit statuses of `run` for a
+rejected token and for a host that another process took, whose numbers it reads from the runner
+host's `src/exit.rs`), the units' order and copies, the
 runner host's egress options (the proxy by default, `--open-network`, `--egress-allow-public`, and what
 the play refuses) and its sandbox firewall (the bridges, the ports with and without the sandbox
 bridge, and an internal network of an earlier release), both firewalls with `nft -c -f` where `nft` may

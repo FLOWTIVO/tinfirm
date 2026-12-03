@@ -30,7 +30,8 @@ attaches to the container's stdio, and `run` itself serves the proxies.
 | Module | What it owns |
 |---|---|
 | `main.rs` | The CLI: `run`, `login`, `credential`, `images`, `doctor`, `drain`, `mirrors`, `node`, and the hidden subcommands |
-| `connection.rs` | The WebSocket to the server: `hello`, `welcome`, reconnects, heartbeats, writing in batches |
+| `connection.rs` | The WebSocket to the server: `hello`, `welcome`, reconnects, heartbeats, writing in batches; which ends are for good (`Fatal`) and what the server said then (`Rejection`) |
+| `exit.rs` | The exit status of `run` after such an end: 77 when the server rejected the host's token, 75 when another process serves the host, which a systemd unit lists in `RestartPreventExitStatus=`; 1 for any other failure, a refused hello included |
 | `outbox.rs` | The frames and events that wait for the server, per run, across reconnects |
 | `host.rs` | `Shared`, the host's state: run registry, admission, capacity, the server's messages, the take-back of runs at start (`take_back_runs`), shutdown and drain; it calls `run::execute` and `run::take_back` |
 | `config.rs`, `paths.rs`, `version.rs` | The server URL and host token, the directories, the versions |

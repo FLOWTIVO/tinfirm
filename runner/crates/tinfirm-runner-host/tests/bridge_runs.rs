@@ -100,6 +100,12 @@ async fn a_server_that_refuses_the_hellos_features_stops_the_host() {
             message.contains("does not hold elastic runners"),
             "{message}"
         );
+        // An ordinary failure for a service manager, which starts `run` again: once a licence
+        // key is entered on the server, the host comes back with nothing done on its machine.
+        assert_eq!(
+            tinfirm_runner_host::exit::status(&err),
+            tinfirm_runner_host::exit::FAILURE
+        );
         assert!(
             tokio::time::timeout(Duration::from_millis(500), server.accept())
                 .await

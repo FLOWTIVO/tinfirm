@@ -19,6 +19,7 @@ pub mod digitalocean;
 pub mod disk;
 pub mod docker;
 pub mod egress_proxy;
+pub mod exit;
 pub mod front;
 pub mod git;
 pub mod git_proxy;

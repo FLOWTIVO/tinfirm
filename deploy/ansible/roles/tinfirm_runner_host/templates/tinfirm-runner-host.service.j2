@@ -64,6 +64,14 @@ ExecReload=/bin/kill -HUP $MAINPID
 # ... and systemd starts it again, with the binary and the options that are installed now.
 Restart=always
 RestartSec=5
+# But not after what only a change on this machine cures: the service then ends as `failed`,
+# which monitoring sees, where it would otherwise be started every 5 seconds for good. `run`
+# exits with 77 when the server rejects the host's token (the host was removed, or the token
+# is not its own), and with 75 when another process serves this host with the same token. A
+# crash and every other failure (1) start it again, as a drain does. What to do then:
+# deploy/ansible/README.md, "A runner host that the server rejects". (A runner host before
+# 1.0.0-rc.4 exits with 1 after these too: for it the line changes nothing.)
+RestartPreventExitStatus=75 77
 # SIGTERM cancels the runs and pushes their work in progress; give it time.
 TimeoutStopSec=180
 # The stop's SIGTERM goes to `run` alone. With systemd's default it would also go to every

@@ -131,8 +131,24 @@ Asks the `run` of this config directory to drain: it sends SIGHUP to the process
 | SIGTERM, SIGINT (`Ctrl-C`) | Cancels the active runs, pushes their work in progress, reports them cancelled, and exits. A second one exits at once. |
 | SIGHUP, `drain`, `systemctl reload` | Drains: takes no new run, lets the active ones finish, then exits with status 0. A second SIGHUP changes nothing. |
 | SIGKILL, a crash, an upgrade that kills `run` | With the sandbox bridge: the next `run` on the same data directory takes back the runs whose sandboxes still live. It stops their agents, pushes their work, saves their sessions and reports them failed (`INFRA`), so the next message goes on from there. Without it, the runs are lost. |
-| The server closes with 4401 (bad or revoked token), 4409 (another connection of this host replaced this one), 1002 (unsupported protocol version) or 1008 (the server refused the host) | Stops its runs without pushing, does not reconnect, and exits non-zero |
+| The server closes with 4401 (bad or revoked token), 4409 (another connection of this host replaced this one), 1002 (unsupported protocol version) or 1008 (the server refused the host) | Stops its runs without pushing, does not reconnect, and exits with a status that says which ([Exit statuses of `run`](#exit-statuses-of-run)) |
 | Any other lost connection | Keeps its runs going and reconnects, after 1 second growing to 30, at most 5 while it holds runs |
+
+### Exit statuses of `run`
+
+A service manager reads the status to decide whether it starts `run` again. Since 1.0.0-rc.4, the two ends that only a change on the host's machine cures have a status of their own; a release before it exits with 1 there.
+
+| Status | When | Start `run` again? |
+|---|---|---|
+| `0` | A drain has finished, or SIGTERM or SIGINT ended `run` | Yes: this is how an upgrade starts the new binary |
+| `1` | Any other failure: an option or a setting `run` refuses, no login, Docker or the VM driver not reachable; the server refused the host's `hello` and closed with 1002 or 1008 (a runner protocol it does not speak, `UPGRADE_REQUIRED`, `EDITION_REQUIRED`, or no `hello` in time); an HTTP 401 or 403 to the connection request, which comes from something in front of the server | Yes. Whatever is wrong may be gone by the next start, also with nothing done on this machine: a licence key entered on the server, the server upgraded. The log says what it was |
+| `75` | **Another process serves this host.** It connected with the same token, and the server closed this connection with 4409 | No. A new start takes the host back and stops that process's runs; two services would do that to each other without an end. Stop the other process, or register a host of its own for it, then start this one |
+| `77` | **The server rejected the host's token** with 4401: the token is unknown or was revoked, or the host was removed | No. The next start sends the same token. Register the host again and `login`, then start it |
+| `130` | A second SIGTERM or SIGINT ended `run` at once | As after `0` |
+
+After 75 and 77, `run` prints one more line under the error, which begins `exiting with status 77:` or `exiting with status 75:` and says why nothing should start it again by itself. With systemd, list both in the unit (`RestartPreventExitStatus=75 77`, as [the unit of the operator guide](../operator-guide/runner-hosts.md#run-it-as-a-service) and the Ansible role's do): the service then ends as `failed` where it would otherwise be started every few seconds for good ([A host that the server rejects](../operator-guide/runner-hosts.md#a-host-that-the-server-rejects)). The numbers are those of BSD's `sysexits.h`, and systemd's log names them: `status=77/NOPERM`, `status=75/TEMPFAIL`.
+
+One case of a rejected token exits with 1: the server URL or the token on the machine changed while `run` was running (a new `login`, or a new token in the file of `--token-file`). The server rejected the token `run` had read at its start, and the next start reads the new one, so `run` says so and leaves the restart to the service manager. A token replaced in a Kubernetes Secret reaches the pod this way.
 
 ## Environment variables
 

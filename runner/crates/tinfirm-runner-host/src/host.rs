@@ -2962,7 +2962,8 @@ enum Stop {
     Shutdown,
     /// A drain found no active run any more (step 13).
     Drained,
-    /// The connection task ended on its own: a fatal close or error.
+    /// The connection task ended on its own: a fatal close or error
+    /// ([`connection::Fatal`], which says whether only a change on this machine cures it).
     Fatal(std::result::Result<Result<()>, tokio::task::JoinError>),
 }
 

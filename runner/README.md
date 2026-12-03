@@ -2219,6 +2219,10 @@ ExecReload=/bin/kill -HUP $MAINPID
 # ... and systemd starts it again, with the binary that is installed now.
 Restart=always
 RestartSec=5
+# But not after a rejected token (77) or when another process took the host (75; Exit
+# statuses, below): the service is then `failed`, where it would otherwise be started every
+# 5 seconds for good.
+RestartPreventExitStatus=75 77
 # SIGTERM cancels the runs and pushes their work in progress; give it time.
 TimeoutStopSec=180
 # The signal goes to `run` alone: it needs the processes it started (git, the readers, the
@@ -2229,6 +2233,56 @@ KillMode=mixed
 [Install]
 WantedBy=multi-user.target
 ```
+
+### Exit statuses
+
+A service manager reads the exit status of `run` to decide whether it starts `run` again
+(`src/exit.rs`). `Restart=always` is right for almost every end: a drain exits 0 so that the
+new binary starts, and a crash or a failure (1) may be gone by the next start. It is wrong
+where only a change on this machine cures what the server said. A host whose token the server
+had revoked was started by its unit every 5 seconds for 18 days, 320,000 times, and the unit
+never failed, so nothing showed it. The two such ends have statuses of their own, which the
+unit lists in `RestartPreventExitStatus=`:
+
+| Status | When | A new start |
+| --- | --- | --- |
+| 0 | A drain has finished; SIGTERM or `Ctrl-C` ended `run` | Wanted: the upgrade's new binary |
+| 1 | Any other failure: an option `run` refuses, no login, no Docker or VM driver; a refused `hello` (close 1002 or 1008, `EDITION_REQUIRED`, a `welcome` of another protocol version); an HTTP 401 or 403 to the upgrade request (the server answers none: something in front of it did) | May succeed |
+| 75 | Close 4409: another connection with this host's token replaced this one | Takes the host back from the other process and stops its runs. Two services do that to each other for good |
+| 77 | Close 4401: the server does not know the token, or revoked it | Sends the same token |
+| 130 | A second SIGTERM or `Ctrl-C` | As after 0 |
+
+The numbers are `EX_TEMPFAIL` and `EX_NOPERM` of BSD's `sysexits.h`, as the bridge's are, and
+systemd's log names them (`status=77/NOPERM`). After 75 and 77 `run` prints a line under its
+error that says why nothing should start it again by itself.
+
+- **Only the server's own close codes stop the service.** 4401 and 4409 have one meaning each,
+  and the cure of both is on this machine: a new login, or a person's choice between two
+  processes.
+- **A refused `hello` (1002, 1008) starts again, at the unit's pace.** The next start is refused
+  too, but a change on the server's side alone lifts it: a licence key entered
+  (`EDITION_REQUIRED`), the server upgraded. Tinfirm says that everything comes back when a key
+  is entered, so the host must return with nobody at its machine. 1008 also closes a connection
+  whose `hello` did not arrive in time. systemd cannot wait longer after one status than after
+  another, so these are not slowed down: that takes a back-off inside `run`, which does not
+  exist yet.
+- **4409 stops too, and does not retry more slowly.** The server closes the older of two
+  connections with one token, so every start of the replaced process replaces the other one in
+  turn, and its runs with it. A longer wait only makes the two swap less often, and the unit
+  never fails. One of the two processes is a mistake (a second service, a cloned machine), and
+  a person has to say which.
+- **No start limit and no growing delay in the unit.** `StartLimitBurst=` cannot tell a
+  rejection from a crash loop or from a row of drains, and it would end the service after
+  failures that a later start cures (Docker not up yet, a server that is being upgraded).
+  `RestartSteps=` needs systemd 254 and counts drains as well.
+- **A login that changed while `run` ran.** When the server rejects the token and the machine
+  holds another login by then (a new `login`, a new token in the file of `--token-file`), the
+  next start connects with a token the server has not rejected: `run` says so and exits with 1.
+  The server closes a declared host's connection with 4401 when its token is replaced, and
+  expects the host back with the new one.
+- **Kubernetes** needs nothing of this: the kubelet starts the chart's runner pod again after
+  every exit, with a wait that doubles up to 5 minutes, and the pod shows `CrashLoopBackOff`
+  with the exit code.
 
 ## Disk maintenance
 
@@ -2781,7 +2835,8 @@ pushed. Keep the value above the server's reconnect grace (`TINFIRM_RUNNER_RECON
 1 MiB limit. On startup the host removes containers with its label that belong to no live
 run. Close code 4401 (bad or revoked token), 4409 (another connection for this host
 replaced this one), 1002 (unsupported protocol version) and 1008 (hello refused) are fatal:
-the host stops its runs without pushing, does not reconnect, and exits non-zero.
+the host stops its runs without pushing, does not reconnect, and exits with a status that
+tells a service manager whether to start it again ([Exit statuses](#exit-statuses)).
 
 `run.heartbeat` renews the leases of the active runs every `heartbeatIntervalSeconds` from
 `welcome`, and at least three times per `leaseTtlSeconds`. The server also renews all of a

@@ -415,6 +415,140 @@ fn run_without_login_fails_clearly() {
     let out = run(tmp.path(), &["run"], None, None);
     assert!(!out.status.success());
     assert!(text(&out).contains("not logged in"));
+    // An ordinary failure: status 1, after which a service manager starts `run` again. Only
+    // a rejected token and a host that another process took have statuses of their own
+    // (`exit`).
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        !text(&out).contains("exiting with status"),
+        "{}",
+        text(&out)
+    );
+}
+
+/// `run` as a real process, logged in to `server_url`, on a host that needs no Docker: the VM
+/// executor with the fake driver. `--allow-unconfined-reader` is for a machine whose kernel
+/// has no Landlock (a container build); where it has, the reader is confined as ever.
+fn spawn_run_logged_in_to(dir: &Path, server_url: &str) -> tokio::process::Child {
+    let out = run(
+        dir,
+        &["login", "--server", server_url],
+        Some(&format!("{HOST_TOKEN}\n")),
+        None,
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let driver = format!("node {}", common::fake_vm_driver_script().display());
+    let agent =
+        serde_json::to_string(&["node", &common::fake_agent_script().to_string_lossy()]).unwrap();
+    let log = dir.join("driver.log");
+    let mut cmd = Command::new(BIN);
+    cmd.args([
+        "run",
+        "--executor",
+        "vm",
+        "--vm-driver",
+        driver.as_str(),
+        "--vm-template",
+        "sandbox-test",
+        "--isolation-level",
+        "machine",
+        "--allow-unconfined-reader",
+    ]);
+    host_env(
+        &mut cmd,
+        dir,
+        &[
+            ("FAKE_VM_BRIDGE", BIN),
+            ("FAKE_VM_AGENT", agent.as_str()),
+            ("FAKE_VM_LOG", &log.to_string_lossy()),
+        ],
+    )
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    tokio::process::Command::from(cmd)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap()
+}
+
+/// Waits for `run` to end and returns its exit status and what it printed.
+async fn ended(child: tokio::process::Child) -> (Option<i32>, String) {
+    let out = tokio::time::timeout(std::time::Duration::from_secs(60), child.wait_with_output())
+        .await
+        .expect("`run` exits")
+        .unwrap();
+    assert!(!text(&out).contains(HOST_TOKEN));
+    (out.status.code(), text(&out))
+}
+
+/// The real binary: the exit status of `run` is what a service manager reads. A rejected
+/// token and a host that another process took have statuses of their own, which the Ansible
+/// role's unit lists in `RestartPreventExitStatus=` (`deploy/ansible/tests/check-rendered.py`
+/// holds the two together); a drain exits 0 and any other failure 1, and after those the unit
+/// starts `run` again. What the host does with its runs at each of these closes is in
+/// `local_runs`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn run_exits_with_a_status_of_its_own_after_a_rejected_token_and_a_replaced_host() {
+    common::with_timeout(240, async {
+        // A token the server does not know, or one it revoked: closed with 4401 right after
+        // the upgrade, before any frame.
+        let mut server = common::FakeServer::start().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let child = spawn_run_logged_in_to(tmp.path(), &server.url);
+        server
+            .accept()
+            .await
+            .close_with(4401, "Invalid or revoked runner host token");
+        let (status, printed) = ended(child).await;
+        assert_eq!(status, Some(77), "{printed}");
+        assert!(
+            printed.contains(
+                "error: the server rejected the runner host token (close 4401: Invalid or \
+                 revoked runner host token); register the host again and run `login`"
+            ) && printed
+                .contains("exiting with status 77: the next start would send the same token")
+                && printed.contains("RestartPreventExitStatus=75 77"),
+            "{printed}"
+        );
+        // No second connection: the host does not try the same token again by itself.
+        let again = tokio::time::timeout(std::time::Duration::from_secs(2), server.accept()).await;
+        assert!(again.is_err(), "the host must not reconnect after 4401");
+
+        // Another process connected with this host's token: the server closes the older
+        // connection with 4409.
+        let mut server = common::FakeServer::start().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let child = spawn_run_logged_in_to(tmp.path(), &server.url);
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        conn.close_with(4409, "Replaced by a newer connection of this host");
+        let (status, printed) = ended(child).await;
+        assert_eq!(status, Some(75), "{printed}");
+        assert!(
+            printed.contains("close 4409")
+                && printed.contains(
+                    "exiting with status 75: another process serves this runner host with the \
+                     same token"
+                ),
+            "{printed}"
+        );
+
+        // A drain: SIGHUP, and with no run to wait for the host exits 0 at once.
+        let mut server = common::FakeServer::start().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let child = spawn_run_logged_in_to(tmp.path(), &server.url);
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let hup = Command::new("kill")
+            .args(["-HUP", &child.id().unwrap().to_string()])
+            .status()
+            .unwrap();
+        assert!(hup.success());
+        let (status, printed) = ended(child).await;
+        assert_eq!(status, Some(0), "{printed}");
+        assert!(!printed.contains("exiting with status"), "{printed}");
+    })
+    .await;
 }
 
 #[test]
