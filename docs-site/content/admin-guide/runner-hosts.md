@@ -77,7 +77,7 @@ The change saves at once and applies without a restart. While the host has not c
 
 ## Remove a host
 
-Choose :lucide-trash-2: on the card, then **Remove runner host**. Its token stops working at once, and it takes no more turns. A host cannot be removed while turns are queued for it or running on it: cancel or let them end first. You can register the machine again later, with a new token.
+Choose :lucide-trash-2: on the card, then **Remove runner host**. Its token stops working at once, and it takes no more turns: on the machine, `run` stops, and a service that runs it ends as failed and stays so until someone logs the host in again ([A host that the server rejects](../operator-guide/runner-hosts.md#a-host-that-the-server-rejects)). A host cannot be removed while turns are queued for it or running on it: cancel or let them end first. You can register the machine again later, with a new token.
 
 Removing the last host of a level of isolation changes where turns run: agents set to **Automatic** go to the strongest level that is left, and an agent whose level is chosen keeps it, has its new conversations refused and its turns waiting until a host reports that level again. The audit log records the host's level and whether it was the last of it.
 
