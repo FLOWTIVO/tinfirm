@@ -17,6 +17,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 - **The egress proxy is the default** for the Docker executor's sandboxes ([ADR-0119](docs/adr/0119-the-egress-proxy-is-the-default.md), amending ADR-0044). `run --open-network` (`TINFIRM_RUNNER_OPEN_NETWORK`) turns it off; `--egress-proxy` now does nothing, and `TINFIRM_RUNNER_EGRESS_PROXY=0` means `--open-network`, with a warning. Read the upgrade notes below.
 - New `run --egress-allow-public`: the egress proxy admits any public host and port, but never loopback, link-local, a cloud metadata service, a private address or the machine's own addresses.
 - `run` creates the sandboxes' internal network with the bridge `tinfirm-sbx0`.
+- With the egress proxy, `run` refuses an existing sandbox network of another driver than `bridge`, such as macvlan or ipvlan: only the bridge driver keeps the network's containers from each other.
 - `doctor` probes the sandboxes' network from a throwaway container: it fails when a cloud metadata service, a service of the machine that is not the runner host's, or, behind the egress proxy, a direct route out or external DNS answers, and it warns on an open network.
 - Without `--sandbox-bridge`, `run` refuses to start and `doctor` fails when the sandbox's user (uid 1000) cannot write the workspace (another uid, rootless Docker, userns-remap). Hosts with a Claude or Codex login are checked with the bridge too.
 - A runner host rejects a run with `DISK_SPACE_LOW` while its data directory, or the data root of Docker on the same machine, has less than `TINFIRM_RUNNER_MIN_FREE_DISK` free (2 GiB by default; `0` turns the check off). The server places the run on another host.
@@ -262,5 +263,6 @@ An installation that followed the development channel (images `sha-<commit>`, a 
 13. **Tell people that personal access tokens now expire** after 90 days, existing tokens included. A password change revokes them.
 14. **On instances with several companies,** review SCIM-provisioned users who never signed in and belong to more than one company.
 
+[1.0.0-rc.3]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.1
