@@ -5,7 +5,7 @@
 #
 # In Docker, so that a CI runner needs no Python, as runner/ci.Dockerfile does for Rust.
 # The strict build fails on a link to a page or an anchor that does not exist.
-FROM python:3.15-slim-trixie@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS build
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1
 WORKDIR /site

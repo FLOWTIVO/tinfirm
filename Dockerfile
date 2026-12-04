@@ -20,7 +20,7 @@
 ARG CACHE_SCOPE=pr
 
 # ---- 1. Web UI ------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 AS web
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS web
 ARG CACHE_SCOPE
 ENV CI=true \
     NG_CLI_ANALYTICS=false \
