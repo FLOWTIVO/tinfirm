@@ -2426,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "tinfirm-bridge"
-version = "1.0.0-rc.4-SNAPSHOT"
+version = "1.0.0-rc.4"
 dependencies = [
  "anyhow",
  "rcgen",
@@ -2445,7 +2445,7 @@ dependencies = [
 
 [[package]]
 name = "tinfirm-node-agent"
-version = "1.0.0-rc.4-SNAPSHOT"
+version = "1.0.0-rc.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -2466,7 +2466,7 @@ dependencies = [
 
 [[package]]
 name = "tinfirm-protocol"
-version = "1.0.0-rc.4-SNAPSHOT"
+version = "1.0.0-rc.4"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -2478,7 +2478,7 @@ dependencies = [
 
 [[package]]
 name = "tinfirm-runner-host"
-version = "1.0.0-rc.4-SNAPSHOT"
+version = "1.0.0-rc.4"
 dependencies = [
  "agent-client-protocol",
  "aho-corasick",
