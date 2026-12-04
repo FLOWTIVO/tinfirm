@@ -14,9 +14,9 @@ use bollard::models::ContainerCreateBody;
 use bollard::query_parameters::CreateContainerOptionsBuilder;
 use common::*;
 use serde_json::json;
-use tinfirm_protocol::Runtime;
+use tinfirm_protocol::{CredentialKind, Runtime, Secret};
 use tinfirm_runner_host::sandbox::Executor;
-use tinfirm_runner_host::{docker, images};
+use tinfirm_runner_host::{credentials, docker, images};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
@@ -194,12 +194,17 @@ async fn docker_container_settings_and_cancel() {
             Some(&server.runner_host_id.to_string())
         );
         let env = config.env.unwrap();
-        assert!(env.contains(&format!("CLAUDE_CODE_OAUTH_TOKEN={TEST_CLAUDE_TOKEN}")));
         assert!(env.contains(&"DISABLE_AUTOUPDATER=1".to_string()));
         assert!(env.contains(&"GIT_CONFIG_COUNT=1".to_string()));
         assert!(env.contains(&"GIT_CONFIG_KEY_0=safe.directory".to_string()));
         assert!(env.contains(&"GIT_CONFIG_VALUE_0=/workspace/repo".to_string()));
         let env_text = env.join("\n");
+        // A Claude login is in no variable (ADR-0085): it reaches the sandbox as Claude Code's
+        // own credentials file, one of the binds below.
+        assert!(
+            !env_text.contains("CLAUDE_CODE_OAUTH_TOKEN") && !env_text.contains(TEST_CLAUDE_TOKEN),
+            "a Claude login never enters the sandbox's environment"
+        );
         assert!(
             !env_text.contains(TEST_GIT_TOKEN),
             "git credentials never enter the sandbox"
@@ -227,6 +232,23 @@ async fn docker_container_settings_and_cancel() {
                 .any(|b| b == &format!("{}:/workspace:rw", workspace.display()))
         );
         assert!(binds.iter().any(|b| b.ends_with(":/home/agent:rw")));
+        // The Claude login (ADR-0085): the host's credentials file, read-write so that Claude
+        // Code renews the login in place, over the mount point that the host made in the run's
+        // home, a plain and empty file. The home itself holds nothing of the login.
+        let login = credentials::claude_credentials_file(&host.paths.claude_login("claude-test"));
+        assert!(
+            binds.contains(&format!(
+                "{}:{}:rw",
+                login.display(),
+                credentials::CLAUDE_CREDENTIALS_IN_SANDBOX
+            )),
+            "{binds:?}"
+        );
+        let home = host.paths.session_home(spec.agent_id, spec.task_id);
+        let mount_point =
+            std::fs::symlink_metadata(credentials::claude_credentials_file(&home.join(".claude")))
+                .expect("the mount point of the login in the run's home");
+        assert!(mount_point.is_file() && mount_point.len() == 0);
         // The repository is at /workspace/repo; its git config has no token (it went through
         // the per-command env) and nothing points at the host's mirror.
         let git_config = std::fs::read_to_string(workspace.join("repo/.git/config")).unwrap();
@@ -357,19 +379,8 @@ async fn docker_binary_sigterm_cancels_runs() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_tinfirm-runner-host"))
-            .args(["run", "--max-concurrent-runs", "1"])
-            .env("TINFIRM_RUNNER_CONFIG_DIR", &paths.config_dir)
-            .env("TINFIRM_RUNNER_DATA_DIR", &paths.data_dir)
-            .env("TINFIRM_RUNNER_IMAGE_CLAUDE", FAKE_IMAGE)
-            .env("TINFIRM_RUNNER_ALLOW_INSECURE_REPOS", "1")
-            .env("TINFIRM_RUNNER_LOG", "info")
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 1);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         let hello = conn.handshake(5).await;
         assert_eq!(hello["maxConcurrentRuns"], 1);
         let spec = AssignSpec::new("slow", Some(&repo.url));
@@ -393,25 +404,10 @@ async fn docker_binary_sigterm_cancels_runs() {
             .await
             .unwrap()
             .unwrap();
-        let mut stderr = String::new();
-        use tokio::io::AsyncReadExt;
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut stderr)
-            .await
-            .unwrap();
+        let stderr = logs.await.unwrap();
         assert!(exit.success(), "exit {exit:?}; stderr:\n{stderr}");
         // Logs are JSON lines and never contain a credential value.
-        for line in stderr.lines().filter(|l| !l.trim().is_empty()) {
-            let parsed: serde_json::Value =
-                serde_json::from_str(line).unwrap_or_else(|_| panic!("not JSON: {line}"));
-            assert!(parsed.get("level").is_some());
-        }
-        for secret in [TEST_CLAUDE_TOKEN, TEST_HOST_TOKEN, TEST_GIT_TOKEN] {
-            assert!(!stderr.contains(secret));
-        }
+        assert_json_logs_without_secrets(&stderr);
         assert_eq!(
             repo.file_at("agent/TEST-1", "slow.txt").unwrap(),
             "work in progress\n"
@@ -424,6 +420,10 @@ const BIN: &str = env!("CARGO_BIN_EXE_tinfirm-runner-host");
 
 /// The real binary `run` with the fake image. Its stderr (JSON logs) is collected in the
 /// background, so a full pipe never blocks it.
+///
+/// With `--no-image-rebuild`: the machine may hold runner images of another version under the
+/// fixed tags `tinfirm-runner-*:local`, and `run` would rebuild each of them before it
+/// connects, for minutes. These tests run the fake image only.
 fn spawn_run(
     paths: &tinfirm_runner_host::paths::Paths,
     max_concurrent_runs: u32,
@@ -433,6 +433,7 @@ fn spawn_run(
             "run",
             "--max-concurrent-runs",
             &max_concurrent_runs.to_string(),
+            "--no-image-rebuild",
         ])
         .env("TINFIRM_RUNNER_CONFIG_DIR", &paths.config_dir)
         .env("TINFIRM_RUNNER_DATA_DIR", &paths.data_dir)
@@ -452,6 +453,30 @@ fn spawn_run(
         text
     });
     (child, logs)
+}
+
+/// The connection of the `run` that [`spawn_run`] started. A `run` that does not connect in
+/// time is stopped, and the failure carries its log: why it did not connect is there and
+/// nowhere else.
+async fn accept_run(
+    server: &mut FakeServer,
+    child: &mut tokio::process::Child,
+    logs: &mut tokio::task::JoinHandle<String>,
+) -> Conn {
+    if let Some(conn) = server.try_accept().await {
+        return conn;
+    }
+    let state = match child.try_wait() {
+        Ok(Some(exit)) => format!("it had exited: {exit}"),
+        _ => "it was still running".to_string(),
+    };
+    let _ = child.kill().await;
+    // The log ends when `run` has: its end of the pipe is closed then.
+    let stderr = match tokio::time::timeout(Duration::from_secs(10), logs).await {
+        Ok(Ok(stderr)) => stderr,
+        _ => "(not read: its stderr stayed open)".to_string(),
+    };
+    panic!("the host did not connect in time ({state}); its log:\n{stderr}");
 }
 
 /// `tinfirm-runner-host drain <args>` for the config of `paths`.
@@ -523,8 +548,8 @@ async fn docker_binary_sighup_drains_and_exits_0() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         let hello = conn.handshake(5).await;
         assert_eq!(hello["maxConcurrentRuns"], 2);
         let pid = child.id().unwrap();
@@ -602,8 +627,8 @@ async fn docker_binary_sighup_without_stderr_drains_and_exits_0() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         conn.handshake(5).await;
         // The terminal closes: the reader of stderr is gone.
         logs.abort();
@@ -646,8 +671,8 @@ async fn docker_drain_command_waits_for_run_to_exit() {
             dir.path().join("data"),
         );
         write_config(&paths, &server.url);
-        let (mut child, logs) = spawn_run(&paths, 2);
-        let mut conn = server.accept().await;
+        let (mut child, mut logs) = spawn_run(&paths, 2);
+        let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
         conn.handshake(5).await;
         let a = start_gate(&mut conn).await;
 
@@ -739,6 +764,26 @@ async fn docker_admission_rejects_a_missing_image() {
     .await;
 }
 
+/// Every frame until each of `runs` has its `run.finished`. A `run.rejected` fails the test at
+/// once, with the frame: a run that the host does not take never finishes, and the wait would
+/// end 90 s later with "no frame from the host in time" and no reason.
+async fn until_all_finished(conn: &mut Conn, runs: &[Uuid]) -> Transcript {
+    let mut waiting: Vec<String> = runs.iter().map(Uuid::to_string).collect();
+    let mut all = Transcript::default();
+    while !waiting.is_empty() {
+        let frame = conn.next().await.expect("connection open");
+        assert!(
+            frame["type"] != "run.rejected",
+            "the host rejected a run: {frame:#}"
+        );
+        if frame["type"] == "run.finished" {
+            waiting.retain(|id| frame["runId"] != id.as_str());
+        }
+        all.push(frame);
+    }
+    all
+}
+
 /// Smoke test of the REAL runner images (`images build` first), fully offline: the sandbox
 /// gets `--network none`, so no request reaches Anthropic or OpenAI and no credential is
 /// real. It proves that initialize and session/new work against claude-agent-acp (with the
@@ -799,15 +844,7 @@ async fn real_images_offline_smoke() {
         codex.credential = "openai-test";
         conn.send(claude.to_json());
         conn.send(codex.to_json());
-        let mut finished = Vec::new();
-        let mut all = Transcript::default();
-        while finished.len() < 2 {
-            let f = conn.next().await.expect("connection open");
-            if f["type"] == "run.finished" {
-                finished.push(f.clone());
-            }
-            all.push(f);
-        }
+        let all = until_all_finished(&mut conn, &[claude.run_id, codex.run_id]).await;
         all.assert_no_secrets();
         for run in [&claude, &codex] {
             let id = run.run_id.to_string();
@@ -848,8 +885,10 @@ async fn real_images_offline_smoke() {
 }
 
 /// The real pi and OpenCode images (ADR-0041) with the host's OpenAI API key, offline: the
-/// adapter starts, opens a session, and the turn fails at the model call. Run like
-/// `real_images_offline_smoke`, after `images build --runtime pi` and `--runtime opencode`.
+/// adapter starts, opens a session, and the turn fails at the model call. Run with
+/// `cargo test -p tinfirm-runner-host --test docker_runs -- --ignored real_pi_and_opencode`,
+/// after `images build --runtime pi` and `--runtime opencode`: the filter `real_images` of
+/// `real_images_offline_smoke` does not match this test.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs the real runner images (images build)"]
 async fn real_pi_and_opencode_images_offline_smoke() {
@@ -875,7 +914,16 @@ async fn real_pi_and_opencode_images_offline_smoke() {
             repository_request_timeout: None,
             tool_request_timeout: None,
             maintenance_every: None,
-            credentials: Vec::new(),
+            // One key pays both runs, which run at once: `openai-test` with a pool of 2 in place
+            // of the pool of 1 of `write_config`, which takes one run and rejects the other as
+            // `POOL_FULL`.
+            credentials: vec![credentials::Credential {
+                label: "openai-test".into(),
+                kind: CredentialKind::OpenaiApiKey,
+                pool_size: 2,
+                created_at: chrono::Utc::now(),
+                secret: Some(Secret::new(TEST_OPENAI_KEY)),
+            }],
             protocol_version: 2,
             model_proxy: ModelProxySettings::default(),
             bridge: None,
@@ -911,15 +959,7 @@ async fn real_pi_and_opencode_images_offline_smoke() {
         opencode.runtime = "OPENCODE";
         conn.send(pi.to_json());
         conn.send(opencode.to_json());
-        let mut finished = Vec::new();
-        let mut all = Transcript::default();
-        while finished.len() < 2 {
-            let f = conn.next().await.expect("connection open");
-            if f["type"] == "run.finished" {
-                finished.push(f.clone());
-            }
-            all.push(f);
-        }
+        let all = until_all_finished(&mut conn, &[pi.run_id, opencode.run_id]).await;
         all.assert_no_secrets();
         assert!(!all.text().contains(TEST_OPENAI_KEY));
         for run in [&pi, &opencode] {

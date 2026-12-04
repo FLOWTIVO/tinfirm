@@ -4733,7 +4733,7 @@ fn duration_words(seconds: u64) -> String {
 /// stderr). A lease that no longer holds ([`Git::push`]) shows as `[rejected] (stale info)`,
 /// or, when the branch changed between git's check and the update, as a `[remote rejected]`
 /// ref update with the wrong old value.
-fn push_failure(output: &str) -> &'static str {
+pub fn push_failure(output: &str) -> &'static str {
     if output.contains("(stale info)")
         || output.contains("(incorrect old value provided)")
         || (output.contains("cannot lock ref") && output.contains("but expected"))
