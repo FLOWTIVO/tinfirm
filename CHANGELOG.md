@@ -6,9 +6,102 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [1.0.0] - unreleased
+
+The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).
+
+Four release candidates came before it, and their sections below list what each one fixed. 1.0.0 is 1.0.0-rc.4 with the changes listed under "Changed since 1.0.0-rc.4".
+
+| Artefact | v1.0.0 |
+|---|---|
+| Server image (API, web app, MCP endpoints) | `ghcr.io/flowtivo/tinfirm-server:v1.0.0` |
+| Runner host image (the Helm chart's runner pod) | `ghcr.io/flowtivo/tinfirm-runner-host:v1.0.0` |
+| Helm chart | `oci://ghcr.io/flowtivo/charts/tinfirm --version 1.0.0` |
+| Runner host binaries | `tinfirm-runner-host-1.0.0-{x86_64,aarch64}-unknown-linux-musl.tar.gz` and `-aarch64-apple-darwin.tar.gz` |
+| Node agent binaries | `tinfirm-node-agent-1.0.0-{x86_64,aarch64}-unknown-linux-musl.tar.gz`, for sandbox nodes |
+| Compose files | `tinfirm-compose-1.0.0.tar.gz` |
+| Checksums | `SHA256SUMS` over every asset, `REVISION`, and the signature `SHA256SUMS.sig` with `SHA256SUMS.sigstore.json` |
+
+The images and the chart are signed with FLOWTIVO's release key ([`cosign.pub`](docs-site/content/cosign.pub), also at <https://docs.tinfirm.com/cosign.pub>), and each image carries a signed SPDX SBOM. Verify them before you deploy: [Verify your images](docs-site/content/operator-guide/verify-images.md).
+
+### Added
+
+- **Agents and conversations.** Agents hold no credentials and are shared with groups and members. Runtimes: Claude Code, Codex, pi and OpenCode. Live transcripts, steering a running turn, questions, approvals, outputs, automatic retries, agent memory and a skills library ([ADR-0058](docs/adr/0058-authority-from-the-audience.md), [ADR-0060](docs/adr/0060-steering-a-running-turn.md), [ADR-0063](docs/adr/0063-agent-memory.md), [ADR-0064](docs/adr/0064-skills-library.md), [ADR-0073](docs/adr/0073-automatic-retries.md)).
+- **Systems and triggers.** Jira Data Center and Cloud, GitHub, GitLab, other git hosts and MCP servers. Triggers on issues, change requests, schedules, chat channels and webhooks. Credentials can be lent to groups and service accounts ([ADR-0071](docs/adr/0071-mcp-servers-without-accounts.md), [ADR-0072](docs/adr/0072-system-credentials-lent-to-groups-and-service-accounts.md), [ADR-0093](docs/adr/0093-jira-cloud-service-accounts-by-client-credentials.md)).
+- **GitHub App.** A company's own GitHub App on a GitHub system: runs get short-lived tokens limited to their repositories, renewed through the server ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md), [Set up the GitHub App](docs-site/content/admin-guide/systems.md)).
+- **Git token revocation.** When a run's binding stops being valid, or an admin pauses a system, the server tells the run's host to drop the repository's token, and the repository is not pushed. Audited as `run.git_revoked` ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md)).
+- **Chats.** Slack and Microsoft Teams: direct messages to the bot and channel triggers.
+- **People's own AI clients and email.** An MCP endpoint with Tinfirm as the OAuth 2.1 authorization server, personal access tokens, an Outlook add-in and a Gmail add-on ([ADR-0074](docs/adr/0074-outlook-add-in.md), [ADR-0083](docs/adr/0083-gmail-add-on.md), [ADR-0084](docs/adr/0084-email-attachments-and-gmail-drafts.md)).
+- **Model access and budgets.** Bundled LiteLLM with a key and budget per principal, a company's own model key, more than one model gateway, spend views and budget alerts ([ADR-0059](docs/adr/0059-litellm-budgets-and-the-model-proxy.md), [ADR-0094](docs/adr/0094-more-than-one-model-gateway.md)).
+- **Governance and audit.** A hash-chained audit with a daily check, retention, legal holds, erasure, kill switches and suspension. Pro and Enterprise can anchor the audit chains' heads outside the database ([ADR-0111](docs/adr/0111-audit-chain-heads-anchored-outside-the-database.md), [Anchor the audit](docs-site/content/operator-guide/audit-anchor.md)).
+- **Sign-in.** Local sign-in, OIDC, SAML and SCIM provisioning, with roles and companies from the identity provider ([ADR-0075](docs/adr/0075-companies-and-sign-in-from-the-deployment.md), [ADR-0086](docs/adr/0086-saml-sign-in.md), [ADR-0087](docs/adr/0087-scim-provisioning.md), [ADR-0088](docs/adr/0088-roles-from-the-identity-provider.md)).
+- **Runner hosts.** Company and personal hosts, with Docker or Kata Containers sandboxes, or a VM per run. A model proxy keeps a run's model token out of the sandbox, and an egress proxy, the default for the Docker executor's sandboxes, lets a sandbox reach only the model, your mirrors and the hosts you allow. Each host reports its level of isolation, and an agent's runs go to the strongest level available, never to a weaker host on their own ([ADR-0092](docs/adr/0092-personal-runner-hosts-in-every-company.md), [ADR-0113](docs/adr/0113-levels-of-isolation-and-placement.md), [ADR-0114](docs/adr/0114-the-secure-sandbox-is-in-the-core.md), [ADR-0119](docs/adr/0119-the-egress-proxy-is-the-default.md)).
+- **The sandbox bridge.** Each sandbox reaches the git proxy, the platform tools, the model proxy and the egress proxy through one bridge port of its own, set with `run --sandbox-bridge-ports`. What a sandbox sends is parsed in a confined process that holds no credential ([ADR-0095](docs/adr/0095-sandbox-bridge.md), [ADR-0112](docs/adr/0112-no-credential-on-a-sandbox-machine.md), [Runner hosts](docs-site/content/operator-guide/runner-hosts.md#the-sandbox)).
+- **Host health.** A runner host that can take no run says so (`host.health`); the server then sends it none, and its turns wait with `RUNNER_HOST_UNHEALTHY` ([ADR-0117](docs/adr/0117-a-host-reports-that-it-can-take-no-run.md)).
+- **Editions and licence.** Community, Pro and Enterprise from one image, with an offline licence key and seats counted by role. MIT core, commercial `ee/` ([ADR-0077](docs/adr/0077-licence-editions-and-seats.md)).
+- **Deployment.** A Helm chart on GHCR, Docker Compose, Ansible for runner hosts, signed release images and assets, and public docs at <https://docs.tinfirm.com> ([ADR-0080](docs/adr/0080-helm-chart-published-to-ghcr.md), [ADR-0081](docs/adr/0081-signed-release-images.md)).
+
+API and runner protocol changes for integrators are in [api/openapi.yaml](api/openapi.yaml) and [runner-protocol-v2.md](docs/operations/runner-protocol-v2.md).
+
+### Changed since 1.0.0-rc.4
+
+- The runner host's Ansible role supports Ubuntu 26.04. A target with Ubuntu 26.04 needs ansible-core 2.20 or newer on the control node, for the target's Python 3.14.
+
+### Known limitations
+
+These are limits of 1.0 ([PLATFORM.md §14](docs/PLATFORM.md#14-later-work-and-open-items), [threat model](docs/threat-model.md)):
+
+- **Run one server replica.** Runner connections, event streams and several rate limits live in the server's process. High availability across replicas is not built.
+- **Not built:** Enterprise's audit streaming to a SIEM, an air-gapped installation bundle, reusing agents (templates, export and import), a GitHub App's user tokens, and GitLab per-run tokens.
+- **Sandbox nodes are not ready for production** ([ADR-0112](docs/adr/0112-no-credential-on-a-sandbox-machine.md)). The `node` VM driver, `tinfirm-node-agent` and their Ansible roles have run on single test nodes only, and Tinfirm publishes no VM image: you build it with `runner/images/vm/local-disk.sh` ([Sandbox nodes](docs-site/content/operator-guide/sandbox-nodes.md)).
+- **A pod per run in Kubernetes is not ready for use** ([ADR-0115](docs/adr/0115-sandbox-vms-in-a-kubernetes-cluster.md)). The `pod` VM driver has run on one cluster only, AKS, in the test round of 1.0.0-rc.3, and what 1.0.0-rc.4 changed in it after that round has not run on a cluster ([Sandbox VMs in your Kubernetes cluster](docs-site/content/operator-guide/kubernetes-pod-per-run.md)).
+- **The push runs in the runner host** with the run's git token by default. `run --push-client host` pushes without the token in the confined process; it is checked against GitHub only.
+- **Git credentials other than a GitHub App's are long-lived.** They can be revoked, not shortened.
+- **A revocation does not reach** a request already under way, what the sandbox already fetched, the token at the code host, or a runner host older than this release.
+- **The GitHub App is untested against GitHub itself**; every call ran against a stub.
+- **The server pod runs the migrations**, so it holds the `tinfirm_owner` password. The chart has no pre-upgrade backup hook.
+- **The SAML and SCIM guides** for Entra ID, Okta and AD FS follow the providers' documentation and have not been checked against live tenants.
+- **Runner host binaries:** no Windows build, and the macOS binary is not signed by Apple.
+- **Sandbox hardening** that the threat model accepts as a risk (its section 7).
+
+### Upgrading from a release candidate
+
+An installation of 1.0.0-rc.4 moves to v1.0.0 with no step of its own: there is no migration and no changed setting between the two. Upgrade the server, then the runner hosts ([Upgrade, back up and rotate secrets](docs-site/content/operator-guide/maintenance.md)).
+
+An installation of 1.0.0-rc.1, rc.2 or rc.3 also meets what 1.0.0-rc.4 changed:
+
+- **Runner hosts that ran without `--egress-proxy` lose direct internet**: the egress proxy is the default for the Docker executor's sandboxes ([ADR-0119](docs/adr/0119-the-egress-proxy-is-the-default.md)). Package registries must be mirrors, `--egress-allow` entries or covered by `--egress-allow-public`; SSH git, raw TCP and UDP stop working. These need `run --open-network`: Docker Desktop and other engines in a VM (personal hosts on a Mac or Windows), hosts whose sandboxes use a corporate proxy (`--sandbox-env HTTPS_PROXY=…`), and `TINFIRM_RUNNER_SANDBOX_NETWORK=host`. `--open-network` and `--egress-allow-public` need a runner host of 1.0.0-rc.4 or later.
+- **An existing `tinfirm-sandbox-egress` network** keeps its `br-<id>` bridge: drain the host, run `docker network rm tinfirm-sandbox-egress`, and start it again. `run` then makes the network with the bridge `tinfirm-sbx0`. Until then `run` warns at each start, and the Ansible role's firewall covers the old bridge.
+- **The Ansible role's firewall**, on by default (`tinfirm_runner_host_sandbox_firewall`), cuts the host's services off from every container on `docker0`, a registry on the same machine included; another firewall of the machine must admit 29400-29463 from the sandboxes' bridges.
+- **A runner host's systemd unit that you wrote yourself** needs `RestartPreventExitStatus=75 77` beside `Restart=always`: without it, a host whose token the server rejects is started again every few seconds. The Ansible role writes the line and reloads the service, which drains it. A service that failed this way is started with `systemctl start` once the cause is fixed, not with `reload`.
+- **`doctor` fails on a Linux machine whose SSH, or another service, listens on every address**: a sandbox reaches it on its network's gateway. `run` starts all the same. Bind the service to other addresses, or drop what comes from the sandboxes' bridges in the machine's firewall, as the Ansible role does ([Firewalls](docs-site/content/operator-guide/runner-hosts.md#firewalls)).
+- **Hosts without the sandbox bridge whose sandbox user cannot write** refuse to start: use `--sandbox-bridge`, run as uid 1000, or use rootful Docker without userns-remap.
+- **The run pods' disks become ephemeral volumes** at `helm upgrade`, unless `runner.vm.pod.disk.volume` is set. The cluster needs a default StorageClass, or `runner.vm.pod.disk.storageClassName`, whose volumes bind on the pod's worker (`volumeBindingMode: WaitForFirstConsumer`) and are deleted with their claim (`reclaimPolicy: Delete`). To keep the disks on the workers, set `runner.vm.pod.disk.volume: emptyDir`.
+- **Claude Code's small model:** Claude Code 2.1.293 knows Claude Haiku 5.5. If its turns fail with **The gateway does not serve the model**, serve the model name the conversation names.
+- **The audit's anchor** (`TINFIRM_AUDIT_ANCHOR_SINK`, `auditAnchor.sink`) defaults to empty, meaning not decided. An existing `none` stays valid ([Anchor the audit](docs-site/content/operator-guide/audit-anchor.md)).
+
+### Upgrading from development builds
+
+An installation that followed the development channel (images `sha-<commit>`, a chart `0.0.0-sha-<commit>`, or Compose on `main`) moves to v1.0.0 in this order. Each procedure is in [Upgrade, back up and rotate secrets](docs-site/content/operator-guide/maintenance.md). The notes for release candidates above apply to it as well.
+
+1. **Back up** Tinfirm's and LiteLLM's databases, and keep the vault keys and LiteLLM's salt key. Migrations only move forward. An installation that ran an image built from pull request #37's branch, outside CI, checks its Flyway checksums before it upgrades: the [notes of 1.0.0-rc.4](https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.4) have the steps.
+2. **Replace the development secrets.** The server refuses to start with `.env.example`'s vault key, LiteLLM master key or admin password unless the public URL is a localhost URL ([Rotate the vault master key](docs-site/content/operator-guide/maintenance.md#rotate-the-vault-master-key)).
+3. **Remove the model port** ([ADR-0110](docs/adr/0110-no-model-port.md)). Helm refuses `litellm.modelApi`: move its `from` to `litellm.from`. Services that called port 4001 call LiteLLM on port 4000 with a key of `key_type` `llm_api`. On Compose, remove the `model-api` container and the `TINFIRM_MODEL_API_*` variables.
+4. **Remove provider-run tool settings** ([ADR-0108](docs/adr/0108-no-provider-run-tools.md)): `providerTools`, `MODEL_API_PROVIDER_TOOLS`, `litellm.modelApi.providerTools` and `TINFIRM_MODEL_API_PROVIDER_TOOLS`. Agents search the web through a search MCP server.
+5. **Rename the gateway variables** ([ADR-0094](docs/adr/0094-more-than-one-model-gateway.md)) to `TINFIRM_MODEL_GATEWAY_ADMIN_URL`, `_MODEL_URL` and `_ADMIN_KEY`. The old `TINFIRM_LITELLM_*` names still work while the new ones are unset.
+6. **Upgrade the server.** Helm: `helm upgrade tinfirm oci://ghcr.io/flowtivo/charts/tinfirm --version 1.0.0`, with `image.tag` empty or `v1.0.0`. Compose: the files of `tinfirm-compose-1.0.0.tar.gz`, with `TINFIRM_SERVER_IMAGE` set to the `v1.0.0` image by digest.
+7. **At once, upgrade runner hosts with a VM per run or Kata Containers** ([ADR-0113](docs/adr/0113-levels-of-isolation-and-placement.md)). The new server refuses older ones with `UPGRADE_REQUIRED`, and an older server refuses new ones. Before upgrading, run `tinfirm-runner-host doctor` of 1.0.0 on every host with a VM per run or `--sandbox-bridge`: those need Linux 5.19 or later with Landlock enabled, or `--allow-unconfined-reader` ([docs/operations/runner-isolation.md](docs/operations/runner-isolation.md)).
+8. **Then upgrade the other runner hosts** at your own pace. Each must be logged in at the server's public URL (`TINFIRM_PUBLIC_URL`). `TINFIRM_MODEL_RELAY_REQUIRE_HOST_TOKEN` and `--model-proxy` no longer do anything and can be removed. With the chart's runner pod, rebuild the VM image with the 1.0.0 runner host.
+9. **Re-provision company hosts** with the Ansible role's defaults. The service user's uid moves from 1000 to 1990, so drain each host first ([deploy/ansible/README.md](deploy/ansible/README.md)).
+10. **Set up a GitHub App only once the company's hosts run this release.** Until a connected host can renew tokens, the App's runs wait with `NO_HOST_FOR_APP_TOKENS` ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md)).
+11. **Ready VMs are off by default.** `run --pool-max-ready` and `runner.pool.maxReady` now default to 0 (4 before). Set the value to keep ready VMs; it needs a Pro or Enterprise key ([ADR-0114](docs/adr/0114-the-secure-sandbox-is-in-the-core.md)).
+12. **Set up MCP servers' apps again** with **Set up the app**, which now checks endpoints against the issuer's origin. Name split-hosted providers in `TINFIRM_OAUTH_DISCOVERY_ALLOWEDENDPOINTORIGINS` first.
+13. **Tell people that personal access tokens now expire** after 90 days, existing tokens included. A password change revokes them.
+14. **On instances with several companies,** review SCIM-provisioned users who never signed in and belong to more than one company.
+
 ## [1.0.0-rc.4] - 2026-12-04
 
-The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes of the test rounds 18 to 20 on 1.0.0-rc.2 and rc.3. Install 1.0.0, not this candidate.
+The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes of the test rounds 18 to 20 on 1.0.0-rc.2 and rc.3. Install 1.0.0, not this candidate.
 
 ### Changed
 
@@ -106,7 +199,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 
 ## [1.0.0-rc.3] - 2026-11-30
 
-The third release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.
+The third release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.
 
 ### Changed
 
@@ -134,7 +227,7 @@ The third release candidate of 1.0.0. It contains everything listed under 1.0.0 
 
 ## [1.0.0-rc.2] - 2026-11-27
 
-The second release candidate of 1.0.0. It contains everything listed under 1.0.0 below, plus the fixes since 1.0.0-rc.1. Install 1.0.0, not this candidate.
+The second release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes since 1.0.0-rc.1. Install 1.0.0, not this candidate.
 
 ### Changed
 
@@ -192,77 +285,7 @@ The second release candidate of 1.0.0. It contains everything listed under 1.0.0
 
 The first release candidate of 1.0.0, built from the same code as 1.0.0 to test the release itself: the gate, the signed images and chart, the runner host binaries, the Compose tarball and their signed `SHA256SUMS`. Install 1.0.0, not this candidate. Its fixes since are listed under 1.0.0-rc.2.
 
-## [1.0.0] - unreleased
-
-The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).
-
-| Artefact | v1.0.0 |
-|---|---|
-| Server image (API, web app, MCP endpoints) | `ghcr.io/flowtivo/tinfirm-server:v1.0.0` |
-| Runner host image (the Helm chart's runner pod) | `ghcr.io/flowtivo/tinfirm-runner-host:v1.0.0` |
-| Helm chart | `oci://ghcr.io/flowtivo/charts/tinfirm --version 1.0.0` |
-| Runner host binaries | `tinfirm-runner-host-1.0.0-{x86_64,aarch64}-unknown-linux-musl.tar.gz` and `-aarch64-apple-darwin.tar.gz` |
-| Node agent binaries | `tinfirm-node-agent-1.0.0-{x86_64,aarch64}-unknown-linux-musl.tar.gz`, for sandbox nodes |
-| Compose files | `tinfirm-compose-1.0.0.tar.gz` |
-| Checksums | `SHA256SUMS` over every asset, `REVISION`, and the signature `SHA256SUMS.sig` with `SHA256SUMS.sigstore.json` |
-
-The images and the chart are signed with FLOWTIVO's release key ([`cosign.pub`](docs-site/content/cosign.pub), also at <https://docs.tinfirm.com/cosign.pub>), and each image carries a signed SPDX SBOM. Verify them before you deploy: [Verify your images](docs-site/content/operator-guide/verify-images.md).
-
-### Added
-
-- **Agents and conversations.** Agents hold no credentials and are shared with groups and members. Runtimes: Claude Code, Codex, pi and OpenCode. Live transcripts, steering a running turn, questions, approvals, outputs, automatic retries, agent memory and a skills library ([ADR-0058](docs/adr/0058-authority-from-the-audience.md), [ADR-0060](docs/adr/0060-steering-a-running-turn.md), [ADR-0063](docs/adr/0063-agent-memory.md), [ADR-0064](docs/adr/0064-skills-library.md), [ADR-0073](docs/adr/0073-automatic-retries.md)).
-- **Systems and triggers.** Jira Data Center and Cloud, GitHub, GitLab, other git hosts and MCP servers. Triggers on issues, change requests, schedules, chat channels and webhooks. Credentials can be lent to groups and service accounts ([ADR-0071](docs/adr/0071-mcp-servers-without-accounts.md), [ADR-0072](docs/adr/0072-system-credentials-lent-to-groups-and-service-accounts.md), [ADR-0093](docs/adr/0093-jira-cloud-service-accounts-by-client-credentials.md)).
-- **GitHub App.** A company's own GitHub App on a GitHub system: runs get short-lived tokens limited to their repositories, renewed through the server ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md), [Set up the GitHub App](docs-site/content/admin-guide/systems.md)).
-- **Git token revocation.** When a run's binding stops being valid, or an admin pauses a system, the server tells the run's host to drop the repository's token, and the repository is not pushed. Audited as `run.git_revoked` ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md)).
-- **Chats.** Slack and Microsoft Teams: direct messages to the bot and channel triggers.
-- **People's own AI clients and email.** An MCP endpoint with Tinfirm as the OAuth 2.1 authorization server, personal access tokens, an Outlook add-in and a Gmail add-on ([ADR-0074](docs/adr/0074-outlook-add-in.md), [ADR-0083](docs/adr/0083-gmail-add-on.md), [ADR-0084](docs/adr/0084-email-attachments-and-gmail-drafts.md)).
-- **Model access and budgets.** Bundled LiteLLM with a key and budget per principal, a company's own model key, more than one model gateway, spend views and budget alerts ([ADR-0059](docs/adr/0059-litellm-budgets-and-the-model-proxy.md), [ADR-0094](docs/adr/0094-more-than-one-model-gateway.md)).
-- **Governance and audit.** A hash-chained audit with a daily check, retention, legal holds, erasure, kill switches and suspension. Pro and Enterprise can anchor the audit chains' heads outside the database ([ADR-0111](docs/adr/0111-audit-chain-heads-anchored-outside-the-database.md), [Anchor the audit](docs-site/content/operator-guide/audit-anchor.md)).
-- **Sign-in.** Local sign-in, OIDC, SAML and SCIM provisioning, with roles and companies from the identity provider ([ADR-0075](docs/adr/0075-companies-and-sign-in-from-the-deployment.md), [ADR-0086](docs/adr/0086-saml-sign-in.md), [ADR-0087](docs/adr/0087-scim-provisioning.md), [ADR-0088](docs/adr/0088-roles-from-the-identity-provider.md)).
-- **Runner hosts.** Company and personal hosts, with Docker or Kata Containers sandboxes, or a VM per run. A model proxy keeps a run's model token out of the sandbox. Each host reports its level of isolation, and an agent's runs go to the strongest level available, never to a weaker host on their own ([ADR-0092](docs/adr/0092-personal-runner-hosts-in-every-company.md), [ADR-0113](docs/adr/0113-levels-of-isolation-and-placement.md), [ADR-0114](docs/adr/0114-the-secure-sandbox-is-in-the-core.md)).
-- **The sandbox bridge.** Each sandbox reaches the git proxy, the platform tools, the model proxy and the egress proxy through one bridge port of its own, set with `run --sandbox-bridge-ports`. What a sandbox sends is parsed in a confined process that holds no credential ([ADR-0095](docs/adr/0095-sandbox-bridge.md), [ADR-0112](docs/adr/0112-no-credential-on-a-sandbox-machine.md), [Runner hosts](docs-site/content/operator-guide/runner-hosts.md#the-sandbox)).
-- **Host health.** A runner host that can take no run says so (`host.health`); the server then sends it none, and its turns wait with `RUNNER_HOST_UNHEALTHY` ([ADR-0117](docs/adr/0117-a-host-reports-that-it-can-take-no-run.md)).
-- **Editions and licence.** Community, Pro and Enterprise from one image, with an offline licence key and seats counted by role. MIT core, commercial `ee/` ([ADR-0077](docs/adr/0077-licence-editions-and-seats.md)).
-- **Deployment.** A Helm chart on GHCR, Docker Compose, Ansible for runner hosts, signed release images and assets, and public docs at <https://docs.tinfirm.com> ([ADR-0080](docs/adr/0080-helm-chart-published-to-ghcr.md), [ADR-0081](docs/adr/0081-signed-release-images.md)).
-
-API and runner protocol changes for integrators are in [api/openapi.yaml](api/openapi.yaml) and [runner-protocol-v2.md](docs/operations/runner-protocol-v2.md).
-
-### Known limitations
-
-These are limits of 1.0 ([PLATFORM.md §14](docs/PLATFORM.md#14-later-work-and-open-items), [threat model](docs/threat-model.md)):
-
-- **Run one server replica.** Runner connections, event streams and several rate limits live in the server's process. High availability across replicas is not built.
-- **Not built:** Enterprise's audit streaming to a SIEM, an air-gapped installation bundle, reusing agents (templates, export and import), a GitHub App's user tokens, and GitLab per-run tokens.
-- **Sandbox nodes are not ready for production** ([ADR-0112](docs/adr/0112-no-credential-on-a-sandbox-machine.md)). The `node` VM driver, `tinfirm-node-agent` and their Ansible roles have run on single test nodes only, and Tinfirm publishes no VM image: you build it with `runner/images/vm/local-disk.sh` ([Sandbox nodes](docs-site/content/operator-guide/sandbox-nodes.md)).
-- **A pod per run in Kubernetes is not ready for use** ([ADR-0115](docs/adr/0115-sandbox-vms-in-a-kubernetes-cluster.md)). The `pod` VM driver has not run in a cluster ([Sandbox VMs in your Kubernetes cluster](docs-site/content/operator-guide/kubernetes-pod-per-run.md)).
-- **The push runs in the runner host** with the run's git token by default. `run --push-client host` pushes without the token in the confined process; it is checked against GitHub only.
-- **Git credentials other than a GitHub App's are long-lived.** They can be revoked, not shortened.
-- **A revocation does not reach** a request already under way, what the sandbox already fetched, the token at the code host, or a runner host older than this release.
-- **The GitHub App is untested against GitHub itself**; every call ran against a stub.
-- **The server pod runs the migrations**, so it holds the `tinfirm_owner` password. The chart has no pre-upgrade backup hook.
-- **The SAML and SCIM guides** for Entra ID, Okta and AD FS follow the providers' documentation and have not been checked against live tenants.
-- **Runner host binaries:** no Windows build, and the macOS binary is not signed by Apple.
-- **Sandbox hardening** that the threat model accepts as a risk (its section 7).
-
-### Upgrading from development builds
-
-An installation that followed the development channel (images `sha-<commit>`, a chart `0.0.0-sha-<commit>`, or Compose on `main`) moves to v1.0.0 in this order. Each procedure is in [Upgrade, back up and rotate secrets](docs-site/content/operator-guide/maintenance.md).
-
-1. **Back up** Tinfirm's and LiteLLM's databases, and keep the vault keys and LiteLLM's salt key. Migrations only move forward.
-2. **Replace the development secrets.** The server refuses to start with `.env.example`'s vault key, LiteLLM master key or admin password unless the public URL is a localhost URL ([Rotate the vault master key](docs-site/content/operator-guide/maintenance.md#rotate-the-vault-master-key)).
-3. **Remove the model port** ([ADR-0110](docs/adr/0110-no-model-port.md)). Helm refuses `litellm.modelApi`: move its `from` to `litellm.from`. Services that called port 4001 call LiteLLM on port 4000 with a key of `key_type` `llm_api`. On Compose, remove the `model-api` container and the `TINFIRM_MODEL_API_*` variables.
-4. **Remove provider-run tool settings** ([ADR-0108](docs/adr/0108-no-provider-run-tools.md)): `providerTools`, `MODEL_API_PROVIDER_TOOLS`, `litellm.modelApi.providerTools` and `TINFIRM_MODEL_API_PROVIDER_TOOLS`. Agents search the web through a search MCP server.
-5. **Rename the gateway variables** ([ADR-0094](docs/adr/0094-more-than-one-model-gateway.md)) to `TINFIRM_MODEL_GATEWAY_ADMIN_URL`, `_MODEL_URL` and `_ADMIN_KEY`. The old `TINFIRM_LITELLM_*` names still work while the new ones are unset.
-6. **Upgrade the server.** Helm: `helm upgrade tinfirm oci://ghcr.io/flowtivo/charts/tinfirm --version 1.0.0`, with `image.tag` empty or `v1.0.0`. Compose: the files of `tinfirm-compose-1.0.0.tar.gz`, with `TINFIRM_SERVER_IMAGE` set to the `v1.0.0` image by digest.
-7. **At once, upgrade runner hosts with a VM per run or Kata Containers** ([ADR-0113](docs/adr/0113-levels-of-isolation-and-placement.md)). The new server refuses older ones with `UPGRADE_REQUIRED`, and an older server refuses new ones. Before upgrading, run `tinfirm-runner-host doctor` of 1.0.0 on every host with a VM per run or `--sandbox-bridge`: those need Linux 5.19 or later with Landlock enabled, or `--allow-unconfined-reader` ([docs/operations/runner-isolation.md](docs/operations/runner-isolation.md)).
-8. **Then upgrade the other runner hosts** at your own pace. Each must be logged in at the server's public URL (`TINFIRM_PUBLIC_URL`). `TINFIRM_MODEL_RELAY_REQUIRE_HOST_TOKEN` and `--model-proxy` no longer do anything and can be removed. With the chart's runner pod, rebuild the VM image with the 1.0.0 runner host.
-9. **Re-provision company hosts** with the Ansible role's defaults. The service user's uid moves from 1000 to 1990, so drain each host first ([deploy/ansible/README.md](deploy/ansible/README.md)).
-10. **Set up a GitHub App only once the company's hosts run this release.** Until a connected host can renew tokens, the App's runs wait with `NO_HOST_FOR_APP_TOKENS` ([ADR-0116](docs/adr/0116-short-lived-and-revocable-git-tokens.md)).
-11. **Ready VMs are off by default.** `run --pool-max-ready` and `runner.pool.maxReady` now default to 0 (4 before). Set the value to keep ready VMs; it needs a Pro or Enterprise key ([ADR-0114](docs/adr/0114-the-secure-sandbox-is-in-the-core.md)).
-12. **Set up MCP servers' apps again** with **Set up the app**, which now checks endpoints against the issuer's origin. Name split-hosted providers in `TINFIRM_OAUTH_DISCOVERY_ALLOWEDENDPOINTORIGINS` first.
-13. **Tell people that personal access tokens now expire** after 90 days, existing tokens included. A password change revokes them.
-14. **On instances with several companies,** review SCIM-provisioned users who never signed in and belong to more than one company.
-
+[1.0.0-rc.4]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.1

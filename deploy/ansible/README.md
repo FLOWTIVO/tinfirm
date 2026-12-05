@@ -75,8 +75,8 @@ installs.
 
 | Where | What |
 |---|---|
-| Control node | ansible-core 2.15 or newer (the role uses only `ansible.builtin`) |
-| Target VM | Ubuntu 22.04 or 24.04, Debian 12 or 13, or RHEL, Rocky or AlmaLinux 9 or 10; systemd; sudo for the Ansible user |
+| Control node | ansible-core 2.15 or newer (the role uses only `ansible.builtin`). For a target with Ubuntu 26.04, ansible-core 2.20 or newer: its Python is 3.14, which earlier releases do not support on a target |
+| Target VM | Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or RHEL, Rocky or AlmaLinux 9 or 10; systemd; sudo for the Ansible user |
 | Target VM | With the sandbox bridge (the default): Linux 5.19 or later with Landlock enabled at boot, so that the host can confine what it reads from sandboxes (runner/README.md, "The reader"). The first kernel of Ubuntu 22.04 (5.15) is too old: use a newer one (its HWE kernel), or see `tinfirm_runner_host_allow_unconfined_reader` below. The role asks the installed binary and stops where the machine cannot |
 | Target VM | Nested virtualisation: `/dev/kvm` exists in the VM. Enable it in the hypervisor (VMware: "Expose hardware assisted virtualization to the guest OS"; Proxmox and KVM: CPU type `host`; Hyper-V: `Set-VMProcessor -ExposeVirtualizationExtensions $true`) |
 | Network | The Tinfirm server's URL, Docker's repository, the Kata release, and the mirrors below, or their mirrors |

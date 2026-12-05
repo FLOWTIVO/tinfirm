@@ -99,6 +99,8 @@ Agents' turns run on runner hosts, not in the server. Without one, no turn paid 
 
     `images build` takes a few minutes the first time. `doctor` checks Docker, the images, what a sandbox reaches and writes, and the connection to the server.
 
+    On Linux, `doctor` fails where SSH, or another service of the machine, listens on every address: **a sandbox reaches port 22 (every address), which is not the runner host's**. A sandbox reaches such a service on its network's gateway. `run` starts all the same, which is enough for a trial on your own machine. On a host that runs other people's turns, bind the service to other addresses, or keep the sandboxes from it with a firewall, as the Ansible role does ([Firewalls](runner-hosts.md#firewalls)).
+
     On Docker Desktop (macOS, Windows), add `--open-network` to `doctor` and `run`: the sandboxes' egress proxy, on by default, needs Docker Engine on Linux, and `run` refuses to start without it there. The sandboxes then have an open network ([The egress proxy](runner-hosts.md#the-egress-proxy)).
 
     Log the host in at `http://localhost:8080`, the server's `TINFIRM_PUBLIC_URL`, as the dialog shows: the host then reaches the model relay at that same address over plain http, which it takes from no other address ([Install and run runner hosts](runner-hosts.md)).
