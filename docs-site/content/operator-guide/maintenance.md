@@ -4,7 +4,7 @@ This page keeps a Tinfirm installation current and its secrets fresh: upgrading 
 
 !!! info "Read the release notes first"
 
-    Each release's notes, on its page of [Tinfirm's GitHub Releases](https://github.com/FLOWTIVO/tinfirm/releases), say what to do before and after you upgrade to it. v1.0.0 is the first release: its notes list the steps for an installation that ran a development build. The development branch's charts `0.0.0-sha-<commit>` and images tagged `sha-<commit>` are not releases ([What is not signed](verify-images.md#what-is-not-signed)); the steps below work the same for them.
+    Each release's notes, on its page of [Tinfirm's GitHub Releases](https://github.com/FLOWTIVO/tinfirm/releases), say what to do before and after you upgrade to it. v1.0.0 is the first release: its notes list the steps for an installation that ran a release candidate or a development build. The development branch's charts `0.0.0-sha-<commit>` and images tagged `sha-<commit>` are not releases ([What is not signed](verify-images.md#what-is-not-signed)); the steps below work the same for them.
 
 ## Before you upgrade
 
