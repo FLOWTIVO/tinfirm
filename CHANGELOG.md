@@ -6,7 +6,7 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).
 
