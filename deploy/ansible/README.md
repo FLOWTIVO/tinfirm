@@ -75,14 +75,21 @@ installs.
 
 | Where | What |
 |---|---|
-| Control node | ansible-core 2.15 or newer (the role uses only `ansible.builtin`) |
-| Target VM | Ubuntu 22.04 or 24.04, Debian 12 or 13, or RHEL, Rocky or AlmaLinux 9 or 10; systemd; sudo for the Ansible user |
+| Control node | ansible-core 2.15 or newer (the role uses only `ansible.builtin`). For a target with Ubuntu 26.04, ansible-core 2.20 or newer: its Python is 3.14, which earlier releases do not support on a target |
+| Target VM | Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or RHEL, Rocky or AlmaLinux 9 or 10; systemd; sudo for the Ansible user |
 | Target VM | With the sandbox bridge (the default): Linux 5.19 or later with Landlock enabled at boot, so that the host can confine what it reads from sandboxes (runner/README.md, "The reader"). The first kernel of Ubuntu 22.04 (5.15) is too old: use a newer one (its HWE kernel), or see `tinfirm_runner_host_allow_unconfined_reader` below. The role asks the installed binary and stops where the machine cannot |
 | Target VM | Nested virtualisation: `/dev/kvm` exists in the VM. Enable it in the hypervisor (VMware: "Expose hardware assisted virtualization to the guest OS"; Proxmox and KVM: CPU type `host`; Hyper-V: `Set-VMProcessor -ExposeVirtualizationExtensions $true`) |
 | Network | The Tinfirm server's URL, Docker's repository, the Kata release, and the mirrors below, or their mirrors |
 
 Docker Engine 23 or newer is required for a shim runtime by path; the role installs the
 current one.
+
+On Ubuntu 26.04 the role ran on 2026-12-05, on one VM with nested virtualisation and the runner
+host of 1.0.0-rc.4: kernel 7.0, the distribution's ansible-core 2.20.1 on Python 3.14, sudo-rs
+for `become`, Docker 29.9.3 from Docker's `resolute` suite, Kata Containers 4.3.1 with Cloud
+Hypervisor and nftables 1.1.6. A second run changed nothing but the login it was told to repeat.
+Conversations ran there in Kata guests with Docker in them, `doctor` passed with the sandbox
+firewall and failed without it, and the service ended as failed after the statuses 75 and 77.
 
 ### Use
 
@@ -128,7 +135,7 @@ The main ones:
 | Variable | Default | Meaning |
 |---|---|---|
 | `tinfirm_runner_host_binary_src` / `_binary_url` | — | The runner host binary: a file on the control node, or a release archive to download. Set exactly one. Any release works with a server that speaks its protocol ([runner/README.md](../../runner/README.md#compatibility-with-the-server)). Take the archive of a release, for v1.0.0 `https://github.com/FLOWTIVO/tinfirm/releases/download/v1.0.0/tinfirm-runner-host-1.0.0-x86_64-unknown-linux-musl.tar.gz` (or `aarch64-unknown-linux-musl`), whose signed `SHA256SUMS` the role checks with FLOWTIVO's release key. For development, the `rolling` prerelease's archive, whose `<version>` is `rolling-<short sha>`, with `tinfirm_runner_host_public_key` set to the rolling key ([docs/operations/auto-deploy.md](../../docs/operations/auto-deploy.md#1-what-ci-publishes)) |
-| `tinfirm_runner_host_server_url`, `tinfirm_runner_host_token` | — | Login, done once; `tinfirm_runner_host_relogin: true` repeats it. Use the server's public URL (`TINFIRM_PUBLIC_URL`): the model proxy sends the host's token only to that origin, and the relay refuses the model requests of a host without it |
+| `tinfirm_runner_host_server_url`, `tinfirm_runner_host_token` | — | Login, done once; `tinfirm_runner_host_relogin: true` repeats it at every run of the play, and each login reloads the service, which drains the host: pass it for the one run that needs it (`-e tinfirm_runner_host_relogin=true`), not in the inventory. Use the server's public URL (`TINFIRM_PUBLIC_URL`): the model proxy sends the host's token only to that origin, and the relay refuses the model requests of a host without it |
 | `tinfirm_runner_host_kata_version` | `4.3.1` | Kata Containers static release. The role knows the checksum of 4.3.1; another version needs `tinfirm_runner_host_kata_checksum` |
 | `tinfirm_runner_host_kata_runtime_name` | `kata` | Docker runtime name; must start with `kata` |
 | `tinfirm_runner_host_sandbox_docker` | `true` | `run --sandbox-docker` |
@@ -304,7 +311,7 @@ docker run --rm --runtime kata --cap-add ALL --security-opt seccomp=unconfined \
 sudo -u tinfirm env TINFIRM_RUNNER_CONFIG_DIR=/var/lib/tinfirm/config \
   TINFIRM_RUNNER_DATA_DIR=/var/lib/tinfirm/data tinfirm-runner-host doctor \
   --sandbox-runtime kata --sandbox-docker --sandbox-bridge --sandbox-bridge-ports 29400-29463
-journalctl -u tinfirm-runner-host | grep 'runner host starting'     # runtime kata, microvm
+journalctl -u tinfirm-runner-host | grep 'runner host starting'     # sandbox_runtime kata, sandbox_family kata
 sudo nft list table inet tinfirm_runner_host                        # the sandbox firewall
 ```
 

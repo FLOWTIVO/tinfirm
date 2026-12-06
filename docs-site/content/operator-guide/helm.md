@@ -352,7 +352,7 @@ With `runner.enabled: true` the chart also runs a runner host, as a pod: the com
 |---|---|---|---|
 | `node` | On sandbox nodes outside the cluster: your machines with KVM, each running the node agent, which hold no credential | Every edition, Community included | Not ready for production: the role that sets up a node ran on a machine once, with ten conversations through that node; the chart's pod has not run against a node, and a node's hardening has run on one node, a real conversation through it included (below) |
 | `digitalocean` (the default) | A DigitalOcean Droplet per run | Pro and Enterprise ([Licence](licence.md)). Without such a key the server refuses the host, and the pod stops. | Available |
-| `pod` | In this cluster: a pod per run in a namespace of the runs' own, with Firecracker in it as an unprivileged user, on workers with KVM that run nothing else | Pro and Enterprise | Not ready for production: it has run in no cluster yet ([Sandbox VMs in your Kubernetes cluster](kubernetes-pod-per-run.md)) |
+| `pod` | In this cluster: a pod per run in a namespace of the runs' own, with Firecracker in it as an unprivileged user, on workers with KVM that run nothing else | Pro and Enterprise | Not ready for production: it has run on one cluster only, in one test round ([Sandbox VMs in your Kubernetes cluster](kubernetes-pod-per-run.md)) |
 
 Ready VMs, which wait for runs so that a run starts in seconds, are Pro's and Enterprise's with either driver: `runner.pool.maxReady` stays `0`, its default, in Community.
 
@@ -413,7 +413,7 @@ runner:
 
 ### In this cluster, a pod per run
 
-The pod creates a pod for each run in a namespace of the runs' own, which runs the run's VM with Firecracker as an unprivileged user in a user namespace of its own. It needs workers with KVM, a device plugin for `/dev/kvm` and `/dev/net/tun`, user namespaces for pods, and a run pod's image that you build. The cluster's admin prepares the workers and the device plugin; the chart installs the runs' namespace, its two network policies, its quota, the driver's rights and the admission policy. [Sandbox VMs in your Kubernetes cluster](kubernetes-pod-per-run.md) has what the cluster needs, what its admin applies, the image's recipe, the values and the checks. This form has run in no cluster yet.
+The pod creates a pod for each run in a namespace of the runs' own, which runs the run's VM with Firecracker as an unprivileged user in a user namespace of its own. It needs workers with KVM, a device plugin for `/dev/kvm` and `/dev/net/tun`, user namespaces for pods, and a run pod's image that you build. The cluster's admin prepares the workers and the device plugin; the chart installs the runs' namespace, its two network policies, its quota, the driver's rights and the admission policy. [Sandbox VMs in your Kubernetes cluster](kubernetes-pod-per-run.md) has what the cluster needs, what its admin applies, the image's recipe, the values and the checks. This form has run on one cluster only, in one test round.
 
 ### With DigitalOcean
 
