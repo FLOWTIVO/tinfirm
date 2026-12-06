@@ -9,8 +9,9 @@
 site_name = "Tinfirm Docs"
 site_url = "https://docs.tinfirm.com/"
 site_description = "How to use, administer and operate Tinfirm, the self-hosted platform on which a company runs AI agents."
-# The docs are under MIT, with the code outside ee/ (ADR-0077 decision 1).
-copyright = "Copyright © 2026 FLOWTIVO s.r.o. Tinfirm's documentation is licensed under the MIT licence."
+# The docs are under MIT, with the code outside ee/ (ADR-0077 decision 1). The privacy notice
+# of tinfirm.com covers this site's visit statistics (extra_javascript below).
+copyright = "Copyright © 2026 FLOWTIVO s.r.o. Tinfirm's documentation is licensed under the MIT licence. <a href=\"https://tinfirm.com/privacy\">Privacy</a>"
 docs_dir = "content"
 
 # Each top-level entry is a tab, one per audience, and the pages of a tab are grouped by task. A
@@ -118,6 +119,9 @@ nav = [
 ]
 
 extra_css = ["assets/stylesheets/tinfirm.css"]
+# Visit statistics: starts Umami's tracker (assets/javascripts/umami-init.js says how, and what
+# it sends).
+extra_javascript = ["assets/javascripts/umami-init.js"]
 
 [project.theme]
 language = "en"
