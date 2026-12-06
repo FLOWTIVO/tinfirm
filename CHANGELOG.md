@@ -45,7 +45,8 @@ API and runner protocol changes for integrators are in [api/openapi.yaml](api/op
 
 ### Changed since 1.0.0-rc.4
 
-- The runner host's Ansible role supports Ubuntu 26.04. A target with Ubuntu 26.04 needs ansible-core 2.20 or newer on the control node, for the target's Python 3.14.
+- The runner host's Ansible role supports Ubuntu 26.04, where it ran with the distribution's ansible-core 2.20, sudo-rs and Docker 29. A target with Ubuntu 26.04 needs ansible-core 2.20 or newer on the control node, for the target's Python 3.14.
+- The role's patterns for `doctor`'s lines no longer make Python warn about a possible nested set, which ansible-core showed as a warning of two tasks at every run.
 
 ### Known limitations
 
