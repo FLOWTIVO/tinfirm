@@ -102,7 +102,7 @@ An installation that followed the development channel (images `sha-<commit>`, a 
 
 ## [1.0.0-rc.4] - 2026-12-04
 
-The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes of the test rounds 18 to 20 on 1.0.0-rc.2 and rc.3. Install 1.0.0, not this candidate.
+The fourth release candidate of 1.0.0. It contains the features listed under "Added" of 1.0.0 above, plus the fixes of the test rounds 18 to 20 on 1.0.0-rc.2 and rc.3. Install 1.0.0, not this candidate.
 
 ### Changed
 
@@ -200,7 +200,7 @@ The fourth release candidate of 1.0.0. It contains everything listed under 1.0.0
 
 ## [1.0.0-rc.3] - 2026-11-30
 
-The third release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.
+The third release candidate of 1.0.0. It contains the features listed under "Added" of 1.0.0 above, plus the fixes since 1.0.0-rc.2. Install 1.0.0, not this candidate.
 
 ### Changed
 
@@ -228,7 +228,7 @@ The third release candidate of 1.0.0. It contains everything listed under 1.0.0 
 
 ## [1.0.0-rc.2] - 2026-11-27
 
-The second release candidate of 1.0.0. It contains everything listed under 1.0.0 above, plus the fixes since 1.0.0-rc.1. Install 1.0.0, not this candidate.
+The second release candidate of 1.0.0. It contains the features listed under "Added" of 1.0.0 above, plus the fixes since 1.0.0-rc.1. Install 1.0.0, not this candidate.
 
 ### Changed
 
