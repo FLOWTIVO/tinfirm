@@ -705,9 +705,9 @@ class RunReviewIntegrationTest extends IntegrationTest {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
         UUID agent = TestRuns.agent(company.id());
-        // The tick as the scheduler makes it: the company's first look starts at its chain's head.
-        worker.reviewDue();
-        assertThat(owner.get(company.path("/run-review/status")).json().hasNonNull("reviewedAt")).isTrue();
+        // The tick as the scheduler makes it, a hundred companies due at a time, the longest waiting first: the
+        // company's first look starts at its chain's head.
+        ticksUntil(() -> owner.get(company.path("/run-review/status")).json().hasNonNull("reviewedAt"));
         // More runs than one batch reads, and the one to find after them all.
         for (int run = 0; run < RunReviewWorker.BATCH + 5; run++) {
             run(company, agent, UUID.randomUUID(), events -> {
@@ -717,7 +717,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
         Instant from = Instant.now().minusSeconds(600);
         assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
 
-        assertThat(worker.reviewDue()).isGreaterThanOrEqualTo(2 * (RunReviewWorker.BATCH + 6));
+        ticksUntil(() -> "DONE".equals(owner.get(company.path("/run-review/jobs")).json().get(0).get("status")
+            .asString()));
 
         assertThat(findings(owner, company, "")).extracting(finding -> finding.get("runId").asString())
             .containsExactly(last.toString());
@@ -943,6 +944,14 @@ class RunReviewIntegrationTest extends IntegrationTest {
                 return chain;
             }
         };
+    }
+
+    /** The worker's own ticks, until the company was reached; the test database holds many companies. */
+    private void ticksUntil(java.util.function.BooleanSupplier reached) {
+        for (int tick = 0; tick < 50 && !reached.getAsBoolean(); tick++) {
+            worker.reviewDue();
+        }
+        assertThat(reached.getAsBoolean()).isTrue();
     }
 
     private static long soon() {
