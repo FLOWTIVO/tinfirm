@@ -341,6 +341,7 @@ export function aRunReviewJob(overrides: Partial<RunReviewJob> = {}): RunReviewJ
     status: 'DONE',
     runsChecked: 1204,
     findingsRaised: 2,
+    runsFailed: 0,
     requestedBy: 'u-admin',
     requestedByName: 'Adam Admin',
     requestedAt: '2026-12-01T10:00:00Z',

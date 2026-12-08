@@ -19,6 +19,8 @@ import { Api } from '../../../api/generated/api';
 import {
   listAgents,
   listRunFindings,
+  cancelRunReviewJob,
+  getRunReviewStatus,
   listRunReviewJobs,
   listRunReviewRules,
   startRunReviewJob,
@@ -111,6 +113,17 @@ const CHIP =
           >
         </p>
       } @else {
+        @if (skipped(); as count) {
+          <div hlmAlert role="status" data-testid="runs-skipped">
+            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
+            <p hlmAlertDescription>
+              {{ count === 1 ? '1 run' : formatted(count) + ' runs' }} could not be reviewed: the
+              check failed three times and was given up. {{ count === 1 ? 'It has' : 'They have' }}
+              no findings. Running a rule over the period checks
+              {{ count === 1 ? 'it' : 'them' }} again.
+            </p>
+          </div>
+        }
         <section class="bg-card overflow-clip rounded-xl border" aria-labelledby="findings-title">
           <h2 id="findings-title" class="sr-only">Findings</h2>
           <div
@@ -393,6 +406,20 @@ const CHIP =
                     }
                   </span>
                   <span class="text-muted-foreground text-xs">{{ row.requested }}</span>
+                  @if (row.active) {
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      class="max-sm:h-11"
+                      data-testid="cancel-job"
+                      [disabled]="cancelling() === row.job.id"
+                      (click)="cancel(row.job)"
+                    >
+                      Cancel
+                    </button>
+                  }
                 </li>
               }
             </ul>
@@ -529,7 +556,9 @@ export class Findings {
       status: JOB_STATUS_LABELS[job.status],
       rule: `${titles.get(job.ruleId) ?? job.ruleId} · v${job.ruleVersion}`,
       period: `${formatDay(job.from)} to ${formatDay(job.to)}`,
-      counts: `${formatCount(job.runsChecked)} ${job.runsChecked === 1 ? 'run' : 'runs'} checked, ${formatCount(job.findingsRaised)} ${job.findingsRaised === 1 ? 'finding' : 'findings'} raised`,
+      counts:
+        `${formatCount(job.runsChecked)} ${job.runsChecked === 1 ? 'run' : 'runs'} checked, ${formatCount(job.findingsRaised)} ${job.findingsRaised === 1 ? 'finding' : 'findings'} raised` +
+        (job.runsFailed > 0 ? `, ${formatCount(job.runsFailed)} could not be checked` : ''),
       requested: job.requestedByName
         ? `${job.requestedByName}, ${formatAbsolute(job.requestedAt)}`
         : formatAbsolute(job.requestedAt),
@@ -546,6 +575,41 @@ export class Findings {
   protected setJobDays(value: string | null | undefined): void {
     const days = Number(value);
     if (JOB_PERIODS.some((period) => period.days === days)) this.jobDays.set(days);
+  }
+
+  /** How far the review is: the runs it gave up on are said above the list. */
+  private readonly reviewStatus = resource({
+    params: () => this.scope(),
+    loader: ({ params: companyId }) => this.api.invoke(getRunReviewStatus, { companyId }),
+  });
+  protected readonly skipped = computed(() =>
+    this.reviewStatus.hasValue() ? (this.reviewStatus.value()?.runsSkipped ?? 0) : 0,
+  );
+  protected formatted(n: number): string {
+    return formatCount(n);
+  }
+
+  protected readonly cancelling = signal<string | null>(null);
+
+  protected async cancel(job: RunReviewJob): Promise<void> {
+    const companyId = this.scope();
+    if (!companyId || this.cancelling()) return;
+    this.cancelling.set(job.id);
+    this.startError.set(null);
+    try {
+      await this.api.invoke(cancelRunReviewJob, { companyId, jobId: job.id });
+      this.notify.success('The job is cancelled');
+    } catch (error) {
+      this.startError.set(
+        problemMessage(error, {
+          'status:403': 'Only owners and admins can cancel a job.',
+          'status:404': 'There is no such job in this company.',
+        }),
+      );
+    } finally {
+      this.cancelling.set(null);
+      this.jobList.reload();
+    }
   }
 
   protected readonly starting = signal(false);

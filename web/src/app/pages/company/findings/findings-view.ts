@@ -47,6 +47,7 @@ export const JOB_STATUS_LABELS: Record<RunReviewJob['status'], string> = {
   RUNNING: 'Running',
   DONE: 'Done',
   FAILED: 'Failed',
+  CANCELLED: 'Cancelled',
 };
 
 /** Whether a job is still to finish: the page reads the jobs again while one is. */

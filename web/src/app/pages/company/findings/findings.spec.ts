@@ -31,6 +31,7 @@ import {
 const FINDINGS = '/api/companies/c1/run-findings';
 const RULES = '/api/companies/c1/run-review/rules';
 const JOBS = '/api/companies/c1/run-review/jobs';
+const STATUS = '/api/companies/c1/run-review/status';
 const AGENTS = '/api/companies/c1/agents';
 const AGENT = '3b9d6e2c-0000-7c3a-9b4e-2f1a3c5d7e9f';
 
@@ -110,6 +111,7 @@ describe('Findings', () => {
       findings?: RunFinding[];
       nextCursor?: string | null;
       jobs?: RunReviewJob[];
+      skipped?: number;
     } = {},
   ) {
     const notifier = fakeNotify();
@@ -146,6 +148,7 @@ describe('Findings', () => {
       req.flush({ items: [anAgentSummary({ id: AGENT, name: 'Analyst' })] });
     }
     for (const req of http.match(JOBS)) req.flush(options.jobs ?? []);
+    for (const req of http.match(STATUS)) req.flush({ runsSkipped: options.skipped ?? 0 });
     await settle();
     await fixture.whenStable();
     return list[0];
@@ -271,6 +274,33 @@ describe('Findings', () => {
     expect(q('review-job')!.dataset['status']).toBe('QUEUED');
     // One at a time: no second job while this one is queued.
     expect(q('start-job')!.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('cancels a job that waits or runs, and says what a job could not check', async () => {
+    const running = aRunReviewJob({ status: 'RUNNING', finishedAt: null });
+    await open({ jobs: [running, aRunReviewJob({ id: 'done', runsFailed: 2 })] });
+    expect(all('cancel-job')).toHaveLength(1);
+    expect(words(all('review-job')[1])).toContain('2 could not be checked');
+    q('cancel-job')!.click();
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: `${JOBS}/${running.id}/cancel` })
+      .flush(aRunReviewJob({ status: 'CANCELLED' }));
+    await settle();
+    http.expectOne({ method: 'GET', url: JOBS }).flush([aRunReviewJob({ status: 'CANCELLED' })]);
+    await settle();
+    expect(notify.success).toHaveBeenCalledWith('The job is cancelled');
+    expect(words(q('review-job'))).toContain('Cancelled');
+    expect(q('cancel-job')).toBeNull();
+    expect(q('start-job')!.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('says how many runs the review gave up on, and nothing when none', async () => {
+    await open({ skipped: 3 });
+    expect(words(q('runs-skipped'))).toContain('3 runs could not be reviewed');
+    TestBed.resetTestingModule();
+    await open();
+    expect(q('runs-skipped')).toBeNull();
   });
 
   it('words a job refused because one is running', async () => {
