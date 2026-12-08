@@ -42,6 +42,12 @@ class TwoApproversIntegrationTest extends ConversationBench {
     @Autowired
     TriggerConversations triggerConversations;
 
+    @Autowired
+    ApprovedCalls approvedCalls;
+
+    @Autowired
+    CallRecovery recovery;
+
     private static final List<Map<String, Object>> TOOLS = List.of(Map.of("name", "get", "mode", "ALLOW"),
             Map.of("name", "comment", "mode", "ASK", "twoApprovers", true));
 
@@ -226,12 +232,233 @@ class TwoApproversIntegrationTest extends ConversationBench {
         awaitWorkers();
         JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
         assertThat(auditEvents(bench.owner(), bench.company(), "decision.approval_lapsed")).singleElement()
-            .satisfies(event -> assertThat(event.get("details").get("approverPrincipalId").asString())
-                .isEqualTo(memberPrincipal(bench.company(), bench.company().userId("ADMIN")).toString()));
+            .satisfies(event -> {
+                assertThat(event.get("details").get("approverPrincipalId").asString())
+                    .isEqualTo(memberPrincipal(bench.company(), bench.company().userId("ADMIN")).toString());
+                assertThat(event.get("details").get("cause").asString()).isEqualTo("WINDOW");
+            });
 
         assertThat(approve(bench.admin(), bench, decision).json().get("status").asString()).isEqualTo("DECIDED");
         awaitWorkers();
         JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+    }
+
+    /**
+     * ADR-0124, decision 5: an approval counts only while its giver is still an approver of the decision. A first
+     * approver who is suspended, loses the role, or leaves the company no longer counts when the second one approves.
+     */
+    @Test
+    void aFirstApprovalStopsCountingOnceItsGiverIsNoLongerAnApprover() {
+        for (String how : List.of("SUSPENDED", "DEMOTED", "LEFT")) {
+            Bench bench = bench(TOOLS);
+            String comment = commentStub(bench);
+            Conversation conversation = conversation(bench);
+            UUID decision = commentCall(bench, conversation);
+            endTurn(conversation);
+            UUID adminUser = bench.company().userId("ADMIN");
+            UUID adminPrincipal = memberPrincipal(bench.company(), adminUser);
+
+            assertThat(approve(bench.admin(), bench, decision).json().get("approvals")).as(how).hasSize(1);
+            ApiResponse change = switch (how) {
+                case "SUSPENDED" -> bench.owner().post(bench.path("/members/" + adminUser + "/suspend"),
+                        Map.of("reason", "The account was taken over"));
+                case "DEMOTED" -> bench.owner().patch(bench.path("/members/" + adminUser), Map.of("role", "MEMBER"));
+                default -> bench.owner().delete(bench.path("/members/" + adminUser));
+            };
+            assertThat(change.status()).as("%s: %s", how, change).isBetween(200, 204);
+
+            // The Owner's approval is the first of two again: the earlier one lapsed, and nothing runs.
+            ApiResponse owners = approve(bench.owner(), bench, decision);
+            assertThat(owners.status()).as("%s: %s", how, owners).isEqualTo(200);
+            assertThat(owners.json().get("status").asString()).as(how).isEqualTo("OPEN");
+            assertThat(owners.json().get("approvals")).as(how).hasSize(1);
+            awaitWorkers();
+            JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
+            assertThat(auditEvents(bench.owner(), bench.company(), "decision.approval_lapsed")).as(how)
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.get("details").get("approverPrincipalId").asString())
+                        .isEqualTo(adminPrincipal.toString());
+                    assertThat(event.get("details").get("cause").asString()).isEqualTo("NOT_AN_APPROVER");
+                });
+        }
+    }
+
+    /** The same for a trigger's team: a member taken out of the team no longer counts. */
+    @Test
+    void aTeamMembersApprovalStopsCountingOnceTheyLeaveTheTeam() throws Exception {
+        Bench bench = bench(TOOLS);
+        UUID author = bench.personPrincipalId();
+        UUID trigger = TestTriggers.schedule(bench.companyId(), bench.agentId(), author, author);
+        UUID conversationId = UUID.randomUUID();
+        TestTriggers.conversation(bench.companyId(), conversationId, unique("trig").toLowerCase(), trigger,
+                bench.agentId(), author, author);
+        UUID adminUser = bench.company().userId("ADMIN");
+        UUID team = createGroup(bench.owner(), bench.company(), unique("Team"),
+                List.of(bench.company().userId("MEMBER"), adminUser, bench.company().userId("OWNER")));
+        UUID decision = twoApproverCall(bench, conversationId, null, team, false);
+
+        assertThat(approve(bench.admin(), bench, decision).json().get("approvals")).hasSize(1);
+        tenant(bench, "DELETE FROM user_group_member WHERE group_id = ? AND user_id = ?", team, adminUser);
+        ApiResponse second = approve(bench.owner(), bench, decision);
+        assertThat(second.json().get("status").asString()).isEqualTo("OPEN");
+        assertThat(second.json().get("approvals")).hasSize(1);
+        // Two who are of the team now complete it.
+        assertThat(approve(bench.person(), bench, decision).json().get("status").asString()).isEqualTo("DECIDED");
+    }
+
+    /**
+     * ADR-0124, decision 9: the release reads the approvers again. One who stopped being an approver between the
+     * second approval and the release keeps the call from running, through the recovery's path too; with both still
+     * approvers, the recovery runs it once.
+     */
+    @Test
+    void theReleaseCountsTheApproversAgainAlsoThroughTheRecovery() throws Exception {
+        for (boolean suspended : List.of(true, false)) {
+            Bench bench = bench(TOOLS);
+            String comment = commentStub(bench);
+            Conversation conversation = conversation(bench);
+            UUID decision = commentCall(bench, conversation);
+            endTurn(conversation);
+            UUID adminUser = bench.company().userId("ADMIN");
+            // Approved by both, as a server that stopped before the call ran left it.
+            String insert = "INSERT INTO decision_approval (id, company_id, decision_id, principal_id, approved_at)"
+                    + " VALUES (?, ?, ?, ?, now())";
+            tenant(bench, insert, UUID.randomUUID(), bench.companyId(), decision,
+                    memberPrincipal(bench.company(), adminUser));
+            tenant(bench, insert, UUID.randomUUID(), bench.companyId(), decision,
+                    memberPrincipal(bench.company(), bench.company().userId("OWNER")));
+            tenant(bench, "UPDATE decision SET status = 'DECIDED', outcome = 'APPROVED', decided_at = now() - interval"
+                    + " '1 hour', decided_by_principal_id = ? WHERE id = ?",
+                    memberPrincipal(bench.company(), bench.company().userId("OWNER")), decision);
+            if (suspended) {
+                assertThat(bench.owner().post(bench.path("/members/" + adminUser + "/suspend"),
+                        Map.of("reason", "The account was taken over")).status()).isBetween(200, 204);
+            }
+
+            recovery.recover();
+            awaitWorkers();
+            String result = String.valueOf(row(bench.companyId(), "SELECT result FROM decision WHERE id = ?",
+                    decision).get("result"));
+            if (suspended) {
+                JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
+                assertThat(result).contains("no longer one of its approvers");
+            }
+            else {
+                JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+                assertThat(result).contains("Commented on SHOP-7");
+            }
+            // Settled either way: a later pass runs nothing more.
+            recovery.recover();
+            awaitWorkers();
+            JiraStub.server().verify(suspended ? 0 : 1, postRequestedFor(urlEqualTo(comment)));
+            assertThat(requested(conversation)).containsExactly("DECIDED");
+        }
+    }
+
+    /** Two approvals at the same moment, and an approval against a denial: one outcome, and at most one call. */
+    @Test
+    void approvalsAndADenialAtTheSameMomentGiveOneOutcome() throws Exception {
+        Bench bench = bench(TOOLS);
+        String comment = commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID together = commentCall(bench, conversation);
+        UUID sameMember = commentCall(bench, conversation);
+        UUID against = commentCall(bench, conversation);
+        endTurn(conversation);
+        ApiClient adminAgain = loginAs(bench.company().email("ADMIN"));
+
+        // Two different approvers at once: both are taken, the decision is approved and the call runs once.
+        List<ApiResponse> both = atOnce(() -> approve(bench.admin(), bench, together),
+                () -> approve(bench.owner(), bench, together));
+        assertThat(both).extracting(ApiResponse::status).containsExactly(200, 200);
+        awaitWorkers();
+        assertThat(row(bench.companyId(), "SELECT outcome FROM decision WHERE id = ?", together))
+            .containsEntry("outcome", "APPROVED");
+        JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+
+        // The same member in two sessions at once: one approval, never two.
+        List<ApiResponse> twice = atOnce(() -> approve(bench.admin(), bench, sameMember),
+                () -> approve(adminAgain, bench, sameMember));
+        assertThat(twice).extracting(ApiResponse::status).containsExactlyInAnyOrder(200, 409);
+        assertThat(row(bench.companyId(), "SELECT status, (SELECT count(*) FROM decision_approval a WHERE"
+                + " a.decision_id = d.id) AS n FROM decision d WHERE id = ?", sameMember))
+            .containsEntry("status", "OPEN").containsEntry("n", 1L);
+
+        // The second approval against a denial: whichever is first decides, and the call runs only if approved.
+        assertThat(approve(bench.admin(), bench, against).status()).isEqualTo(200);
+        List<ApiResponse> race = atOnce(() -> approve(bench.owner(), bench, against),
+                () -> adminAgain.post(bench.path("/decisions/" + against + "/decide"), Map.of("outcome", "DENIED")));
+        awaitWorkers();
+        String outcome = String.valueOf(row(bench.companyId(), "SELECT outcome FROM decision WHERE id = ?", against)
+            .get("outcome"));
+        assertThat(race).extracting(ApiResponse::status).contains(200);
+        assertThat(outcome).isIn("APPROVED", "DENIED");
+        JiraStub.server().verify("APPROVED".equals(outcome) ? 2 : 1, postRequestedFor(urlEqualTo(comment)));
+    }
+
+    /**
+     * ADR-0124, "For the owner to confirm": whoever may edit the agent takes the setting off for their own next call.
+     * The call that waits still needs two approvers.
+     */
+    @Test
+    void theEditorsOwnTurnOffLeavesTheOpenDecisionWithTwoAndTheNextCallWithOne() {
+        Bench bench = bench(TOOLS);
+        String comment = commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID open = commentCall(bench, conversation);
+
+        // The person owns the agent: an explicit false takes the setting off, and they accept their own change.
+        assertThat(bench.person().put(bench.agentPath("/systems"), Map.of("systems", List.of(Map.of("systemId",
+                bench.jiraId().toString(), "tools", List.of(Map.of("name", "get", "mode", "ALLOW"),
+                        Map.of("name", "comment", "mode", "ASK", "twoApprovers", false)))))).status()).isEqualTo(200);
+        assertThat(auditEvents(bench.owner(), bench.company(), "agent.widened")).isNotEmpty();
+        assertThat(approve(bench.person(), bench, open).problemCode()).isEqualTo("CONVERSATION_BOUND");
+        UUID next = commentCall(bench, conversation);
+        endTurn(conversation);
+        assertThat(row(bench.companyId(), "SELECT two_approvers, approver_principal_id FROM decision WHERE id = ?",
+                next)).containsEntry("two_approvers", false)
+            .containsEntry("approver_principal_id", bench.personPrincipalId());
+        assertThat(approve(bench.person(), bench, next).json().get("status").asString()).isEqualTo("DECIDED");
+        awaitWorkers();
+        JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+    }
+
+    /** Layer 3 only narrows: settings that say ASK without two approvers take nothing off the agent's setting. */
+    @Test
+    void settingsNeverTakeTheAgentsTwoApproversOff() {
+        Bench bench = bench(TOOLS);
+        commentStub(bench);
+        for (Map<String, Object> mode : List.of(
+                Map.<String, Object>of("systemId", bench.jiraId().toString(), "tool", "comment", "mode", "ASK"),
+                Map.<String, Object>of("systemId", bench.jiraId().toString(), "tool", "comment", "mode", "ASK",
+                        "twoApprovers", false))) {
+            assertThat(bench.person().put(bench.agentPath("/settings/me"), Map.of("toolModes", List.of(mode)))
+                .status()).isEqualTo(200);
+            Conversation conversation = conversation(bench);
+            UUID decision = commentCall(bench, conversation);
+            assertThat(row(bench.companyId(), "SELECT two_approvers FROM decision WHERE id = ?", decision))
+                .containsEntry("two_approvers", true);
+            assertThat(approve(bench.person(), bench, decision).problemCode()).isEqualTo("CONVERSATION_BOUND");
+        }
+    }
+
+    /** A lapsed approval is on record also when the decision closes without a second one. */
+    @Test
+    void aLapseIsRecordedWhenTheDecisionClosesWithADenial() throws Exception {
+        Bench bench = bench(TOOLS);
+        commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID decision = commentCall(bench, conversation);
+        endTurn(conversation);
+        assertThat(approve(bench.admin(), bench, decision).status()).isEqualTo(200);
+        backdate(decision, "25 hours");
+        assertThat(bench.owner().post(bench.path("/decisions/" + decision + "/decide"), Map.of("outcome", "DENIED"))
+            .json().get("outcome").asString()).isEqualTo("DENIED");
+        assertThat(auditEvents(bench.owner(), bench.company(), "decision.approval_lapsed")).singleElement()
+            .satisfies(event -> assertThat(event.get("details").get("cause").asString()).isEqualTo("WINDOW"));
+        assertThat(row(bench.companyId(), "SELECT count(*) AS n FROM decision_approval WHERE decision_id = ? AND"
+                + " lapsed_at IS NOT NULL", decision)).containsEntry("n", 1L);
     }
 
     /** ADR-0124, decision 9: the release counts the approvers of a tool that needs two now. */
@@ -293,6 +520,12 @@ class TwoApproversIntegrationTest extends ConversationBench {
             .hasMessageContaining("decision_approval_live_uq");
         assertThatThrownBy(() -> tenant(bench, "UPDATE decision SET two_approvers = false WHERE id = ?", decision))
             .hasMessageContaining("never changes");
+        // Two approvals more than 24 hours apart are not two: the database applies the window when it is decided.
+        tenant(bench, insert, UUID.randomUUID(), bench.companyId(), decision,
+                memberPrincipal(bench.company(), bench.company().userId("OWNER")));
+        backdate(decision, "25 hours");
+        assertThatThrownBy(() -> tenant(bench, approveSql, admin, decision))
+            .hasMessageContaining("approved by two different members");
         // The release's own statement takes no call that lacks them.
         assertThat(transactions.inCompany(bench.companyId(), () -> decisionStore.claimCall(decision,
                 java.time.Instant.now()))).isFalse();
@@ -393,6 +626,28 @@ class TwoApproversIntegrationTest extends ConversationBench {
                 statement.executeUpdate();
             }
             connection.commit();
+        }
+    }
+
+    /** Runs both at once, on two threads released together; answers their results in order. */
+    @SafeVarargs
+    private static List<ApiResponse> atOnce(java.util.function.Supplier<ApiResponse>... calls) throws Exception {
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try (java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
+                calls.length)) {
+            List<java.util.concurrent.Future<ApiResponse>> futures = new java.util.ArrayList<>();
+            for (java.util.function.Supplier<ApiResponse> call : calls) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return call.get();
+                }));
+            }
+            start.countDown();
+            List<ApiResponse> results = new java.util.ArrayList<>();
+            for (java.util.concurrent.Future<ApiResponse> future : futures) {
+                results.add(future.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return results;
         }
     }
 

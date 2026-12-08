@@ -777,7 +777,7 @@ class AgentService {
                     AgentDefinition.ToolEntry was = existing.flatMap(e -> e.tool(tool.getName())).orElse(null);
                     ToolInfo info = served.get(tool.getName());
                     boolean offered = info != null && info.enabled();
-                    boolean twoApprovers = twoApprovers(tool, mode);
+                    boolean twoApprovers = twoApprovers(tool, mode, was);
                     if (was != null && was.mode() == mode && (sent == null || !offered)) {
                         // Kept as it was chosen: saving another part of the agent never confirms it anew (I19).
                         tools.add(was.twoApprovers() == twoApprovers ? was
@@ -801,10 +801,16 @@ class AgentService {
 
     /**
      * Whether the tool is to need two approvers (ADR-0124): only beside {@code ASK}, and only on a tool the agent
-     * calls, which {@code open_change_request} is not.
+     * calls, which {@code open_change_request} is not. Absent, a tool that stays {@code ASK} keeps what it had.
      */
-    private static boolean twoApprovers(AgentToolInput tool, ToolMode mode) {
-        if (!Boolean.TRUE.equals(tool.getTwoApprovers())) {
+    private static boolean twoApprovers(AgentToolInput tool, ToolMode mode,
+            AgentDefinition.@Nullable ToolEntry was) {
+        if (tool.getTwoApprovers() == null) {
+            // Not sent: a tool that stays ASK keeps what it has, so that a request from before the setting existed
+            // never takes it off. Only an explicit false does, and that is a widening.
+            return mode == ToolMode.ASK && was != null && was.mode() == ToolMode.ASK && was.twoApprovers();
+        }
+        if (!tool.getTwoApprovers()) {
             return false;
         }
         if (mode != ToolMode.ASK) {

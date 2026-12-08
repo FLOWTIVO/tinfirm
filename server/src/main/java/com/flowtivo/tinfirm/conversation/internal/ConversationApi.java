@@ -99,7 +99,7 @@ class ConversationApi implements ConversationReads, ConversationCommands {
 
     @Override
     public Inbox inbox(UUID companyId, ConversationView view) {
-        return inbox.inbox(companyId);
+        return inbox.inbox(companyId, view);
     }
 
     // ---- commands --------------------------------------------------------------------------------------------------

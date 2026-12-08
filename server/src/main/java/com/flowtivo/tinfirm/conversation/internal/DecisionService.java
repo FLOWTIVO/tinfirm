@@ -323,7 +323,7 @@ class DecisionService {
         }
         RepositoryAccess access = subject.type() == DecisionSubject.Type.REPOSITORY
                 ? repositoryAccess(conversation, subject, request) : null;
-        if (decision.twoApprovers() && decisions.approveOnce(decision, person) < 2) {
+        if (decision.twoApprovers() && decisions.approveOnce(decision, conversation, person) < 2) {
             // ADR-0124: the first of two approvals. The decision stays open, nothing runs and no turn follows.
             return true;
         }

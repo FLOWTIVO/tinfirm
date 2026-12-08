@@ -742,6 +742,20 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 assertThat(error(refused)).startsWith("DECIDE_IN_APP").contains("two approvers");
             }
         }
+        // An Admin and the Owner approve it in the app, where their inbox shows the call. Through a client their inbox
+        // holds nothing of a conversation that is not theirs: not the decision, its arguments, nor its title.
+        ApiClient admin = loginAs(bench.company().email("ADMIN"));
+        for (ApiClient approver : List.of(admin, bench.owner())) {
+            assertThat(approver.get(bench.company().path("/inbox")).json().toString())
+                .contains(approval.toString());
+            try (McpSyncClient client = connect(bench.id(), personalToken(approver, "READ").secret())) {
+                CallToolResult inbox = call(client, "get_inbox", Map.of());
+                String shown = text(inbox) + ok(inbox, "get_inbox");
+                assertThat(shown).doesNotContain(approval.toString()).doesNotContain("bank_pay")
+                    .doesNotContain("1000").doesNotContain(conversationId.toString());
+                assertThat(ok(inbox, "get_inbox").get("counts").get("decisions").asInt()).isZero();
+            }
+        }
         try (TenantSql sql = TenantSql.in(bench.id())) {
             assertThat(sql.column("SELECT status FROM decision WHERE id = ?", approval)).containsExactly("OPEN");
             assertThat(sql.column("SELECT count(*) FROM decision_approval WHERE decision_id = ?", approval))

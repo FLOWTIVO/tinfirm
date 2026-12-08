@@ -94,7 +94,8 @@ CREATE TRIGGER decision_approval_final_ck_trg BEFORE UPDATE ON decision_approval
     FOR EACH ROW EXECUTE FUNCTION decision_approval_final_ck();
 
 -- Whether a decision needs two approvers never changes, and it is decided APPROVED only with two live approvals of two
--- principals (the unique index), neither of them its conversation's person (decision_approval_ck).
+-- principals (the unique index), neither of them its conversation's person (decision_approval_ck), both given within
+-- the 24 hours before it is decided: the window of DecisionApprovalStore.WINDOW, which the service applies first.
 CREATE FUNCTION decision_two_approvers_ck() RETURNS trigger
     LANGUAGE plpgsql
 AS $$
@@ -105,7 +106,8 @@ BEGIN
     END IF;
     IF NEW.two_approvers AND NEW.outcome = 'APPROVED' AND OLD.outcome IS DISTINCT FROM 'APPROVED'
        AND (SELECT count(DISTINCT a.principal_id) FROM decision_approval a
-             WHERE a.decision_id = NEW.id AND a.lapsed_at IS NULL) < 2 THEN
+             WHERE a.decision_id = NEW.id AND a.lapsed_at IS NULL
+               AND a.approved_at > NEW.decided_at - interval '24 hours') < 2 THEN
         RAISE EXCEPTION 'This decision is approved by two different members'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'decision_two_approvers_ck';
     END IF;

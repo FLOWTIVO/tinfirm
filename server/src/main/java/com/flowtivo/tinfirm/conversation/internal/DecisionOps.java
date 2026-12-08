@@ -79,9 +79,13 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
 
     private final DecisionApprovalStore approvals;
 
+    private final DecisionApprovers approvers;
+
     DecisionOps(DecisionStore store, ConversationCore core, AuditLog auditLog, TimeSource time,
             TriggerPorts triggers, ApplicationEventPublisher events, PlaceStore places, CompanyDirectory roles,
-            Principals principals, GroupMembership groups, DecisionApprovalStore approvals) {
+            Principals principals, GroupMembership groups, DecisionApprovalStore approvals,
+            DecisionApprovers approvers) {
+        this.approvers = approvers;
         this.approvals = approvals;
         this.roles = roles;
         this.principals = principals;
@@ -305,6 +309,10 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
             @Nullable String answer, @Nullable String option, @Nullable String note,
             DecisionStore.@Nullable Scope scope, @Nullable RepositoryAccess access, UUID decidedBy,
             @Nullable String via) {
+        if (decision.twoApprovers() && outcome != DecisionStore.Outcome.APPROVED) {
+            // A denial closes it: an approval that waited past the window is recorded as lapsed first.
+            approvers.lapseStale(decision);
+        }
         if (!store.decide(decision.id(), outcome, answer, option, note, scope, access, decidedBy, time.now())) {
             throw decided();
         }
@@ -343,23 +351,16 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
 
     /**
      * One approval of an OPEN decision that needs two approvers (ADR-0124, decisions 5 and 8), under the decision's
-     * lock: the approvals that waited longer than the window lapse first ({@code decision.approval_lapsed}); the
-     * member's is recorded ({@code decision.approval_given}), unless they have one that counts
+     * lock: the approvals that waited longer than the window, and those whose giver is no longer an approver of the
+     * decision, lapse first ({@link DecisionApprovers#settle}, {@code decision.approval_lapsed}); the member's is
+     * recorded ({@code decision.approval_given}), unless they have one that counts
      * ({@code 409 DECISION_ALREADY_APPROVED}).
      *
      * @return how many approvals count now: 1, or 2 when this one completes them
      */
-    int approveOnce(DecisionStore.DecisionRow decision, UUID principalId) {
+    int approveOnce(DecisionStore.DecisionRow decision, ConversationInfo conversation, UUID principalId) {
         java.time.Instant now = time.now();
-        for (UUID lapsed : approvals.lapse(decision.id(), now)) {
-            auditLog.record(AuditRecord.company(decision.companyId(), AuditAction.DECISION_APPROVAL_LAPSED,
-                    Actor.SYSTEM)
-                .target(TARGET, decision.id())
-                .detail("conversationId", decision.conversationId().toString())
-                .detail("approverPrincipalId", lapsed.toString())
-                .build());
-        }
-        List<DecisionApprovalStore.Approval> live = approvals.live(decision.id(), now);
+        List<DecisionApprovalStore.Approval> live = approvers.settle(decision, conversation);
         if (live.stream().anyMatch(approval -> approval.principalId().equals(principalId))) {
             throw ApiException.conflict(ProblemCode.DECISION_ALREADY_APPROVED, "You approved this call already: it "
                     + "needs the approval of a second person");
@@ -385,6 +386,9 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
     boolean cancel(DecisionStore.DecisionRow decision, String cause) {
         if (!store.cancel(decision.id(), cause)) {
             return false;
+        }
+        if (decision.twoApprovers()) {
+            approvers.lapseStale(decision);
         }
         AuditRecord.Builder audit = AuditRecord.company(decision.companyId(), AuditAction.DECISION_CANCELLED,
                 CurrentActor.actor())
