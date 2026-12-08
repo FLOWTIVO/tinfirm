@@ -107,6 +107,7 @@ The server runs with the settings that a test run needs. These settings are for 
 - the `e2e` profile, under which the server trusts the run's own licence key pair (`TINFIRM_LICENCE_TEST_PUBLIC_KEY`, ADR-0077): the stack makes a new Ed25519 pair with `ee/tools/LicenceKeyTool.java` at each start, its private key in `.state/licence.pem`;
 - Slack's Web API and file host are the stub's (`TINFIRM_CHAT_ENDPOINTS_SLACKAPI`, `…_SLACKFILES`), which the server takes only under the `e2e` and `test` profiles (`FixedEndpoints`);
 - triggers' polls, schedules and write-back look for work every two seconds, and a change is read once it is three seconds old (a poll still runs once per system interval, 60 s, which the API cannot set).
+- the security review of runs looks for runs that ended every two seconds (`TINFIRM_RUN_REVIEW_TICK`, ADR-0125), so that a spec sees a finding soon after its run.
 
 The full list is in `startServer()` in `harness/stack.ts`.
 
