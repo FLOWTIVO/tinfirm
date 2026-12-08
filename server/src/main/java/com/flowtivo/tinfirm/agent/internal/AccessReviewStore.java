@@ -1,0 +1,179 @@
+package com.flowtivo.tinfirm.agent.internal;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * SQL access to {@code agent_access_usage}, {@code access_review_settings} and the review columns of {@code agent}
+ * (V092, ADR-0122), under row-level security.
+ */
+@Repository
+class AccessReviewStore {
+
+    static final String TOOL = "TOOL";
+
+    static final String REPOSITORY = "REPOSITORY";
+
+    /** The interval of a company that set none. */
+    static final int DEFAULT_INTERVAL_DAYS = 90;
+
+    private static final String REACHES = """
+            (EXISTS (SELECT 1 FROM agent_system s WHERE s.agent_id = a.id)
+             OR EXISTS (SELECT 1 FROM agent_host h WHERE h.agent_id = a.id))""";
+
+    private final JdbcClient jdbc;
+
+    AccessReviewStore(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // ---- usage -----------------------------------------------------------------------------------------------------
+
+    /** One more use of the item on the day of {@code at} (UTC). */
+    void count(UUID companyId, UUID agentId, String kind, UUID systemId, String item, Instant at) {
+        jdbc.sql("""
+                INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                ON CONFLICT (agent_id, kind, system_id, item, used_on) DO UPDATE
+                   SET uses = agent_access_usage.uses + 1,
+                       last_used_at = GREATEST(agent_access_usage.last_used_at, EXCLUDED.last_used_at)""")
+            .params(companyId, agentId, kind, systemId, item, LocalDate.ofInstant(at, ZoneOffset.UTC), ts(at))
+            .update();
+    }
+
+    /**
+     * An item's usage.
+     *
+     * @param recent   its uses on the days from {@code since} on
+     * @param lastUsed its latest use over every row kept
+     */
+    record Usage(String kind, UUID systemId, String item, long recent, Instant lastUsed) {
+    }
+
+    /** The usage of everything the agent ever used, read by the table's key. */
+    List<Usage> usage(UUID companyId, UUID agentId, LocalDate since) {
+        return jdbc.sql("""
+                SELECT kind, system_id, item, COALESCE(sum(uses) FILTER (WHERE used_on >= ?), 0) AS recent,
+                       max(last_used_at) AS last_used
+                  FROM agent_access_usage
+                 WHERE agent_id = ? AND company_id = ?
+                 GROUP BY kind, system_id, item""")
+            .params(since, agentId, companyId)
+            .query((rs, row) -> new Usage(rs.getString("kind"), rs.getObject("system_id", UUID.class),
+                    rs.getString("item"), rs.getLong("recent"), rs.getTimestamp("last_used").toInstant()))
+            .list();
+    }
+
+    // ---- the review ------------------------------------------------------------------------------------------------
+
+    /**
+     * The review's state on an agent's row.
+     *
+     * @param from       since when the current interval runs
+     * @param reviewedAt the last review; null for none
+     */
+    record Review(Instant from, @Nullable Instant reviewedAt, @Nullable UUID reviewedBy) {
+    }
+
+    Optional<Review> review(UUID companyId, UUID agentId) {
+        return jdbc.sql("""
+                SELECT access_review_from, access_reviewed_at, access_reviewed_by FROM agent
+                 WHERE company_id = ? AND id = ? AND deleted_at IS NULL""")
+            .params(companyId, agentId)
+            .query((rs, row) -> new Review(rs.getTimestamp(1).toInstant(), instant(rs.getTimestamp(2)),
+                    rs.getObject(3, UUID.class)))
+            .optional();
+    }
+
+    void reviewed(UUID companyId, UUID agentId, Instant at, UUID by) {
+        jdbc.sql("""
+                UPDATE agent SET access_review_from = ?, access_reviewed_at = ?, access_reviewed_by = ?
+                 WHERE company_id = ? AND id = ?""")
+            .params(ts(at), ts(at), by, companyId, agentId)
+            .update();
+    }
+
+    /** A live agent that reaches something and whose interval started at {@code from}, before the limit. */
+    record DueRow(UUID agentId, String name, @Nullable UUID ownerPrincipalId, Instant from,
+            @Nullable Instant reviewedAt) {
+    }
+
+    /**
+     * The reviews whose interval started at or before {@code startedBy}, the oldest first.
+     *
+     * @param all              every agent's (the admins' list)
+     * @param ownerPrincipalId otherwise: this owner's; null for nobody's
+     * @param unowned          otherwise: also those without an owner
+     */
+    List<DueRow> due(UUID companyId, Instant startedBy, boolean all, @Nullable UUID ownerPrincipalId, boolean unowned,
+            int limit) {
+        return jdbc.sql("""
+                SELECT a.id, a.name, a.owner_principal_id, a.access_review_from, a.access_reviewed_at
+                  FROM agent a
+                 WHERE a.company_id = :companyId AND a.deleted_at IS NULL AND a.access_review_from <= :startedBy
+                   AND (:all OR a.owner_principal_id = :owner OR (:unowned AND a.owner_principal_id IS NULL))
+                   AND """ + REACHES + """
+                 ORDER BY a.access_review_from, a.id
+                 LIMIT :limit""")
+            .param("companyId", companyId)
+            .param("startedBy", ts(startedBy))
+            .param("all", all)
+            .param("owner", ownerPrincipalId, java.sql.Types.OTHER)
+            .param("unowned", unowned)
+            .param("limit", limit)
+            .query((rs, row) -> new DueRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
+                    rs.getTimestamp(4).toInstant(), instant(rs.getTimestamp(5))))
+            .list();
+    }
+
+    /** How many reviews are due in the company. */
+    int countDue(UUID companyId, Instant startedBy) {
+        return jdbc.sql("""
+                SELECT count(*) FROM agent a
+                 WHERE a.company_id = ? AND a.deleted_at IS NULL AND a.access_review_from <= ?
+                   AND """ + REACHES)
+            .params(companyId, ts(startedBy))
+            .query(Integer.class)
+            .single();
+    }
+
+    // ---- settings --------------------------------------------------------------------------------------------------
+
+    /** The company's interval between reviews, in days. */
+    int intervalDays(UUID companyId) {
+        return jdbc.sql("SELECT interval_days FROM access_review_settings WHERE company_id = ?")
+            .param(companyId)
+            .query(Integer.class)
+            .optional()
+            .orElse(DEFAULT_INTERVAL_DAYS);
+    }
+
+    void setIntervalDays(UUID companyId, int days, Instant at, @Nullable UUID by) {
+        jdbc.sql("""
+                INSERT INTO access_review_settings (company_id, interval_days, updated_at, updated_by)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (company_id) DO UPDATE
+                   SET interval_days = EXCLUDED.interval_days, updated_at = EXCLUDED.updated_at,
+                       updated_by = EXCLUDED.updated_by""")
+            .params(companyId, days, ts(at), by)
+            .update();
+    }
+
+    private static OffsetDateTime ts(Instant instant) {
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private static @Nullable Instant instant(@Nullable Timestamp timestamp) {
+        return timestamp != null ? timestamp.toInstant() : null;
+    }
+}

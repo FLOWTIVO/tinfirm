@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.agent.AgentAccessUsage;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
@@ -88,9 +89,12 @@ class RunCompletion {
 
     private final TimeSource time;
 
+    private final AgentAccessUsage usage;
+
     RunCompletion(RunStore runs, RunRepositoryStore repositories, RunCommandStore commands, RunEventStore events,
             RunPorts ports, ModelRelay relay, ModelAccess modelAccess, RunnerConnections connections, RunEventHub hub,
-            ApplicationEventPublisher publisher, AuditLog auditLog, TimeSource time) {
+            ApplicationEventPublisher publisher, AuditLog auditLog, TimeSource time, AgentAccessUsage usage) {
+        this.usage = usage;
         this.runs = runs;
         this.repositories = repositories;
         this.commands = commands;
@@ -187,6 +191,14 @@ class RunCompletion {
             .detail("commits", commits)
             .detail("resultOutcome", outcome.result() != null ? outcome.result().outcome().name() : null)
             .build());
+        // The agent's access review counts each push from here, never from the chain (ADR-0122); in the order of the
+        // repositories' ids, as every transaction that counts several.
+        workspace.stream()
+            .filter(repository -> Boolean.TRUE.equals(repository.pushed()) && repository.repositoryId() != null
+                    && repository.systemId() != null)
+            .sorted(java.util.Comparator.comparing(TurnEnded.RepositoryResult::repositoryId))
+            .forEach(repository -> usage.pushed(run.companyId(), run.agentId(), repository.systemId(),
+                    repository.repositoryId()));
         log.info("Run {} of conversation {} ended {} (turn {})", run.id(), run.conversationKey(), outcome.status(),
                 run.turnNumber());
 

@@ -291,6 +291,13 @@ tags:
       runner hosts); OWNER and ADMIN read every principal's and set or clear a principal's budget and models. The
       company has a key of its own as well (ADR-0065), which pays for Tinfirm's own requests and no principal's; OWNER
       and ADMIN read it and set its budget and models alike.
+  - name: AccessReviews
+    description: |
+      Access reviews for agents (ADR-0122): how much an agent used each thing it can reach, from a small aggregate
+      of what the audit log records (`tool.called`, `run.finished`), the removal of what it does not need, and the
+      review that is due every interval of the company's (90 days by default). Whoever may edit the agent (its owner,
+      OWNER and ADMIN) reads the review, removes and marks it; an agent the caller does not see is 404. OWNER and ADMIN
+      list the agents whose review is due and set the interval (`MANAGE_AGENTS`).
   - name: MemorySettings
     description: |
       The company's settings of agents' memory (ADR-0063, ADR-0065): the model that tidies memories, on the company's
@@ -6369,6 +6376,138 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/agents/{agentId}/access-review:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [AccessReviews]
+      operationId: getAgentAccessReview
+      summary: What the agent can reach and how much it used each (whoever may edit the agent)
+      description: |
+        ADR-0122. One item per tool of the agent's systems, per repository and per network host, with its usage:
+        `recentUses` in the last `windowDays` (90) and `lastUsedAt` over the whole history kept. A tool's uses are its
+        `tool.called` events; a repository's are the runs that pushed to it (`run.finished`), so a `READ` repository
+        and a network host are `NOT_RECORDED`. Read from the aggregate `agent_access_usage`, never from the audit log.
+        With the review's state (`dueAt`, `due`, the last review) and the live triggers that use the agent: `triggers`
+        for those the caller sees, `hiddenTriggers` for how many others. Problems: 403 AGENT_NOT_EDITABLE (the caller
+        sees the agent and may not edit it); 404 for an agent the caller does not see.
+      responses:
+        '200':
+          description: The access review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [AccessReviews]
+      operationId: markAgentAccessReviewed
+      summary: Mark the agent's access as reviewed (whoever may edit the agent)
+      description: |
+        Records who reviewed what the agent can reach and when, and starts the next interval: the `ACCESS_REVIEW` item
+        leaves the inbox until the review is due again. Audited as `agent.access_reviewed` with the agent's `version`,
+        `intervalDays`, and how many `items` it had and how many of them `unused` (never used, or not in 90 days) and
+        `notRecorded`. Problems: 403 AGENT_NOT_EDITABLE; 404.
+      responses:
+        '200':
+          description: The access review, reviewed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/agents/{agentId}/access-review/removals:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    post:
+      tags: [AccessReviews]
+      operationId: removeAgentAccess
+      summary: Remove one thing the agent can reach (whoever may edit the agent)
+      description: |
+        Removes one item from the agent: a `TOOL` (`systemId`, `tool`), a `SYSTEM` with its tools and repositories
+        (`systemId`), a `REPOSITORY` (`repositoryId`) or a network `HOST` (`host`). A narrowing, by the editor's own
+        writes: a new version, audited as `agent.tools_changed`, `agent.repositories_changed` or
+        `agent.hosts_changed`, which reaches everyone's and every trigger's next turn at once, without acceptance
+        (ADR-0103). It can only remove. Problems: 400 VALIDATION_FAILED (a field the kind needs is missing); 403
+        AGENT_NOT_EDITABLE; 404 for an agent the caller does not see, and for an item the agent does not list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessReviewRemovalRequest' }
+      responses:
+        '200':
+          description: The access review after the removal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessReview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/access-reviews:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [AccessReviews]
+      operationId: listDueAccessReviews
+      summary: The agents whose access review is due, longest overdue first (OWNER and ADMIN)
+      description: |
+        The live agents that reach something and whose review is due: the company's interval has passed since their
+        last review, or since their creation. At most 200, with `total`. `MANAGE_AGENTS`.
+      responses:
+        '200':
+          description: The reviews that are due
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DueAccessReviews' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/access-review-settings:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [AccessReviews]
+      operationId: getAccessReviewSettings
+      summary: The company's interval between access reviews (OWNER and ADMIN)
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessReviewSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [AccessReviews]
+      operationId: putAccessReviewSettings
+      summary: Set the interval between access reviews (OWNER and ADMIN)
+      description: |
+        `intervalDays` from 30 to 365; the default is 90. It applies to every agent at once: a review is due
+        `intervalDays` after the agent's last one. Audited as `access_review_settings.changed` with the interval and
+        the previous one; a request that changes nothing is not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessReviewSettings' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessReviewSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/spend:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -11810,8 +11949,12 @@ components:
     InboxItemKind:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
-             TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER]
+             TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
+             ACCESS_REVIEW]
       description: |
+        `ACCESS_REVIEW` (the agent's owner; OWNER and ADMIN for an agent without an owner; ADR-0122): an agent whose
+        access review is due, in `accessReview`, until someone who may edit the agent marks it reviewed; not
+        dismissible.
         `SCIM_LAST_OWNER` (that OWNER; ADR-0087, decision 7): the company's identity provider tried, through SCIM, to
         deactivate or remove the caller, the company's last active OWNER, and was refused; for 30 days, dismissible,
         and back at the next refusal.
@@ -11972,6 +12115,9 @@ components:
           nullable: true
         licence:
           allOf: [{ $ref: '#/components/schemas/InboxLicence' }]
+          nullable: true
+        accessReview:
+          allOf: [{ $ref: '#/components/schemas/InboxAccessReview' }]
           nullable: true
         noticeKey:
           type: string
@@ -13715,6 +13861,122 @@ components:
       required: [principalId]
       properties:
         principalId: { type: string, format: uuid, description: An active member's principal }
+    AccessReview:
+      type: object
+      description: What an agent can reach, how much it used each, and the state of its review (ADR-0122)
+      required: [agentId, version, windowDays, intervalDays, due, items, triggers, hiddenTriggers]
+      properties:
+        agentId: { type: string, format: uuid }
+        version: { type: integer, format: int32, description: The agent's current version }
+        windowDays: { type: integer, format: int32, description: 'The days `recentUses` counts: 90' }
+        intervalDays: { type: integer, format: int32, description: The company's interval between reviews }
+        lastReviewedAt: { type: string, format: date-time, nullable: true }
+        lastReviewedBy: { type: string, format: uuid, nullable: true, description: The user who marked it reviewed }
+        lastReviewedByName: { type: string, nullable: true }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the next review is due; null for an agent that reaches nothing, which is never due
+        due: { type: boolean, description: Whether the review is due now }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccessReviewItem' }
+        triggers:
+          type: array
+          description: The live triggers that use the agent and that the caller sees, by name
+          items: { $ref: '#/components/schemas/AccessReviewTrigger' }
+        hiddenTriggers:
+          type: integer
+          format: int32
+          description: How many more live triggers use the agent that the caller does not see
+    AccessReviewItemKind:
+      type: string
+      enum: [TOOL, REPOSITORY, HOST]
+    AccessReviewUsage:
+      type: string
+      enum: [USED, NOT_IN_90_DAYS, NEVER_USED, NOT_RECORDED]
+      description: |
+        `USED`: used in the last 90 days. `NOT_IN_90_DAYS`: used before, not in the last 90 days. `NEVER_USED`: no use
+        in the history kept. `NOT_RECORDED`: the audit log records no use of such an item (a `READ` repository, a
+        network host), so nothing is known
+    AccessReviewItem:
+      type: object
+      required: [kind, usage]
+      properties:
+        kind: { $ref: '#/components/schemas/AccessReviewItemKind' }
+        systemId: { type: string, format: uuid, nullable: true, description: 'TOOL, REPOSITORY: its system' }
+        tool: { type: string, nullable: true, description: 'TOOL: the tool as its system names it' }
+        mode:
+          allOf: [{ $ref: '#/components/schemas/AgentToolMode' }]
+          nullable: true
+        repositoryId: { type: string, format: uuid, nullable: true }
+        access:
+          allOf: [{ $ref: '#/components/schemas/AgentRepositoryAccess' }]
+          nullable: true
+        host: { type: string, nullable: true }
+        usage: { $ref: '#/components/schemas/AccessReviewUsage' }
+        recentUses:
+          type: integer
+          format: int32
+          nullable: true
+          description: "A tool's calls, a repository's runs that pushed, in the last `windowDays`; null when not recorded"
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: The latest use over the whole history kept; null for none
+    AccessReviewTrigger:
+      type: object
+      required: [id, name, status]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/TriggerStatus' }
+    AccessReviewRemovalKind:
+      type: string
+      enum: [TOOL, SYSTEM, REPOSITORY, HOST]
+    AccessReviewRemovalRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: '#/components/schemas/AccessReviewRemovalKind' }
+        systemId: { type: string, format: uuid, nullable: true, description: 'TOOL, SYSTEM' }
+        tool: { type: string, maxLength: 64, nullable: true, description: 'TOOL' }
+        repositoryId: { type: string, format: uuid, nullable: true, description: 'REPOSITORY' }
+        host: { type: string, maxLength: 260, nullable: true, description: 'HOST, as the agent lists it' }
+    DueAccessReviews:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DueAccessReview' }
+        total: { type: integer, format: int32, description: How many reviews are due in all }
+    DueAccessReview:
+      type: object
+      required: [agentId, agentName, dueAt]
+      properties:
+        agentId: { type: string, format: uuid }
+        agentName: { type: string }
+        ownerPrincipalId: { type: string, format: uuid, nullable: true }
+        ownerName: { type: string, nullable: true, description: Null for an agent without an owner }
+        dueAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time, nullable: true }
+    AccessReviewSettings:
+      type: object
+      required: [intervalDays]
+      properties:
+        intervalDays: { type: integer, format: int32, minimum: 30, maximum: 365, default: 90 }
+    InboxAccessReview:
+      type: object
+      description: An agent whose access review is due (ADR-0122)
+      required: [agentId, agentName, dueAt]
+      properties:
+        agentId: { type: string, format: uuid }
+        agentName: { type: string }
+        dueAt: { type: string, format: date-time }
+        lastReviewedAt: { type: string, format: date-time, nullable: true }
     InboxDeparture:
       type: object
       required: [principalId, userId, name]

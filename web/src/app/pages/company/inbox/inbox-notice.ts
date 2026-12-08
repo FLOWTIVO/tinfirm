@@ -12,6 +12,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArchive,
   lucideBadgeCheck,
+  lucideShieldCheck,
   lucideBell,
   lucideBellOff,
   lucideCheck,
@@ -44,6 +45,7 @@ const ICONS: Partial<Record<InboxItemKind, string>> = {
   SEAT_FALLBACK: 'lucideUserRoundCog',
   LICENCE: 'lucideBadgeCheck',
   SCIM_LAST_OWNER: 'lucideUserRoundCog',
+  ACCESS_REVIEW: 'lucideShieldCheck',
 };
 
 /** A notice's action, as a link in its line: 13px green, 44px tall on a phone. */
@@ -69,6 +71,7 @@ export const NOTICE_DONE =
     provideIcons({
       lucideArchive,
       lucideBadgeCheck,
+      lucideShieldCheck,
       lucideBell,
       lucideBellOff,
       lucideCheck,

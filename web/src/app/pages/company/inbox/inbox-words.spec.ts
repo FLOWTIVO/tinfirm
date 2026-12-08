@@ -161,6 +161,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: 'members',
     action: null,
   },
+  ACCESS_REVIEW: {
+    label: 'Access review',
+    title: 'Review what Business analyst can reach',
+    tone: 'human',
+    link: `agents/${IDS.agent}`,
+    action: null,
+  },
 };
 const ROW_CASES: RowCase[] = Object.entries(ROWS).map(([kind, c]) => ({
   kind: kind as InboxItemKind,
