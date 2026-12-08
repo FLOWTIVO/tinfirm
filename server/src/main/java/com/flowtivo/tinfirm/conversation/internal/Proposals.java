@@ -231,6 +231,9 @@ class Proposals implements ShadowConversations {
         if (observations.isEmpty()) {
             return;
         }
+        // Its caller holds the conversation's lock already (the poll locks the subject's conversations by id); taken
+        // here too, so that no caller stores an observation beside a purge of the conversation's content.
+        locks.lockConversation(conversationId);
         boolean shadow = conversations.find(companyId, conversationId)
             .map(row -> row.info().shadow())
             .orElse(false);
