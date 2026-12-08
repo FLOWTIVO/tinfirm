@@ -286,6 +286,7 @@ The second release candidate of 1.0.0. It contains the features listed under "Ad
 
 The first release candidate of 1.0.0, built from the same code as 1.0.0 to test the release itself: the gate, the signed images and chart, the runner host binaries, the Compose tarball and their signed `SHA256SUMS`. Install 1.0.0, not this candidate. Its fixes since are listed under 1.0.0-rc.2.
 
+[1.0.0]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0
 [1.0.0-rc.4]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/FLOWTIVO/tinfirm/releases/tag/v1.0.0-rc.2
