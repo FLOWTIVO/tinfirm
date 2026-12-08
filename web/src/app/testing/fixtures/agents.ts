@@ -1,4 +1,5 @@
 import type {
+  AccessReview,
   Agent,
   AgentReadiness,
   AgentReadinessSystem,
@@ -130,6 +131,72 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
  * What version 6 adds over the version 4 the person accepted: Jira, a tool that now runs without
  * asking, acme/docs with writes, and a network host.
  */
+/** The access review of {@link anAgent}: one tool used, one never, one not lately (ADR-0122). */
+export function anAccessReview(overrides: Partial<AccessReview> = {}): AccessReview {
+  return {
+    agentId: IDS.agent,
+    version: 4,
+    windowDays: 90,
+    intervalDays: 90,
+    lastReviewedAt: null,
+    lastReviewedBy: null,
+    lastReviewedByName: null,
+    dueAt: '2027-01-03T08:00:00Z',
+    due: false,
+    items: [
+      {
+        kind: 'TOOL',
+        systemId: IDS.github,
+        tool: 'get_file_contents',
+        mode: 'ALLOW',
+        usage: 'USED',
+        recentUses: 42,
+        lastUsedAt: AT.earlier,
+      },
+      {
+        kind: 'TOOL',
+        systemId: IDS.github,
+        tool: 'create_pull_request',
+        mode: 'ASK',
+        usage: 'NOT_IN_90_DAYS',
+        recentUses: 0,
+        lastUsedAt: '2025-12-01T08:00:00Z',
+      },
+      {
+        kind: 'TOOL',
+        systemId: IDS.jira,
+        tool: 'add_comment',
+        mode: 'ALLOW',
+        usage: 'NEVER_USED',
+        recentUses: 0,
+        lastUsedAt: null,
+      },
+      {
+        kind: 'REPOSITORY',
+        systemId: IDS.github,
+        repositoryId: IDS.shopRepo,
+        access: 'READ',
+        usage: 'NOT_RECORDED',
+        recentUses: null,
+        lastUsedAt: null,
+      },
+      {
+        kind: 'REPOSITORY',
+        systemId: IDS.github,
+        repositoryId: IDS.docsRepo,
+        access: 'WRITE',
+        usage: 'USED',
+        recentUses: 3,
+        lastUsedAt: AT.earlier,
+      },
+      { kind: 'HOST', host: 'registry.npmjs.org', usage: 'NOT_RECORDED' },
+    ],
+    triggers: [{ id: 't-triage', name: 'Triage new bugs', status: 'ACTIVE' }],
+    hiddenTriggers: 2,
+    ...overrides,
+  };
+}
+
 export function aWidening(overrides: Partial<AgentWidening> = {}): AgentWidening {
   return {
     acceptedVersion: 4,

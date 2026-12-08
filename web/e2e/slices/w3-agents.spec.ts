@@ -388,4 +388,80 @@ test.describe('W3: agents', { tag: '@app' }, () => {
       }
     },
   );
+  test(
+    'an editor reviews what an agent can reach: usage, a removal and "Mark as reviewed" (ADR-0122)',
+    { tag: '@phone' },
+    async ({ adminPage, api, apiPath, appPath, seed }, testInfo) => {
+      const name = `Access review ${testInfo.project.name}`;
+      const admin = await api('admin');
+      await deleteAgents(admin, apiPath, [name]);
+      try {
+        const agent: Body = await admin.post(apiPath('/agents'), {
+          name,
+          runtimes: ['CLAUDE_CODE'],
+        });
+        const agentPath = apiPath(`/agents/${agent.id}`);
+        await admin.put(`${agentPath}/systems`, {
+          systems: [
+            {
+              systemId: seed.systems.jira.id,
+              tools: [
+                { name: 'get', mode: 'ALLOW' },
+                { name: 'comment', mode: 'ASK' },
+              ],
+            },
+            { systemId: seed.systems.github.id, tools: [] },
+          ],
+        });
+        await admin.put(`${agentPath}/repositories`, {
+          repositories: [{ repositoryId: seed.repository.id, access: 'WRITE' }],
+        });
+        await admin.put(`${agentPath}/hosts`, { hosts: [{ host: 'registry.npmjs.org' }] });
+
+        const page = adminPage;
+        await page.goto(appPath(`/agents/${agent.id}`));
+        const review = page.getByTestId('access-review');
+        await expect(review.getByRole('heading', { name: 'Access review' })).toBeVisible();
+        // A new agent used nothing: its tools and its repository with writes are marked, and what the
+        // audit log does not record says so.
+        await expect(page.getByTestId('access-review-summary')).toContainText('3 of 4 unused');
+        const comment = review.locator(`[data-item="TOOL:${seed.systems.jira.id}:comment"]`);
+        await expect(comment).toContainText('Never used');
+        await expect(review.locator('[data-item="HOST:registry.npmjs.org"]')).toContainText(
+          'Usage not recorded',
+        );
+        await expect(page.getByTestId('access-review-state')).toContainText('Never reviewed.');
+        await expect(page.getByTestId('access-review-state')).toContainText('every 90 days');
+        await expectNoAxeViolations(page, testInfo);
+        if (testInfo.project.name === 'phone') await expectNoHorizontalOverflow(page);
+        await capture(page, testInfo, 'access-review');
+        await shoot(page, testInfo, 'w3', 'access-review', { dark: true });
+
+        // Remove asks first and says which triggers use the agent: none here.
+        await comment.getByRole('button', { name: /^Remove/ }).click();
+        const dialog = page.getByRole('alertdialog');
+        await expect(dialog).toContainText(`from ${name}?`);
+        await expect(dialog).toContainText('No trigger uses this agent.');
+        await shoot(page, testInfo, 'w3', 'access-review-remove', { fullPage: false });
+        await dialog.getByTestId('confirm-removal').click();
+        await expect(comment).toHaveCount(0);
+        // A narrowing: a new version, for everyone at once.
+        const after: Body = await admin.get(agentPath);
+        expect(after.version).toBe(agent.version + 4);
+        expect(
+          after.systems.find((s: Body) => s.systemId === seed.systems.jira.id).tools,
+        ).toHaveLength(1);
+        await expect(page.getByTestId('agent-meta')).toContainText(`Version ${after.version}`);
+
+        await page.getByTestId('mark-reviewed').click();
+        await expect(page.getByTestId('access-review-state')).toContainText('Next review due');
+        await expect(page.getByTestId('access-review-state')).toContainText('Last reviewed');
+        const reviewed: Body = await admin.get(`${agentPath}/access-review`);
+        expect(reviewed.due).toBe(false);
+        expect(reviewed.lastReviewedAt).toBeTruthy();
+      } finally {
+        await deleteAgents(admin, apiPath, [name]);
+      }
+    },
+  );
 });

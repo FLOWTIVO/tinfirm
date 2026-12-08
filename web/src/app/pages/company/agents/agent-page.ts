@@ -53,6 +53,7 @@ import {
   chosenUnavailableText,
   containerWarningText,
 } from '../../../shared/runner-hosts/isolation-view';
+import { AccessReviewPanel } from './access-review-panel';
 import { AgentDefinition } from './agent-definition';
 import { AgentSkills } from './agent-skills';
 import { notUsableText, runtimesText, sharingText } from './agent-labels';
@@ -67,8 +68,8 @@ const NOT_EDITABLE = {
  * repositories with their access, its network hosts), its instructions and skills (each at the
  * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
  * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
- * new version to accept (the widening card); and, for whoever may edit it, Edit, Pause (with
- * stopping the turns that run) or Resume, and Delete.
+ * new version to accept (the widening card); and, for whoever may edit it, the access review
+ * (ADR-0122), Edit, Pause (with stopping the turns that run) or Resume, and Delete.
  */
 @Component({
   selector: 'app-agent-page',
@@ -79,6 +80,7 @@ const NOT_EDITABLE = {
     HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
+    AccessReviewPanel,
     AgentDefinition,
     AgentSkills,
     ErrorState,
@@ -167,8 +169,7 @@ const NOT_EDITABLE = {
                 <p class="text-muted-foreground text-xs" data-testid="agent-meta">
                   Version <span class="font-mono">{{ a.version }}</span>
                   @if (a.acceptedVersion && a.acceptedVersion !== a.version) {
-                    (you use <span class="font-mono">{{ a.acceptedVersion }}</span
-                    >)
+                    (you use <span class="font-mono">{{ a.acceptedVersion }}</span>)
                   }
                   · {{ runtimes() }}
                   @if (a.ownerName) {
@@ -377,6 +378,14 @@ const NOT_EDITABLE = {
                 </div>
                 <app-agent-definition [agent]="a" />
               </section>
+
+              @if (editable() && companyId) {
+                <app-access-review-panel
+                  [companyId]="companyId"
+                  [agent]="a"
+                  (changed)="agentRes.reload()"
+                />
+              }
 
               <section
                 class="bg-card flex flex-col gap-3 rounded-xl border p-4 sm:p-5"

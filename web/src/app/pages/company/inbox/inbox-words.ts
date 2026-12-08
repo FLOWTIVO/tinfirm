@@ -46,6 +46,7 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   SEAT_FALLBACK: 'notices',
   LICENCE: 'notices',
   SCIM_LAST_OWNER: 'notices',
+  ACCESS_REVIEW: 'notices',
 };
 
 export interface InboxGroupView {
@@ -513,6 +514,19 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
           t.reason === 'MEMORY_REVIEW'
             ? { label: 'Review notes', commands: ['triggers', t.triggerId], fragment: 'memory' }
             : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
+        action: null,
+      };
+    }
+    case 'ACCESS_REVIEW': {
+      // An agent whose access review is due (ADR-0122): the reader owns it, or it has no owner.
+      const r = item.accessReview!;
+      const last = formatDay(r.lastReviewedAt);
+      return {
+        kind: 'Access review',
+        title: `Review what ${r.agentName} can reach`,
+        body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
+        tone: 'human',
+        link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
         action: null,
       };
     }

@@ -295,6 +295,13 @@ public enum AuditAction {
     AGENT_REPOSITORIES_CHANGED("agent.repositories_changed"),
     /** An agent's network hosts changed: the whole list after the change, {@code version}, {@code decisionId}. */
     AGENT_HOSTS_CHANGED("agent.hosts_changed"),
+    /**
+     * Someone who may edit an agent marked what it can reach as reviewed (ADR-0122): {@code version},
+     * {@code intervalDays}, and how many {@code items} it had, {@code unused} and {@code notRecorded}.
+     */
+    AGENT_ACCESS_REVIEWED("agent.access_reviewed"),
+    /** The company's interval between access reviews changed (ADR-0122): {@code intervalDays}, {@code previousIntervalDays}. */
+    ACCESS_REVIEW_SETTINGS_CHANGED("access_review_settings.changed"),
     /** The groups that may use an agent changed: {@code groupIds}, {@code added}, {@code removed}, {@code cause}. */
     AGENT_SHARES_CHANGED("agent.shares_changed"),
     /** An agent was paused: {@code stopRunning}, {@code runsCancelled}. */

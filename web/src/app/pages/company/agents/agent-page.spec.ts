@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import type { Agent, Role } from '../../../api/generated/models';
 import {
   aMyAccount,
+  anAccessReview,
   anAgent,
   anAgentSettings,
   anAgentSkill,
@@ -63,6 +64,7 @@ describe('AgentPage', () => {
       req.flush({ items: [aMyAccount()] });
     }
     for (const req of http.match(`${API}/me/model-access`)) req.flush(aModelAccess());
+    for (const req of http.match(`${AGENT}/access-review`)) req.flush(anAccessReview());
   }
 
   afterEach(() => http.verify());
@@ -185,6 +187,17 @@ describe('AgentPage', () => {
     );
     expect(el.querySelector('[data-testid=when-you-use-it]')).toBeNull();
     expect(el.querySelector('[data-testid=talk-to]')).toBeNull();
+  });
+
+  it('shows the access review to whoever may edit the agent, and to nobody else (ADR-0122)', async () => {
+    await open(anAgent());
+    expect(el.querySelector('[data-testid=access-review]')).toBeNull();
+    TestBed.resetTestingModule();
+    await open(anAgent({ editableByMe: true }));
+    const review = el.querySelector('[data-testid=access-review]')!;
+    expect(review.querySelector('[data-testid=access-review-summary]')?.textContent).toContain(
+      '2 of 6 unused',
+    );
   });
 
   it('pauses the agent, stopping the turns that run when asked to', async () => {
