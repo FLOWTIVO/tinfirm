@@ -44,6 +44,7 @@ import { DecisionCard, decisionActions } from '../../../shared/decision-card';
 import { formatAbsolute } from '../../../shared/time';
 import { initials } from '../../../shared/forms';
 import { signInReturnTo } from '../../../shared/sign-in-result';
+import { ShadowBadge } from '../../../shared/shadow-badge';
 import { accountProblemMessage } from '../../../shared/token-hints';
 import { CREDENTIAL_MESSAGES } from '../systems/credential-labels';
 import {
@@ -98,7 +99,16 @@ let nextId = 0;
  */
 @Component({
   selector: 'app-inbox-need',
-  imports: [NgTemplateOutlet, RouterLink, NgIcon, HlmButton, HlmSpinner, BindingCard, DecisionCard],
+  imports: [
+    NgTemplateOutlet,
+    RouterLink,
+    NgIcon,
+    HlmButton,
+    HlmSpinner,
+    BindingCard,
+    DecisionCard,
+    ShadowBadge,
+  ],
   providers: [
     provideIcons({
       lucideChevronUp,
@@ -123,6 +133,9 @@ let nextId = 0;
             [routerLink]="['/c', companyId(), 'conversations', c.id]"
             >{{ c.key }}</a
           >
+          @if (c.shadow) {
+            <app-shadow-badge />
+          }
           @if (c.title) {
             <span class="min-w-0 break-words">{{ c.title }}</span>
           }
@@ -451,9 +464,14 @@ export class InboxNeed {
   protected readonly conversation = computed(() => {
     const c = this.item().conversation;
     const d = this.decision();
-    if (c) return { id: c.id, key: c.key, title: c.title };
+    if (c) return { id: c.id, key: c.key, title: c.title, shadow: c.shadow === true };
     return d?.conversationKey
-      ? { id: d.conversationId, key: d.conversationKey, title: d.conversationTitle ?? '' }
+      ? {
+          id: d.conversationId,
+          key: d.conversationKey,
+          title: d.conversationTitle ?? '',
+          shadow: d.conversationShadow === true,
+        }
       : null;
   });
 

@@ -445,5 +445,13 @@ describe('DecisionCard', () => {
     expect(q('decision-conversation')?.getAttribute('href')).toBe(
       `/c/c1/conversations/${IDS.conversation}`,
     );
+    // A live conversation's decision carries no shadow mark.
+    expect(q('shadow-badge')).toBeNull();
+  });
+
+  it("marks a shadow conversation's decision beside its conversation", async () => {
+    await render(anApproval({ conversationShadow: true }), { showConversation: true });
+    expect(q('decision-conversation')).not.toBeNull();
+    expect(q('shadow-badge')?.textContent?.trim()).toBe('Shadow');
   });
 });

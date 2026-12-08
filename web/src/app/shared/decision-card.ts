@@ -27,6 +27,7 @@ import { Notify } from '../core/notify';
 import { SubmissionKey } from '../core/submission-key';
 import { Markdown } from './markdown';
 import { Segmented, type SegmentedOption } from './segmented';
+import { ShadowBadge } from './shadow-badge';
 import { Time } from './time';
 
 /** A button of an open decision: what it sends. */
@@ -195,7 +196,17 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
  */
 @Component({
   selector: 'app-decision-card',
-  imports: [RouterLink, NgIcon, HlmButton, HlmSpinner, HlmTextarea, Markdown, Segmented, Time],
+  imports: [
+    RouterLink,
+    NgIcon,
+    HlmButton,
+    HlmSpinner,
+    HlmTextarea,
+    Markdown,
+    Segmented,
+    ShadowBadge,
+    Time,
+  ],
   providers: [provideIcons({ lucideChevronRight })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
@@ -509,6 +520,9 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               <span class="shrink-0 font-mono">{{ d.conversationKey }}</span>
               <span class="truncate">{{ d.conversationTitle }}</span>
             </a>
+            @if (d.conversationShadow) {
+              <app-shadow-badge />
+            }
             <span aria-hidden="true">·</span>
           }
           @if (open) {
