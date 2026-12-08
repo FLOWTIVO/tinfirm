@@ -11808,7 +11808,8 @@ components:
           type: boolean
           description: |
             Whether the caller decides it: its approver, while it is open. For a decision that needs two approvers:
-            one of its approvers who is not the conversation's person and has no live approval of it
+            one of its approvers who is not the conversation's person and has no live approval of it. An approver
+            who approved may still send `DENIED`, which takes the approval back and decides it
         twoApprovers:
           type: boolean
           description: |
