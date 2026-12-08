@@ -46,6 +46,8 @@ class AccessReviewIntegrationTest extends IntegrationTest {
                 "https://github.com/acme/" + unique("shop"));
         UUID read = AgentIntegrationTest.addRepository(owner, company, github,
                 "https://github.com/acme/" + unique("docs"));
+        UUID idle = AgentIntegrationTest.addRepository(owner, company, github,
+                "https://github.com/acme/" + unique("nightly"));
         UUID agentId = AgentIntegrationTest.createAgent(alice, company, unique("Developer"));
         String path = company.path("/agents/" + agentId);
         alice.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(), "tools",
@@ -53,6 +55,7 @@ class AccessReviewIntegrationTest extends IntegrationTest {
                         Map.of("name", "label", "mode", "ASK"))))));
         alice.put(path + "/repositories", Map.of("repositories", List.of(
                 Map.of("repositoryId", written.toString(), "access", "WRITE"),
+                Map.of("repositoryId", idle.toString(), "access", "WRITE"),
                 Map.of("repositoryId", read.toString(), "access", "READ"))));
         alice.put(path + "/hosts", Map.of("hosts", List.of(Map.of("host", "api.example.com"))));
         UUID alicePrincipal = memberPrincipal(company, company.userId("MEMBER"));
@@ -79,7 +82,15 @@ class AccessReviewIntegrationTest extends IntegrationTest {
         assertThat(review.get("windowDays").asInt()).isEqualTo(90);
         assertThat(review.get("intervalDays").asInt()).isEqualTo(90);
         assertThat(review.get("due").asBoolean()).isFalse();
-        assertThat(review.get("items")).hasSize(6);
+        // The system, its three tools, three repositories and a host.
+        assertThat(review.get("items")).hasSize(8);
+        JsonNode system = review.get("items").valueStream()
+            .filter(item -> "SYSTEM".equals(item.get("kind").asString()))
+            .findFirst()
+            .orElseThrow();
+        assertThat(system.get("systemId").asString()).isEqualTo(github.toString());
+        assertThat(system.get("usage").asString()).isEqualTo("USED");
+        assertThat(system.get("recentUses").asInt()).isEqualTo(2);
         JsonNode get = item(review, "tool", "get");
         assertThat(get.get("usage").asString()).isEqualTo("USED");
         assertThat(get.get("recentUses").asInt()).isEqualTo(2);
@@ -96,8 +107,14 @@ class AccessReviewIntegrationTest extends IntegrationTest {
         assertThat(label.get("recentUses").asInt()).isZero();
         assertThat(item(review, "repositoryId", written.toString()).get("usage").asString()).isEqualTo("USED");
         assertThat(item(review, "repositoryId", written.toString()).get("recentUses").asInt()).isEqualTo(1);
-        // The audit log records no read of a repository and no traffic of a sandbox.
+        // The audit log records no read of a repository and no traffic of a sandbox: a repository that was never
+        // pushed to may be read every night, so it is never called unused. What is known is said.
         assertThat(item(review, "repositoryId", read.toString()).get("usage").asString()).isEqualTo("NOT_RECORDED");
+        assertThat(item(review, "repositoryId", read.toString()).hasNonNull("recentUses")).isFalse();
+        JsonNode neverPushed = item(review, "repositoryId", idle.toString());
+        assertThat(neverPushed.get("usage").asString()).isEqualTo("NOT_RECORDED");
+        assertThat(neverPushed.get("recentUses").asInt()).isZero();
+        assertThat(neverPushed.hasNonNull("lastUsedAt")).isFalse();
         assertThat(item(review, "host", "api.example.com").get("usage").asString()).isEqualTo("NOT_RECORDED");
         // Alice sees her own trigger by name, and the Owner's as a number; the Owner sees both.
         assertThat(review.get("triggers")).singleElement()
@@ -113,7 +130,7 @@ class AccessReviewIntegrationTest extends IntegrationTest {
                 Map.of("kind", "TOOL", "systemId", github.toString(), "tool", "label"));
         assertThat(removed.status()).as("%s", removed).isEqualTo(200);
         assertThat(removed.json().get("version").asInt()).isEqualTo(version + 1);
-        assertThat(removed.json().get("items")).hasSize(5);
+        assertThat(removed.json().get("items")).hasSize(7);
         JsonNode changed = auditEvents(owner, company, "agent.tools_changed").getFirst().get("details");
         assertThat(changed.get("version").asInt()).isEqualTo(version + 1);
         assertThat(changed.get("widens").asBoolean()).isFalse();
@@ -124,12 +141,12 @@ class AccessReviewIntegrationTest extends IntegrationTest {
 
         // A repository and a host; then the system, with what is left of it.
         assertThat(alice.post(path + "/access-review/removals",
-                Map.of("kind", "REPOSITORY", "repositoryId", read.toString())).json().get("items")).hasSize(4);
+                Map.of("kind", "REPOSITORY", "repositoryId", read.toString())).json().get("items")).hasSize(6);
         assertThat(auditEvents(owner, company, "agent.repositories_changed").getFirst().get("details")
-            .get("repositories")).hasSize(1);
+            .get("repositories")).hasSize(2);
         assertThat(alice.post(path + "/access-review/removals", Map.of("kind", "HOST", "host", "api.example.com"))
             .json()
-            .get("items")).hasSize(3);
+            .get("items")).hasSize(5);
         assertThat(alice.get(path).json().get("hosts")).isEmpty();
         // What the agent does not list is 404; a kind without its field is invalid; nothing was changed.
         assertThat(alice.post(path + "/access-review/removals", Map.of("kind", "HOST", "host", "api.example.com"))
@@ -138,6 +155,16 @@ class AccessReviewIntegrationTest extends IntegrationTest {
                 Map.of("kind", "TOOL", "systemId", github.toString(), "tool", "label")).status()).isEqualTo(404);
         assertThat(alice.post(path + "/access-review/removals", Map.of("kind", "TOOL", "tool", "get"))
             .problemCode()).isEqualTo("VALIDATION_FAILED");
+        // A system whose last tool went is still an item, and still something the agent reaches: its repositories.
+        for (String tool : List.of("get", "search")) {
+            alice.post(path + "/access-review/removals",
+                    Map.of("kind", "TOOL", "systemId", github.toString(), "tool", tool));
+        }
+        JsonNode toolless = alice.get(path + "/access-review").json();
+        assertThat(toolless.get("items")).extracting(item -> item.get("kind").asString())
+            .containsExactly("SYSTEM", "REPOSITORY", "REPOSITORY");
+        assertThat(toolless.get("items").get(0).get("usage").asString()).isEqualTo("NOT_RECORDED");
+        assertThat(toolless.hasNonNull("dueAt")).isTrue();
         JsonNode emptied = alice
             .post(path + "/access-review/removals", Map.of("kind", "SYSTEM", "systemId", github.toString()))
             .json();
@@ -206,7 +233,15 @@ class AccessReviewIntegrationTest extends IntegrationTest {
         assertThat(accessReviews(alice, company)).hasSize(1);
 
         // An admin may edit the agent, so may review it: who and when, audited, and the interval starts again.
-        ApiResponse marked = admin.post(path + "/access-review", null);
+        // Of the version the reviewer was shown: an agent changed since is refused, and nothing is recorded.
+        int shown = admin.get(path + "/access-review").json().get("version").asInt();
+        alice.put(path + "/hosts", Map.of("hosts", List.of(Map.of("host", "added-meanwhile.example.com"))));
+        ApiResponse stale = admin.post(path + "/access-review", Map.of("version", shown));
+        assertThat(stale.status()).isEqualTo(409);
+        assertThat(stale.problemCode()).isEqualTo("AGENT_VERSION_CHANGED");
+        assertThat(auditEvents(owner, company, "agent.access_reviewed")).isEmpty();
+        assertThat(admin.post(path + "/access-review", Map.of()).status()).isEqualTo(400);
+        ApiResponse marked = admin.post(path + "/access-review", Map.of("version", shown + 1));
         assertThat(marked.status()).as("%s", marked).isEqualTo(200);
         assertThat(marked.json().get("due").asBoolean()).isFalse();
         assertThat(marked.json().get("lastReviewedBy").asString()).isEqualTo(company.userId("ADMIN").toString());
@@ -215,9 +250,10 @@ class AccessReviewIntegrationTest extends IntegrationTest {
         JsonNode reviewed = auditEvents(owner, company, "agent.access_reviewed").getFirst();
         assertThat(reviewed.get("actor").get("id").asString()).isEqualTo(company.userId("ADMIN").toString());
         assertThat(reviewed.get("targetId").asString()).isEqualTo(agentId.toString());
-        assertThat(reviewed.get("details").get("items").asInt()).isEqualTo(1);
+        // The tool and the host; the system is not counted beside its tool.
+        assertThat(reviewed.get("details").get("items").asInt()).isEqualTo(2);
         assertThat(reviewed.get("details").get("unused").asInt()).isEqualTo(1);
-        assertThat(reviewed.get("details").get("notRecorded").asInt()).isZero();
+        assertThat(reviewed.get("details").get("notRecorded").asInt()).isEqualTo(1);
         assertThat(reviewed.get("details").get("intervalDays").asInt()).isEqualTo(90);
         assertThat(accessReviews(alice, company)).isEmpty();
         assertThat(admin.get(company.path("/access-reviews")).json().get("total").asInt()).isZero();
@@ -242,7 +278,8 @@ class AccessReviewIntegrationTest extends IntegrationTest {
                 .isEqualTo(agentId.toString()));
         assertThat(accessReviews(owner, company)).hasSize(1);
         assertThat(admin.get(company.path("/access-reviews")).json().get("items").get(0).hasNonNull("ownerName")).isFalse();
-        assertThat(owner.post(company.path("/agents/" + agentId + "/access-review"), null).status()).isEqualTo(200);
+        assertThat(owner.post(company.path("/agents/" + agentId + "/access-review"), Map.of("version", 2)).status())
+            .isEqualTo(200);
         assertThat(accessReviews(admin, company)).isEmpty();
     }
 
@@ -261,20 +298,22 @@ class AccessReviewIntegrationTest extends IntegrationTest {
 
         // Alice does not see it: 404, never 403.
         assertThat(alice.get(path + "/access-review").status()).isEqualTo(404);
-        assertThat(alice.post(path + "/access-review", null).status()).isEqualTo(404);
+        assertThat(alice.post(path + "/access-review", Map.of("version", 2)).status()).isEqualTo(404);
         assertThat(alice.post(path + "/access-review/removals", removal).status()).isEqualTo(404);
         // Shared with her, she sees and uses it, and may not edit it.
         owner.put(path + "/shares", Map.of("groupIds", List.of(),
                 "principalIds", List.of(memberPrincipal(company, company.userId("MEMBER")).toString())));
         assertThat(alice.get(path).status()).isEqualTo(200);
         assertThat(alice.get(path + "/access-review").problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
-        assertThat(alice.post(path + "/access-review", null).problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+        assertThat(alice.post(path + "/access-review", Map.of("version", 2)).problemCode())
+            .isEqualTo("AGENT_NOT_EDITABLE");
         assertThat(alice.post(path + "/access-review/removals", removal).problemCode())
             .isEqualTo("AGENT_NOT_EDITABLE");
         // Another company's owner, on this company's path and on their own.
         assertThat(stranger.get(path + "/access-review").status()).isEqualTo(404);
         assertThat(stranger.get(other.path("/agents/" + agentId + "/access-review")).status()).isEqualTo(404);
-        assertThat(stranger.post(other.path("/agents/" + agentId + "/access-review"), null).status()).isEqualTo(404);
+        assertThat(stranger.post(other.path("/agents/" + agentId + "/access-review"), Map.of("version", 2)).status())
+            .isEqualTo(404);
         assertThat(stranger.post(other.path("/agents/" + agentId + "/access-review/removals"), removal).status())
             .isEqualTo(404);
         assertThat(stranger.get(company.path("/access-reviews")).status()).isEqualTo(404);
@@ -283,6 +322,73 @@ class AccessReviewIntegrationTest extends IntegrationTest {
         assertThat(owner.get(path).json().get("hosts")).hasSize(1);
         assertThat(auditEvents(owner, company, "agent.access_reviewed")).isEmpty();
         assertThat(admin.get(path + "/access-review").status()).isEqualTo(200);
+    }
+
+    @Test
+    void theIntervalStartsWhenTheAgentFirstReachesSomethingAndAgainOnceAnEmptiedAgentDoes() throws SQLException {
+        TestCompany company = companyWithRoles();
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID agentId = AgentIntegrationTest.createAgent(alice, company, unique("Developer"));
+        String path = company.path("/agents/" + agentId);
+        Map<String, Object> host = Map.of("hosts", List.of(Map.of("host", "api.example.com")));
+
+        // Created 100 days ago and empty since: its first access is not overdue that minute.
+        age(company, 100, agentId);
+        alice.put(path + "/hosts", host);
+        JsonNode review = alice.get(path + "/access-review").json();
+        assertThat(review.get("due").asBoolean()).isFalse();
+        assertThat(OffsetDateTime.parse(review.get("dueAt").asString()))
+            .isAfter(OffsetDateTime.now(ZoneOffset.UTC).plusDays(89));
+        assertThat(accessReviews(alice, company)).isEmpty();
+
+        // More access while it reaches something starts nothing again.
+        age(company, 100, agentId);
+        alice.put(path + "/hosts", Map.of("hosts", List.of(Map.of("host", "api.example.com"),
+                Map.of("host", "more.example.com"))));
+        assertThat(accessReviews(alice, company)).hasSize(1);
+        // Emptied, it is never due; with access again, its interval starts then.
+        alice.put(path + "/hosts", Map.of("hosts", List.of()));
+        assertThat(accessReviews(alice, company)).isEmpty();
+        alice.put(path + "/hosts", host);
+        assertThat(alice.get(path + "/access-review").json().get("due").asBoolean()).isFalse();
+        assertThat(accessReviews(alice, company)).isEmpty();
+    }
+
+    @Test
+    void anOwnerWhoCannotActLeavesTheReminderToTheAdmins() throws SQLException {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID agentId = AgentIntegrationTest.createAgent(alice, company, unique("Developer"));
+        String path = company.path("/agents/" + agentId);
+        alice.put(path + "/hosts", Map.of("hosts", List.of(Map.of("host", "api.example.com"))));
+        age(company, 91, agentId);
+        assertThat(accessReviews(alice, company)).hasSize(1);
+        assertThat(accessReviews(admin, company)).isEmpty();
+        String member = company.path("/members/" + company.userId("MEMBER"));
+
+        // Suspended, she reads no inbox: the admins get it, and it leaves them when she is resumed.
+        assertThat(owner.post(member + "/suspend", Map.of("reason", "On leave")).status()).isLessThan(300);
+        assertThat(accessReviews(admin, company)).hasSize(1);
+        assertThat(accessReviews(owner, company)).hasSize(1);
+        assertThat(owner.post(member + "/resume", null).status()).isLessThan(300);
+        assertThat(accessReviews(admin, company)).isEmpty();
+
+        // A Viewer keeps the agent and may not write: the item is the admins', not hers. She still reads the review.
+        assertThat(owner.patch(member, Map.of("role", "VIEWER")).status()).isEqualTo(200);
+        alice = loginAs(company.email("MEMBER"));
+        assertThat(accessReviews(alice, company)).isEmpty();
+        assertThat(accessReviews(admin, company)).hasSize(1);
+        JsonNode review = alice.get(path + "/access-review").json();
+        assertThat(review.get("due").asBoolean()).isTrue();
+        assertThat(alice.post(path + "/access-review", Map.of("version", review.get("version").asInt()))
+            .problemCode()).isEqualTo("VIEWER_READ_ONLY");
+        assertThat(alice.post(path + "/access-review/removals", Map.of("kind", "HOST", "host", "api.example.com"))
+            .problemCode()).isEqualTo("VIEWER_READ_ONLY");
+        assertThat(admin.post(path + "/access-review", Map.of("version", review.get("version").asInt())).status())
+            .isEqualTo(200);
+        assertThat(accessReviews(admin, company)).isEmpty();
     }
 
     /** The caller's inbox items of the kind. */

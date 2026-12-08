@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.flowtivo.tinfirm.shared.api.AccessReviewsApi;
 import com.flowtivo.tinfirm.shared.api.model.AccessReview;
+import com.flowtivo.tinfirm.shared.api.model.AccessReviewMarkRequest;
 import com.flowtivo.tinfirm.shared.api.model.AccessReviewRemovalRequest;
 import com.flowtivo.tinfirm.shared.api.model.AccessReviewSettings;
 import com.flowtivo.tinfirm.shared.api.model.DueAccessReviews;
@@ -26,8 +27,9 @@ class AccessReviewsController implements AccessReviewsApi {
     }
 
     @Override
-    public ResponseEntity<AccessReview> markAgentAccessReviewed(UUID companyId, UUID agentId) {
-        return ResponseEntity.ok(reviews.markReviewed(companyId, agentId));
+    public ResponseEntity<AccessReview> markAgentAccessReviewed(UUID companyId, UUID agentId,
+            AccessReviewMarkRequest request) {
+        return ResponseEntity.ok(reviews.markReviewed(companyId, agentId, request));
     }
 
     @Override

@@ -39,15 +39,16 @@ class AccessReviewStore {
 
     // ---- usage -----------------------------------------------------------------------------------------------------
 
-    /** One more use of the item on the day of {@code at} (UTC). */
-    void count(UUID companyId, UUID agentId, String kind, UUID systemId, String item, Instant at) {
+    /** {@code uses} more uses of the item on the day of {@code last} (UTC), the latest of them. */
+    void count(UUID companyId, UUID agentId, String kind, UUID systemId, String item, int uses, Instant last) {
         jdbc.sql("""
                 INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (agent_id, kind, system_id, item, used_on) DO UPDATE
-                   SET uses = agent_access_usage.uses + 1,
+                   SET uses = agent_access_usage.uses + EXCLUDED.uses,
                        last_used_at = GREATEST(agent_access_usage.last_used_at, EXCLUDED.last_used_at)""")
-            .params(companyId, agentId, kind, systemId, item, LocalDate.ofInstant(at, ZoneOffset.UTC), ts(at))
+            .params(companyId, agentId, kind, systemId, item, LocalDate.ofInstant(last, ZoneOffset.UTC), uses,
+                    ts(last))
             .update();
     }
 
@@ -111,25 +112,21 @@ class AccessReviewStore {
     /**
      * The reviews whose interval started at or before {@code startedBy}, the oldest first.
      *
-     * @param all              every agent's (the admins' list)
-     * @param ownerPrincipalId otherwise: this owner's; null for nobody's
-     * @param unowned          otherwise: also those without an owner
+     * @param ownerPrincipalId this owner's alone; null for every agent's
      */
-    List<DueRow> due(UUID companyId, Instant startedBy, boolean all, @Nullable UUID ownerPrincipalId, boolean unowned,
-            int limit) {
+    List<DueRow> due(UUID companyId, Instant startedBy, @Nullable UUID ownerPrincipalId, int limit) {
         return jdbc.sql("""
                 SELECT a.id, a.name, a.owner_principal_id, a.access_review_from, a.access_reviewed_at
                   FROM agent a
                  WHERE a.company_id = :companyId AND a.deleted_at IS NULL AND a.access_review_from <= :startedBy
-                   AND (:all OR a.owner_principal_id = :owner OR (:unowned AND a.owner_principal_id IS NULL))
+                   AND (:all OR a.owner_principal_id = :owner)
                    AND """ + REACHES + """
                  ORDER BY a.access_review_from, a.id
                  LIMIT :limit""")
             .param("companyId", companyId)
             .param("startedBy", ts(startedBy))
-            .param("all", all)
+            .param("all", ownerPrincipalId == null)
             .param("owner", ownerPrincipalId, java.sql.Types.OTHER)
-            .param("unowned", unowned)
             .param("limit", limit)
             .query((rs, row) -> new DueRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
                     rs.getTimestamp(4).toInstant(), instant(rs.getTimestamp(5))))

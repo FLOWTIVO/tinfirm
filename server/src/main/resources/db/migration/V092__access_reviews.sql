@@ -10,9 +10,9 @@
 
 -- ---- usage ---------------------------------------------------------------------------------------------------------
 
--- Written in the transaction that records the audit event, by the code that records it: a TOOL row beside each
--- tool.called (item: the tool's name), a REPOSITORY row beside run.finished for each repository the run pushed to
--- (item: the repository's id). No foreign key to the system or the repository: the history stays when they go. The
+-- Counted by the code that records the audit event and written when its transaction commits: a TOOL row for each
+-- tool.called (item: the tool's name), a REPOSITORY row for each repository of run.finished the run pushed to (item:
+-- the repository's id). No foreign key to the system or the repository: the history stays when they go. The
 -- rows go with the agent's row; a soft-deleted agent keeps them. No personal data.
 --
 --   used_on       the UTC day
@@ -35,42 +35,57 @@ CREATE TABLE agent_access_usage (
     CONSTRAINT agent_access_usage_uses_ck CHECK (uses > 0)
 );
 
+-- FORCE follows the rows the schema owner writes below.
 ALTER TABLE agent_access_usage ENABLE ROW LEVEL SECURITY;
 
--- What the chain already holds, before FORCE: the schema owner reads every company's events for this step only, as in
--- V045. An event whose agent is gone, or whose details are not the ids they should be, is left out.
-ALTER TABLE audit_event NO FORCE ROW LEVEL SECURITY;
-ALTER TABLE agent NO FORCE ROW LEVEL SECURITY;
-ALTER TABLE system_repository NO FORCE ROW LEVEL SECURITY;
-
-INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
-SELECT e.company_id, e.actor_id, 'TOOL', CAST(e.details ->> 'systemId' AS uuid), e.details ->> 'tool',
-       CAST(e.occurred_at AT TIME ZONE 'UTC' AS date), count(*), max(e.occurred_at)
+-- What the chains already hold, in two steps, so that the long one locks nothing.
+--
+-- 1. The pass over audit_event, into a temporary table. The schema owner reads every company's events under FORCE
+--    (the policy audit_event_owner_lookup of V073), so this takes ACCESS SHARE on audit_event and nothing else: events
+--    are appended meanwhile. An event whose details are not the ids they should be is left out.
+CREATE TEMPORARY TABLE v092_usage ON COMMIT DROP AS
+SELECT e.company_id, e.actor_id AS agent_id, 'TOOL' AS kind, e.details ->> 'systemId' AS system_id,
+       e.details ->> 'tool' AS item, CAST(e.occurred_at AT TIME ZONE 'UTC' AS date) AS used_on, count(*) AS uses,
+       max(e.occurred_at) AS last_used_at
   FROM audit_event e
-  JOIN agent a ON a.id = e.actor_id AND a.company_id = e.company_id
- WHERE e.action = 'tool.called' AND e.actor_type = 'AGENT'
+ WHERE e.action = 'tool.called' AND e.actor_type = 'AGENT' AND e.company_id IS NOT NULL AND e.actor_id IS NOT NULL
    AND e.details ->> 'systemId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
    AND e.details ->> 'tool' ~ '^[A-Za-z0-9_-]{1,64}$'
- GROUP BY 1, 2, 4, 5, 6;
-
-INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
-SELECT e.company_id, a.id, 'REPOSITORY', r.system_id, CAST(r.id AS varchar),
+ GROUP BY 1, 2, 4, 5, 6
+UNION ALL
+SELECT e.company_id, CAST(e.details ->> 'agentId' AS uuid), 'REPOSITORY', NULL, pushed.id,
        CAST(e.occurred_at AT TIME ZONE 'UTC' AS date), count(*), max(e.occurred_at)
   FROM audit_event e
   -- The CASE, not a WHERE: nothing promises that a filter runs before the function, which refuses a scalar.
   CROSS JOIN LATERAL jsonb_array_elements_text(
       CASE WHEN jsonb_typeof(e.details -> 'pushedRepositoryIds') = 'array'
            THEN e.details -> 'pushedRepositoryIds' ELSE '[]'::jsonb END) AS pushed (id)
-  JOIN agent a ON CAST(a.id AS varchar) = e.details ->> 'agentId' AND a.company_id = e.company_id
-  JOIN system_repository r ON CAST(r.id AS varchar) = pushed.id AND r.company_id = e.company_id
- WHERE e.action = 'run.finished'
- GROUP BY 1, 2, 4, 5, 6;
+ WHERE e.action = 'run.finished' AND e.company_id IS NOT NULL
+   AND e.details ->> 'agentId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ GROUP BY 1, 2, 5, 6;
 
-ALTER TABLE system_repository FORCE ROW LEVEL SECURITY;
-ALTER TABLE agent FORCE ROW LEVEL SECURITY;
-ALTER TABLE audit_event FORCE ROW LEVEL SECURITY;
+-- 2. The rows whose agent is still there, and for a push whose repository is. The schema owner reads agent and
+--    system_repository only without FORCE, and ALTER TABLE takes ACCESS EXCLUSIVE on each until this migration
+--    commits: every read and write of the two tables waits from here on. So nothing slow follows: this insert of
+--    the aggregated rows, the review's columns and their index on agent, and two small tables.
+ALTER TABLE agent NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE system_repository NO FORCE ROW LEVEL SECURITY;
+
+INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
+SELECT u.company_id, u.agent_id, u.kind, CAST(u.system_id AS uuid), u.item, u.used_on, u.uses, u.last_used_at
+  FROM v092_usage u
+  JOIN agent a ON a.id = u.agent_id AND a.company_id = u.company_id
+ WHERE u.kind = 'TOOL'
+UNION ALL
+SELECT u.company_id, u.agent_id, u.kind, r.system_id, u.item, u.used_on, u.uses, u.last_used_at
+  FROM v092_usage u
+  JOIN agent a ON a.id = u.agent_id AND a.company_id = u.company_id
+  JOIN system_repository r ON CAST(r.id AS varchar) = u.item AND r.company_id = u.company_id
+ WHERE u.kind = 'REPOSITORY';
 
 ALTER TABLE agent_access_usage FORCE ROW LEVEL SECURITY;
+ALTER TABLE system_repository FORCE ROW LEVEL SECURITY;
+ALTER TABLE agent FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY agent_access_usage_tenant ON agent_access_usage FOR ALL
     USING (company_id = app_company_id())
@@ -81,8 +96,8 @@ GRANT SELECT, INSERT, UPDATE ON agent_access_usage TO ${app_role};
 
 -- ---- the review ----------------------------------------------------------------------------------------------------
 
---   access_review_from   since when the current interval runs: the creation, the upgrade for an agent from before
---                        it, then each review
+--   access_review_from   since when the current interval runs: when the agent first reached something (its creation
+--                        when it did then), the upgrade for an agent from before it, then each review
 --   access_reviewed_at   the last "Mark as reviewed"; NULL for none
 --   access_reviewed_by   who marked it
 ALTER TABLE agent

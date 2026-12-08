@@ -66,6 +66,11 @@ public enum ProblemCode {
     MEMORY_FULL,
     /** 403: the caller sees the agent but may not edit it (contract §5.1). */
     AGENT_NOT_EDITABLE,
+    /**
+     * 409: the agent has another version than the one the caller's access review showed ({@code POST
+     * /agents/{agentId}/access-review}, ADR-0122): the caller reads the review again and marks what it shows now.
+     */
+    AGENT_VERSION_CHANGED,
     /** 409: a run of the agent is queued or running, so it is not deleted (contract §5.1). */
     AGENT_HAS_ACTIVE_RUNS,
     /** 409: the agent may reach at most 100 network hosts (contract §3.5). */

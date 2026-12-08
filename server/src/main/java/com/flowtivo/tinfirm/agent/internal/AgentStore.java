@@ -121,6 +121,13 @@ class AgentStore {
             .update();
     }
 
+    /** Starts the interval of the agent's access review at {@code at} (ADR-0122); its last review stays. */
+    void startAccessReview(UUID companyId, UUID id, Instant at) {
+        jdbc.sql("UPDATE agent SET access_review_from = ? WHERE company_id = ? AND id = ?")
+            .params(ts(at), companyId, id)
+            .update();
+    }
+
     /** The agent, live or deleted. */
     Optional<AgentRow> find(UUID companyId, UUID id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM agent WHERE company_id = ? AND id = ?")

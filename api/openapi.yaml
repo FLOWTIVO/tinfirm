@@ -296,7 +296,8 @@ tags:
       Access reviews for agents (ADR-0122): how much an agent used each thing it can reach, from a small aggregate
       of what the audit log records (`tool.called`, `run.finished`), the removal of what it does not need, and the
       review that is due every interval of the company's (90 days by default). Whoever may edit the agent (its owner,
-      OWNER and ADMIN) reads the review, removes and marks it; an agent the caller does not see is 404. OWNER and ADMIN
+      OWNER and ADMIN) reads the review, removes and marks it (a Viewer who owns one only reads: 403
+      VIEWER_READ_ONLY); an agent the caller does not see is 404. OWNER and ADMIN
       list the agents whose review is due and set the interval (`MANAGE_AGENTS`).
   - name: MemorySettings
     description: |
@@ -6385,10 +6386,12 @@ paths:
       operationId: getAgentAccessReview
       summary: What the agent can reach and how much it used each (whoever may edit the agent)
       description: |
-        ADR-0122. One item per tool of the agent's systems, per repository and per network host, with its usage:
+        ADR-0122. One item per system, per tool of it, per repository and per network host, with its usage:
         `recentUses` in the last `windowDays` (90) and `lastUsedAt` over the whole history kept. A tool's uses are its
-        `tool.called` events; a repository's are the runs that pushed to it (`run.finished`), so a `READ` repository
-        and a network host are `NOT_RECORDED`. Read from the aggregate `agent_access_usage`, never from the audit log.
+        `tool.called` events, and a system's are those of its tools together. A repository's are the runs that pushed
+        to it (`run.finished`): its reads are not recorded, so a repository without a push in the window is
+        `NOT_RECORDED`, never unused, with its pushes and its last one where it can be pushed to. A network host is
+        `NOT_RECORDED`. Read from the aggregate `agent_access_usage`, never from the audit log.
         With the review's state (`dueAt`, `due`, the last review) and the live triggers that use the agent: `triggers`
         for those the caller sees, `hiddenTriggers` for how many others. Problems: 403 AGENT_NOT_EDITABLE (the caller
         sees the agent and may not edit it); 404 for an agent the caller does not see.
@@ -6407,18 +6410,28 @@ paths:
       summary: Mark the agent's access as reviewed (whoever may edit the agent)
       description: |
         Records who reviewed what the agent can reach and when, and starts the next interval: the `ACCESS_REVIEW` item
-        leaves the inbox until the review is due again. Audited as `agent.access_reviewed` with the agent's `version`,
-        `intervalDays`, and how many `items` it had and how many of them `unused` (never used, or not in 90 days) and
-        `notRecorded`. Problems: 403 AGENT_NOT_EDITABLE; 404.
+        leaves the inbox until the review is due again. `version` is the agent's version the reviewer was shown
+        (`AccessReview.version`): an agent changed since is 409 AGENT_VERSION_CHANGED with `details.version`, nothing
+        is recorded, and the caller reads the review again. Audited as `agent.access_reviewed` with the agent's
+        `version`, `intervalDays`, and how many `items` it had (tools, repositories and hosts), how many of them
+        `unused` (a tool never called, or not in 90 days) and `notRecorded`. Problems: 400 VALIDATION_FAILED; 403
+        AGENT_NOT_EDITABLE, VIEWER_READ_ONLY; 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccessReviewMarkRequest' }
       responses:
         '200':
           description: The access review, reviewed
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AccessReview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/companies/{companyId}/agents/{agentId}/access-review/removals:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -6458,7 +6471,7 @@ paths:
       summary: The agents whose access review is due, longest overdue first (OWNER and ADMIN)
       description: |
         The live agents that reach something and whose review is due: the company's interval has passed since their
-        last review, or since their creation. At most 200, with `total`. `MANAGE_AGENTS`.
+        last review, or since they first reached something. At most 200, with `total`. `MANAGE_AGENTS`.
       responses:
         '200':
           description: The reviews that are due
@@ -6490,7 +6503,7 @@ paths:
       summary: Set the interval between access reviews (OWNER and ADMIN)
       description: |
         `intervalDays` from 30 to 365; the default is 90. It applies to every agent at once: a review is due
-        `intervalDays` after the agent's last one. Audited as `access_review_settings.changed` with the interval and
+        `intervalDays` after the agent's last one, or after it first reached something. Audited as `access_review_settings.changed` with the interval and
         the previous one; a request that changes nothing is not.
       requestBody:
         required: true
@@ -11952,9 +11965,9 @@ components:
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
              ACCESS_REVIEW]
       description: |
-        `ACCESS_REVIEW` (the agent's owner; OWNER and ADMIN for an agent without an owner; ADR-0122): an agent whose
-        access review is due, in `accessReview`, until someone who may edit the agent marks it reviewed; not
-        dismissible.
+        `ACCESS_REVIEW` (the agent's owner; OWNER and ADMIN for an agent whose owner cannot act: none, a suspended
+        one, a Viewer; ADR-0122): an agent whose access review is due, in `accessReview`, until someone who may edit
+        the agent marks it reviewed; not dismissible.
         `SCIM_LAST_OWNER` (that OWNER; ADR-0087, decision 7): the company's identity provider tried, through SCIM, to
         deactivate or remove the caller, the company's last active OWNER, and was refused; for 30 days, dismissible,
         and back at the next refusal.
@@ -13877,7 +13890,10 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: When the next review is due; null for an agent that reaches nothing, which is never due
+          description: |
+            When the next review is due: the interval after the last review, or after the agent first reached
+            something (a system or a network host), again once an emptied agent reaches something. Null for an agent
+            that reaches nothing, which is never due
         due: { type: boolean, description: Whether the review is due now }
         items:
           type: array
@@ -13892,20 +13908,27 @@ components:
           description: How many more live triggers use the agent that the caller does not see
     AccessReviewItemKind:
       type: string
-      enum: [TOOL, REPOSITORY, HOST]
+      enum: [SYSTEM, TOOL, REPOSITORY, HOST]
+      description: "`SYSTEM`: a system of the agent as a whole, before its tools; removing it removes its tools and repositories"
+    AccessReviewMarkRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, format: int32, description: "The agent's version the reviewer was shown: `AccessReview.version`" }
     AccessReviewUsage:
       type: string
       enum: [USED, NOT_IN_90_DAYS, NEVER_USED, NOT_RECORDED]
       description: |
         `USED`: used in the last 90 days. `NOT_IN_90_DAYS`: used before, not in the last 90 days. `NEVER_USED`: no use
-        in the history kept. `NOT_RECORDED`: the audit log records no use of such an item (a `READ` repository, a
-        network host), so nothing is known
+        in the history kept. Those two are said of tools and of systems with tools only. `NOT_RECORDED`: the audit log
+        does not record every use of such an item, so it is never called unused: a repository without a push in the
+        last 90 days (its reads are not recorded), a network host, a system without tools
     AccessReviewItem:
       type: object
       required: [kind, usage]
       properties:
         kind: { $ref: '#/components/schemas/AccessReviewItemKind' }
-        systemId: { type: string, format: uuid, nullable: true, description: 'TOOL, REPOSITORY: its system' }
+        systemId: { type: string, format: uuid, nullable: true, description: 'SYSTEM: the system. TOOL, REPOSITORY: its system' }
         tool: { type: string, nullable: true, description: 'TOOL: the tool as its system names it' }
         mode:
           allOf: [{ $ref: '#/components/schemas/AgentToolMode' }]
@@ -13920,12 +13943,15 @@ components:
           type: integer
           format: int32
           nullable: true
-          description: "A tool's calls, a repository's runs that pushed, in the last `windowDays`; null when not recorded"
+          description: |
+            In the last `windowDays`: a tool's calls, a system's calls of its tools, a repository's runs that pushed
+            (0 for a `WRITE` repository without one). Null when nothing is recorded: a host, a system without tools, a
+            `READ` repository never pushed to
         lastUsedAt:
           type: string
           format: date-time
           nullable: true
-          description: The latest use over the whole history kept; null for none
+          description: "The latest use over the whole history kept (a repository's last push); null for none"
     AccessReviewTrigger:
       type: object
       required: [id, name, status]

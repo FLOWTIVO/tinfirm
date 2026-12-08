@@ -131,7 +131,10 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
  * What version 6 adds over the version 4 the person accepted: Jira, a tool that now runs without
  * asking, acme/docs with writes, and a network host.
  */
-/** The access review of {@link anAgent}: one tool used, one never, one not lately (ADR-0122). */
+/**
+ * The access review of {@link anAgent}: its two systems, one tool used, one never, one not lately,
+ * a repository it only reads, one with writes it never pushed to, and a host (ADR-0122).
+ */
 export function anAccessReview(overrides: Partial<AccessReview> = {}): AccessReview {
   return {
     agentId: IDS.agent,
@@ -144,6 +147,20 @@ export function anAccessReview(overrides: Partial<AccessReview> = {}): AccessRev
     dueAt: '2027-01-03T08:00:00Z',
     due: false,
     items: [
+      {
+        kind: 'SYSTEM',
+        systemId: IDS.github,
+        usage: 'USED',
+        recentUses: 42,
+        lastUsedAt: AT.earlier,
+      },
+      {
+        kind: 'SYSTEM',
+        systemId: IDS.jira,
+        usage: 'NEVER_USED',
+        recentUses: 0,
+        lastUsedAt: null,
+      },
       {
         kind: 'TOOL',
         systemId: IDS.github,
@@ -185,9 +202,9 @@ export function anAccessReview(overrides: Partial<AccessReview> = {}): AccessRev
         systemId: IDS.github,
         repositoryId: IDS.docsRepo,
         access: 'WRITE',
-        usage: 'USED',
-        recentUses: 3,
-        lastUsedAt: AT.earlier,
+        usage: 'NOT_RECORDED',
+        recentUses: 0,
+        lastUsedAt: null,
       },
       { kind: 'HOST', host: 'registry.npmjs.org', usage: 'NOT_RECORDED' },
     ],

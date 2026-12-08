@@ -753,6 +753,11 @@ class AgentService {
         AgentVersions.Versioned versioned = versions.next(row, before, row.name(), row.handle(), row.runtimes(),
                 decisionId, time.now());
         AgentDefinition after = store.definition(companyId, row.id());
+        if (!AccessReviewService.reaches(before) && AccessReviewService.reaches(after)) {
+            // An agent that reached nothing has nothing to review: its interval starts with its first access, and
+            // again when an emptied agent gets some (ADR-0122).
+            store.startAccessReview(companyId, row.id(), time.now());
+        }
         Actor actor = CurrentActor.actor();
         AuditRecord.Builder audit = switch (action) {
             case AGENT_TOOLS_CHANGED -> toolsAudit(companyId, row.id(), actor, after, versioned.version(),

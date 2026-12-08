@@ -28,7 +28,7 @@ import type {
   AccessReviewUsage,
   Agent,
 } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
+import { problemMessage, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { ErrorState } from '../../../shared/error-state';
 import { ACCESS_LABELS, plural, TOOL_MODE_LABELS } from '../../../shared/labels';
@@ -37,6 +37,9 @@ import { Time } from '../../../shared/time';
 
 const PROBLEMS = {
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can do this.',
+  AGENT_VERSION_CHANGED:
+    'The agent changed since you opened its review. Look at it again, then mark it as reviewed.',
+  VIEWER_READ_ONLY: 'A Viewer reads the review; an owner or admin removes and marks.',
   'status:404': 'The agent no longer lists this. Reload the page.',
 };
 
@@ -48,28 +51,76 @@ const ORDER: Record<AccessReviewUsage, number> = {
   USED: 3,
 };
 
+const UNUSED: Partial<Record<AccessReviewUsage, string>> = {
+  NEVER_USED: 'Never used',
+  NOT_IN_90_DAYS: 'Not used in 90 days',
+};
+
 export interface AccessReviewRow {
   readonly key: string;
   readonly item: AccessReviewItem;
-  /** The tool, the repository or the host, by its name. */
+  /** The system, the tool, the repository or the host, by its name. */
   readonly name: string;
-  /** Its system and its mode or access. */
+  /** Its system and its mode or access; what a system holds. */
   readonly detail: string;
-  /** "42 calls", "3 pushes"; null when nothing is recorded. */
-  readonly count: string | null;
+  /** What is known of its use: "42 calls", "Never used", "Never pushed to", "Usage not recorded". */
+  readonly headline: string;
+  /** Whether the headline is a warning: a tool, or a system's tools, never used or not lately. */
+  readonly warns: boolean;
+  /** What its last use is called, before the time; null without one. */
+  readonly lastLabel: string | null;
+  /** What is not known, after the last use. */
+  readonly note: string;
+  /** Counted in "N of M unused": a tool never used or not in 90 days, never anything else. */
   readonly flagged: boolean;
   readonly removal: AccessReviewRemovalRequest;
 }
 
-/** The review's items as rows, named from the agent, flagged ones first. */
+/**
+ * The review's items as rows, named from the agent, the unused ones first. Only a tool is ever
+ * counted as unused: every call of it is recorded. A repository's reads are not, so one without a
+ * push says so and is never called unused; a system is shown with its tools' calls together, so
+ * that it can be removed whole, and is not counted beside them.
+ */
 export function accessReviewRows(agent: Agent, review: AccessReview): AccessReviewRow[] {
   const systems = new Map(agent.systems.map((s) => [s.systemId, s]));
   const repositories = new Map(agent.repositories.map((r) => [r.repositoryId, r]));
   const rows = review.items.map((item): AccessReviewRow => {
     const system = item.systemId ? systems.get(item.systemId) : undefined;
     const uses = item.recentUses ?? 0;
-    const flagged = item.usage === 'NEVER_USED' || item.usage === 'NOT_IN_90_DAYS';
+    const unused = UNUSED[item.usage];
+    const last = item.lastUsedAt ? 'Last used' : null;
     switch (item.kind) {
+      case 'SYSTEM': {
+        const tools = system?.tools.length ?? 0;
+        const repos = agent.repositories.filter((r) => r.systemId === item.systemId).length;
+        const holds = [
+          tools ? plural(tools, 'tool') : null,
+          repos ? plural(repos, 'repository', 'repositories') : null,
+        ].filter(Boolean);
+        return {
+          key: `SYSTEM:${item.systemId}`,
+          item,
+          name: system?.name ?? 'System',
+          detail: `Whole system · ${holds.length ? holds.join(', ') : 'no tools or repositories'}`,
+          headline:
+            item.usage === 'NOT_RECORDED'
+              ? 'Usage not recorded'
+              : (unused ?? `${plural(uses, 'call')} of its tools`),
+          warns: !!unused,
+          lastLabel: last,
+          note:
+            item.usage === 'NOT_RECORDED'
+              ? repos
+                ? 'No tools: it serves its repositories only'
+                : 'It gives the agent nothing'
+              : last
+                ? ''
+                : 'No call of its tools on record',
+          flagged: false,
+          removal: { kind: 'SYSTEM', systemId: item.systemId },
+        };
+      }
       case 'TOOL': {
         const tool = system?.tools.find((t) => t.name === item.tool);
         return {
@@ -79,13 +130,18 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
           detail: [system?.name, item.mode ? TOOL_MODE_LABELS[item.mode] : null]
             .filter(Boolean)
             .join(' · '),
-          count: plural(uses, 'call'),
-          flagged,
+          headline: unused ?? plural(uses, 'call'),
+          warns: !!unused,
+          lastLabel: last,
+          note: last ? '' : 'No use on record',
+          flagged: !!unused,
           removal: { kind: 'TOOL', systemId: item.systemId, tool: item.tool },
         };
       }
       case 'REPOSITORY': {
         const repository = item.repositoryId ? repositories.get(item.repositoryId) : undefined;
+        // Pushes are recorded and reads are not: without a push it may still be read every night.
+        const pushes = item.recentUses != null;
         return {
           key: `REPOSITORY:${item.repositoryId}`,
           item,
@@ -93,8 +149,18 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
           detail: [system?.name, item.access ? ACCESS_LABELS[item.access] : null]
             .filter(Boolean)
             .join(' · '),
-          count: item.usage === 'NOT_RECORDED' ? null : plural(uses, 'push', 'pushes'),
-          flagged,
+          headline:
+            item.usage === 'USED'
+              ? plural(uses, 'push', 'pushes')
+              : !pushes
+                ? 'Usage not recorded'
+                : item.lastUsedAt
+                  ? 'No push in 90 days'
+                  : 'Never pushed to',
+          warns: false,
+          lastLabel: item.lastUsedAt ? 'Last push' : null,
+          note: 'Reads are not recorded',
+          flagged: false,
           removal: { kind: 'REPOSITORY', repositoryId: item.repositoryId },
         };
       }
@@ -104,8 +170,11 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
           item,
           name: item.host ?? '',
           detail: 'Network host',
-          count: null,
-          flagged,
+          headline: 'Usage not recorded',
+          warns: false,
+          lastLabel: null,
+          note: 'Tinfirm does not see a sandbox’s traffic',
+          flagged: false,
           removal: { kind: 'HOST', host: item.host },
         };
     }
@@ -119,11 +188,11 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
 }
 
 /**
- * The access review of an agent (ADR-0122), for whoever may edit it: each tool, repository and
- * network host with how much the agent used it in the last 90 days and when it last did, the
- * unused ones first and marked; Remove, which asks first and names the triggers that use the
- * agent; and "Mark as reviewed", with when the review is due and who reviewed last. A removal is
- * a narrowing: it reaches everyone at once, and the page reads the agent again.
+ * The access review of an agent (ADR-0122), for whoever may edit it: each system, tool, repository
+ * and network host with what is known of its use in the last 90 days and when it was last used,
+ * the unused tools first and marked; Remove, which asks first and names the triggers that use the
+ * agent; and "Mark as reviewed" of the version shown, with when the review is due and who reviewed
+ * last. A removal is a narrowing: it reaches everyone at once, and the page reads the agent again.
  */
 @Component({
   selector: 'app-access-review-panel',
@@ -220,14 +289,17 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
           <p class="text-sm" data-testid="access-review-summary">
             @if (flagged() > 0) {
               <span class="text-warning font-semibold"
-                >{{ flagged() }} of {{ rows().length }} unused</span
+                >{{ flagged() }} of {{ tools() }}
+                {{ tools() === 1 ? 'tool' : 'tools' }} unused</span
               >
               <span class="text-muted-foreground"> in the last 90 days, or ever.</span>
-            } @else {
-              <span class="text-muted-foreground"
-                >Everything with recorded usage was used in the last 90 days.</span
-              >
+            } @else if (tools() > 0) {
+              <span class="text-muted-foreground">Every tool was used in the last 90 days.</span>
             }
+            <span class="text-muted-foreground">
+              Every tool call is recorded. A repository’s reads and a sandbox’s traffic are not, so
+              those rows say what is known.</span
+            >
           </p>
           <ul class="flex flex-col divide-y rounded-lg border">
             @for (row of rows(); track row.key) {
@@ -244,32 +316,20 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
                 </span>
                 <span class="flex items-center justify-between gap-3 sm:justify-end">
                   <span class="flex flex-col sm:items-end sm:text-right">
-                    @switch (row.item.usage) {
-                      @case ('USED') {
-                        <span class="text-sm font-bold tabular-nums">{{ row.count }}</span>
-                      }
-                      @case ('NEVER_USED') {
-                        <span class="text-warning text-sm font-bold">Never used</span>
-                      }
-                      @case ('NOT_IN_90_DAYS') {
-                        <span class="text-warning text-sm font-bold">Not used in 90 days</span>
-                      }
-                      @case ('NOT_RECORDED') {
-                        <span class="text-muted-foreground text-sm font-semibold"
-                          >Usage not recorded</span
-                        >
-                      }
-                    }
+                    <span
+                      class="text-sm font-bold tabular-nums"
+                      [class.text-warning]="row.warns"
+                      [class.text-muted-foreground]="row.item.usage === 'NOT_RECORDED'"
+                      >{{ row.headline }}</span
+                    >
                     <span class="text-muted-foreground text-xs">
-                      @if (row.item.lastUsedAt) {
-                        Last used <app-time [value]="row.item.lastUsedAt" />
-                      } @else if (row.item.kind === 'HOST') {
-                        Tinfirm does not see a sandbox’s traffic
-                      } @else if (row.item.usage === 'NOT_RECORDED') {
-                        Only pushes are recorded
-                      } @else {
-                        No use on record
+                      @if (row.lastLabel && row.item.lastUsedAt) {
+                        {{ row.lastLabel }} <app-time [value]="row.item.lastUsedAt" />
+                        @if (row.note) {
+                          ·
+                        }
                       }
+                      {{ row.note }}
                     </span>
                   </span>
                   <button
@@ -383,6 +443,9 @@ export class AccessReviewPanel {
     return review ? accessReviewRows(this.agent(), review) : [];
   });
   protected readonly flagged = computed(() => this.rows().filter((row) => row.flagged).length);
+  protected readonly tools = computed(
+    () => this.rows().filter((row) => row.item.kind === 'TOOL').length,
+  );
 
   protected readonly marking = signal(false);
   protected readonly removing = signal(false);
@@ -423,12 +486,15 @@ export class AccessReviewPanel {
   }
 
   protected async markReviewed(): Promise<void> {
-    if (this.busy()) return;
+    const shown = this.review();
+    if (!shown || this.busy()) return;
     this.marking.set(true);
     try {
+      // The version these rows show: the server refuses to record a review of another one.
       const review = await this.api.invoke(markAgentAccessReviewed, {
         companyId: this.companyId(),
         agentId: this.agent().id,
+        body: { version: shown.version },
       });
       this.reviewRes.set(review);
       this.notify.success(
@@ -439,6 +505,11 @@ export class AccessReviewPanel {
       );
     } catch (error) {
       this.notify.error('Couldn’t mark it as reviewed', error, PROBLEMS);
+      if (toProblem(error).code === 'AGENT_VERSION_CHANGED') {
+        // What it can reach changed meanwhile: show that, here and on the page.
+        this.reviewRes.reload();
+        this.changed.emit();
+      }
     } finally {
       this.marking.set(false);
     }
