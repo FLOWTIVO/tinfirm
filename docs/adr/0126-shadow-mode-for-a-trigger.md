@@ -1,0 +1,65 @@
+# ADR-0126: Shadow mode for a trigger
+
+- Status: Proposed
+- Date: 2026-12-08
+- Decided by: the owner (to decide in the review of this ADR's pull request; the points under "For the owner to confirm" are the ones the request left open)
+- Edition: the core, in every edition (to confirm, point 1)
+- Sources: the owner's request for the first version of "earned autonomy" (shadow, then approval for each write, then acting alone); [ADR-0036](0036-questions-end-a-run-quietly.md), [ADR-0039](0039-runner-protocol-v2-server-executed-tools.md), [ADR-0043](0043-trigger-rules.md), [ADR-0058](0058-authority-from-the-audience.md), [ADR-0103](0103-shared-agent-changes-need-acceptance.md), [ADR-0104](0104-tools-as-data-sinks.md), [ADR-0105](0105-the-reveal-is-the-gate.md); [PLATFORM.md](../PLATFORM.md) §7, §8, §10; [CONVENTIONS.md](../CONVENTIONS.md) §15.7, §15.15; the [threat model](../threat-model.md), 7.9, 8.14, 8.31; the code as of this date: `ConversationBindings.use`, `ToolCalls`, `ToolRunner`, `ApprovedCalls`, `ParkedCalls`, `OutboxQueue`, `OutboxDelivery`, `WorkspaceService`, `OutputTurnEnd`, `SubjectHandling`
+- Changes: V096 (`trigger.shadow`, `conversation.shadow`, `conversation_proposal`, `conversation_observation`, the cause `SHADOW` of `run_repository.read_only_cause`); `ConversationBindings.read` and `Hold.SHADOW`; `ToolRunner.Ran.Proposed`; `Proposals`; the audit actions `trigger.shadow_entered`, `trigger.shadow_left`, `proposal.recorded`, `proposal.marked`; the API's `Trigger.shadow`, `Trigger.proposals`, `Conversation.shadow`, `enterTriggerShadow`, `leaveTriggerShadow`, `listConversationProposals`, `markConversationProposal`; the web app's trigger editor, trigger page, conversation page and lists; CONVENTIONS §15.34; PLATFORM §7.1, §8.1, §10; the threat model, 8.49, R67 and §6.7
+
+## Context
+
+- A team that adds an agent to a trigger has two choices today: every write `ASK`, which costs an approval per write from the first event on, or `ALLOW`, which lets an agent nobody has watched act with the trigger's accounts. Neither answers the first question of a buyer: can I trust this agent to act on its own?
+- The answer a team would accept is the agent's own record on its own events: what it would have done, beside what people did. Nothing in the design lets an agent work on live events without acting.
+- The design has one place where a conversation's credential leaves the vault (`ConversationBindings.use`, ADR-0105), and the server executes every tool of a system (ADR-0039). A mode in which nothing is written can therefore be a rule of the server, not a sentence of the prompt.
+
+## Decision
+
+**A trigger may run in shadow mode. Its conversations start from live events and run as usual, and nothing they would write outside Tinfirm is written: each write is recorded as a proposal of the conversation, which people compare with what they did.**
+
+1. **The setting.** `trigger.shadow`, chosen at creation or switched on later by whoever may edit the trigger (its author, admins). A conversation is a shadow conversation for its whole life (`conversation.shadow`), fixed at its start as its accounts are (ADR-0058). Switching shadow mode on also marks the trigger's open conversations, so that a narrowing reaches everything at once.
+2. **The gate.** `ConversationBindings.use` is the control (ADR-0105). After the binding's check and the kill switches, a use in a shadow conversation answers `BindingUse.Held` with the hold `SHADOW` and reveals nothing. A caller that only reads says so: `ConversationBindings.read`, the same gate without the shadow hold. `use` stays the default, so that a path that does not declare itself a read is held (it fails closed). Reads are: a tool whose effect is `READ`, the clone of a workspace (decision 5) and the watch of a change request.
+3. **A WRITE tool call is a proposal.** `ToolRunner` asks the gate with `use` for a tool whose effect is `WRITE` (an unconfirmed MCP tool counts as `WRITE`, PLATFORM §10), on a binding with an account or without one (ADR-0071). The gate's `SHADOW` answer becomes `Ran.Proposed`: the call's record stores a proposal, and the agent's result, not an error, says that the write was recorded as a proposal and not carried out, that nothing changed at the system, and that it must neither call again nor report it as done. Steps 1 to 5 of the tool rules stay: what would be refused live is refused in shadow.
+4. **No approval for a write.** In a shadow conversation a `WRITE` tool under `ASK` raises no approval: it is recorded at once. An approval raised before the trigger entered shadow mode, and approved after, is recorded as a proposal by the gate. A `READ` tool under `ASK`, and `request_access` and `request_network_access`, raise their approvals as usual: they write nothing outside Tinfirm.
+5. **The trigger's own writes are proposals.** The write-back outbox's rows (the result's comment, the on-success and on-failure actions, the questions' and answers' comments, an attachment, a link) are queued as usual and held at the gate: the delivery records a proposal from the row and ends it, without an attempt and without a message. A result is not held for the trigger's review (`results.review`): nothing would be written.
+6. **Pushes and change requests.** A shadow conversation's workspace is read-only with the cause `SHADOW`, the mechanism of a `READ` lending (threat model 8.31): `run.assign` marks every repository `readOnly`, an App installation mints read tokens, the host pushes nothing and no change request opens. The runner protocol does not change. At the turn's end, a repository that is read-only for this cause alone and has new commits is a proposal `PUSH` (the branch, the number of commits, the head commit), and a proposal `CHANGE_REQUEST` when `open_change_request` is on the agent for that code host. **A shadow run keeps of the code change only that record**: the commits go with the workspace, and the next turn starts from the default branch again. An agent that should show its change saves a patch as an output (`save_artifact`).
+7. **What a proposal holds**: when; the run; its origin (`TOOL`, `WRITE_BACK`, `PUSH`, `CHANGE_REQUEST`); the system; the tool or the kind of write; the target; the arguments as they would have been sent (a write-back's Markdown, value and link); and the binding, account and holder that would have been used. Its content is part of the conversation: whoever reads the conversation reads it, and it goes with the conversation's content at a purge or an erasure. The audit log holds ids only: `proposal.recorded` and `proposal.marked` carry the conversation, the proposal, the run, the system, the origin and the tool's name, never arguments.
+8. **What people did.** A tracker trigger's poll stores people's new comments in the open conversation already. For a shadow conversation it also stores the other edges it detects on the subject (status entered, label added or removed, assigned, updated, change request opened or updated, closed) as observations, with their value and time. The conversation's page lists the proposals in time order beside these. Tinfirm compares nothing.
+9. **The mark.** Whoever acts in the conversation (the trigger's author and its team) marks a proposal "matches what we did" or "does not match", and may clear the mark. The trigger's page counts them: "its proposals matched 12 of 15 times", and how many are not marked yet.
+10. **Leaving shadow mode is the author's own switch.** It is a widening in the sense of ADR-0058 and ADR-0103: from then on the trigger's new conversations act with the accounts its author chose. As with every widening on a trigger, only its author accepts it, and the switch is that acceptance: `leaveTriggerShadow` answers `403 TRIGGER_NOT_EDITABLE` to the team and to an admin who is not the author. There is no second acceptance card, because the person who switches is the person who would accept. Audited as `trigger.shadow_left` with who and the counts at that moment; entering is `trigger.shadow_entered`. Conversations started in shadow mode stay shadow until they end.
+11. **Not for a channel trigger.** A chat thread is a dialogue: a bot that takes a mention and answers nothing looks broken, and its post is the bot's write, not a binding's. `400 INVALID_TRIGGER` at creation and at the switch. Tracker, schedule and webhook triggers may be shadow.
+
+## Consequences
+
+- A `READ` tool's arguments still reach its system in shadow mode (ADR-0104, R64): a shadow agent reads live systems with the trigger's accounts, and what it passes to a read tool goes there. Shadow mode bounds what an agent changes, not what it reads or where its reads go (threat model R67).
+- Shadow mode holds the writes Tinfirm makes with a conversation's accounts. What an agent's sandbox may reach on the network is unchanged ([ADR-0044](0044-sandbox-egress-proxy.md), [ADR-0119](0119-the-egress-proxy-is-the-default.md)): a shadow agent holds no credential of a system there, and the hosts its agent's definition allows stay reachable.
+- A git token of a personal access token's kind can push whatever the workspace says; in shadow mode the bound on a push is Tinfirm's and the host's, as for a `READ` lending (8.31). An App installation's tokens are read tokens.
+- A shadow run costs model spend as any run does, paid as the trigger says.
+- The agent sees that its writes were not carried out. Its later steps may differ from a live run's, which would have read its own write back. A proposal is what the agent would have sent at that step, not a replay of a live run.
+- A write that the system itself would have refused (a missing permission, an invalid transition) is recorded all the same: only the call learns that.
+- The outbox delivers a shadow conversation's rows into proposals a moment after their cause, in the conversation's order.
+- Observations are stored for the open conversations of a trigger that is in shadow mode at that poll. A conversation that started in shadow mode and whose trigger has left it still gets people's comments, as every trigger's conversation does, and no further observations.
+- The levels after shadow (an approval for each write, acting alone), a proposal by Tinfirm to promote an agent, automatic demotion, levels per tool, automatic comparison and shadow mode for personal conversations are not part of this decision.
+
+## For the owner to confirm
+
+1. **Edition:** the core, in every edition.
+2. **Leaving shadow mode** needs no acceptance beyond the author's own switch, and only the author may leave it; an admin reassigns the trigger or asks the author (decision 10).
+3. **A conversation is shadow for its whole life.** Entering shadow mode marks the trigger's open conversations at once; leaving it changes no conversation that started in it (decision 1).
+4. **Channel triggers cannot be shadow** in this version (decision 11).
+5. **The agent's result for a held write is a result, not an error**, with the plain sentence of decision 3.
+6. **A shadow run keeps no commits**: the branch, the count and the head commit only (decision 6).
+7. **`READ` tools under `ASK` and requests for a repository or a network host still raise approvals** in a shadow conversation (decision 4); **the review of a result is skipped** (decision 5).
+8. **Who marks:** the trigger's author and team, as for an approval; an admin outside both reads the proposals and does not mark (decision 9).
+9. **The count** is "matched of marked", with the unmarked beside it; unmarked proposals count for neither side.
+10. **Observations** hold the event, its value and its time; a person's comment is the message the poll stores already. No other content of the subject is copied.
+11. **Entering shadow mode** is open to whoever may edit the trigger, admins included, and needs no acceptance: it only narrows.
+12. **The MCP endpoint for people's AI clients** is not extended: a client reads its person's own conversations only, never a trigger's, so it meets no shadow conversation, and it has no tool for shadow mode, proposals or marks.
+
+## Alternatives considered
+
+- **Every write `ASK`, and people reject them.** No new concept, but each event costs its team an approval, a rejected approval tells the agent "rejected", and nothing is compared.
+- **Enforce it in the prompt or in the tool list** (list no write tools). The agent would then not propose writes at all, and a prompt is not a control.
+- **A check per path** (the tool call, the approved call, the parked call, the outbox, the change request). ADR-0105 exists because per-path checks were forgotten; the gate holds a new path by default.
+- **Let the host push to a scratch remote or keep the commits as a bundle.** More of the change would be kept, at the price of a protocol change and a new store of code. Rejected for the first version: decision 6 names the least invasive mechanism.
+- **Shadow per conversation, following the trigger's setting at each write.** A conversation would then be half live, and its record would not say which writes happened.
