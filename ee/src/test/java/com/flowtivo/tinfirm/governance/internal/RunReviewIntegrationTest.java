@@ -414,6 +414,29 @@ class RunReviewIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void aPassOutOfTimeLeavesTheRunsItDidNotReachToTheNext() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        Instant before = Instant.now().minusSeconds(60);
+        pass(company);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        assertThat(job(owner, company, "denied-tools", before, Instant.now()).status()).isEqualTo(201);
+
+        // The tick's time is up before the first run: nothing is evaluated, and nothing is passed over.
+        assertThat(worker.review(company.id(), System.nanoTime())).isZero();
+
+        assertThat(findings(owner, company, "")).isEmpty();
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("status").asString())
+            .isEqualTo("QUEUED");
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(1);
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsChecked").asLong()).isEqualTo(1);
+    }
+
+    @Test
     void aRunsRequestsForAccessAreReadPastItsOtherDecisions() {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
