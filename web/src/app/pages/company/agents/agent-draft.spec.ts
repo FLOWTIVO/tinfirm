@@ -16,6 +16,7 @@ import {
   skillInputs,
   takesTwoApprovers,
   toolsForNewSystem,
+  twoApproversHint,
   turnTimeLimitProblem,
   canAct,
   wideningOf,
@@ -366,6 +367,29 @@ describe('two approvers (ADR-0124)', () => {
         .systems?.systems.flatMap((s) => s.tools ?? [])
         .some((t) => 'twoApprovers' in t),
     ).toBe(false);
+  });
+
+  it('sends an explicit false when turned off, since the server keeps an absent one', () => {
+    const on: Agent = {
+      ...agent,
+      systems: agent.systems.map((s) => ({
+        ...s,
+        tools: s.tools.map((t) =>
+          t.name === 'add_comment' ? { ...t, mode: 'ASK' as const, twoApprovers: true } : t,
+        ),
+      })),
+    };
+    const jira = changeOf(on, withTwo(false)).systems?.systems.find((s) => s.systemId === IDS.jira);
+    expect(jira?.tools).toEqual([{ name: 'add_comment', mode: 'ASK', twoApprovers: false }]);
+    expect(changedSections(changeOf(on, draftOf(on)))).toEqual([]);
+  });
+
+  it('says who approves, and warns when the Owners and Admins are too few', () => {
+    expect(twoApproversHint(null).warning).toBeNull();
+    expect(twoApproversHint(3).warning).toBeNull();
+    expect(twoApproversHint(3).text).toContain('two of the company’s Owners and Admins');
+    expect(twoApproversHint(2).warning).toContain('a call that one of them starts cannot get two');
+    expect(twoApproversHint(1).warning).toContain('1 Owner or Admin: no call');
   });
 
   it('narrows when turned on and widens when turned off', () => {

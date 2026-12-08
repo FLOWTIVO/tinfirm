@@ -85,6 +85,9 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       if ((await expand.getAttribute('aria-expanded')) !== 'true') await expand.click();
       const row = alicePage.locator(`#system-body-${github.id} [data-tool=comment]`);
       await expect(row.getByTestId('two-approvers')).toBeChecked();
+      await expect(alicePage.getByTestId('two-approvers-hint')).toContainText(
+        'two people other than the person who started the conversation',
+      );
       await expect(
         alicePage.locator(`#system-body-${github.id} [data-tool=get]`).getByTestId('two-approvers'),
       ).toHaveCount(0);
