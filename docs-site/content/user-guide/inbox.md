@@ -82,6 +82,7 @@ A tool set to **Two approvers** on its [agent](agents.md#two-approvers) asks two
 - **Approve** records your approval. The call runs once a second person approved it too. You cannot approve twice, from another browser or device either. An approval takes no note.
 - **Deny** ends it at once, with a note for the agent if you write one.
 - The first approval waits 24 hours for the second. After that it no longer counts, and you may approve again.
+- An approval counts only while the person who gave it may still approve: when they are suspended, leave the company, lose the Owner or Admin role, or leave the trigger's team, their approval no longer counts.
 - It is decided here in Tinfirm only: not with a button in Slack or Teams, and not through an AI client.
 
 The person who started the conversation sees *Waiting for two approvers among the company's Owners and Admins*, and who approved so far.

@@ -76,7 +76,8 @@ For a tool where one mistake is expensive, such as a payment, a production deplo
 - An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments.
 - One denial ends it. The first approval waits 24 hours for the second, then it no longer counts.
 - An approval covers that one call. The next call of the tool needs two approvals again.
-- A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved.
+- A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved. The editor warns when the company has fewer than three.
+- Whoever may edit the agent can turn **Two approvers** off, and then approves their own next call alone. The audit log records the change.
 
 Turning **Two approvers** on narrows the agent and applies to everyone at once. Turning it off widens the agent: everyone who uses it keeps two approvers until they accept the new version ([below](#change-an-agent-versions-widening-and-narrowing)). **Open a pull request** and **Open a merge request** take one approver.
 
