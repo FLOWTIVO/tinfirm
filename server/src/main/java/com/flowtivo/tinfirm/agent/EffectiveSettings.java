@@ -84,8 +84,16 @@ public record EffectiveSettings(UUID agentId, SettingsOwner owner, boolean store
         ASK, OFF
     }
 
-    /** A tool of one of the agent's systems, switched off or turned to {@code ASK}. */
-    public record ToolOverride(UUID systemId, String tool, OverrideMode mode) {
+    /**
+     * A tool of one of the agent's systems, switched off or turned to {@code ASK}.
+     *
+     * @param twoApprovers whether the settings make each call need two approvers (ADR-0124); only beside {@code ASK}
+     */
+    public record ToolOverride(UUID systemId, String tool, OverrideMode mode, boolean twoApprovers) {
+
+        public ToolOverride(UUID systemId, String tool, OverrideMode mode) {
+            this(systemId, tool, mode, false);
+        }
     }
 
     /** One of the person's own MCP servers, added to the agent for them, with each tool's mode (open point 6). */
@@ -137,6 +145,18 @@ public record EffectiveSettings(UUID agentId, SettingsOwner owner, boolean store
         return decision(entry.get().modeFor(effect));
     }
 
+    /**
+     * Whether an {@code ASK} call of the tool needs two approvers (ADR-0124): the agent's row in the version the
+     * person accepted says so, or the settings do; they only add it. Never for a tool of the person's own MCP server.
+     */
+    public boolean twoApprovers(UUID systemId, String tool) {
+        if (ownServer(systemId).isPresent()) {
+            return false;
+        }
+        return agent.definition().tool(systemId, tool).map(AgentDefinition.ToolEntry::twoApprovers).orElse(false)
+                || override(systemId, tool).map(ToolOverride::twoApprovers).orElse(false);
+    }
+
     /** The systems this person's turns may use: the agent's (as accepted) that are not switched off, then their own. */
     public List<UUID> systems() {
         List<UUID> systems = new ArrayList<>();
@@ -171,7 +191,8 @@ public record EffectiveSettings(UUID agentId, SettingsOwner owner, boolean store
                 tools.add(tool);
             }
             else if (override.get().mode() == OverrideMode.ASK) {
-                tools.add(new AgentDefinition.ToolEntry(tool.name(), ToolMode.ASK, tool.chosenForEffect()));
+                tools.add(new AgentDefinition.ToolEntry(tool.name(), ToolMode.ASK, tool.chosenForEffect(),
+                        tool.twoApprovers() || override.get().twoApprovers()));
             }
         }
         return tools;

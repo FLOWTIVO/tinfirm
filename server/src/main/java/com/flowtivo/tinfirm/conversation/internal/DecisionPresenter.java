@@ -29,6 +29,7 @@ import com.flowtivo.tinfirm.shared.api.model.DecisionScope;
 import com.flowtivo.tinfirm.shared.api.model.DecisionStatus;
 import com.flowtivo.tinfirm.shared.api.model.DecisionSubjectType;
 import com.flowtivo.tinfirm.shared.api.model.DecisionWriteKind;
+import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.Systems;
@@ -68,9 +69,15 @@ class DecisionPresenter {
 
     private final CompanyDirectory roles;
 
+    private final DecisionApprovalStore approvals;
+
+    private final TimeSource time;
+
     DecisionPresenter(ConversationCore core, Agents agents, Principals principals, Systems systems,
             DecisionStore store, GroupMembership groups, TriggerPorts triggers, BindingStore bindings,
-            BindingTexts texts, CompanyDirectory roles) {
+            BindingTexts texts, CompanyDirectory roles, DecisionApprovalStore approvals, TimeSource time) {
+        this.approvals = approvals;
+        this.time = time;
         this.roles = roles;
         this.bindings = bindings;
         this.texts = texts;
@@ -111,6 +118,11 @@ class DecisionPresenter {
         /** Whether the caller is the decision's approver, open or not. */
         boolean approves(DecisionStore.DecisionRow row, @Nullable ConversationInfo conversation) {
             if (principalId == null) {
+                return false;
+            }
+            if (row.twoApprovers() && (conversation == null
+                    || principalId.equals(conversation.personPrincipalId()))) {
+                // ADR-0124: the person who started the conversation is never one of its two approvers.
                 return false;
             }
             if (principalId.equals(row.approverPrincipalId())) {
@@ -157,9 +169,25 @@ class DecisionPresenter {
      * @param decider the caller: whether they decide each
      */
     List<Decision> decisions(UUID companyId, List<DecisionStore.DecisionRow> rows, Decider decider) {
+        return decisions(companyId, rows, decider, conversation -> true);
+    }
+
+    /**
+     * {@link #decisions(UUID, List, Decider)}, for a caller who may decide a decision of a conversation they may not
+     * read (ADR-0124, decision 4): such a decision is shown without the conversation's title and the call's result.
+     *
+     * @param reads whether the caller reads the conversation
+     */
+    List<Decision> decisions(UUID companyId, List<DecisionStore.DecisionRow> rows, Decider decider,
+            java.util.function.Predicate<ConversationInfo> reads) {
         if (rows.isEmpty()) {
             return List.of();
         }
+        java.time.Instant now = time.now();
+        Map<UUID, List<DecisionApprovalStore.Approval>> given = approvals.live(rows.stream()
+            .filter(DecisionStore.DecisionRow::twoApprovers)
+            .map(DecisionStore.DecisionRow::id)
+            .toList(), now);
         Set<UUID> people = new HashSet<>();
         Set<UUID> teams = new HashSet<>();
         Map<UUID, ConversationInfo> conversations = new HashMap<>();
@@ -173,6 +201,7 @@ class DecisionPresenter {
             if (row.decidedByPrincipalId() != null) {
                 people.add(row.decidedByPrincipalId());
             }
+            given.getOrDefault(row.id(), List.of()).forEach(approval -> people.add(approval.principalId()));
             conversations.computeIfAbsent(row.conversationId(),
                     id -> core.conversations().find(companyId, id).orElse(null));
         }
@@ -187,6 +216,11 @@ class DecisionPresenter {
             String agentName = conversation == null ? null : agentNames.computeIfAbsent(conversation.agentId(),
                     id -> agents.find(companyId, id).map(AgentInfo::name).orElse(null));
             Decision dto = decision(row, conversation, agentName, names, decider, systemsById, repositories);
+            if (row.twoApprovers()) {
+                twoApprovers(dto, row, given.getOrDefault(row.id(), List.of()), names, decider,
+                        conversation != null && reads.test(conversation));
+                othersAccount(dto, row, conversation, decider);
+            }
             if (row.approverGroupId() != null) {
                 dto.approverGroupId(row.approverGroupId()).approverGroupName(teamNames.get(row.approverGroupId()));
             }
@@ -287,6 +321,53 @@ class DecisionPresenter {
             dto.subject(out);
         }
         return dto;
+    }
+
+    /**
+     * What a decision that needs two approvers adds (ADR-0124): its approvals that count, when the first lapses, and
+     * that a member who approved it does not decide it again. For a caller who may not read its conversation, without
+     * the conversation's title and the call's result.
+     */
+    private static void twoApprovers(Decision dto, DecisionStore.DecisionRow row,
+            List<DecisionApprovalStore.Approval> given, Map<UUID, String> names, Decider decider, boolean reads) {
+        dto.twoApprovers(true);
+        dto.approvals(new java.util.ArrayList<>(given.stream()
+            .map(approval -> new com.flowtivo.tinfirm.shared.api.model.DecisionApproval(approval.principalId(),
+                    approval.approvedAt().atOffset(ZoneOffset.UTC)).name(names.get(approval.principalId())))
+            .toList()));
+        if (row.open() && !given.isEmpty()) {
+            dto.approvalLapsesAt(given.getFirst().lapsesAt().atOffset(ZoneOffset.UTC));
+        }
+        if (given.stream().anyMatch(approval -> approval.principalId().equals(decider.principalId()))) {
+            dto.mayDecide(false);
+        }
+        if (!reads) {
+            dto.conversationTitle(null).result(null);
+        }
+    }
+
+    /**
+     * The account a call that needs two approvers runs as, for an approver: the binding's words say "your own
+     * account" to the conversation's person, so anyone else reads whose account it is (ADR-0124, decision 4).
+     */
+    private void othersAccount(Decision dto, DecisionStore.DecisionRow row, @Nullable ConversationInfo conversation,
+            Decider decider) {
+        DecisionSubject subject = row.subject();
+        UUID person = conversation != null ? conversation.personPrincipalId() : null;
+        if (subject == null || subject.systemId() == null || dto.getSubject() == null || person == null
+                || person.equals(decider.principalId())) {
+            return;
+        }
+        bindings.of(row.companyId(), row.conversationId(), subject.systemId())
+            .map(BindingStore.BindingRow::info)
+            .filter(binding -> binding.bound() && !binding.open()
+                    && binding.how() == com.flowtivo.tinfirm.conversation.BindingInfo.How.OWN)
+            .ifPresent(binding -> {
+                SystemInfo system = systems.find(row.companyId(), binding.systemId()).orElse(null);
+                String name = principals.displayNames(row.companyId(), Set.of(person)).get(person);
+                dto.getSubject().accountText((system != null ? system.name() : "The system") + ": "
+                        + (name != null ? name : "the conversation's person") + "'s own account");
+            });
     }
 
     /** A repository by its id, among the code hosts of the company (read once per presentation). */

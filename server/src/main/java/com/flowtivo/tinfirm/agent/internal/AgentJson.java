@@ -46,7 +46,8 @@ final class AgentJson {
                 tools.addObject()
                     .put("name", tool.name())
                     .put("mode", tool.mode().name())
-                    .put("chosenForEffect", tool.chosenForEffect().name());
+                    .put("chosenForEffect", tool.chosenForEffect().name())
+                    .put("twoApprovers", tool.twoApprovers());
             }
         }
         ArrayNode repositories = root.putArray("repositories");
@@ -70,7 +71,9 @@ final class AgentJson {
             for (JsonNode tool : system.path("tools")) {
                 tools.add(new AgentDefinition.ToolEntry(tool.path("name").stringValue(),
                         ToolMode.valueOf(tool.path("mode").stringValue()),
-                        ToolEffect.valueOf(tool.path("chosenForEffect").stringValue())));
+                        ToolEffect.valueOf(tool.path("chosenForEffect").stringValue()),
+                        // A version from before ADR-0124 has no such field: one approver.
+                        tool.path("twoApprovers").asBoolean(false)));
             }
             systems.add(new AgentDefinition.SystemEntry(UUID.fromString(system.path("systemId").stringValue()), tools));
         }
