@@ -99,7 +99,11 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     private final InboxDismissalStore dismissals;
 
-    ConversationPurgeImpl(JdbcClient jdbc, ToolCallStore toolCalls, InboxDismissalStore dismissals) {
+    private final ProposalStore proposals;
+
+    ConversationPurgeImpl(JdbcClient jdbc, ToolCallStore toolCalls, InboxDismissalStore dismissals,
+            ProposalStore proposals) {
+        this.proposals = proposals;
         this.jdbc = jdbc;
         this.toolCalls = toolCalls;
         this.dismissals = dismissals;
@@ -238,6 +242,8 @@ class ConversationPurgeImpl implements ConversationPurge {
                     at), 0, 0);
             case CONTENT -> {
                 toolCalls.deleteOfConversation(conversationId);
+        // ADR-0126: a proposal's content is its conversation's, and goes with it.
+        proposals.deleteOfConversation(conversationId);
                 long messages = messages(conversationId, heldPeople, at);
                 long decisions = decisions(conversationId, heldPeople, at);
                 long outputs = outputs(conversationId, at);
@@ -251,6 +257,8 @@ class ConversationPurgeImpl implements ConversationPurge {
     @Override
     public Purged erase(UUID conversationId, Instant at) {
         toolCalls.deleteOfConversation(conversationId);
+        // ADR-0126: a proposal's content is its conversation's, and goes with it.
+        proposals.deleteOfConversation(conversationId);
         String[] none = new String[0];
         long messages = messages(conversationId, none, at);
         long decisions = decisions(conversationId, none, at);

@@ -154,6 +154,16 @@ class TriggersController implements TriggersApi {
     }
 
     @Override
+    public ResponseEntity<Trigger> enterTriggerShadow(UUID companyId, UUID triggerId) {
+        return ResponseEntity.ok(triggers.enterShadow(companyId, triggerId));
+    }
+
+    @Override
+    public ResponseEntity<Trigger> leaveTriggerShadow(UUID companyId, UUID triggerId) {
+        return ResponseEntity.ok(triggers.leaveShadow(companyId, triggerId));
+    }
+
+    @Override
     public ResponseEntity<TriggerFiring> runTrigger(UUID companyId, UUID triggerId,
             @Nullable TriggerRunRequest request) {
         return ResponseEntity.ok(triggers.run(companyId, triggerId, request != null ? request.getSubjectKey() : null));

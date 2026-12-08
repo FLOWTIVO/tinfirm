@@ -80,10 +80,26 @@ public interface TurnEnded {
      *
      * @param pushed  whether the run pushed the branch; null when the host reported no result for it
      * @param commits commits on the branch that are not on the default branch
+     * @param readOnlyCause why it is read-only; null for one that is not, and where the cause is not known
      */
     record RepositoryResult(@Nullable UUID repositoryId, @Nullable UUID systemId, @Nullable UUID bindingId, String name,
             String branch, boolean readOnly, @Nullable Boolean pushed, @Nullable String headSha,
-            @Nullable Integer commits) {
+            @Nullable Integer commits, TurnSource.@Nullable ReadOnlyCause readOnlyCause) {
+
+        /** A repository without the cause of its being read-only. */
+        public RepositoryResult(@Nullable UUID repositoryId, @Nullable UUID systemId, @Nullable UUID bindingId,
+                String name, String branch, boolean readOnly, @Nullable Boolean pushed, @Nullable String headSha,
+                @Nullable Integer commits) {
+            this(repositoryId, systemId, bindingId, name, branch, readOnly, pushed, headSha, commits, null);
+        }
+
+        /**
+         * Whether the run would have pushed it, had its conversation not been a shadow conversation (ADR-0126,
+         * decision 6): read-only for that cause alone, with new commits.
+         */
+        public boolean heldByShadow() {
+            return readOnlyCause == TurnSource.ReadOnlyCause.SHADOW && commits != null && commits > 0;
+        }
     }
 
     /** A file of {@code /output} the host uploaded with {@code artifact=true}, by its path under {@code /output}. */

@@ -124,6 +124,17 @@ class TenantIsolationTest extends IntegrationTest {
         UUID decisionOfB = TestConversations.question(b.id(), conversationOfB, memberPrincipal(b, b.userId("MEMBER")),
                 "B only?");
         pathValues.put("{decisionId}", decisionOfB.toString());
+        // A proposal of that conversation (ADR-0126), stored as the store keeps one: a held write of company B's.
+        UUID proposalOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.accepted("""
+                    INSERT INTO conversation_proposal (id, company_id, conversation_id, origin, source_key, tool,
+                                                       created_at)
+                    VALUES (?, ?, ?, 'TOOL', 'TOOL:b-only', 'comment', now())""", proposalOfB, b.id(),
+                    conversationOfB);
+            sql.commit();
+        }
+        pathValues.put("{proposalId}", proposalOfB.toString());
         // A trigger of company B: its member's schedule with its agent (the package 4 contract, §3.1).
         UUID memberOfB = memberPrincipal(b, b.userId("MEMBER"));
         UUID triggerOfB = TestTriggers.schedule(b.id(), UUID.fromString(pathValues.get("{agentId}")), memberOfB,

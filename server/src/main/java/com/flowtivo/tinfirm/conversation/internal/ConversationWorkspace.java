@@ -22,7 +22,8 @@ public interface ConversationWorkspace {
      * when the agent of the person's turns no longer lists it or its system, or the settings switch the system off),
      * then the approved requests. Each repository with its binding as resolved so far (null before), and whether it is
      * read-only and why: the agent's access {@code READ} ({@code AGENT}), the approval's {@code READ}
-     * ({@code REQUEST}), or the binding's read-only grant ({@code GRANT}, read now). A repository of a system whose
+     * ({@code REQUEST}), the binding's read-only grant ({@code GRANT}, read now), or, when none of these, a shadow
+     * conversation ({@code SHADOW}, ADR-0126). A repository of a system whose
      * binding is gone is left out. Resolves nothing and reveals nothing.
      */
     List<Repository> of(ConversationInfo conversation, EffectiveSettings settings);

@@ -252,6 +252,12 @@ class OutboxStore {
             .update();
     }
 
+    /**
+     * The reason of a row a shadow conversation's gate held (ADR-0126): recorded as a proposal, not a write-back that
+     * went wrong, so the inbox does not count it ({@code TriggerStore.droppedSince}).
+     */
+    static final String SHADOW = "shadow mode: recorded as a proposal, not written";
+
     /** Dropped for good, with the reason; false when it was delivered or dropped already. */
     boolean drop(UUID companyId, UUID id, String reason, int attempts, Instant now) {
         return jdbc.sql("""

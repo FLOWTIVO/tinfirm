@@ -102,6 +102,10 @@ class WorkspaceService implements ConversationWorkspace {
             else if (binding != null && accessOf(binding) == GrantInfo.Access.READ) {
                 cause = TurnSource.ReadOnlyCause.GRANT;
             }
+            else if (conversation.shadow()) {
+                // ADR-0126, decision 6: a shadow conversation pushes nothing; what it would have pushed is a proposal.
+                cause = TurnSource.ReadOnlyCause.SHADOW;
+            }
             workspace.add(new Repository(repository.id(), repository.systemId(), repository.name(), repository.url(),
                     repository.defaultBranch() != null ? repository.defaultBranch() : FALLBACK_BRANCH,
                     entry.source(), cause != null, cause, binding));

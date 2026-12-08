@@ -5912,6 +5912,60 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/conversations/{conversationId}/proposals:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Conversations]
+      operationId: listConversationProposals
+      summary: A shadow conversation's proposals and what was seen on its subject (whoever sees the conversation)
+      description: |
+        ADR-0126: the writes that were not carried out, oldest first, each with the system, the tool or kind of write,
+        the target, the arguments as they would have been sent and the account that would have been used; and, for a
+        tracker trigger's conversation, what its poll saw happen to the subject (`observations`: a status entered, a
+        label, an assignment, a change request, a close, and people's comments), oldest first. Tinfirm compares
+        nothing. Empty for a conversation that is not a shadow conversation. At most the 500 newest of each. 404 to
+        whoever does not see the conversation.
+      responses:
+        '200':
+          description: The proposals and the observations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationProposals' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/conversations/{conversationId}/proposals/{proposalId}/mark:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ProposalId'
+    put:
+      tags: [Conversations]
+      operationId: markConversationProposal
+      summary: Mark a proposal as matching what people did, or not (the trigger's author and team)
+      description: |
+        `MATCHES` ("matches what we did"), `DIFFERS` ("does not match") or null to clear the mark; the last mark
+        counts, on an open or an ended conversation. Whoever acts in the conversation marks: its trigger's author and
+        team (ADR-0126, decision 9); anyone else who sees it gets 409 CONVERSATION_BOUND. Audited as `proposal.marked`
+        with the ids and the mark, never the proposal's content.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalMarkRequest' }
+      responses:
+        '200':
+          description: The proposal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationProposal' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/decisions:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -6486,6 +6540,8 @@ paths:
         403 AGENT_NOT_USABLE; 409 DUPLICATE_TRIGGER_NAME, TOO_MANY_TRIGGERS (a source system's 100 live triggers,
         whatever their source, or the company's 50 schedules). Audited as `trigger.created`,
         `trigger.accounts_changed`, `trigger.settings_changed` and, when given, `trigger.open_events_acknowledged`.
+        With `shadow`, the trigger starts in shadow mode (ADR-0126; 400 INVALID_TRIGGER for a `CHANNEL` trigger),
+        audited as `trigger.shadow_entered`.
       requestBody:
         required: true
         content:
@@ -6887,6 +6943,55 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/triggers/{triggerId}/shadow:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/TriggerId'
+    post:
+      tags: [Triggers]
+      operationId: enterTriggerShadow
+      summary: Put a trigger in shadow mode (its author, admins); idempotent
+      description: |
+        Shadow mode (ADR-0126): from now on the trigger's conversations write nothing outside Tinfirm, and each write
+        (a `WRITE` tool call, the write-back, a push, a change request) is recorded as a proposal of its conversation.
+        Its open conversations become shadow conversations at once, and stay so until they end. A narrowing, so it
+        needs no acceptance. Audited as `trigger.shadow_entered` with the conversations marked. 400 INVALID_TRIGGER for
+        a `CHANNEL` trigger; 403 TRIGGER_NOT_EDITABLE for its team. A trigger in shadow mode is answered as it is.
+      responses:
+        '200':
+          description: The trigger
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Trigger' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/triggers/{triggerId}/shadow/leave:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/TriggerId'
+    post:
+      tags: [Triggers]
+      operationId: leaveTriggerShadow
+      summary: Take a trigger out of shadow mode (its author only); idempotent
+      description: |
+        The conversations the trigger starts from now on act with its accounts (ADR-0126, decision 10). A widening,
+        which only the trigger's author accepts, and this switch is that acceptance: an admin never does on the
+        author's behalf (403 TRIGGER_NOT_EDITABLE, as `acceptTriggerWidening`). Conversations that started in shadow
+        mode stay shadow conversations until they end. Audited as `trigger.shadow_left` with the proposals' counts at
+        that moment. A trigger that is not in shadow mode is answered as it is.
+      responses:
+        '200':
+          description: The trigger
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Trigger' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/triggers/{triggerId}/run:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -7216,6 +7321,11 @@ components:
       schema: { type: string, minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_.:-]+$' }
     ConversationId:
       name: conversationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProposalId:
+      name: proposalId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -11537,8 +11647,8 @@ components:
         readOnlyCause:
           type: string
           nullable: true
-          enum: [AGENT, GRANT, REQUEST]
-          description: "Why it is read-only: the agent's access, the account's read-only grant, or an approval that gave READ"
+          enum: [AGENT, GRANT, REQUEST, SHADOW]
+          description: "Why it is read-only: the agent's access, the account's read-only grant, an approval that gave READ, or a shadow conversation (ADR-0126)"
         pushed: { type: boolean, nullable: true, description: True when the run pushed the branch; null until it ended or without a result }
         headSha: { type: string, nullable: true }
         commits: { type: integer, format: int32, nullable: true }
@@ -12335,6 +12445,7 @@ components:
           allOf: [{ $ref: '#/components/schemas/ConversationTrigger' }]
           nullable: true
           description: "A trigger's conversation: its trigger and author (the package 4 contract, §3.4); null for a personal one"
+        shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126): nothing it would write outside Tinfirm is written; its writes are its proposals" }
         subject:
           allOf: [{ $ref: '#/components/schemas/ConversationSubject' }]
           nullable: true
@@ -12450,8 +12561,70 @@ components:
         readOnlyCause:
           type: string
           nullable: true
-          enum: [AGENT, GRANT, REQUEST]
-          description: "Why it is read-only: the agent's access, the binding's read-only grant, or an approval that gave READ"
+          enum: [AGENT, GRANT, REQUEST, SHADOW]
+          description: "Why it is read-only: the agent's access, the binding's read-only grant, an approval that gave READ, or a shadow conversation (ADR-0126)"
+    ConversationProposals:
+      type: object
+      description: A shadow conversation's proposals beside what was seen on its subject (ADR-0126), each oldest first
+      required: [proposals, observations, marks]
+      properties:
+        proposals:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationProposal' }
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/ConversationObservation' }
+        marks: { type: boolean, description: 'Whether the caller may mark the proposals' }
+    ConversationProposal:
+      type: object
+      description: A write a shadow conversation would have made, recorded and not carried out (ADR-0126, decision 7)
+      required: [id, origin, tool, arguments, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        runId: { type: string, format: uuid, nullable: true, description: 'The turn that would have written' }
+        origin:
+          type: string
+          enum: [TOOL, WRITE_BACK, PUSH, CHANGE_REQUEST]
+          description: "A WRITE tool call; a row of the trigger's write-back (the result, an action, a question, an answer); a push; the change request that push would have opened"
+        systemId: { type: string, format: uuid, nullable: true }
+        systemName: { type: string, nullable: true, description: 'Null once the system was removed' }
+        tool: { type: string, description: "The tool as its system names it; a write-back's kind (`COMMENT`, `TRANSITION`, `LABEL_ADD`, …); `push`; `open_change_request`" }
+        target: { type: string, nullable: true, description: "Where it would have been written: an issue's key, `owner/repo#57`, `repository@branch`" }
+        summary: { type: string, nullable: true, description: 'The write in words, where Tinfirm has them' }
+        arguments:
+          type: object
+          additionalProperties: true
+          description: "Exactly what would have been sent: a tool's arguments; a write-back's `body`, `value` and `url`; a push's `branch`, `commits` and `headSha`"
+        accountName: { type: string, nullable: true, description: 'Whom it would have run as: the holder of the account, with its login at the system; null without an account' }
+        accountId: { type: string, format: uuid, nullable: true }
+        mark:
+          allOf: [{ $ref: '#/components/schemas/ProposalMark' }]
+          nullable: true
+        markedByName: { type: string, nullable: true }
+        markedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    ProposalMark:
+      type: string
+      enum: [MATCHES, DIFFERS]
+      description: "A person's comparison of a proposal with what people did: it matches, or it does not"
+    ProposalMarkRequest:
+      type: object
+      properties:
+        mark:
+          allOf: [{ $ref: '#/components/schemas/ProposalMark' }]
+          nullable: true
+          description: Null clears the mark
+    ConversationObservation:
+      type: object
+      description: Something the trigger's poll saw happen to the subject of a shadow conversation (ADR-0126, decision 8)
+      required: [event, at]
+      properties:
+        event:
+          type: string
+          enum: [COMMENTED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED]
+        value: { type: string, nullable: true, description: "The status entered, the label; a comment's text, cut to 2000 characters" }
+        actor: { type: string, nullable: true, description: 'Who did it, where the read says' }
+        at: { type: string, format: date-time, description: 'When it happened at the system' }
     ConversationMessage:
       type: object
       required: [id, kind, body, answersOpenQuestions, waiting, createdAt]
@@ -12653,6 +12826,7 @@ components:
           allOf: [{ $ref: '#/components/schemas/ConversationTrigger' }]
           nullable: true
           description: "A trigger's conversation: its trigger and author (the package 4 contract, §3.4); null for a personal one"
+        shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126): nothing it would write outside Tinfirm is written; its writes are its proposals" }
         place: { type: string, enum: [TINFIRM_THREAD, CHAT_THREAD, TRACKER_ISSUE, SCHEDULE, WEBHOOK] }
         chat:
           allOf: [{ $ref: '#/components/schemas/ConversationChat' }]
@@ -12937,6 +13111,8 @@ components:
         resumes: { type: boolean }
         deletes: { type: boolean }
         reassigns: { type: boolean }
+        entersShadow: { type: boolean, default: false, description: "Its author, OWNER and ADMIN; never for a CHANNEL trigger (ADR-0126)" }
+        leavesShadow: { type: boolean, default: false, description: "Its author only (ADR-0126, decision 10)" }
     TriggerSummary:
       type: object
       required: [id, name, sentence, source, agentId, status, authorPrincipalId, createdAt, updatedAt]
@@ -12950,6 +13126,7 @@ components:
         agentId: { type: string, format: uuid }
         agentName: { type: string, nullable: true }
         status: { $ref: '#/components/schemas/TriggerStatus' }
+        shadow: { type: boolean, default: false, description: "In shadow mode (ADR-0126)" }
         pausedReason:
           allOf: [{ $ref: '#/components/schemas/TriggerPausedReason' }]
           nullable: true
@@ -13046,6 +13223,11 @@ components:
           items: { $ref: '#/components/schemas/TriggerSystemRef' }
           description: "The agent's MCP servers without a row that need no account (ADR-0071): the trigger's runs call them without one"
         openConversations: { type: integer, format: int32 }
+        shadow: { type: boolean, default: false, description: "In shadow mode (ADR-0126): its conversations write nothing outside Tinfirm" }
+        proposals:
+          allOf: [{ $ref: '#/components/schemas/TriggerProposalCounts' }]
+          nullable: true
+          description: "The proposals of its shadow conversations and people's marks; null for a trigger that never recorded one"
         lastFiring:
           allOf: [{ $ref: '#/components/schemas/TriggerFiring' }]
           nullable: true
@@ -13053,6 +13235,16 @@ components:
         deletedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    TriggerProposalCounts:
+      type: object
+      description: |
+        A trigger's record in shadow mode (ADR-0126, decision 9): "its proposals matched `matched` of `marked` times".
+        Proposals whose conversation's content was purged or erased are not counted.
+      required: [total, marked, matched]
+      properties:
+        total: { type: integer, format: int32, description: 'Every proposal of its conversations' }
+        marked: { type: integer, format: int32, description: 'Those a person marked, either way' }
+        matched: { type: integer, format: int32, description: 'Those marked `MATCHES`' }
     TriggerChannel:
       type: object
       description: A channel of a CHANNEL trigger (package 5, §3.10)
@@ -13127,6 +13319,7 @@ components:
           maxItems: 100
           items: { $ref: '#/components/schemas/TriggerAccountInput' }
         payerPrincipalId: { type: string, format: uuid, description: 'The author, or a service identity the author may use' }
+        shadow: { type: boolean, default: false, description: "Start in shadow mode (ADR-0126); never for a CHANNEL trigger" }
         settings:
           allOf: [{ $ref: '#/components/schemas/AgentSettingsRequest' }]
           nullable: true

@@ -628,6 +628,27 @@ public enum AuditAction {
     TRIGGER_FIRED("trigger.fired"),
     /** A person ran a trigger now: the subject or the schedule, the outcome. */
     TRIGGER_RUN("trigger.run"),
+    /**
+     * A trigger was put in shadow mode (ADR-0126), at its creation or by a person's switch: {@code by}, {@code created}
+     * and {@code conversationsMarked}, the open conversations that became shadow conversations with it.
+     */
+    TRIGGER_SHADOW_ENTERED("trigger.shadow_entered"),
+    /**
+     * A trigger's author took it out of shadow mode (ADR-0126, decision 10): {@code by} and the proposals' counts at
+     * that moment, {@code proposals}, {@code marked} and {@code matched}.
+     */
+    TRIGGER_SHADOW_LEFT("trigger.shadow_left"),
+    /**
+     * A shadow conversation's write was recorded as a proposal and not carried out (ADR-0126), by the agent, target
+     * the conversation: {@code proposalId}, {@code runId}, {@code origin}, {@code systemId}, {@code tool},
+     * {@code accountId}, {@code holderPrincipalId}. Ids and names only: never the arguments, the target or a body.
+     */
+    PROPOSAL_RECORDED("proposal.recorded"),
+    /**
+     * A person marked a proposal as matching what people did, or not, or cleared the mark, target the conversation:
+     * {@code proposalId}, {@code mark} ({@code MATCHES}, {@code DIFFERS} or null), {@code previous}.
+     */
+    PROPOSAL_MARKED("proposal.marked"),
     /** An open approval of a trigger's conversation moved to its new team, or to its author: the former and new one. */
     DECISION_APPROVER_CHANGED("decision.approver_changed"),
     /**

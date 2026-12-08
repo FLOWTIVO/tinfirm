@@ -165,7 +165,7 @@ class ConversationTools implements TurnTools {
                 String name = names.nameOf(companyId, conversation.id(), system.id(), system.handle(), tool.name(),
                         time.now());
                 listed.add(new Listed(name, system.id(), tool.name(), decision, spec(name,
-                        ToolRules.description(tool, decision, binding, named), tool)));
+                        ToolRules.description(tool, decision, binding, named, conversation.shadow()), tool)));
             }
         }
         return listed;

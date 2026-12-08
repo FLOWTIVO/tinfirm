@@ -21,6 +21,9 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.ConversationReads;
 import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.shared.api.ConversationsApi;
+import com.flowtivo.tinfirm.shared.api.model.ConversationProposal;
+import com.flowtivo.tinfirm.shared.api.model.ConversationProposals;
+import com.flowtivo.tinfirm.shared.api.model.ProposalMarkRequest;
 import com.flowtivo.tinfirm.shared.api.model.Attachment;
 import com.flowtivo.tinfirm.shared.api.model.Conversation;
 import com.flowtivo.tinfirm.shared.api.model.ConversationBinding;
@@ -56,8 +59,11 @@ class ConversationsController implements ConversationsApi {
 
     private final ConversationStreams streams;
 
+    private final Proposals proposals;
+
     ConversationsController(ConversationReads reads, ConversationCommands commands, ConversationReaders readers,
-            ConversationStreams streams) {
+            ConversationStreams streams, Proposals proposals) {
+        this.proposals = proposals;
         this.reads = reads;
         this.commands = commands;
         this.readers = readers;
@@ -142,6 +148,19 @@ class ConversationsController implements ConversationsApi {
     public ResponseEntity<ConversationBinding> continueConversationBinding(UUID companyId, UUID conversationId,
             UUID systemId) {
         return ResponseEntity.ok(commands.continueBinding(companyId, APP, conversationId, systemId));
+    }
+
+    // ---- A shadow conversation's proposals (ADR-0126) ------------------------------------------------------------
+
+    @Override
+    public ResponseEntity<ConversationProposals> listConversationProposals(UUID companyId, UUID conversationId) {
+        return ResponseEntity.ok(proposals.list(companyId, conversationId));
+    }
+
+    @Override
+    public ResponseEntity<ConversationProposal> markConversationProposal(UUID companyId, UUID conversationId,
+            UUID proposalId, ProposalMarkRequest proposalMarkRequest) {
+        return ResponseEntity.ok(proposals.mark(companyId, conversationId, proposalId, proposalMarkRequest));
     }
 
     // ---- The conversation's files (part 3) -------------------------------------------------------------------------

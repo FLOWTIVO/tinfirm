@@ -422,6 +422,13 @@ class ParkedCalls implements BindingHook {
                 // so it is refused here, never parked again.
                 case ToolRunner.Ran.Held held -> call.settled(ParkedCallStore.Status.REFUSED, "The call did not run: "
                         + held.why() + ".", time.now());
+                // ADR-0126: a shadow conversation's write, recorded as a proposal and never carried out.
+                case ToolRunner.Ran.Proposed proposed -> {
+                    SystemInfo system = tools.systemOf(companyId, parked.systemId());
+                    yield call.settled(ParkedCallStore.Status.DONE, runner.propose(one.taken().prepared(), proposed,
+                            "TOOL:" + call.requestId(), call.what(), system != null ? system.name() : "the system"),
+                            time.now());
+                }
                 case ToolRunner.Ran.Called called -> {
                     runner.record(one.taken().prepared(), called, "ALLOW", null, bindingId);
                     yield settledBy(call, called.outcome());

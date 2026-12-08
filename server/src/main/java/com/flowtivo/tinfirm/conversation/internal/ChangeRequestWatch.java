@@ -144,7 +144,8 @@ class ChangeRequestWatch {
     }
 
     private int read(Group group, List<ChangeRequestStore.ChangeRequestRow> rows) {
-        ConversationBindings.BindingUse use = bindings.use(group.companyId(), group.bindingId(),
+        // The watch only reads the change requests' state (ADR-0126, decision 2): a read at the gate.
+        ConversationBindings.BindingUse use = bindings.read(group.companyId(), group.bindingId(),
                 ChangeRequestOpener.purpose(rows.getFirst().runId()));
         if (!(use instanceof ConversationBindings.BindingUse.Token token)) {
             if (use.binding().gone()) {

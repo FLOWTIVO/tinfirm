@@ -68,6 +68,10 @@ public interface ConversationBindings {
      * changes nothing. A binding that waits or is gone is answered as such first, so that the outbox still drops a
      * row whose binding is gone. Every other check of these switches (the dispatcher's, the outbox's claim, the
      * approved and parked calls') is an early exit, not the control.
+     * <p>
+     * Shadow mode is held here too (ADR-0126, decision 2): after the switches, a use in a shadow conversation answers
+     * {@link BindingUse.Held} with {@link Hold#SHADOW} and reveals nothing, on a binding with an account or without
+     * one. A use that only reads says so with {@link #read}; a path that does not is held.
      */
     BindingUse use(UUID companyId, UUID bindingId, String purpose);
 
@@ -80,6 +84,23 @@ public interface ConversationBindings {
      */
     default BindingUse use(UUID companyId, UUID bindingId, String purpose, @Nullable GitScope scope) {
         return use(companyId, bindingId, purpose);
+    }
+
+    /**
+     * {@link #use(UUID, UUID, String)} for a use that only reads at the system (ADR-0126, decision 2): a tool whose
+     * effect is {@code READ}, the watch of a change request. The same gate, less the shadow hold: a shadow conversation
+     * reads as usual. Whoever calls it answers for the claim that nothing is written with the token; every other path
+     * calls {@code use}, which a shadow conversation holds ({@link Hold#SHADOW}).
+     */
+    BindingUse read(UUID companyId, UUID bindingId, String purpose);
+
+    /**
+     * {@link #use(UUID, UUID, String, GitScope)} for a workspace that is only cloned (ADR-0126, decision 6): in a shadow
+     * conversation every repository of the scope counts as read-only, so that an {@code APP} credential mints read
+     * tokens only. Outside a shadow conversation it answers as {@code use} does.
+     */
+    default BindingUse read(UUID companyId, UUID bindingId, String purpose, @Nullable GitScope scope) {
+        return read(companyId, bindingId, purpose);
     }
 
     /** The repositories of a run that one binding's account clones, for its tokens (ADR-0116). */
@@ -228,6 +249,11 @@ public interface ConversationBindings {
         /** The conversation's trigger is paused (the package 4 contract, §5.11). */
         TRIGGER_PAUSED,
         /** The conversation's agent is paused (I18). */
-        AGENT_PAUSED
+        AGENT_PAUSED,
+        /**
+         * The conversation is a shadow conversation (ADR-0126) and the use may write: it is recorded as a proposal
+         * and never carried out. Not a kill switch: it never lifts, and nothing waits for it.
+         */
+        SHADOW
     }
 }
