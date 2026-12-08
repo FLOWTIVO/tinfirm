@@ -196,7 +196,7 @@ describe('AgentPage', () => {
     await open(anAgent({ editableByMe: true }));
     const review = el.querySelector('[data-testid=access-review]')!;
     expect(review.querySelector('[data-testid=access-review-summary]')?.textContent).toContain(
-      '2 of 6 unused',
+      '2 of 3 tools unused',
     );
   });
 

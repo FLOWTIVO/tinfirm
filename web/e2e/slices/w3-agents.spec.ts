@@ -422,9 +422,18 @@ test.describe('W3: agents', { tag: '@app' }, () => {
         await page.goto(appPath(`/agents/${agent.id}`));
         const review = page.getByTestId('access-review');
         await expect(review.getByRole('heading', { name: 'Access review' })).toBeVisible();
-        // A new agent used nothing: its tools and its repository with writes are marked, and what the
-        // audit log does not record says so.
-        await expect(page.getByTestId('access-review-summary')).toContainText('3 of 4 unused');
+        // A new agent used nothing: its tools are marked, and what the audit log does not record says so.
+        await expect(page.getByTestId('access-review-summary')).toContainText(
+          '2 of 2 tools unused',
+        );
+        // A repository with writes that was never pushed to is not called unused: its reads are not recorded.
+        const shop = review.locator(`[data-item="REPOSITORY:${seed.repository.id}"]`);
+        await expect(shop).toContainText('Never pushed to');
+        await expect(shop).toContainText('Reads are not recorded');
+        // A system is a row of its own, removed whole.
+        await expect(review.locator(`[data-item="SYSTEM:${seed.systems.jira.id}"]`)).toContainText(
+          'Whole system',
+        );
         const comment = review.locator(`[data-item="TOOL:${seed.systems.jira.id}:comment"]`);
         await expect(comment).toContainText('Never used');
         await expect(review.locator('[data-item="HOST:registry.npmjs.org"]')).toContainText(
