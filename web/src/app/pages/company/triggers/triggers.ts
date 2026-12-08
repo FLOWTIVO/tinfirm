@@ -164,6 +164,7 @@ const SHOWN: readonly SegmentedOption[] = [
                   [status]="t.status"
                   [pausedReason]="t.pausedReason ?? null"
                   [waitingReason]="t.waitingReason ?? null"
+                  [shadow]="t.shadow ?? false"
                 />
               </div>
               <p class="text-sm text-pretty" data-testid="trigger-sentence">{{ t.sentence }}</p>

@@ -114,6 +114,11 @@ export interface TriggerDraft {
   /** Empty: the company's default. */
   readonly maxFiringsPerHour: string;
   readonly acknowledgeOpenEvents: boolean;
+  /**
+   * Start in shadow mode (ADR-0126): a new trigger's choice only. Afterwards it is a switch of its
+   * own on the trigger's page, never part of a change.
+   */
+  readonly shadow: boolean;
 }
 
 export function emptyConditionGroup(): DraftConditionGroup {
@@ -153,6 +158,7 @@ export function emptyDraft(zone = 'UTC'): TriggerDraft {
     results: { comment: true, review: false, onSuccess: [], onFailure: [] },
     maxFiringsPerHour: '',
     acknowledgeOpenEvents: false,
+    shadow: false,
   };
 }
 
@@ -241,6 +247,7 @@ export function draftOf(trigger: Trigger, settings: AgentSettings | null): Trigg
     },
     maxFiringsPerHour: String(trigger.maxFiringsPerHour),
     acknowledgeOpenEvents: false,
+    shadow: trigger.shadow ?? false,
   };
 }
 
@@ -355,6 +362,8 @@ export function createRequest(draft: TriggerDraft): TriggerCreateRequest {
     results: tracker ? results : { ...results, comment: false, onSuccess: [], onFailure: [] },
     maxFiringsPerHour: firingsOf(draft),
     acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
+    // A chat thread is a dialogue: a channel trigger is never in shadow mode (ADR-0126).
+    shadow: draft.source !== 'CHANNEL' && draft.shadow,
   };
 }
 
