@@ -178,6 +178,52 @@ class AgentRulesTest {
         assertThat(forWrite.tool(MCP, "ping").orElseThrow().modeFor(ToolEffect.UNKNOWN)).isEqualTo(ToolMode.ALLOW);
     }
 
+    /** ADR-0124, decision 2: two approvers is the narrowest mode, below ASK. */
+    @Test
+    void twoApproversIsBelowAskSoTurningItOffWidensAndTurningItOnNarrows() {
+        AgentDefinition.ToolEntry two = new AgentDefinition.ToolEntry("comment", ToolMode.ASK, ToolEffect.WRITE, true);
+        AgentDefinition withTwo = new AgentDefinition(List.of(new AgentDefinition.SystemEntry(JIRA, List.of(two))),
+                List.of(), List.of());
+        AgentDefinition withOne = new AgentDefinition(List.of(new AgentDefinition.SystemEntry(JIRA,
+                List.of(tool("comment", ToolMode.ASK, ToolEffect.WRITE)))), List.of(), List.of());
+
+        // Turned on: it narrows, and reaches everyone at once.
+        assertThat(withTwo.wideningOver(withOne).none()).isTrue();
+        assertThat(withTwo.narrowedBy(withOne).tool(JIRA, "comment")).contains(two);
+        // Turned off: a widening, and whoever accepted two approvers keeps them until they accept the new version.
+        AgentDefinition.Widening widening = withOne.wideningOver(withTwo);
+        assertThat(widening.tools()).singleElement().satisfies(raised -> {
+            assertThat(raised.tool().twoApprovers()).isFalse();
+            assertThat(raised.was()).isEqualTo(two);
+        });
+        assertThat(withOne.narrowedBy(withTwo).tool(JIRA, "comment")).contains(two);
+        // ASK raised to ALLOW from two approvers widens too, and the accepted version keeps both approvers.
+        AgentDefinition allow = new AgentDefinition(List.of(new AgentDefinition.SystemEntry(JIRA,
+                List.of(tool("comment", ToolMode.ALLOW, ToolEffect.WRITE)))), List.of(), List.of());
+        assertThat(allow.narrowedBy(withTwo).tool(JIRA, "comment")).contains(two);
+        // Only beside ASK.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new AgentDefinition.ToolEntry("comment",
+                ToolMode.ALLOW, ToolEffect.WRITE, true)).isInstanceOf(IllegalArgumentException.class);
+
+        // Layer 3: settings turn it on for a tool the agent lists with one approver, never off.
+        EffectiveSettings narrowed = new EffectiveSettings(UUID.randomUUID(),
+                new SettingsOwner.Person(UUID.randomUUID()), true,
+                new EffectiveAgent(info(), 1, V1, AgentDefinition.Widening.NONE), RuntimeKind.CLAUDE_CODE, null, null,
+                EffortLevel.DEFAULT, new ModelAccessSetting.Budget(), null, List.of(), List.of(), Set.of(),
+                List.of(new EffectiveSettings.ToolOverride(JIRA, "comment", EffectiveSettings.OverrideMode.ASK, true)),
+                List.of());
+        assertThat(narrowed.twoApprovers(JIRA, "comment")).isTrue();
+        assertThat(narrowed.twoApprovers(JIRA, "get")).isFalse();
+        assertThat(narrowed.tools(JIRA)).contains(two);
+        EffectiveSettings kept = new EffectiveSettings(UUID.randomUUID(), new SettingsOwner.Person(UUID.randomUUID()),
+                true, new EffectiveAgent(info(), 1, withTwo, AgentDefinition.Widening.NONE), RuntimeKind.CLAUDE_CODE,
+                null, null, EffortLevel.DEFAULT, new ModelAccessSetting.Budget(), null, List.of(), List.of(), Set.of(),
+                List.of(new EffectiveSettings.ToolOverride(JIRA, "comment", EffectiveSettings.OverrideMode.ASK)),
+                List.of());
+        assertThat(kept.twoApprovers(JIRA, "comment")).isTrue();
+        assertThat(kept.tools(JIRA)).containsExactly(two);
+    }
+
     @Test
     void settingsNarrowTheAgentsToolsStepsThreeAndFour() {
         UUID own = UUID.randomUUID();

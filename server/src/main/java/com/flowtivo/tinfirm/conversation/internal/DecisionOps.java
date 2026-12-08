@@ -77,9 +77,12 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
 
     private final GroupMembership groups;
 
+    private final DecisionApprovalStore approvals;
+
     DecisionOps(DecisionStore store, ConversationCore core, AuditLog auditLog, TimeSource time,
             TriggerPorts triggers, ApplicationEventPublisher events, PlaceStore places, CompanyDirectory roles,
-            Principals principals, GroupMembership groups) {
+            Principals principals, GroupMembership groups, DecisionApprovalStore approvals) {
+        this.approvals = approvals;
         this.roles = roles;
         this.principals = principals;
         this.groups = groups;
@@ -114,7 +117,7 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
      * instead (ADR-0077, decision 5).
      */
     private DecisionStore.DecisionRow approver(ConversationInfo conversation, DecisionStore.DecisionRow row) {
-        Approver approver = approverOf(conversation, row.kind());
+        Approver approver = approverOf(conversation, row.kind(), row.twoApprovers());
         if (approver.admins()) {
             return row.toAdmins();
         }
@@ -125,22 +128,29 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
      * {@link #approver}, as the roles, the groups and the conversation's trigger are now: its team and its author,
      * who may have been reassigned since the conversation started.
      */
-    Approver approverOf(ConversationInfo conversation, DecisionStore.Kind kind) {
+    Approver approverOf(ConversationInfo conversation, DecisionStore.Kind kind, boolean twoApprovers) {
         if (!conversation.triggered()) {
-            return approverOf(conversation, kind, null, null);
+            return approverOf(conversation, kind, null, null, twoApprovers);
         }
         java.util.Optional<com.flowtivo.tinfirm.conversation.TriggerAudience.TriggerView> trigger = triggers
             .trigger(conversation.companyId(), conversation.triggerId());
         return approverOf(conversation, kind,
                 trigger.map(com.flowtivo.tinfirm.conversation.TriggerAudience.TriggerView::teamGroupId).orElse(null),
                 trigger.map(com.flowtivo.tinfirm.conversation.TriggerAudience.TriggerView::authorPrincipalId)
-                    .orElse(conversation.authorPrincipalId()));
+                    .orElse(conversation.authorPrincipalId()), twoApprovers);
     }
 
-    /** {@link #approver}, for a trigger's conversation with the given team and author. */
+    /**
+     * {@link #approver}, for a trigger's conversation with the given team and author. An approval that needs two
+     * approvers (ADR-0124, decision 3) goes to the Owners and Admins in a personal conversation, whose person is not
+     * one of the two, and for a trigger without a team, whose author alone can never be two.
+     */
     Approver approverOf(ConversationInfo conversation, DecisionStore.Kind kind, @Nullable UUID team,
-            @Nullable UUID author) {
+            @Nullable UUID author, boolean twoApprovers) {
         UUID companyId = conversation.companyId();
+        if (twoApprovers && (!conversation.triggered() || team == null)) {
+            return Approver.ADMINS;
+        }
         if (!conversation.triggered()) {
             return viewer(companyId, conversation.personPrincipalId()) ? Approver.ADMINS
                     : new Approver(conversation.personPrincipalId(), null, false);
@@ -230,10 +240,22 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
      */
     Raised approval(ConversationInfo conversation, @Nullable UUID runId, @Nullable UUID requestId,
             DecisionSubject subject, @Nullable String reason, boolean byAgent, String card) {
+        return approval(conversation, runId, requestId, subject, reason, byAgent, card, false);
+    }
+
+    /**
+     * {@link #approval}, of a tool call that needs two approvers when {@code twoApprovers} (ADR-0124): two different
+     * members, neither of them the conversation's person.
+     */
+    Raised approval(ConversationInfo conversation, @Nullable UUID runId, @Nullable UUID requestId,
+            DecisionSubject subject, @Nullable String reason, boolean byAgent, String card, boolean twoApprovers) {
         DecisionStore.DecisionRow row = new DecisionStore.DecisionRow(Ids.newId(), conversation.companyId(),
                 conversation.id(), runId, requestId, DecisionStore.Kind.APPROVAL, null, List.of(), subject, reason,
                 conversation.personPrincipalId(), DecisionStore.Status.OPEN, null, null, null, null, null, null, null,
                 null, null, null, time.now(), null, null, null);
+        if (twoApprovers) {
+            row = row.withTwoApprovers();
+        }
         row = approver(conversation, row);
         return raise(conversation, row, byAgent ? Actor.agent(conversation.agentId()) : Actor.SYSTEM,
                 byAgent ? ConversationMessages.Kind.AGENT : ConversationMessages.Kind.SYSTEM, card);
@@ -255,6 +277,9 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
             .detail("conversationId", row.conversationId().toString())
             .detail("runId", row.runId() != null ? row.runId().toString() : null)
             .detail("kind", row.kind().name());
+        if (row.twoApprovers()) {
+            audit.detail("twoApprovers", true);
+        }
         if (row.subject() != null) {
             audit.detail("subject", row.subject().auditDetail());
         }
@@ -294,6 +319,10 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
             .detail("access", access != null ? access.name() : null)
             .detail("decidedByPrincipalId", decidedBy.toString())
             .detail("via", via);
+        if (decision.twoApprovers() && outcome == DecisionStore.Outcome.APPROVED) {
+            // ADR-0124, decision 10: both approvers of the call, in the order they approved.
+            audit.detail("approverPrincipalIds", approvers(decision.id()));
+        }
         if (decision.subject() != null) {
             audit.detail("subject", decision.subject().auditDetail());
         }
@@ -304,6 +333,52 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
         events.publishEvent(new ConversationEvents.DecisionClosed(decision.companyId(), decision.conversationId(),
                 decision.id(), outcome.name(), place != null ? place.via() : "APP", null));
         return store.find(decision.id()).orElseThrow();
+    }
+
+    /** The principals whose approvals of the decision count now, oldest first (ADR-0124). */
+    List<String> approvers(UUID decisionId) {
+        return approvals.live(decisionId, time.now()).stream().map(approval -> approval.principalId().toString())
+            .toList();
+    }
+
+    /**
+     * One approval of an OPEN decision that needs two approvers (ADR-0124, decisions 5 and 8), under the decision's
+     * lock: the approvals that waited longer than the window lapse first ({@code decision.approval_lapsed}); the
+     * member's is recorded ({@code decision.approval_given}), unless they have one that counts
+     * ({@code 409 DECISION_ALREADY_APPROVED}).
+     *
+     * @return how many approvals count now: 1, or 2 when this one completes them
+     */
+    int approveOnce(DecisionStore.DecisionRow decision, UUID principalId) {
+        java.time.Instant now = time.now();
+        for (UUID lapsed : approvals.lapse(decision.id(), now)) {
+            auditLog.record(AuditRecord.company(decision.companyId(), AuditAction.DECISION_APPROVAL_LAPSED,
+                    Actor.SYSTEM)
+                .target(TARGET, decision.id())
+                .detail("conversationId", decision.conversationId().toString())
+                .detail("approverPrincipalId", lapsed.toString())
+                .build());
+        }
+        List<DecisionApprovalStore.Approval> live = approvals.live(decision.id(), now);
+        if (live.stream().anyMatch(approval -> approval.principalId().equals(principalId))) {
+            throw ApiException.conflict(ProblemCode.DECISION_ALREADY_APPROVED, "You approved this call already: it "
+                    + "needs the approval of a second person");
+        }
+        approvals.insert(decision.companyId(), decision.id(), principalId, now);
+        int count = live.size() + 1;
+        AuditRecord.Builder audit = AuditRecord.company(decision.companyId(), AuditAction.DECISION_APPROVAL_GIVEN,
+                CurrentActor.actor())
+            .target(TARGET, decision.id())
+            .detail("conversationId", decision.conversationId().toString())
+            .detail("approverPrincipalId", principalId.toString())
+            .detail("approval", count)
+            .detail("of", 2);
+        if (decision.subject() != null) {
+            audit.detail("subject", decision.subject().auditDetail());
+        }
+        auditLog.record(audit.build());
+        store.touch(decision.id());
+        return count;
     }
 
     /** Cancels an OPEN decision, audited as {@code decision.cancelled} with the cause; false when it was not open. */

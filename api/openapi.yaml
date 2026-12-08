@@ -309,6 +309,10 @@ tags:
       CONVERSATION_BOUND; a suspended member decides nothing, and no agent decides. A decision is decided once (409
       DECISION_DECIDED). The conversation's next turn (`DECIDED`) starts once none of its decisions and none of its
       bindings is open, with every answer and outcome. What the caller may not see is 404.
+      An approval of a call of a tool that needs two approvers (`twoApprovers`, ADR-0124) is decided in Tinfirm only,
+      by two different members, neither of them the conversation's person: the Owners and Admins for a personal
+      conversation; a trigger's team, or the Owners and Admins for a trigger without one. Such an approver who may not
+      read the conversation sees the decision alone, without the conversation's title and the call's result.
   - name: Inbox
     description: |
       What needs the caller now (the package 3 contract, §5.10; packages 4 to 6 add their kinds), longest waiting
@@ -5952,7 +5956,7 @@ paths:
     get:
       tags: [Decisions]
       operationId: getDecision
-      summary: One decision (its conversation's person, OWNER)
+      summary: One decision (its conversation's person, OWNER; an approver of a decision that needs two approvers)
       responses:
         '200':
           description: Decision
@@ -5982,6 +5986,11 @@ paths:
         (scope `AGENT`) holds 100 network hosts already; the decision stays open.
         Anyone else who sees the conversation gets 409 CONVERSATION_BOUND; a decision decided or cancelled already 409
         DECISION_DECIDED. Audited as `decision.decided`.
+        A decision that needs two approvers (`twoApprovers`, ADR-0124): the first `APPROVED` is recorded and answers
+        200 with the decision still `OPEN` and the approval in `approvals` (audited as `decision.approval_given`); the
+        second, by another member within 24 hours, decides it and the call runs. The same member again is 409
+        DECISION_ALREADY_APPROVED; the conversation's person is 409 CONVERSATION_BOUND; an approval takes no `note`
+        (400); one `DENIED`, with a note or none, decides it. Through a person's AI client it is 409 DECIDE_IN_APP.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -9429,6 +9438,11 @@ components:
           nullable: true
           description: The tool's effect now; null when its system no longer serves it
         offered: { type: boolean, description: 'Whether its system still serves it; a row that is not lists nothing' }
+        twoApprovers:
+          type: boolean
+          description: |
+            Whether each call needs two approvers (ADR-0124): two different members, neither of them the person who
+            started the conversation, approve each call in the Tinfirm app. Only beside `ASK`; false when absent
     AgentSystem:
       type: object
       required: [systemId, name, handle, kind, tools]
@@ -9472,8 +9486,10 @@ components:
         was:
           type: string
           nullable: true
-          enum: [ASK, ALLOW_FOR_READS]
-          description: 'What the accepted version had: null for a new tool; `ALLOW_FOR_READS`: allowed while it read'
+          enum: [ASK, ALLOW_FOR_READS, ASK_TWO_APPROVERS]
+          description: |
+            What the accepted version had: null for a new tool; `ALLOW_FOR_READS`: allowed while it read;
+            `ASK_TWO_APPROVERS`: each call needed two approvers (ADR-0124), which the current version no longer asks
     AgentWidenedRepository:
       type: object
       required: [repositoryId, access]
@@ -9622,6 +9638,13 @@ components:
             `ALLOW` sent with `WRITE` for a tool that writes now is confirmed for writes and runs without asking (a
             widening), while one sent with `READ` for a tool that became a write keeps asking. Absent: an unchanged
             mode keeps the effect it was chosen for, and a changed or new one is chosen for the tool's effect now
+        twoApprovers:
+          type: boolean
+          nullable: true
+          description: |
+            Whether each call needs two approvers (ADR-0124). Only beside `ASK` and on a tool the agent calls (not
+            `open_change_request`), else `400 VALIDATION_FAILED`. Turning it on narrows the agent; turning it off
+            widens it, a version each person and each trigger's author accepts. Absent or null: false
     AgentSystemInput:
       type: object
       required: [systemId]
@@ -9882,6 +9905,13 @@ components:
           type: string
           enum: [ASK, 'OFF']
           description: '`ASK` turns an `ALLOW` of the agent into an approval; `OFF` removes the tool'
+        twoApprovers:
+          type: boolean
+          nullable: true
+          description: |
+            Beside `ASK`: each call needs two approvers (ADR-0124), also for a tool the agent lists with one. Settings
+            only turn it on; a tool the agent lists with two approvers keeps them. `400 VALIDATION_FAILED` beside
+            `OFF`. Absent or null: false
     AgentOwnServerTool:
       type: object
       required: [name, mode]
@@ -11774,7 +11804,29 @@ components:
         cancelCause: { type: string, nullable: true }
         purgedAt: { type: string, format: date-time, nullable: true, description: "When retention or an erasure removed its texts; its kind and outcome stay" }
         createdAt: { type: string, format: date-time }
-        mayDecide: { type: boolean, description: 'Whether the caller decides it: its approver, while it is open' }
+        mayDecide:
+          type: boolean
+          description: |
+            Whether the caller decides it: its approver, while it is open. For a decision that needs two approvers:
+            one of its approvers who is not the conversation's person and has no live approval of it
+        twoApprovers:
+          type: boolean
+          description: |
+            Whether the approval needs two approvers (ADR-0124): a call of a tool set so. It is decided in the Tinfirm
+            app only, by two different members, neither of them the conversation's person: the Owners and Admins for a
+            personal conversation; a trigger's team, or the Owners and Admins for a trigger without one. One denial
+            decides it `DENIED`. False when absent
+        approvals:
+          type: array
+          items: { $ref: '#/components/schemas/DecisionApproval' }
+          description: The approvals given so far that still count, oldest first; empty for a decision of one approver
+        approvalLapsesAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            While a decision of two approvers is open with one approval: when that approval lapses, 24 hours after it
+            was given. A lapsed approval no longer counts, and its member may approve again
         agentEditableByMe:
           type: boolean
           nullable: true
@@ -11782,6 +11834,14 @@ components:
             A REPOSITORY or HOST request's: whether the caller edits the conversation's agent (its owner, OWNER,
             ADMIN), which approving it for the agent for good (`scope` `AGENT`) needs; null for other decisions and a
             caller who decides nothing
+    DecisionApproval:
+      type: object
+      description: One approval of a decision that needs two approvers (ADR-0124)
+      required: [principalId, approvedAt]
+      properties:
+        principalId: { type: string, format: uuid }
+        name: { type: string, nullable: true }
+        approvedAt: { type: string, format: date-time }
     DecisionPage:
       type: object
       required: [items]

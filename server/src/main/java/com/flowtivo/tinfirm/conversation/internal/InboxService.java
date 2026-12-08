@@ -148,9 +148,10 @@ class InboxService {
             Set<UUID> acting = decider.acting().triggerIds();
             List<DecisionStore.DecisionRow> open = decisions.openFor(caller, decider.groupIds(), acting,
                     decider.admin(), LIMIT);
-            List<Decision> presented = presenter.decisions(companyId, open, decider);
-            // A decision's conversation, as the other items name theirs, when the caller sees it.
+            // A decision's conversation, as the other items name theirs, when the caller sees it. An approver of a
+            // decision that needs two approvers may not: they get the decision alone (ADR-0124, decision 4).
             ConversationsImpl.Caller viewer = conversations.caller(access, userId);
+            List<Decision> presented = presenter.decisions(companyId, open, decider, viewer::sees);
             Map<UUID, Boolean> seen = new HashMap<>();
             for (int i = 0; i < open.size(); i++) {
                 UUID conversationId = open.get(i).conversationId();

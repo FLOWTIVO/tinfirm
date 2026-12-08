@@ -421,13 +421,13 @@ class AgentStore {
             tools.put(systemId, new ArrayList<>());
         }
         jdbc.sql("""
-                SELECT system_id, tool, mode, chosen_for_effect FROM agent_tool
+                SELECT system_id, tool, mode, chosen_for_effect, two_approvers FROM agent_tool
                  WHERE company_id = ? AND agent_id = ? ORDER BY system_id, tool""")
             .params(companyId, agentId)
             .query(rs -> {
                 tools.computeIfAbsent(rs.getObject("system_id", UUID.class), id -> new ArrayList<>())
                     .add(new AgentDefinition.ToolEntry(rs.getString("tool"), ToolMode.valueOf(rs.getString("mode")),
-                            ToolEffect.valueOf(rs.getString("chosen_for_effect"))));
+                            ToolEffect.valueOf(rs.getString("chosen_for_effect")), rs.getBoolean("two_approvers")));
             });
         List<AgentDefinition.SystemEntry> systems = new ArrayList<>();
         tools.forEach((systemId, entries) -> systems.add(new AgentDefinition.SystemEntry(systemId, entries)));
@@ -470,9 +470,11 @@ class AgentStore {
 
     void insertTool(UUID companyId, UUID agentId, UUID systemId, AgentDefinition.ToolEntry tool) {
         jdbc.sql("""
-                INSERT INTO agent_tool (company_id, agent_id, system_id, tool, mode, chosen_for_effect)
-                VALUES (?, ?, ?, ?, ?, ?)""")
-            .params(companyId, agentId, systemId, tool.name(), tool.mode().name(), tool.chosenForEffect().name())
+                INSERT INTO agent_tool (company_id, agent_id, system_id, tool, mode, chosen_for_effect,
+                                        two_approvers)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""")
+            .params(companyId, agentId, systemId, tool.name(), tool.mode().name(), tool.chosenForEffect().name(),
+                    tool.twoApprovers())
             .update();
     }
 

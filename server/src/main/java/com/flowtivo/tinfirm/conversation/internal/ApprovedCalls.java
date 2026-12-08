@@ -72,10 +72,13 @@ class ApprovedCalls {
 
     private final ConversationHolds holds;
 
+    private final DecisionApprovalStore approvals;
+
     ApprovedCalls(DecisionStore store, DecisionOps decisions, ConversationCore core, ConversationTools tools,
             ToolRunner runner, ToolAudit audit, Agents agents, Settings settings, ConversationWorkers workers,
             SystemTransactions transactions, ObjectProvider<ChangeRequestOpening> openings, TimeSource time,
-            ConversationHolds holds) {
+            ConversationHolds holds, DecisionApprovalStore approvals) {
+        this.approvals = approvals;
         this.holds = holds;
         this.store = store;
         this.decisions = decisions;
@@ -213,6 +216,22 @@ class ApprovedCalls {
                         refused.step());
             }
             return new Prepared(null, "The approved call did not run: " + refused.message(), conversation.id());
+        }
+        // ADR-0124, decision 9: the release. A call of a decision that needs two approvers, or of a tool that needs
+        // them now, runs only with the approvals of two principals, neither of them the conversation's person.
+        boolean nowTwo = mode instanceof ToolRules.Decision.Ask ask && ask.twoApprovers();
+        if (decision.twoApprovers() || nowTwo) {
+            long approvers = approvals.live(decision.id(), time.now())
+                .stream()
+                .map(DecisionApprovalStore.Approval::principalId)
+                .filter(principal -> !principal.equals(conversation.personPrincipalId()))
+                .distinct()
+                .count();
+            if (approvers < 2) {
+                return new Prepared(null, "The approved call did not run: " + ToolRules.quoted(name) + " needs two "
+                        + "approvers" + (decision.twoApprovers() ? "" : " now, and this call was approved by one")
+                        + ". Call it again when your work still needs it.", conversation.id());
+            }
         }
         return new Prepared(new ToolRunner.Prepared(companyId, conversation.id(), decision.runId(),
                 conversation.agentId(), binding.id(), systemId, name, tool, Objects.requireNonNull(subject.arguments()),

@@ -218,7 +218,8 @@ class ChatPlaceWriter implements PlaceWriter {
                                 options.get(i))));
                     }
                 }
-                else {
+                else if (!card.twoApprovers()) {
+                    // An approval that needs two approvers is decided in Tinfirm only (ADR-0124): no buttons.
                     buttons.add(ChatCards.Button.primary("Approve", Map.of("a", "decide", "d", decision, "r",
                             "APPROVED")));
                     buttons.add(ChatCards.Button.danger("Deny", Map.of("a", "decide", "d", decision, "r",

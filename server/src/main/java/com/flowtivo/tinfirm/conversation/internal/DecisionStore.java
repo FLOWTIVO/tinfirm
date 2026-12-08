@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.agent.RepositoryAccess;
+import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,7 +38,7 @@ class DecisionStore {
             id, company_id, conversation_id, run_id, request_id, kind, question, options, subject::text AS subject,
             reason, approver_principal_id, status, outcome, answer, option, note, scope, access, result,
             decided_by_principal_id, decided_at, cancel_cause, created_at, reported_run_id, call_started_at,
-            purged_at, approver_group_id, decided_by_name, decided_by_message_id, approver_admins""";
+            purged_at, approver_group_id, decided_by_name, decided_by_message_id, approver_admins, two_approvers""";
 
     private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {
     };
@@ -48,9 +49,12 @@ class DecisionStore {
 
     private final ConversationSignals signals;
 
-    DecisionStore(JdbcClient jdbc, ConversationSignals signals) {
+    private final TimeSource time;
+
+    DecisionStore(JdbcClient jdbc, ConversationSignals signals, TimeSource time) {
         this.jdbc = jdbc;
         this.signals = signals;
+        this.time = time;
     }
 
     enum Kind {
@@ -77,6 +81,7 @@ class DecisionStore {
      * @param reportedRunId the turn whose prompt told the agent its outcome (# Answers); null until then
      * @param callStartedAt when an approved tool call was taken to run ({@link #claimCall}); null before, and again
      *                      after a passing failure that called nothing
+     * @param twoApprovers  whether the approval needs two approvers (ADR-0124): set when it is raised, never changed
      */
     record DecisionRow(UUID id, UUID companyId, UUID conversationId, @Nullable UUID runId, @Nullable UUID requestId,
             Kind kind, @Nullable String question, List<String> options, @Nullable DecisionSubject subject,
@@ -86,7 +91,7 @@ class DecisionStore {
             @Nullable Instant decidedAt, @Nullable String cancelCause, Instant createdAt,
             @Nullable UUID reportedRunId, @Nullable Instant callStartedAt, @Nullable Instant purgedAt,
             @Nullable UUID approverGroupId, @Nullable String decidedByName, @Nullable UUID decidedByMessageId,
-            boolean approverAdmins) {
+            boolean approverAdmins, boolean twoApprovers) {
 
         DecisionRow {
             options = List.copyOf(options);
@@ -106,7 +111,7 @@ class DecisionStore {
             this(id, companyId, conversationId, runId, requestId, kind, question, options, subject, reason,
                     approverPrincipalId, status, outcome, answer, option, note, scope, access, result,
                     decidedByPrincipalId, decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt,
-                    null, null, null, false);
+                    null, null, null, false, false);
         }
 
         /** The same decision, its approver the given principal or group (a trigger's conversation, §5.8). */
@@ -114,7 +119,15 @@ class DecisionStore {
             return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
                     reason, principalId, status, outcome, answer, option, note, scope, access, result,
                     decidedByPrincipalId, decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt,
-                    groupId, decidedByName, decidedByMessageId, approverAdmins);
+                    groupId, decidedByName, decidedByMessageId, approverAdmins, twoApprovers);
+        }
+
+        /** The same decision, an approval that needs two approvers (ADR-0124). */
+        DecisionRow withTwoApprovers() {
+            return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
+                    reason, approverPrincipalId, status, outcome, answer, option, note, scope, access, result,
+                    decidedByPrincipalId, decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt,
+                    approverGroupId, decidedByName, decidedByMessageId, approverAdmins, true);
         }
 
         /**
@@ -125,7 +138,7 @@ class DecisionStore {
             return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
                     reason, null, status, outcome, answer, option, note, scope, access, result, decidedByPrincipalId,
                     decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt, null, decidedByName,
-                    decidedByMessageId, true);
+                    decidedByMessageId, true, twoApprovers);
         }
 
         boolean open() {
@@ -170,13 +183,13 @@ class DecisionStore {
         return jdbc.sql("""
                 INSERT INTO decision (id, company_id, conversation_id, run_id, request_id, kind, question, options,
                                       subject, reason, approver_principal_id, approver_group_id, approver_admins,
-                                      status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, 'OPEN', ?)
+                                      two_approvers, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, 'OPEN', ?)
                 ON CONFLICT (conversation_id, request_id) DO NOTHING""")
             .params(row.id(), row.companyId(), row.conversationId(), row.runId(), row.requestId(), row.kind().name(),
                     row.question(), row.kind() == Kind.QUESTION ? JSON.writeValueAsString(row.options()) : null,
                     row.subject() != null ? row.subject().json() : null, row.reason(), row.approverPrincipalId(),
-                    row.approverGroupId(), row.approverAdmins(), ts(row.createdAt()))
+                    row.approverGroupId(), row.approverAdmins(), row.twoApprovers(), ts(row.createdAt()))
             .update() == 1;
     }
 
@@ -269,14 +282,26 @@ class DecisionStore {
             .ifPresent(conversationId -> signals.changed(conversationId, ConversationSignals.Part.DECISIONS));
     }
 
+    /** Tells the conversation's stream that the decision changed without its row: an approval of two was given. */
+    void touch(UUID decisionId) {
+        jdbc.sql("SELECT conversation_id FROM decision WHERE id = ?").param(decisionId)
+            .query(UUID.class)
+            .optional()
+            .ifPresent(conversationId -> signals.changed(conversationId, ConversationSignals.Part.DECISIONS));
+    }
+
     /**
      * Takes an approved call to run, under the decision's lock: false when it has a result or was taken already, by
-     * another thread or replica.
+     * another thread or replica. The release of a call that needs two approvers (ADR-0124, decision 9): never without
+     * the approvals of two principals.
      */
     boolean claimCall(UUID decisionId, Instant at) {
         return jdbc.sql("""
                 UPDATE decision SET call_started_at = ?
-                 WHERE id = ? AND outcome = 'APPROVED' AND result IS NULL AND call_started_at IS NULL""")
+                 WHERE id = ? AND outcome = 'APPROVED' AND result IS NULL AND call_started_at IS NULL
+                   AND (NOT two_approvers
+                        OR (SELECT count(DISTINCT a.principal_id) FROM decision_approval a
+                             WHERE a.decision_id = decision.id AND a.lapsed_at IS NULL) >= 2)""")
             .params(ts(at), decisionId)
             .update() == 1;
     }
@@ -335,6 +360,9 @@ class DecisionStore {
             params.add(ConversationStore.ids(mine.groupIds()));
             params.add(ConversationStore.ids(mine.triggerIds()));
             params.add(mine.admin());
+            params.add(mine.principalId());
+            params.add(mine.principalId());
+            params.add(ts(approvalsSince()));
         }
         if (beforeCreatedAt != null && beforeId != null) {
             sql.append(" AND (created_at, id) < (?, ?)");
@@ -349,14 +377,27 @@ class DecisionStore {
     /**
      * Whose open decisions: the principal's, its groups' (a trigger's team's approvals), the questions of the
      * conversations of the triggers it acts on (the package 4 contract, §5.13: anyone in the place answers them), and
-     * for OWNER and ADMIN those whose only candidates were Viewers (ADR-0077, decision 5).
+     * for OWNER and ADMIN those whose only candidates were Viewers (ADR-0077, decision 5) and those that need two
+     * approvers (ADR-0124). Of the latter, never the one of a conversation the principal started, nor one the principal
+     * approved already.
      */
     private static final String FOR = """
             status = 'OPEN' AND (approver_principal_id = ? OR approver_group_id = ANY (CAST(? AS uuid[]))
                  OR (kind = 'QUESTION' AND approver_principal_id IS NULL AND approver_group_id IS NULL
                      AND conversation_id IN (SELECT c.id FROM conversation c
                                               WHERE c.trigger_id = ANY (CAST(? AS uuid[]))))
-                 OR (approver_admins AND ?))""";
+                 OR (approver_admins AND ?))
+            AND NOT (two_approvers
+                 AND (EXISTS (SELECT 1 FROM conversation c
+                               WHERE c.id = decision.conversation_id AND c.person_principal_id = ?)
+                      OR EXISTS (SELECT 1 FROM decision_approval a
+                                  WHERE a.decision_id = decision.id AND a.principal_id = ?
+                                    AND a.lapsed_at IS NULL AND a.approved_at > ?)))""";
+
+    /** Since when an approval of a decision that needs two approvers still counts. */
+    private Instant approvalsSince() {
+        return time.now().minus(DecisionApprovalStore.WINDOW);
+    }
 
     /** The open decisions the principal decides or answers, longest waiting first. */
     List<DecisionRow> openFor(UUID approverPrincipalId, Collection<UUID> groupIds, Collection<UUID> triggerIds,
@@ -364,7 +405,7 @@ class DecisionStore {
         return jdbc.sql("SELECT " + COLUMNS + " FROM decision WHERE " + FOR + " " + OF_OPEN_CONVERSATION + " "
                 + "ORDER BY created_at, id LIMIT ?")
             .params(approverPrincipalId, ConversationStore.ids(groupIds), ConversationStore.ids(triggerIds), admin,
-                    limit)
+                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()), limit)
             .query(DecisionStore::row)
             .list();
     }
@@ -372,7 +413,8 @@ class DecisionStore {
     int countOpenFor(UUID approverPrincipalId, Collection<UUID> groupIds, Collection<UUID> triggerIds,
             boolean admin) {
         return jdbc.sql("SELECT count(*) FROM decision WHERE " + FOR + " " + OF_OPEN_CONVERSATION)
-            .params(approverPrincipalId, ConversationStore.ids(groupIds), ConversationStore.ids(triggerIds), admin)
+            .params(approverPrincipalId, ConversationStore.ids(groupIds), ConversationStore.ids(triggerIds), admin,
+                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()))
             .query(Integer.class)
             .single();
     }
@@ -480,7 +522,7 @@ class DecisionStore {
                 rs.getObject("reported_run_id", UUID.class), instant(rs, "call_started_at"),
                 instant(rs, "purged_at"), rs.getObject("approver_group_id", UUID.class),
                 rs.getString("decided_by_name"), rs.getObject("decided_by_message_id", UUID.class),
-                rs.getBoolean("approver_admins"));
+                rs.getBoolean("approver_admins"), rs.getBoolean("two_approvers"));
     }
 
     private static <E extends Enum<E>> @Nullable E enumOrNull(Class<E> type, @Nullable String value) {

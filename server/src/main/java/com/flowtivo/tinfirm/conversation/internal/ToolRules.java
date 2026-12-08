@@ -130,8 +130,16 @@ final class ToolRules {
         record Allow(ToolInfo tool, ToolEffect effect) implements Decision {
         }
 
-        /** Listed; each call is an approval of the conversation's person. */
-        record Ask(ToolInfo tool, ToolEffect effect) implements Decision {
+        /**
+         * Listed; each call is an approval of the conversation's person.
+         *
+         * @param twoApprovers whether each call needs two approvers instead, neither of them the person (ADR-0124)
+         */
+        record Ask(ToolInfo tool, ToolEffect effect, boolean twoApprovers) implements Decision {
+
+            Ask(ToolInfo tool, ToolEffect effect) {
+                this(tool, effect, false);
+            }
         }
 
         /** Not listed; a call answers the code and the message. */
@@ -173,7 +181,7 @@ final class ToolRules {
             case SWITCHED_OFF -> new Decision.Refused(Step.SETTINGS, TOOL_DENIED, quoted(name) + " is switched off "
                     + "in " + names.person() + "'s settings of " + names.agent() + ". Tell " + names.person()
                     + " in your summary when your work needs it.");
-            case ASK -> new Decision.Ask(served, effect);
+            case ASK -> new Decision.Ask(served, effect, settings.twoApprovers(system.id(), tool));
             case ALLOW -> new Decision.Allow(served, effect);
         };
         if (!mode.listed()) {
@@ -258,7 +266,9 @@ final class ToolRules {
                             + (binding.access() == GrantInfo.Access.READ ? ", read-only." : ".")
                     : "Runs as " + names.person() + "'s own account.";
         };
-        String ask = decision instanceof Decision.Ask ? "Each call waits for " + names.person() + "'s approval. " : "";
+        String ask = decision instanceof Decision.Ask asked ? (asked.twoApprovers()
+                ? "Each call waits for the approval of two people other than " + names.person() + ". "
+                : "Each call waits for " + names.person() + "'s approval. ") : "";
         String tail = ask + whom;
         String own = tool.description() != null && !tool.description().isBlank() ? tool.description().strip()
                 : tool.title() != null ? tool.title().strip() : "";

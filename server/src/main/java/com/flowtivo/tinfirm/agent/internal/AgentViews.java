@@ -169,7 +169,8 @@ class AgentViews {
                 tools.add(new AgentTool(tool.name(), toolMode(tool.mode()),
                         AgentTool.ChosenForEffectEnum.fromValue(tool.chosenForEffect().name()), offered)
                     .title(toolInfo != null ? toolInfo.title() : null)
-                    .effect(toolInfo != null ? ToolEffect.fromValue(toolInfo.effect().name()) : null));
+                    .effect(toolInfo != null ? ToolEffect.fromValue(toolInfo.effect().name()) : null)
+                    .twoApprovers(tool.twoApprovers()));
             }
             systemViews.add(new AgentSystem(info.id(), info.name(), info.handle(),
                     SystemKind.fromValue(info.kind().name()), tools));
@@ -251,7 +252,8 @@ class AgentViews {
                 effective.toolOverrides()
                     .stream()
                     .map(override -> new AgentSettingsToolMode(override.systemId(), override.tool(),
-                            AgentSettingsToolMode.ModeEnum.fromValue(override.mode().name())))
+                            AgentSettingsToolMode.ModeEnum.fromValue(override.mode().name()))
+                        .twoApprovers(override.twoApprovers()))
                     .collect(Collectors.toCollection(ArrayList::new)),
                 effective.ownServers()
                     .stream()
@@ -299,8 +301,9 @@ class AgentViews {
                     .stream()
                     .map(tool -> new AgentWidenedTool(tool.systemId(), tool.tool().name(), toolMode(tool.tool().mode()))
                         .was(tool.was() == null ? null
-                                : tool.was().mode() == ToolMode.ASK ? AgentWidenedTool.WasEnum.ASK
-                                        : AgentWidenedTool.WasEnum.ALLOW_FOR_READS))
+                                : tool.was().twoApprovers() ? AgentWidenedTool.WasEnum.ASK_TWO_APPROVERS
+                                        : tool.was().mode() == ToolMode.ASK ? AgentWidenedTool.WasEnum.ASK
+                                                : AgentWidenedTool.WasEnum.ALLOW_FOR_READS))
                     .collect(Collectors.toCollection(ArrayList::new)),
                 widening.repositories()
                     .stream()
