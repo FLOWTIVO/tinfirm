@@ -477,7 +477,7 @@ class ToolCalls {
         }
         // ADR-0126, decision 4: a shadow conversation's write raises no approval, since nothing would run. It goes
         // on to the gate, which holds it, and its record stores the proposal.
-        boolean proposedOnly = conversation.shadow() && mode instanceof ToolRules.Decision.Ask ask
+        boolean proposedOnly = tools.shadow(conversation) && mode instanceof ToolRules.Decision.Ask ask
                 && ask.effect() == ToolEffect.WRITE;
         if (mode instanceof ToolRules.Decision.Ask && !proposedOnly) {
             if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {

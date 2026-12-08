@@ -42,6 +42,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.Systems;
 
 import tools.jackson.databind.JsonNode;
@@ -155,6 +156,9 @@ class Proposals implements ShadowConversations {
         if (!recorded) {
             return false;
         }
+        // Held for its trigger's setting alone (it ended before the switch, or its firing raced with it): it is a
+        // shadow conversation from this write on, and is listed and read as one.
+        store.markHeld(held.companyId(), held.conversationId());
         // The page's list of proposals is read again with the conversation.
         signals.changed(held.conversationId(), ConversationSignals.Part.OUTPUTS);
         // Ids and names only (decision 7): the arguments, the target and a body stay with the conversation.
@@ -205,7 +209,7 @@ class Proposals implements ShadowConversations {
         ConversationInfo conversation = conversations.find(companyId, conversationId)
             .map(ConversationStore.ConversationRow::info)
             .orElse(null);
-        if (conversation == null || !conversation.shadow()) {
+        if (conversation == null) {
             return false;
         }
         ObjectNode arguments = JSON.createObjectNode();
@@ -249,6 +253,61 @@ class Proposals implements ShadowConversations {
     @Transactional(propagation = Propagation.MANDATORY)
     public Counts counts(UUID companyId, UUID triggerId) {
         return store.counts(companyId, triggerId);
+    }
+
+    // ---- pushes and change requests --------------------------------------------------------------------------------
+
+    /**
+     * A push that did not happen because its conversation writes nothing (decision 6): its workspace was read-only
+     * for the cause {@code SHADOW}, or its host dropped the token when its trigger entered shadow mode. Recorded once
+     * per run and repository, in the caller's transaction, which locked the conversation.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void heldPush(ConversationInfo conversation, UUID runId, UUID repositoryId, UUID systemId, String repositoryName,
+            String branch, @Nullable Integer commits, @Nullable String headSha) {
+        int count = commits != null ? commits : 0;
+        record(new Held(conversation.companyId(), conversation.id(), runId, conversation.agentId(),
+                ProposalStore.Origin.PUSH, "PUSH:" + runId + ":" + repositoryId, systemId, PUSH,
+                repositoryName + "@" + branch, "Push " + count + (count == 1 ? " commit" : " commits") + " to `"
+                        + branch + "` in `" + repositoryName + "`",
+                pushArguments(branch, commits, headSha), bindingOn(conversation, systemId)));
+    }
+
+    /**
+     * The change request a push would have opened, under {@code ALLOW} or after an approval alike: no approval is
+     * raised for it (decision 4). Once per run and repository.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void heldChangeRequest(ConversationInfo conversation, UUID runId, UUID repositoryId, UUID systemId,
+            String changeRequestName, String repositoryName, String branch, @Nullable Integer commits,
+            @Nullable String headSha) {
+        record(new Held(conversation.companyId(), conversation.id(), runId, conversation.agentId(),
+                ProposalStore.Origin.CHANGE_REQUEST, "CHANGE_REQUEST:" + runId + ":" + repositoryId, systemId,
+                FixedTools.OPEN_CHANGE_REQUEST, repositoryName + "@" + branch, "Open a " + changeRequestName + " of `"
+                        + branch + "` in `" + repositoryName + "`",
+                pushArguments(branch, commits, headSha), bindingOn(conversation, systemId)));
+    }
+
+    /**
+     * {@link #heldChangeRequest} for the opener, when the gate held its use: in its transaction in the company's
+     * tenant context, which this locks the conversation in.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void heldChangeRequest(UUID companyId, UUID conversationId, UUID runId, UUID repositoryId, UUID systemId,
+            String changeRequestName, String repositoryName, String branch) {
+        locks.lockConversation(conversationId);
+        conversations.find(companyId, conversationId)
+            .map(ConversationStore.ConversationRow::info)
+            .ifPresent(conversation -> heldChangeRequest(conversation, runId, repositoryId, systemId,
+                    changeRequestName, repositoryName, branch, null, null));
+    }
+
+    private @Nullable BindingInfo bindingOn(ConversationInfo conversation, UUID systemId) {
+        return bindings.ofConversation(conversation.companyId(), conversation.id()).stream()
+            .map(BindingStore.BindingRow::info)
+            .filter(binding -> binding.systemId().equals(systemId))
+            .findFirst()
+            .orElse(null);
     }
 
     // ---- the API ---------------------------------------------------------------------------------------------------

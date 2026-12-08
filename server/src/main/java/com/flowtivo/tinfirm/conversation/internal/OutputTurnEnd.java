@@ -11,13 +11,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
-import com.flowtivo.tinfirm.conversation.BindingInfo;
-import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnEnded;
+import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
@@ -59,15 +58,15 @@ class OutputTurnEnd implements TurnEndHook {
 
     private final Proposals proposals;
 
-    private final ConversationBindings bindings;
+    private final TriggerPorts triggers;
 
     private final Settings settings;
 
     OutputTurnEnd(OutputService outputs, ChangeRequestStore changeRequests, ChangeRequestPolicy policy,
             Systems systems, RunReads runs, ApplicationEventPublisher events, Proposals proposals,
-            ConversationBindings bindings, Settings settings) {
+            TriggerPorts triggers, Settings settings) {
         this.proposals = proposals;
-        this.bindings = bindings;
+        this.triggers = triggers;
         this.settings = settings;
         this.events = events;
         this.outputs = outputs;
@@ -87,47 +86,43 @@ class OutputTurnEnd implements TurnEndHook {
     }
 
     /**
-     * ADR-0126, decision 6: what a shadow conversation's turn would have pushed. Its workspace is read-only for the
-     * cause {@code SHADOW}, so the host pushed nothing and {@link #changeRequests} opens nothing; a repository with new
-     * commits is a proposal {@code PUSH} (the branch, the commits and the head commit, which is all a shadow run keeps
-     * of the change), and a proposal {@code CHANGE_REQUEST} when {@code open_change_request} is on the agent for its
-     * code host, under {@code ALLOW} or {@code ASK} alike. After a turn that succeeded or was cancelled, as a live
-     * one's change request.
+     * ADR-0126, decision 6: what a turn would have pushed, had its conversation not written nothing. Either its
+     * workspace was read-only for the cause {@code SHADOW}, or its trigger entered shadow mode while it ran and its
+     * host dropped the git token (a writable repository left unpushed). A repository with new commits is a proposal
+     * {@code PUSH} (the branch, the commits and the head commit, which is all that is kept of the change), whatever
+     * the turn's status: a host pushes a failed turn's commits too. After a turn that succeeded or was cancelled, as
+     * a live one's change request, it is also a proposal {@code CHANGE_REQUEST} when {@code open_change_request} is on
+     * the agent for its code host, under {@code ALLOW} or {@code ASK} alike. A branch that was pushed before the
+     * switch is {@link ChangeRequestPolicy}'s, which records the change request it would have opened.
      */
     private void heldPushes(ConversationInfo conversation, TurnEnded.TurnEnd end) {
-        if (!conversation.shadow() || end.status() != RunStatus.SUCCEEDED && end.status() != RunStatus.CANCELLED) {
+        if (!triggers.shadow(conversation)) {
             return;
         }
         for (TurnEnded.RepositoryResult repository : end.repositories()) {
             UUID repositoryId = repository.repositoryId();
-            if (!repository.heldByShadow() || repositoryId == null || repository.systemId() == null) {
+            UUID systemId = repository.systemId();
+            boolean commits = repository.commits() != null && repository.commits() > 0;
+            boolean wouldPush = repository.readOnlyCause() == TurnSource.ReadOnlyCause.SHADOW
+                    || !repository.readOnly();
+            if (repositoryId == null || systemId == null || !commits || !wouldPush
+                    || Boolean.TRUE.equals(repository.pushed())) {
                 continue;
             }
-            BindingInfo binding = repository.bindingId() != null
-                    ? bindings.find(end.companyId(), repository.bindingId()).orElse(null) : null;
-            String target = repository.name() + "@" + repository.branch();
-            int commits = Objects.requireNonNull(repository.commits());
-            proposals.record(new Proposals.Held(end.companyId(), conversation.id(), end.runId(), end.agentId(),
-                    ProposalStore.Origin.PUSH, "PUSH:" + end.runId() + ":" + repositoryId, repository.systemId(),
-                    Proposals.PUSH, target, "Push " + commits + (commits == 1 ? " commit" : " commits") + " to `"
-                            + repository.branch() + "` in `" + repository.name() + "`",
-                    Proposals.pushArguments(repository.branch(), repository.commits(), repository.headSha()),
-                    binding));
-            SystemInfo system = systems.find(end.companyId(), repository.systemId()).orElse(null);
-            if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+            proposals.heldPush(conversation, end.runId(), repositoryId, systemId, repository.name(),
+                    repository.branch(), repository.commits(), repository.headSha());
+            SystemInfo system = systems.find(end.companyId(), systemId).orElse(null);
+            if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB
+                    || end.status() != RunStatus.SUCCEEDED && end.status() != RunStatus.CANCELLED) {
                 continue;
             }
             EffectiveSettings.ToolDecision mode = settings.effective(end.companyId(), end.agentId(),
                     conversation.settingsOwner())
                 .modeOf(system.id(), FixedTools.OPEN_CHANGE_REQUEST, ToolEffect.WRITE);
             if (mode == EffectiveSettings.ToolDecision.ALLOW || mode == EffectiveSettings.ToolDecision.ASK) {
-                proposals.record(new Proposals.Held(end.companyId(), conversation.id(), end.runId(), end.agentId(),
-                        ProposalStore.Origin.CHANGE_REQUEST, "CHANGE_REQUEST:" + end.runId() + ":" + repositoryId,
-                        repository.systemId(), FixedTools.OPEN_CHANGE_REQUEST, target, "Open a "
-                                + ChangeRequestOpener.changeRequestName(system.kind()) + " of `" + repository.branch()
-                                + "` in `" + repository.name() + "`",
-                        Proposals.pushArguments(repository.branch(), repository.commits(), repository.headSha()),
-                        binding));
+                proposals.heldChangeRequest(conversation, end.runId(), repositoryId, systemId,
+                        ChangeRequestOpener.changeRequestName(system.kind()), repository.name(), repository.branch(),
+                        repository.commits(), repository.headSha());
             }
         }
     }

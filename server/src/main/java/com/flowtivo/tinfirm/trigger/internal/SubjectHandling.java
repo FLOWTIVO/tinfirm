@@ -128,7 +128,7 @@ class SubjectHandling {
         List<ShadowConversations.Observation> observations = detection.events().stream()
             .filter(event -> OBSERVED.contains(event.event()))
             .map(event -> new ShadowConversations.Observation(event.event().name(), event.value(),
-                    event.actor() != null ? event.actor().shown() : null, event.changedAt()))
+                    event.changedAt()))
             .toList();
         if (!observations.isEmpty()) {
             pass.triggers().stream().filter(TriggerInfo::shadow)

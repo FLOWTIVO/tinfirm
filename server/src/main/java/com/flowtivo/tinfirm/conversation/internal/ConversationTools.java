@@ -165,7 +165,7 @@ class ConversationTools implements TurnTools {
                 String name = names.nameOf(companyId, conversation.id(), system.id(), system.handle(), tool.name(),
                         time.now());
                 listed.add(new Listed(name, system.id(), tool.name(), decision, spec(name,
-                        ToolRules.description(tool, decision, binding, named, conversation.shadow()), tool)));
+                        ToolRules.description(tool, decision, binding, named, shadow(conversation)), tool)));
             }
         }
         return listed;
@@ -277,6 +277,11 @@ class ConversationTools implements TurnTools {
             .map(grant -> groups.groupNames(companyId, Set.of(grant.groupId())).get(grant.groupId()))
             .orElse(null);
         return ToolRules.BindingView.granted(access, holder, group != null ? group : "a group");
+    }
+
+    /** Whether the conversation writes nothing outside Tinfirm (ADR-0126): {@link TriggerPorts#shadow}. */
+    boolean shadow(ConversationInfo conversation) {
+        return triggers.shadow(conversation);
     }
 
     /** The names a conversation's texts use. */

@@ -57,6 +57,11 @@ class ConversationHolds {
         return agent.map(paused -> new Held(ConversationBindings.Hold.AGENT_PAUSED, paused.name() + " is paused"));
     }
 
+    /** Whether the conversation writes nothing outside Tinfirm (ADR-0126): {@link TriggerPorts#shadow}. */
+    boolean shadow(ConversationInfo conversation) {
+        return triggers.shadow(conversation);
+    }
+
     /**
      * Whether the conversation's person may still use its agent ({@code Agents.access(...).uses()}, L22): the share
      * that let them may have been removed, or they may have left its group. Always for a trigger's conversation, whose

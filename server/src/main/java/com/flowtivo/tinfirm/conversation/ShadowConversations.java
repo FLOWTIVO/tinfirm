@@ -23,9 +23,10 @@ public interface ShadowConversations {
     int enter(UUID companyId, UUID triggerId);
 
     /**
-     * A write of the trigger's own that a shadow conversation's gate held ({@code BindingUse.Held} with
-     * {@code Hold.SHADOW}): recorded as a proposal of origin {@code WRITE_BACK}, once per {@code sourceKey}, and
-     * audited as {@code proposal.recorded}. Answers whether it was recorded now.
+     * A write of the trigger's own that the gate held ({@code BindingUse.Held} with {@code Hold.SHADOW}): recorded as
+     * a proposal of origin {@code WRITE_BACK}, once per {@code sourceKey}, and audited as {@code proposal.recorded}.
+     * A conversation the gate held for its trigger's setting alone (one that ended before the switch, with write-back
+     * still to deliver) becomes a shadow conversation with it. Answers whether it was recorded now.
      */
     boolean propose(UUID companyId, UUID conversationId, HeldWrite write);
 
@@ -64,11 +65,13 @@ public interface ShadowConversations {
     /**
      * An edge a poll detected on a subject.
      *
+     * No name of who did it: a person's words and name on the subject are the conversation's {@code EXTERNAL}
+     * messages only, which an erasure of that person reaches.
+     *
      * @param event the event's name (ADR-0043): {@code STATUS_ENTERED}, {@code LABEL_ADDED}, {@code CLOSED}, …
      * @param value the status entered, the label
-     * @param actor who did it, where the read says
      */
-    record Observation(String event, @Nullable String value, @Nullable String actor, Instant changedAt) {
+    record Observation(String event, @Nullable String value, Instant changedAt) {
     }
 
     /** {@code matched} of {@code marked} proposals matched what people did; {@code total} counts the unmarked too. */

@@ -128,6 +128,13 @@ public interface ConversationPurge {
     int purgeToolCalls(Collection<UUID> runIds);
 
     /**
+     * Deletes the proposals of these runs (ADR-0126): what a shadow conversation's agent would have written in the
+     * turns that may quote an erased person's words. An erasure that purges those runs' call journal calls it beside
+     * {@link #purgeToolCalls}. Answers how many went.
+     */
+    int purgeProposals(Collection<UUID> runIds);
+
+    /**
      * Erases what the person said, added and decided in conversations that are not theirs, outside the excluded ones
      * (in an open one, a message's body is replaced by the marker at once).
      *

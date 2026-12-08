@@ -52,9 +52,12 @@ public interface TriggerAudience {
      * @param pausedReason      why it is paused ({@code USER}, {@code AUTHOR_LEFT}, …); null while it is active: a
      *                          paused trigger's conversations take no turn ({@code TRIGGER_PAUSED})
      * @param deleted           whether it was deleted
+     * @param shadow            whether it is in shadow mode now (ADR-0126): no conversation of it writes outside
+     *                          Tinfirm, whatever the conversation's own mark says
      */
     record TriggerView(UUID id, UUID companyId, String name, UUID agentId, UUID authorPrincipalId,
-            @Nullable UUID teamGroupId, String instruction, @Nullable String pausedReason, boolean deleted) {
+            @Nullable UUID teamGroupId, String instruction, @Nullable String pausedReason, boolean deleted,
+            boolean shadow) {
 
         public boolean paused() {
             return pausedReason != null;

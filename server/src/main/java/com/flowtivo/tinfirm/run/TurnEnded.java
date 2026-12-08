@@ -92,14 +92,6 @@ public interface TurnEnded {
                 @Nullable Integer commits) {
             this(repositoryId, systemId, bindingId, name, branch, readOnly, pushed, headSha, commits, null);
         }
-
-        /**
-         * Whether the run would have pushed it, had its conversation not been a shadow conversation (ADR-0126,
-         * decision 6): read-only for that cause alone, with new commits.
-         */
-        public boolean heldByShadow() {
-            return readOnlyCause == TurnSource.ReadOnlyCause.SHADOW && commits != null && commits > 0;
-        }
     }
 
     /** A file of {@code /output} the host uploaded with {@code artifact=true}, by its path under {@code /output}. */

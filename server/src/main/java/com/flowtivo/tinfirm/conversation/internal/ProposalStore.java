@@ -70,6 +70,26 @@ class ProposalStore {
             @Nullable UUID markedBy, @Nullable Instant markedAt, Instant createdAt) {
     }
 
+    /**
+     * The conversation is a shadow conversation from now on, open or ended: a write of it was held because its
+     * trigger is in shadow mode (ADR-0126).
+     */
+    void markHeld(UUID companyId, UUID conversationId) {
+        jdbc.sql("UPDATE conversation SET shadow = true WHERE company_id = ? AND id = ? AND NOT shadow")
+            .params(companyId, conversationId)
+            .update();
+    }
+
+    /** With an erasure that purges these runs' call journal: the proposals of the same runs. */
+    int deleteOfRuns(java.util.Collection<UUID> runIds) {
+        if (runIds.isEmpty()) {
+            return 0;
+        }
+        return jdbc.sql("DELETE FROM conversation_proposal WHERE run_id = ANY (CAST(? AS uuid[]))")
+            .params((Object) runIds.stream().map(UUID::toString).toArray(String[]::new))
+            .update();
+    }
+
     /** An observation as stored. */
     record Observed(String event, @Nullable String value, @Nullable String actor, Instant changedAt) {
     }
@@ -129,22 +149,22 @@ class ProposalStore {
     void observe(UUID id, UUID companyId, UUID conversationId, ShadowConversations.Observation observation,
             Instant at) {
         jdbc.sql("""
-                INSERT INTO conversation_observation (id, company_id, conversation_id, event, value, actor, changed_at,
+                INSERT INTO conversation_observation (id, company_id, conversation_id, event, value, changed_at,
                                                       created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
+                VALUES (?, ?, ?, ?, ?, ?, ?)""")
             .params(id, companyId, conversationId, observation.event(), cut(observation.value(), 255),
-                    cut(observation.actor(), 255), DecisionStore.ts(observation.changedAt()), DecisionStore.ts(at))
+                    DecisionStore.ts(observation.changedAt()), DecisionStore.ts(at))
             .update();
     }
 
     /** The conversation's newest observations, oldest first. */
     List<Observed> observations(UUID conversationId) {
         return jdbc.sql("""
-                SELECT * FROM (SELECT event, value, actor, changed_at, id FROM conversation_observation
+                SELECT * FROM (SELECT event, value, changed_at, id FROM conversation_observation
                                 WHERE conversation_id = ? ORDER BY changed_at DESC, id DESC LIMIT ?) newest
                  ORDER BY changed_at, id""")
             .params(conversationId, MAX_LISTED)
-            .query((rs, rowNum) -> new Observed(rs.getString("event"), rs.getString("value"), rs.getString("actor"),
+            .query((rs, rowNum) -> new Observed(rs.getString("event"), rs.getString("value"), null,
                     rs.getTimestamp("changed_at").toInstant()))
             .list();
     }

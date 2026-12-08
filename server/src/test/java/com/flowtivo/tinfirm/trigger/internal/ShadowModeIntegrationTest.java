@@ -14,6 +14,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.conversation.BindingInfo;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
+import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
@@ -40,7 +42,9 @@ import tools.jackson.databind.JsonNode;
  * reaches no system and is answered as a proposal; a {@code READ} tool runs; the write-back's rows end as proposals and
  * nothing is written; the gate itself ({@code ConversationBindings.use}) holds a write and lets a read through; the
  * audience reads the proposals, its author and team mark them, and the trigger counts the marks; only the author leaves
- * shadow mode, and a conversation that started in it stays a shadow conversation. TEST FIXTURE ONLY: every token is a
+ * shadow mode, and a conversation that started in it stays a shadow conversation. After the switch nothing of the
+ * trigger is written, a row of a conversation that ended before it included; and a shadow conversation's question,
+ * which nobody on the issue saw, is a proposal, answered in Tinfirm and by no comment on the issue. TEST FIXTURE ONLY: every token is a
  * test value.
  */
 class ShadowModeIntegrationTest extends OutboxTestSupport {
@@ -247,6 +251,144 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
             // A shadow conversation's rows are no write-back that went wrong: nothing for the author's inbox.
             assertThat(bench.alice().get(bench.path("/inbox")).body()).doesNotContain("WRITE_BACK_DROPPED");
             runner.assertFramesValid();
+        }
+    }
+
+    @Test
+    void aRowOfAConversationThatEndedBeforeTheSwitchIsNotWrittenAfterIt() throws Exception {
+        // A closed subject's conversation keeps its undelivered rows (§5.8). Entering shadow mode marks the open
+        // conversations only, so the gate asks the trigger's setting too: nothing of the trigger is written after the
+        // switch, whatever the state of the conversation.
+        Jira jira = jira("Closed");
+        Bench bench = jira.bench();
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment"))).willReturn(aResponse().withStatus(503)));
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/remotelink")))
+            .willReturn(JiraStub.json(201, Map.of("id", 171))));
+        UUID triggerId = trigger(bench.alice(), bench, jira.system(), "SHOP", jira.account(), bench.alicePrincipal(),
+                bench.team(), results(true, false, List.of(), List.of()));
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
+                    + "/browse/" + KEY).conversation().id();
+            Turn turn = take(runner);
+            runner.send(completed(turn, "Last words.", List.of()));
+            // Live, and the tracker is down: the result's comment waits for its next attempt.
+            List<Map<String, Object>> waiting = awaitOutbox(bench.id(), conversationId, now -> now.stream()
+                .anyMatch(row -> "COMMENT".equals(row.get("kind")) && "PENDING".equals(row.get("status"))
+                        && ((Number) row.get("attempts")).intValue() == 1));
+            assertThat(waiting).isNotEmpty();
+            int attempted = JiraStub.server().findAll(postRequestedFor(urlEqualTo(jira.issue("/comment")))).size();
+
+            // The issue is closed: the conversation ends, its row stays to be written.
+            try (TenantSql sql = TenantSql.in(bench.id())) {
+                sql.accepted("UPDATE conversation SET state = 'ENDED', ended_reason = 'SUBJECT_CLOSED', "
+                        + "ended_at = now() WHERE id = ?", conversationId);
+                sql.commit();
+            }
+            // The author puts the trigger in shadow mode: no open conversation to mark.
+            assertThat(bench.alice().post(bench.path("/triggers/" + triggerId + "/shadow"), null).status())
+                .isEqualTo(200);
+            assertThat(auditEvents(bench.owner(), bench.company(), "trigger.shadow_entered").getFirst()
+                .get("details").get("conversationsMarked").asInt()).isZero();
+            assertThat(shadow(bench.id(), conversationId)).isFalse();
+
+            // The tracker is back and the rows are due: each is held, recorded as a proposal and ends.
+            JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+                .willReturn(JiraStub.json(201, Map.of("id", "702"))));
+            dueNow(bench.id(), conversationId);
+            delivery.deliverDue();
+            List<Map<String, Object>> rows = awaitOutbox(bench.id(), conversationId, now -> now.stream()
+                .noneMatch(row -> "PENDING".equals(row.get("status"))));
+            assertThat(column(rows, "status")).containsOnly("DROPPED");
+            assertThat(column(rows, "dropped_reason")).containsOnly(OutboxStore.SHADOW);
+            assertThat(JiraStub.server().findAll(postRequestedFor(urlEqualTo(jira.issue("/comment")))))
+                .hasSize(attempted);
+            JiraStub.server().verify(0, postRequestedFor(urlEqualTo(jira.issue("/remotelink"))));
+            // From this write on it is a shadow conversation, listed and read as one.
+            assertThat(shadow(bench.id(), conversationId)).isTrue();
+            JsonNode proposals = bench.alice().get(bench.path("/conversations/" + conversationId + "/proposals"))
+                .json().get("proposals");
+            assertThat(proposals).hasSize(rows.size());
+            assertThat(proposals.get(0).get("origin").asString()).isEqualTo("WRITE_BACK");
+            assertThat(proposals.get(0).get("tool").asString()).isEqualTo("COMMENT");
+            assertThat(proposals.get(0).get("arguments").get("body").asString()).contains("Last words.");
+            assertThat(bench.alice().get(bench.path("/triggers/" + triggerId)).json().get("proposals").get("total")
+                .asInt()).isEqualTo(rows.size());
+            runner.assertFramesValid();
+        }
+    }
+
+    @Test
+    void aShadowConversationsQuestionIsAProposalAndIsAnsweredInTinfirmNotByACommentOnTheIssue() throws Exception {
+        Jira jira = jira("Asker");
+        Bench bench = jira.bench();
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+            .willReturn(JiraStub.json(201, Map.of("id", "801"))));
+        JsonNode agent = bench.owner().get(bench.path("/agents/" + bench.agentId())).json();
+        UUID triggerId = shadowTrigger(bench, jira, agent.get("version").asInt());
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
+                    + "/browse/" + KEY).conversation().id();
+            Turn turn = take(runner);
+            JsonNode asked = runner.requestAndAck(turn.runId(), turn.epoch(), "ASK", Map.of("question",
+                    "Which currency?", "options", List.of("EUR", "USD")));
+            assertThat(asked.get("status").asString()).as("%s", asked).isEqualTo("PENDING");
+            runner.send(finished(turn, "SUCCEEDED", "I asked about the currency."));
+
+            // The question's comment is not written: it is a proposal.
+            List<Map<String, Object>> asking = awaitOutbox(bench.id(), conversationId, now -> now.stream()
+                .anyMatch(row -> "QUESTION".equals(row.get("cause")) && "DROPPED".equals(row.get("status"))));
+            assertThat(asking.stream().filter(row -> "QUESTION".equals(row.get("cause"))).findFirst().orElseThrow()
+                .get("dropped_reason")).isEqualTo(OutboxStore.SHADOW);
+            JsonNode question = proposal(bench, conversationId, "Which currency?");
+            assertThat(question.get("origin").asString()).isEqualTo("WRITE_BACK");
+            assertThat(question.get("tool").asString()).isEqualTo("COMMENT");
+
+            // Nobody on the issue saw the question, so a comment there answers nothing: it is what people did.
+            TriggerConversations.External comment = transactions.inCompany(bench.id(), () -> conversations.external(
+                    bench.id(), conversationId, new TriggerConversations.ExternalComment("c-77", Map.of("id", "u-9",
+                            "login", "carol", "name", "Carol Jira"), null, "I'd refund it in EUR.", Instant.now(),
+                            true)));
+            assertThat(comment.created()).isTrue();
+            assertThat(comment.answered()).isZero();
+            assertThat(comment.runId()).isEmpty();
+            assertThat(openQuestions(bench.id(), conversationId)).isEqualTo(1);
+            JsonNode listed = bench.alice().get(bench.path("/conversations/" + conversationId + "/proposals")).json();
+            assertThat(listed.get("observations").toString()).contains("COMMENTED", "I'd refund it in EUR.",
+                    "Carol Jira");
+            // Its inbox row is marked as a shadow conversation's.
+            assertThat(bench.alice().get(bench.path("/inbox")).body()).contains("\"conversationShadow\":true");
+
+            // The team answers in Tinfirm; the answer's comment is a proposal too, and the turn goes on.
+            ApiResponse answered = bench.bob().post(bench.path("/conversations/" + conversationId + "/messages"),
+                    Map.of("body", "EUR, please.", "answersOpenQuestions", true));
+            assertThat(answered.status()).as("%s", answered).isEqualTo(201);
+            assertThat(openQuestions(bench.id(), conversationId)).isZero();
+            awaitOutbox(bench.id(), conversationId, now -> now.stream().anyMatch(row -> "ANSWER".equals(
+                    row.get("cause")) && OutboxStore.SHADOW.equals(row.get("dropped_reason"))));
+            assertThat(proposal(bench, conversationId, "EUR, please.").get("origin").asString())
+                .isEqualTo("WRITE_BACK");
+            JsonNode decided = runner.expect("run.assign");
+            assertThat(decided.get("prompt").asString()).contains("EUR, please.");
+            JiraStub.server().verify(0, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+            runner.assertFramesValid();
+        }
+    }
+
+    /** The conversation's proposal whose body holds the text. */
+    private static JsonNode proposal(Bench bench, UUID conversationId, String text) {
+        for (JsonNode proposal : bench.alice().get(bench.path("/conversations/" + conversationId + "/proposals"))
+            .json().get("proposals")) {
+            if (proposal.get("arguments").toString().contains(text)) {
+                return proposal;
+            }
+        }
+        throw new AssertionError("No proposal holds " + text);
+    }
+
+    private static long openQuestions(UUID companyId, UUID conversationId) throws SQLException {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            return sql.rows("SELECT id FROM decision WHERE conversation_id = ? AND kind = 'QUESTION' "
+                    + "AND status = 'OPEN'", conversationId).size();
         }
     }
 

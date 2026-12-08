@@ -269,6 +269,11 @@ class ErasureService {
         }
         // The runs' tool calls' journal rows go with their events (package R).
         conversations.purgeToolCalls(quoted);
+        // And what a shadow conversation's agent would have written in those runs (ADR-0126), which may quote them.
+        int proposals = conversations.purgeProposals(quoted);
+        if (proposals > 0) {
+            other.merge("proposals", (long) proposals, Long::sum);
+        }
         long runEvents = runs.purgeEvents(quoted, now);
 
         List<ErasureRemains> remains = identityRemains();

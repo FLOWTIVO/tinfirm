@@ -413,7 +413,7 @@ class TurnSourceImpl implements TurnSource {
             // ADR-0126, decision 6: a shadow conversation's workspace is only cloned, so its tokens are asked for as
             // a read (read tokens of an App installation); every repository of it is read-only (SHADOW).
             ConversationBindings.BindingUse use = minted.containsKey(binding.id()) ? minted.get(binding.id())
-                    : conversation.shadow()
+                    : triggers.shadow(conversation)
                             ? bindings.read(companyId, binding.id(), "run:" + turn.runId(), scope(binding,
                                     prepared.repositories()))
                             : bindings.use(companyId, binding.id(), "run:" + turn.runId(), scope(binding,
