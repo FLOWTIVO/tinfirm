@@ -360,7 +360,7 @@ test.describe('W3: agents', { tag: '@app' }, () => {
         const saved = await alice.get(settingsPath);
         expect(saved.systemsOff).toEqual([seed.systems.github.id]);
         expect(saved.toolModes).toEqual([
-          { systemId: seed.systems.jira.id, tool: 'get', mode: 'ASK' },
+          { systemId: seed.systems.jira.id, tool: 'get', mode: 'ASK', twoApprovers: false },
         ]);
 
         // Back to the defaults, once confirmed: GitHub and the tool as the agent says, read again. The row stays,
