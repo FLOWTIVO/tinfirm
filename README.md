@@ -11,7 +11,7 @@ Tinfirm runs a company's AI agents on the company's own servers. People talk to 
 - **Your servers, your models.** Docker Compose or Kubernetes, with runner hosts on your own machines and sandboxes in Docker or Kata Containers. The model providers you add to the bundled LiteLLM, with a key and a budget for each person. The runtimes Claude Code, Codex, pi and OpenCode.
 - **Every department.** Code and other work are the same to the platform: a developer agent that implements labelled issues, an analyst agent that prepares tickets, a tester agent that writes scenarios, a finance agent that reports every month.
 
-[Website](https://tinfirm.com) · [Documentation](https://docs.tinfirm.com) · [Concepts](https://docs.tinfirm.com/concepts/) · [Architecture](https://docs.tinfirm.com/operator-guide/architecture/) · [Editions and prices](https://docs.tinfirm.com/admin-guide/editions/) · [Changelog](CHANGELOG.md)
+[Website](https://tinfirm.com) · [Documentation](https://docs.tinfirm.com) · [Concepts](https://docs.tinfirm.com/concepts/) · [Architecture](https://docs.tinfirm.com/operator-guide/architecture/) · [Editions and prices](https://docs.tinfirm.com/admin-guide/editions/) · [Discussions](https://github.com/FLOWTIVO/tinfirm/discussions) · [Changelog](CHANGELOG.md)
 
 ## How it works
 

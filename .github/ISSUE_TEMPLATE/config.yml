@@ -1,8 +1,11 @@
-# The issue chooser. Blank issues stay enabled: a question, a documentation fix or anything
-# else that is neither a bug nor a feature request has no other place, as the repository has
-# no discussions.
+# The issue chooser. A question or an idea goes to the repository's discussions, which the first
+# link opens. Blank issues stay enabled: a documentation fix or anything else that is neither a
+# bug nor a feature request has no other place.
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/FLOWTIVO/tinfirm/discussions
+    about: Questions on installing, running and using Tinfirm, and ideas that are not a feature request yet.
   - name: Report a security vulnerability
     url: https://github.com/FLOWTIVO/tinfirm/security/policy
     about: Privately, as SECURITY.md says. Never in a public issue.
