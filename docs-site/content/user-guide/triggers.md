@@ -223,7 +223,7 @@ When a trigger anyone may drive acts with a credential lent to a service account
 | **Memory** | **Remember across the trigger's conversations** ([below](#the-triggers-memory)). |
 | **Automatic retries** | **Retry the trigger's failed turns by themselves**. |
 | **Default repositories**, **Default projects** | A new conversation's workspace and where it looks first. |
-| **Systems and tools** | Each system **Off for the trigger's conversations**; each tool **As the agent says**, **Ask** or **Off**. **Ask** waits for the team's approval, or yours without a team. |
+| **Systems and tools** | Each system **Off for the trigger's conversations**; each tool **As the agent says**, **Ask**, **Two approvers** or **Off**. **Two approvers** waits for [two members of the team](inbox.md#an-approval-that-needs-two-approvers), or two Owners or Admins without a team. **Ask** waits for the team's approval, or yours without a team. |
 | **Your own MCP servers** | *Only while every account of the trigger is your own: runs through a service account never reach your own servers.* |
 | **Skills** | Each **Read when a task fits** or **Off for the trigger's conversations**. |
 

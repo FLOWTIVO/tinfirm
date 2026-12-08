@@ -6,6 +6,17 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [Unreleased]
+
+### Added
+
+- **Two approvers for a tool** ([ADR-0124](docs/adr/0124-two-approvers-for-a-tool.md), Proposed). Whoever edits an agent can set a tool that needs approval to **Two approvers**: each call then runs only after two different members approved it in Tinfirm, neither of them the person who started the conversation. In a person's own conversation the two are Owners and Admins, who see the call (the tool, its system, the account it runs as, its arguments) without the conversation; in a trigger's conversation they are two members of its team, or two Owners or Admins without a team. A person's or a trigger's settings can turn it on for a tool, never off. Turning it off on the agent is a widening that everyone accepts first. One denial ends it, the first approval lapses after 24 hours, and an approval covers one call. Such an approval is never decided with a button in Slack or Teams, nor through an AI client. The audit log names both approvers. In every edition ([user guide](docs-site/content/user-guide/agents.md#two-approvers)).
+
+### Upgrade notes
+
+- **Database:** migration `V094__two_approvers.sql` adds `agent_tool.two_approvers`, `agent_settings_tool.two_approvers`, `decision.two_approvers` and the table `decision_approval`. No data changes: every existing tool keeps one approver.
+- **API:** `AgentTool`, `AgentToolInput` and `AgentSettingsToolMode` gain `twoApprovers`; `Decision` gains `twoApprovers`, `approvals` and `approvalLapsesAt`; `AgentWidenedTool.was` gains `ASK_TWO_APPROVERS`; the new problem code `DECISION_ALREADY_APPROVED` (409). A client that ignores unknown fields is not affected.
+
 ## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).
