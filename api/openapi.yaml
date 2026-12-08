@@ -9644,7 +9644,9 @@ components:
           description: |
             Whether each call needs two approvers (ADR-0124). Only beside `ASK` and on a tool the agent calls (not
             `open_change_request`), else `400 VALIDATION_FAILED`. Turning it on narrows the agent; turning it off
-            widens it, a version each person and each trigger's author accepts. Absent or null: false
+            widens it, a version each person and each trigger's author accepts. Absent or null: a tool that was
+            and stays `ASK` keeps what it has, so that a request that does not know the field never takes it off;
+            a new tool, or one that becomes `ASK`, gets false. Only an explicit `false` turns it off
     AgentSystemInput:
       type: object
       required: [systemId]
@@ -11827,7 +11829,8 @@ components:
           nullable: true
           description: |
             While a decision of two approvers is open with one approval: when that approval lapses, 24 hours after it
-            was given. A lapsed approval no longer counts, and its member may approve again
+            was given. A lapsed approval no longer counts, and its member may approve again. An approval also lapses
+            when its giver stops being an approver of the decision (suspended, left, another role, out of the team)
         agentEditableByMe:
           type: boolean
           nullable: true

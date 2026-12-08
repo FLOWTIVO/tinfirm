@@ -614,9 +614,16 @@ class AgentIntegrationTest extends IntegrationTest {
         assertThat(effective(company, agentId, person).twoApprovers(github, "comment")).isTrue();
         assertThat(alice.post(path + "/accept", Map.of("version", 2)).status()).isEqualTo(200);
 
-        // Turned off: a widening. Whoever accepted two approvers keeps them until they accept the new version.
-        JsonNode off = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+        // Not sent, it is kept: a request from before the setting existed never takes it off.
+        JsonNode kept = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
                 "tools", List.of(Map.of("name", "comment", "mode", "ASK")))))).json();
+        assertThat(kept.get("version").asInt()).isEqualTo(2);
+        assertThat(kept.get("systems").get(0).get("tools").get(0).get("twoApprovers").asBoolean()).isTrue();
+
+        // Turned off, explicitly: a widening. Whoever accepted two approvers keeps them until they accept the new
+        // version.
+        JsonNode off = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "comment", "mode", "ASK", "twoApprovers", false)))))).json();
         assertThat(off.get("version").asInt()).isEqualTo(3);
         JsonNode agent = alice.get(path).json();
         assertThat(agent.get("wideningPending").asBoolean()).isTrue();

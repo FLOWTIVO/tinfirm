@@ -74,10 +74,13 @@ class ApprovedCalls {
 
     private final DecisionApprovalStore approvals;
 
+    private final DecisionApprovers approvers;
+
     ApprovedCalls(DecisionStore store, DecisionOps decisions, ConversationCore core, ConversationTools tools,
             ToolRunner runner, ToolAudit audit, Agents agents, Settings settings, ConversationWorkers workers,
             SystemTransactions transactions, ObjectProvider<ChangeRequestOpening> openings, TimeSource time,
-            ConversationHolds holds, DecisionApprovalStore approvals) {
+            ConversationHolds holds, DecisionApprovalStore approvals, DecisionApprovers approvers) {
+        this.approvers = approvers;
         this.approvals = approvals;
         this.holds = holds;
         this.store = store;
@@ -155,7 +158,14 @@ class ApprovedCalls {
             core.turns().request(companyId, prepared.conversationId(), TurnReason.DECIDED);
             return null;
         }
-        store.claimCall(decisionId, time.now());
+        if (!store.claimCall(decisionId, time.now())) {
+            // The statement's own count refused it (ADR-0124, decision 9): a decision that needs two approvers without
+            // two live approvals. It is settled here, so that the recovery finds nothing to run.
+            decisions.recordResult(decisionId, "The approved call did not run: it needs two approvers, and two "
+                    + "approvals of it are not on record. Call it again when your work still needs it.");
+            core.turns().request(companyId, prepared.conversationId(), TurnReason.DECIDED);
+            return null;
+        }
         return prepared.call();
     }
 
@@ -221,15 +231,21 @@ class ApprovedCalls {
         // them now, runs only with the approvals of two principals, neither of them the conversation's person.
         boolean nowTwo = mode instanceof ToolRules.Decision.Ask ask && ask.twoApprovers();
         if (decision.twoApprovers() || nowTwo) {
-            long approvers = approvals.live(decision.id(), time.now())
+            // Those whose giver is still an approver of the decision: one suspended, gone or moved since no longer
+            // counts, also between the second approval and this release.
+            long counting = approvers.counting(decision, conversation)
                 .stream()
                 .map(DecisionApprovalStore.Approval::principalId)
                 .filter(principal -> !principal.equals(conversation.personPrincipalId()))
                 .distinct()
                 .count();
-            if (approvers < 2) {
-                return new Prepared(null, "The approved call did not run: " + ToolRules.quoted(name) + " needs two "
-                        + "approvers" + (decision.twoApprovers() ? "" : " now, and this call was approved by one")
+            if (counting < 2) {
+                String why = !decision.twoApprovers() ? " needs two approvers now, and this call was approved by one"
+                        : approvals.live(decision.id(), time.now()).size() >= 2
+                                ? " needs two approvers, and one of those who approved this call is no longer one of "
+                                        + "its approvers"
+                                : " needs two approvers";
+                return new Prepared(null, "The approved call did not run: " + ToolRules.quoted(name) + why
                         + ". Call it again when your work still needs it.", conversation.id());
             }
         }

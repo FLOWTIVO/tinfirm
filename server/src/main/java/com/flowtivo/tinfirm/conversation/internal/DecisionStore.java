@@ -399,22 +399,38 @@ class DecisionStore {
         return time.now().minus(DecisionApprovalStore.WINDOW);
     }
 
-    /** The open decisions the principal decides or answers, longest waiting first. */
+    /**
+     * Through a person's AI client: only the decisions of the conversations the caller sees there, as its person or as
+     * one of its trigger's people ({@code Caller.isPerson}).
+     */
+    private static final String SEEN_BY_CLIENT = """
+            AND (NOT ? OR EXISTS (SELECT 1 FROM conversation c
+                                   WHERE c.id = decision.conversation_id
+                                     AND (c.person_principal_id = ? OR c.trigger_id = ANY (CAST(? AS uuid[])))))""";
+
+    /**
+     * The open decisions the principal decides or answers, longest waiting first.
+     *
+     * @param client whether a person's AI client asks ({@link #SEEN_BY_CLIENT})
+     */
     List<DecisionRow> openFor(UUID approverPrincipalId, Collection<UUID> groupIds, Collection<UUID> triggerIds,
-            boolean admin, int limit) {
+            boolean admin, boolean client, int limit) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM decision WHERE " + FOR + " " + OF_OPEN_CONVERSATION + " "
-                + "ORDER BY created_at, id LIMIT ?")
+                + SEEN_BY_CLIENT + " ORDER BY created_at, id LIMIT ?")
             .params(approverPrincipalId, ConversationStore.ids(groupIds), ConversationStore.ids(triggerIds), admin,
-                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()), limit)
+                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()), client, approverPrincipalId,
+                    ConversationStore.ids(triggerIds), limit)
             .query(DecisionStore::row)
             .list();
     }
 
     int countOpenFor(UUID approverPrincipalId, Collection<UUID> groupIds, Collection<UUID> triggerIds,
-            boolean admin) {
-        return jdbc.sql("SELECT count(*) FROM decision WHERE " + FOR + " " + OF_OPEN_CONVERSATION)
+            boolean admin, boolean client) {
+        return jdbc.sql("SELECT count(*) FROM decision WHERE " + FOR + " " + OF_OPEN_CONVERSATION + " "
+                + SEEN_BY_CLIENT)
             .params(approverPrincipalId, ConversationStore.ids(groupIds), ConversationStore.ids(triggerIds), admin,
-                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()))
+                    approverPrincipalId, approverPrincipalId, ts(approvalsSince()), client, approverPrincipalId,
+                    ConversationStore.ids(triggerIds))
             .query(Integer.class)
             .single();
     }

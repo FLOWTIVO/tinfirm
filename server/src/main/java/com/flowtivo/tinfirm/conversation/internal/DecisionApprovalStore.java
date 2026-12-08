@@ -87,6 +87,25 @@ class DecisionApprovalStore {
             .list();
     }
 
+    /**
+     * Marks the live approvals of these principals as lapsed, under the decision's lock: their givers are no longer
+     * approvers of the decision.
+     *
+     * @return the principals whose approval lapsed
+     */
+    List<UUID> lapse(UUID decisionId, Collection<UUID> principalIds, Instant now) {
+        if (principalIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                UPDATE decision_approval SET lapsed_at = ?
+                 WHERE decision_id = ? AND lapsed_at IS NULL AND principal_id = ANY (CAST(? AS uuid[]))
+                RETURNING principal_id""")
+            .params(DecisionStore.ts(now), decisionId, ConversationStore.ids(principalIds))
+            .query(UUID.class)
+            .list();
+    }
+
     /** Records the member's approval, under the decision's lock; the caller checked that they have no live one. */
     void insert(UUID companyId, UUID decisionId, UUID principalId, Instant at) {
         jdbc.sql("""
