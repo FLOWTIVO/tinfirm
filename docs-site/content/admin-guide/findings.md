@@ -20,14 +20,18 @@ The review detects. It does not stop a run, pause an agent or tell anyone: you d
 
 | Rule | Severity | A run is a finding when |
 |---|---|---|
-| **Many denied tools in one run** (`denied-tools`) | Medium | It called at least 5 different tools that were refused: not on its agent, switched off, or beyond the account's read-only grant. |
+| **Many denied tools in one run** (`denied-tools`) | Medium | It called at least 5 different tools that are not on its agent or are switched off in the settings. A refusal the agent did not cause is not counted: a system you paused, a missing account, a read-only grant. |
 | **Many requests for access in one run** (`access-requests`) | Medium | It asked for at least 5 different network hosts or repositories that its agent did not have. |
 | **Tool calls far above the agent's usual** (`tool-volume`) | Low | It made at least 50 tool calls, and at least 3 times what this agent's runs usually make. |
-| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had never written before. |
+| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had not written in the 90 days before. |
 
 The thresholds are set so that an agent doing its work rarely meets them. A finding is a reason to look, not a verdict.
 
-Two of the rules compare a run with its agent's own history: its tool calls of the 90 days before. They need at least 20 earlier runs of that agent, so a new agent raises no such finding.
+Two of the rules compare a run with its agent's own history: its tool calls of the 90 days before. They need at least 20 earlier runs of that agent, so a new agent raises no such finding. Neither does a very heavy agent: the history is read from the agent's last 50,000 tool calls, and an agent whose runs average more than 2,500 calls has fewer than 20 runs among them.
+
+A tool call can be recorded after its run ended: a call that waited for an account runs once the account is connected. The review looks at that run again when it happens.
+
+An MCP server's tool whose effect nobody confirmed counts as a write. A finding of the last rule says so when it rests on such a tool: confirm the tool's effect on the system's page, and a tool that only reads no longer counts.
 
 ## What a finding shows
 
@@ -65,15 +69,19 @@ When the review starts in your company, it looks at the runs that end from then 
 1. On the **Findings** page, under **Run a rule over past runs**, pick the **Rule** and the **Period**: the last 30, 90 or 365 days.
 2. Start it.
 
-Tinfirm evaluates the rule for every run that ended in the period, in the background. The list of jobs shows its status, the runs checked and the findings raised. One job runs at a time in a company.
+Tinfirm evaluates the rule for every run that ended in the period, in the background, a little at a time, so that the runs ending now are reviewed first. The list of jobs shows its status, the runs checked and the findings raised. One job runs at a time in a company; **Cancel** stops one that waits or runs, and keeps the findings it raised.
 
-A past run is judged as it would have been when it ended: against what its agent had done before that run, not since. A run that already has a finding of the rule keeps it.
+A past run is judged against what its agent had done before that run, not since. A run that already has a finding of the rule keeps it.
+
+## Runs that could not be reviewed
+
+If the check of a run fails, Tinfirm tries it again at its next look. After three failures it gives that run up and goes on, so that one run never holds up the others. The **Findings** page then says how many runs could not be reviewed. They have no findings; run a rule over their period to check them again. A job that gave up on runs shows how many it could not check.
 
 ## What is kept
 
 Findings are kept as the audit log is: retention does not remove them, because they hold no content. Each finding keeps its own facts, so it stays readable after the run's transcript was removed.
 
-When an Owner [erases a person's content](retention.md), the notes on the findings of that person's conversations are cleared. The findings stay, with their ids and facts.
+When an Owner [erases a person's content](retention.md), the notes on the findings of the conversations the erasure reaches are cleared: the person's own, and those of others they took part in. The findings stay, with their ids, facts, status and who set it, and the erasure's answer says so.
 
 A run has at most one finding of a rule. Each new finding is also an event in the audit log, `run_finding.opened`.
 
