@@ -10,7 +10,7 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ### Added
 
-- **Access reviews for agents.** The agent's page shows whoever may edit it how much the agent used each tool, repository and network host it can reach: the calls of the last 90 days and the last use, from an aggregate of the audit log. One click removes what it does not need, for everyone at once, after showing the triggers that use the agent. Every 90 days (a company setting under Settings › General) the agent's owner gets an inbox item to review it, the admins for an agent without an owner; "Mark as reviewed" is audited, and admins see what is overdue. In every edition. Migration `V092` ([ADR-0122](docs/adr/0122-access-reviews-for-agents.md)).
+- **Access reviews for agents.** The agent's page shows whoever may edit it what is known of the agent's use of each system, tool, repository and network host it can reach: a tool's calls in the last 90 days and its last one, a repository's pushes, from an aggregate of the audit log. Unused tools are marked; a repository or host, whose reads and traffic are not recorded, is never called unused. One click removes what the agent does not need, for everyone at once, after showing the triggers that use it. Every 90 days (a company setting under Settings › General) the agent's owner gets an inbox item to review it, the admins when the owner cannot act; "Mark as reviewed" names the version reviewed and is audited, and admins see what is overdue. In every edition. Migration `V092`, which takes an exclusive lock on the agents' table while it fills the usage ([ADR-0122](docs/adr/0122-access-reviews-for-agents.md)).
 
 ## [1.0.0] - 2026-12-06
 

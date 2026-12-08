@@ -143,7 +143,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
 | *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Model access** |
 | *{name} left the company* | Their checklist is not closed: hand over their triggers and agents, and check their accounts, under **Members** |
-| *Review what {agent} can reach* | The agent has no owner, because its owner left: review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
+| *Review what {agent} can reach* | The agent's owner cannot review it: they left, are suspended, or are a Viewer. Review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
 | *{name} joined as a Viewer: every seat was taken* | Free a seat or add seats, then change their role under **Members** |
 | *The licence ends on …* (marked **Licence**) | Ask for the renewal's key; an instance admin enters it |
 | *{n} open conversations older than the retention period* (Owners) | End the conversations nobody needs: retention removes texts only once a conversation has ended |

@@ -149,20 +149,23 @@ Removing or lowering anything widens nothing, a removed skill included, and nor 
 
 An agent tends to collect access: a system added in case, a repository or a host approved for good. Everything it can reach is something a prompt-injected agent can use, so remove what it does not need. **Access review** on the agent's page shows whoever may edit the agent what it used.
 
-Each tool, repository and network host is a row, the unused ones first:
+Each system, tool, repository and network host is a row, the unused tools first:
 
 | The row says | Means |
 |---|---|
-| **42 calls**, **3 pushes** | How often the agent used it in the last 90 days: a tool's calls, or the runs that pushed to a repository. **Last used** says when it last did, however long ago |
-| **Not used in 90 days** | It was used before, not in the last 90 days. **Last used** says when: a yearly report's tool looks like this, and is still needed |
-| **Never used** | No use on record |
-| **Usage not recorded** | Nothing is known. Tinfirm records a repository's pushes, not its reads, and it does not see which hosts a sandbox reached |
+| **42 calls** | How often the agent called the tool in the last 90 days. **Last used** says when it last did, however long ago |
+| **Not used in 90 days** | The tool was called before, not in the last 90 days. **Last used** says when: a yearly report's tool looks like this, and is still needed |
+| **Never used** | No call of the tool on record |
+| **3 pushes**, **No push in 90 days**, **Never pushed to** | A repository: the runs that pushed to it, and **Last push**. Tinfirm records pushes, not reads, so the row adds **Reads are not recorded**: a repository that is never pushed to may still be read every night |
+| **Usage not recorded** | Nothing is known: a repository the agent can only read, or a network host, since Tinfirm does not see which hosts a sandbox reached |
 
-The numbers come from the audit log, which records every tool call and every push. A call counts even when the system refused it.
+A system has a row of its own, **Whole system**, with the calls of its tools together. Removing it removes its tools and its repositories. A system whose last tool you removed stays on the agent until you remove it too.
+
+The numbers come from the audit log, which records every tool call and every push. A call counts even when the system refused it. Because only tool calls are recorded in full, only tools are counted in **2 of 5 tools unused**; judge a repository or a host by what you know of the agent's work.
 
 **Remove** takes one row off the agent. It asks first and names the triggers that use the agent, so that you do not break one: those you see by name, the others as a number, which an Owner or Admin can look up. A removal is a narrowing: it reaches everyone and every trigger at their next turn, nobody has to accept it, and it makes a new version. Adding the item back later is a widening that each person accepts again. To lower a tool to **Needs approval** or a repository to read-only instead, use **Edit**.
 
-**A review is due every 90 days**, unless your admins chose another interval. The agent's owner then gets *Review what {agent} can reach* in their [inbox](inbox.md#notices), and the panel says **A review is due since …**. Look at the rows, remove what the agent does not need, and choose **Mark as reviewed**: it records who reviewed and when, in the audit log too, and the next review is due an interval later. An agent whose owner left goes to the Owners and Admins. An agent that reaches nothing needs no review.
+**A review is due every 90 days**, unless your admins chose another interval, counted from the last review, or from when the agent first got something to reach. The agent's owner then gets *Review what {agent} can reach* in their [inbox](inbox.md#notices), and the panel says **A review is due since …**. Look at the rows, remove what the agent does not need, and choose **Mark as reviewed**: it records who reviewed which version and when, in the audit log too, and the next review is due an interval later. If the agent changed while you were looking, for example because someone approved a new host for good, Tinfirm does not record the review: it shows the rows as they are now, and you mark those. An agent whose owner cannot act (they left, are suspended, or became a Viewer) goes to the Owners and Admins. An agent that reaches nothing needs no review.
 
 ## Pause, resume or delete an agent
 
