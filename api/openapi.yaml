@@ -4103,7 +4103,7 @@ paths:
       description: |
         Evaluates the rule, in its current version, for every run that ended from `from` (included) to `to` (not
         included): a period of at most 366 days that has ended (`400 VALIDATION_FAILED` otherwise, and for an unknown
-        rule). A `worker` replica runs it in the background; the job counts the runs it checked and the findings it
+        rule). Each run is judged on every event the audit log holds of it, those recorded after its end too. A `worker` replica runs it in the background; the job counts the runs it checked and the findings it
         raised. A run that already has a finding of the rule keeps it. One job per company at a time:
         `409 RUN_REVIEW_JOB_ACTIVE` while one is `QUEUED` or `RUNNING`. Audited as `run_review.job_started`.
         `403 EDITION_REQUIRED` without `RUN_REVIEW`.
@@ -4123,6 +4123,49 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/run-review/jobs/{jobId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [RunReview]
+      operationId: cancelRunReviewJob
+      summary: Cancel a job over past runs that waits or runs (OWNER, ADMIN)
+      description: |
+        The job ends `CANCELLED` and the worker stops it at its next batch; the findings it raised stay, and the
+        company may start another job. A job that ended already is answered as it is, unchanged. Audited as
+        `run_review.job_cancelled`. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The job
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-review/status:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: getRunReviewStatus
+      summary: How far the review of the company's runs is, and what it gave up on (OWNER, ADMIN)
+      description: |
+        When the review last looked at the company's audit log, and how many runs it gave up on after their
+        evaluation failed three times: those runs have no findings, and a job over their period checks them again.
+        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The review's status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/companies/{companyId}/retention:
     parameters:
@@ -10732,7 +10775,7 @@ components:
         to: { type: string, format: date-time }
     RunReviewJob:
       type: object
-      required: [id, ruleId, ruleVersion, from, to, status, runsChecked, findingsRaised, requestedAt]
+      required: [id, ruleId, ruleVersion, from, to, status, runsChecked, findingsRaised, runsFailed, requestedAt]
       properties:
         id: { type: string, format: uuid }
         ruleId: { type: string }
@@ -10741,14 +10784,31 @@ components:
         to: { type: string, format: date-time }
         status:
           type: string
-          enum: [QUEUED, RUNNING, DONE, FAILED]
+          enum: [QUEUED, RUNNING, DONE, FAILED, CANCELLED]
         runsChecked: { type: integer, format: int64 }
         findingsRaised: { type: integer, format: int64 }
+        runsFailed:
+          type: integer
+          format: int64
+          description: 'The runs it gave up on, after their evaluation failed three times; they are not among `runsChecked`'
         requestedBy: { type: string, format: uuid, nullable: true }
         requestedByName: { type: string, nullable: true }
         requestedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time, nullable: true }
         failure: { type: string, nullable: true, description: Why a `FAILED` job stopped }
+    RunReviewStatus:
+      type: object
+      required: [runsSkipped]
+      properties:
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the review last looked at the company's audit log; null before its first look
+        runsSkipped:
+          type: integer
+          format: int64
+          description: The runs that ended and were given up on after their evaluation failed three times
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
@@ -10866,12 +10926,12 @@ components:
         other:
           type: object
           additionalProperties: { type: integer, format: int64 }
-          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`; the notes cleared on the findings of their conversations' runs as `findingNotes` (ADR-0125)"
+          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`; the notes cleared on the findings of the erased conversations' runs as `findingNotes` (ADR-0125)"
     ErasureRemains:
       type: object
       required: [what, where, removedBy]
       properties:
-        what: { type: string, description: "A kind of what remains, e.g. AUDIT, SPEND, TOMBSTONES, AGENT_TEXTS, OPEN_CONVERSATIONS, RUNNER_SESSIONS, SOURCE_SYSTEM, USER_ACCOUNT" }
+        what: { type: string, description: "A kind of what remains, e.g. AUDIT, SPEND, TOMBSTONES, AGENT_TEXTS, FINDINGS, OPEN_CONVERSATIONS, RUNNER_SESSIONS, SOURCE_SYSTEM, USER_ACCOUNT" }
         where: { type: string }
         removedBy: { type: string, description: "Who can remove it, and how" }
         count: { type: integer, format: int64, nullable: true }

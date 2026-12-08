@@ -89,13 +89,10 @@ class ErasureService {
 
     private final AgentMemory memory;
 
-    private final ObjectProvider<RunReviews> reviews;
-
     ErasureService(ConversationPurge conversations, Conversations conversationInfo, RunPurge runs,
             RetentionStore store, HoldService holds, Principals principals, Systems systems,
             ObjectProvider<IdentityContent> identityContent, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time, AgentMemory memory, ObjectProvider<RunReviews> reviews) {
-        this.reviews = reviews;
+            TimeSource time, AgentMemory memory) {
         this.conversations = conversations;
         this.conversationInfo = conversationInfo;
         this.runs = runs;
@@ -153,14 +150,8 @@ class ErasureService {
         // What they put away in their inbox (§15.7) goes with them; a member who left has none left.
         long dismissals = conversations.eraseDismissals(principalId);
 
-        // The admins' notes on the findings of those conversations' runs (ADR-0125): free text that may name the person.
-        long findingNotes = reviews.stream()
-            .mapToLong(review -> review.eraseNotes(companyId, scope.targets()))
-            .sum();
-
         List<ErasureRemains> remains = personRemains(scope);
-        ErasureCounts counts = counts(purged, runTexts, runEvents,
-                other(memoryNotes, dismissals, systemTests, findingNotes));
+        ErasureCounts counts = counts(purged, runTexts, runEvents, other(memoryNotes, dismissals, systemTests));
         AuditRecord.Builder record = AuditRecord
             .company(companyId, AuditAction.PRINCIPAL_ERASED, CurrentActor.actor())
             .target("principal", principalId)
@@ -187,12 +178,8 @@ class ErasureService {
         long memoryNotes = memory.countLearnedIn(companyId, scope.targets());
         long dismissals = conversations.countDismissals(principalId);
         long systemTests = scope.left() ? systems.countTester(companyId, principalId) : 0;
-        long findingNotes = reviews.stream()
-            .mapToLong(review -> review.countNotes(companyId, scope.targets()))
-            .sum();
-        return new ErasurePreview(counts(purged, runTexts, runEvents,
-                other(memoryNotes, dismissals, systemTests, findingNotes)), personRemains(scope),
-                holds.dtos(companyId, covering));
+        return new ErasurePreview(counts(purged, runTexts, runEvents, other(memoryNotes, dismissals, systemTests)),
+                personRemains(scope), holds.dtos(companyId, covering));
     }
 
     /**
@@ -403,7 +390,7 @@ class ErasureService {
     }
 
     /** A person's erasure's counts from the other modules, each only when it removed anything. */
-    private static Map<String, Long> other(long memoryNotes, long dismissals, long systemTests, long findingNotes) {
+    private static Map<String, Long> other(long memoryNotes, long dismissals, long systemTests) {
         Map<String, Long> other = new LinkedHashMap<>();
         if (memoryNotes > 0) {
             other.put("memoryNotes", memoryNotes);
@@ -413,9 +400,6 @@ class ErasureService {
         }
         if (systemTests > 0) {
             other.put("systemTests", systemTests);
-        }
-        if (findingNotes > 0) {
-            other.put("findingNotes", findingNotes);
         }
         return other;
     }
