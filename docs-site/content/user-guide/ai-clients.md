@@ -36,7 +36,7 @@ You stay signed in as long as you use the client at least once every 30 days. Ot
 |---|---|
 | **Read** | Read your inbox, your conversations and decisions, the agents you may use and the notes they keep for you, the triggers and systems you see, and the spend you may see. |
 | **Read and write** | Also start conversations, send messages in them, choose accounts, cancel, retry and end turns and conversations, delete your memory notes, and test a system you manage. It never decides. |
-| **Read, write and decide** | Also answer your questions and approve or deny your approvals, as you. A team's approvals are still decided in the web app only. |
+| **Read, write and decide** | Also answer your questions and approve or deny your approvals, as you. A team's approvals, and approvals that need two approvers, are still decided in the web app only. |
 
 A client asks for the levels by their OAuth scopes: `tinfirm:read`, `tinfirm:write` and `tinfirm:decide`. The consent page offers all three whatever the client asked for, and selects the one it asked for. Claude Code asks for **Read**, so the consent page selects it first. Choose a higher level there if you want the client to act. The page never selects **Read, write and decide** for you, even when a client asks for it: choose it yourself, only for a client you sit in front of, and only when you mean to decide from it.
 

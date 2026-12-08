@@ -122,6 +122,8 @@ When the agent needs you, the bot posts a card in the thread.
 
 Only a button decides an approval, and only on the card the bot posted for it. Typed words never approve anything. When someone who may not decide presses a button, they alone are told who decides (**Only members of … decide this**), and the approval stays open. The card then shows who decided and where, for example **Approved by Alice in Slack: …**.
 
+An approval that needs [two approvers](inbox.md#an-approval-that-needs-two-approvers) has no buttons: its card says *It needs two approvers: the decision is taken in Tinfirm*, and the two approvers decide it there.
+
 A button approves for this conversation only. Choices that need more, such as allowing a repository for the agent for good, or adding a note to a denial, are made in Tinfirm: [Your inbox](inbox.md).
 
 ## Let agents read Slack channels as you

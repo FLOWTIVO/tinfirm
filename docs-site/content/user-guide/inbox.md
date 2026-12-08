@@ -73,6 +73,19 @@ Nothing reaches the issue before someone approves it. **Review…** opens the ca
 
 A team's approval reads *For the team {group}: whoever decides first decides for everyone.* When someone decided first, or the request was cancelled, the card says so and shows the outcome. A team's approvals are decided in the web app only, never through an AI client.
 
+### An approval that needs two approvers
+
+A tool set to **Two approvers** on its [agent](agents.md#two-approvers) asks two people for each call. Its card reads *Needs two approvers, neither of them the person who started the conversation*, and says how many approved so far.
+
+- **Who approves.** For a person's own conversation, two of the company's Owners and Admins, never the person. For a trigger's conversation, two members of its team, or two Owners or Admins when the trigger has no team.
+- **What you see.** As an approver who may not read the conversation, you see the call only: **What**, the **System**, the account it **Runs as** and the arguments. The row names no conversation, and nothing else of it opens to you. Read the arguments: they are what runs.
+- **Approve** records your approval. The call runs once a second person approved it too. You cannot approve twice, from another browser or device either. An approval takes no note.
+- **Deny** ends it at once, with a note for the agent if you write one.
+- The first approval waits 24 hours for the second. After that it no longer counts, and you may approve again.
+- It is decided here in Tinfirm only: not with a button in Slack or Teams, and not through an AI client.
+
+The person who started the conversation sees *Waiting for two approvers among the company's Owners and Admins*, and who approved so far.
+
 An approval you may not decide reads *Waiting for {who}*. Questions and approvals never go to a Viewer: when the only people who could answer are Viewers, the request goes to the company's Owners and Admins.
 
 Approvals wait while an Admin has stopped the company's runs, or while the agent is paused; answering a question is never refused.

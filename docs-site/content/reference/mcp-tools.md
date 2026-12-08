@@ -21,7 +21,7 @@ Every tool works in the company of the endpoint, as you, with the same rules as 
 | `cancel_turn` | Cancel a conversation's running or queued turn and its open decisions; the conversation stays open | Read and write |
 | `retry_turn` | Run a conversation's failed or cancelled last turn again | Read and write |
 | `end_conversation` | End a conversation for good | Read and write |
-| `decide` | Answer a question or decide an approval of yours. A team's approvals are decided in the web app only. | Read, write and decide |
+| `decide` | Answer a question or decide an approval of yours. A team's approvals, and approvals that need [two approvers](../user-guide/inbox.md#an-approval-that-needs-two-approvers), are decided in the web app only. | Read, write and decide |
 
 ## Memory notes
 

@@ -194,6 +194,8 @@ A conversation is a thread between an agent and its audience in one **place**, h
 
 An approved request covers this conversation or, when the approver may edit the agent and chooses so, the agent for good. Approvals appear in the inbox and, in a chat thread, as buttons for linked approvers in Slack and Teams. A member decides; never an agent.
 
+**Two approvers** ([ADR-0124](adr/0124-two-approvers-for-a-tool.md), [CONVENTIONS §15.32](CONVENTIONS.md#1532-two-approvers-for-a-tool-adr-0124)). A call of a tool set so (§10) runs only after two different members approved that call, neither of them the person who started the conversation: the Owners and Admins for a personal conversation, a trigger's team for its conversations, or the Owners and Admins for a trigger without a team. An approver who may not read the conversation sees the call alone: the tool, its system, the account it runs as and its arguments. It is decided in the Tinfirm app only, never with a chat's buttons or through an AI client; one denial ends it; the first approval lapses after 24 hours; an approval never covers more than its call. The audit names both approvers.
+
 ## 9. Visibility and governance
 
 | Object | Seen by |
@@ -214,8 +216,8 @@ The server renders every run's prompt: the agent's instructions and the person's
 Tools pass three layers, each narrowing the one before:
 
 1. **Effect.** Every tool of a system is `READ` or `WRITE`. Tinfirm's fixed catalogues, the trackers' and Slack's `history`, are known; an MCP tool's effect is confirmed by an admin (by the owner for a personal server), which the server's `readOnlyHint` and `destructiveHint` only suggest, and **an unconfirmed tool counts as `WRITE`**.
-2. **Mode, on the agent.** `ALLOW` or `ASK` (each call an approval). A tool the agent does not list is not available. Defaults: reads `ALLOW`, writes `ASK`; an `ALLOW` chosen for a read is `ASK` once the tool writes. Writing to a tracker is a write tool like any other. A code host's `open_change_request` is not called by the agent: after a turn that pushed, Tinfirm opens the change request at once under `ALLOW`, after an approval under `ASK`, and not at all without the tool.
-3. **Settings, account and lending.** A person's or a trigger's settings may switch a tool off or turn `ALLOW` into `ASK`, never the reverse; the account or credential bounds what the system itself permits; a `READ` grant or lending refuses every `WRITE` tool.
+2. **Mode, on the agent.** `ALLOW` or `ASK` (each call an approval), and beside `ASK` optionally **two approvers** (§8.2), the narrowest mode: turning it on narrows the agent, turning it off widens it and is accepted as any widening (§6). A tool the agent does not list is not available. Defaults: reads `ALLOW`, writes `ASK`; an `ALLOW` chosen for a read is `ASK` once the tool writes. Writing to a tracker is a write tool like any other. A code host's `open_change_request` is not called by the agent: after a turn that pushed, Tinfirm opens the change request at once under `ALLOW`, after an approval under `ASK`, and not at all without the tool.
+3. **Settings, account and lending.** A person's or a trigger's settings may switch a tool off, turn `ALLOW` into `ASK` or one approver into two, never the reverse; the account or credential bounds what the system itself permits; a `READ` grant or lending refuses every `WRITE` tool.
 
 A trigger's write-back to its own place and its on-success or on-failure actions are not tools: its author configured them. Tools of systems are executed by the server with the conversation's account or credential for that system, or with none on an MCP server that needs no account ([ADR-0039](adr/0039-runner-protocol-v2-server-executed-tools.md)); no system's credential reaches a runner host or a sandbox, except the git token of a workspace, which stays on the host.
 
