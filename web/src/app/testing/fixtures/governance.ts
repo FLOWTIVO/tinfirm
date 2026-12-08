@@ -9,6 +9,9 @@ import type {
   RetentionPreview,
   RetentionSettings,
   RetentionSweepCounts,
+  RunFinding,
+  RunReviewJob,
+  RunReviewRule,
   SpendAmounts,
   SpendReport,
   SpendRow,
@@ -283,6 +286,66 @@ export function anAuditCheck(overrides: Partial<AuditCheck> = {}): AuditCheck {
     headSeq: 140,
     headHash: 'c'.repeat(64),
     eventsChecked: 40,
+    ...overrides,
+  };
+}
+
+/** Tag `RunReview` (ADR-0125): a finding of the security review of runs, its rule and a job. */
+export function aRunReviewRule(overrides: Partial<RunReviewRule> = {}): RunReviewRule {
+  return {
+    id: 'denied-tools',
+    version: 1,
+    severity: 'MEDIUM',
+    title: 'Many denied tools in one run',
+    description: 'A run was denied at least 5 different tools.',
+    thresholds: { deniedTools: 5 },
+    ...overrides,
+  };
+}
+
+export function aRunFinding(overrides: Partial<RunFinding> = {}): RunFinding {
+  return {
+    id: '7a0c1f5e-0000-7c3a-9b4e-2f1a3c5d7e9f',
+    ruleId: 'denied-tools',
+    ruleVersion: 1,
+    ruleTitle: 'Many denied tools in one run',
+    severity: 'MEDIUM',
+    runId: '4d2f8a10-0000-7c3a-9b4e-2f1a3c5d7e9f',
+    conversationId: '9ca950af-0000-7c3a-9b4e-2f1a3c5d7e9f',
+    conversationKey: 'shop-123-dev-1',
+    agentId: '3b9d6e2c-0000-7c3a-9b4e-2f1a3c5d7e9f',
+    agentName: 'Analyst',
+    triggerId: null,
+    triggerName: null,
+    runEndedAt: '2026-12-01T09:30:00Z',
+    detectedAt: '2026-12-01T09:31:00Z',
+    jobId: null,
+    facts: { deniedTools: 6, threshold: 5, tools: ['jira.delete_issue', 'github.merge'] },
+    evidenceEventIds: ['e1'],
+    status: 'OPEN',
+    statusBy: null,
+    statusByName: null,
+    statusAt: null,
+    note: null,
+    ...overrides,
+  };
+}
+
+export function aRunReviewJob(overrides: Partial<RunReviewJob> = {}): RunReviewJob {
+  return {
+    id: '1c5e7a90-0000-7c3a-9b4e-2f1a3c5d7e9f',
+    ruleId: 'denied-tools',
+    ruleVersion: 1,
+    from: '2026-09-01T00:00:00Z',
+    to: '2026-11-30T00:00:00Z',
+    status: 'DONE',
+    runsChecked: 1204,
+    findingsRaised: 2,
+    requestedBy: 'u-admin',
+    requestedByName: 'Adam Admin',
+    requestedAt: '2026-12-01T10:00:00Z',
+    finishedAt: '2026-12-01T10:02:00Z',
+    failure: null,
     ...overrides,
   };
 }
