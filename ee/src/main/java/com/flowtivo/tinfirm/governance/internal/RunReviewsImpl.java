@@ -3,7 +3,6 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,6 +31,7 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 import com.flowtivo.tinfirm.shared.directory.AgentDisplayNames;
 import com.flowtivo.tinfirm.shared.directory.UserDisplayNames;
 import com.flowtivo.tinfirm.shared.id.Ids;
@@ -198,7 +198,7 @@ class RunReviewsImpl implements RunReviews {
             throw active();
         }
         RunReviewStore.JobRow job = new RunReviewStore.JobRow(Ids.newId(), companyId, rule.id(), rule.version(),
-                from, to, "QUEUED", 0, 0, 0, userId, now, null, null);
+                from, to, "QUEUED", 0, 0, 0, 0, userId, now, null, null);
         try {
             store.insertJob(job);
         }
@@ -217,13 +217,30 @@ class RunReviewsImpl implements RunReviews {
     }
 
     @Override
-    public long eraseNotes(UUID companyId, Collection<UUID> conversationIds) {
-        return store.eraseNotes(conversationIds);
+    public RunReviewJob cancelJob(UUID companyId, UUID jobId) {
+        licensing.require(Feature.RUN_REVIEW);
+        RunReviewStore.JobRow job = store.job(jobId, true)
+            .orElseThrow(() -> ApiException.notFound("Job not found"));
+        if (store.finish(job.id(), "CANCELLED", time.now(), null)) {
+            auditLog.record(AuditRecord.company(companyId, AuditAction.RUN_REVIEW_JOB_CANCELLED, CurrentActor.actor())
+                .target(JOB_TARGET, job.id())
+                .detail("ruleId", job.ruleId())
+                .detail("runsChecked", job.runsChecked())
+                .build());
+            job = store.job(jobId, false).orElseThrow();
+        }
+        RunReviewStore.JobRow answered = job;
+        return dto(answered, users.displayNames(answered.requestedBy() != null ? List.of(answered.requestedBy())
+                : List.of()));
     }
 
     @Override
-    public long countNotes(UUID companyId, Collection<UUID> conversationIds) {
-        return store.countNotes(conversationIds);
+    public RunReviewStatus status(UUID companyId) {
+        licensing.require(Feature.RUN_REVIEW);
+        return store.review(companyId)
+            .map(review -> new RunReviewStatus(review.runsSkipped())
+                .reviewedAt(review.reviewedAt().atOffset(ZoneOffset.UTC)))
+            .orElseGet(() -> new RunReviewStatus(0L));
     }
 
     /** The findings as the API shows them to the caller: with the names it may see. */
@@ -274,7 +291,7 @@ class RunReviewsImpl implements RunReviews {
     private static RunReviewJob dto(RunReviewStore.JobRow row, Map<UUID, String> names) {
         return new RunReviewJob(row.id(), row.ruleId(), row.ruleVersion(), row.from().atOffset(ZoneOffset.UTC),
                 row.to().atOffset(ZoneOffset.UTC), RunReviewJob.StatusEnum.fromValue(row.status()),
-                row.runsChecked(), row.findingsRaised(), row.requestedAt().atOffset(ZoneOffset.UTC))
+                row.runsChecked(), row.findingsRaised(), row.runsFailed(), row.requestedAt().atOffset(ZoneOffset.UTC))
             .requestedBy(row.requestedBy())
             .requestedByName(row.requestedBy() != null ? names.get(row.requestedBy()) : null)
             .finishedAt(row.finishedAt() != null ? row.finishedAt().atOffset(ZoneOffset.UTC) : null)

@@ -35,14 +35,36 @@ class RunRulesTest {
     void fiveDifferentDeniedToolsAreAFindingAndFourAreNot() {
         RunRule rule = new RunRules.DeniedTools();
 
-        assertThat(rule.evaluate(facts(List.of(), denials(4), List.of(), RunFacts.Baseline.NONE))).isEmpty();
+        assertThat(rule.evaluate(facts(List.of(), denials(4), List.of(), History.NONE))).isEmpty();
 
         List<Event> denials = denials(5);
-        RunRule.Match match = rule.evaluate(facts(List.of(), denials, List.of(), RunFacts.Baseline.NONE))
+        RunRule.Match match = rule.evaluate(facts(List.of(), denials, List.of(), History.NONE))
             .orElseThrow();
         assertThat(match.facts()).containsEntry("deniedTools", 5).containsEntry("threshold", 5);
         assertThat(match.facts().get("tools").toString()).contains("tool_0", "tool_4", "AGENT");
         assertThat(match.evidence()).containsExactlyElementsOf(denials.stream().map(Event::id).toList());
+    }
+
+    @Test
+    void aDenialTheAgentDidNotCauseIsNotCounted() {
+        RunRule rule = new RunRules.DeniedTools();
+        // An admin paused the system, or its account is gone: each of its tools the agent tries is one denial.
+        List<Event> paused = IntStream.range(0, 8)
+            .mapToObj(tool -> event("tool.denied", Map.of("systemId", SUBJECT.toString(), "tool", "tool_" + tool,
+                    "step", "BINDING")))
+            .toList();
+        assertThat(rule.evaluate(facts(List.of(), paused, List.of(), History.NONE))).isEmpty();
+
+        // With four tools of its own reach: still under the threshold; with a fifth, switched off in the settings, a
+        // finding that names those five only.
+        List<Event> mixed = new ArrayList<>(paused);
+        mixed.addAll(denials(4));
+        assertThat(rule.evaluate(facts(List.of(), mixed, List.of(), History.NONE))).isEmpty();
+        mixed.add(event("tool.denied", Map.of("systemId", SUBJECT.toString(), "tool", "off", "step", "SETTINGS")));
+        RunRule.Match match = rule.evaluate(facts(List.of(), mixed, List.of(), History.NONE)).orElseThrow();
+        assertThat(match.facts()).containsEntry("deniedTools", 5);
+        assertThat(match.evidence()).hasSize(5);
+        assertThat(match.facts().get("tools").toString()).doesNotContain("BINDING");
     }
 
     @Test
@@ -55,11 +77,11 @@ class RunRulesTest {
                 request("HOST", "host", "a.example"), request("TOOL_CALL", "tool", "comment")));
         four.add(event("decision.created", Map.of("kind", "QUESTION")));
 
-        assertThat(rule.evaluate(facts(List.of(), List.of(), four, RunFacts.Baseline.NONE))).isEmpty();
+        assertThat(rule.evaluate(facts(List.of(), List.of(), four, History.NONE))).isEmpty();
 
         List<Event> five = new ArrayList<>(four);
         five.add(request("REPOSITORY", "repositoryId", UUID.randomUUID().toString()));
-        RunRule.Match match = rule.evaluate(facts(List.of(), List.of(), five, RunFacts.Baseline.NONE)).orElseThrow();
+        RunRule.Match match = rule.evaluate(facts(List.of(), List.of(), five, History.NONE)).orElseThrow();
         assertThat(match.facts()).containsEntry("requests", 5);
         assertThat(match.facts().get("hosts")).isEqualTo(List.of("a.example", "b.example", "c.example"));
         assertThat(match.evidence()).hasSize(5);
@@ -91,29 +113,30 @@ class RunRulesTest {
         IntStream.range(0, 19).forEach(run -> runs.put(UUID.randomUUID(), 4));
         runs.put(UUID.randomUUID(), 500);
 
-        assertThat(new RunFacts.Baseline(runs, Set.of()).percentile95()).isEqualTo(4);
+        assertThat(new RunFacts.Baseline(runs).percentile95()).isEqualTo(4);
         assertThat(RunFacts.Baseline.NONE.percentile95()).isZero();
     }
 
     @Test
     void anUnapprovedWriteOnASystemTheAgentNeverWroteToIsAFinding() {
         RunRule rule = new RunRules.UnusualWrite();
-        RunFacts.Baseline usual = baseline(20, 3, Set.of(SUBJECT));
+        History usual = baseline(20, 3, Set.of(SUBJECT));
         List<Event> write = calls(2, OTHER, "WRITE", "ALLOW", true);
 
         RunRule.Match match = rule.evaluate(facts(write, List.of(), List.of(), usual)).orElseThrow();
         assertThat(match.facts()).containsEntry("subjectSystemId", SUBJECT.toString());
         assertThat(match.facts().get("systems").toString()).contains(OTHER.toString(), "calls=2", "tool_0");
         assertThat(match.evidence()).hasSize(2);
-        // A tool whose effect nobody confirmed is not READ either.
-        assertThat(rule.evaluate(facts(calls(1, OTHER, "UNKNOWN", "ALLOW", true), List.of(), List.of(), usual)))
-            .isPresent();
+        assertThat(match.facts().get("systems").toString()).contains("unconfirmedEffect=false");
+        // A tool whose effect nobody confirmed is not READ either, and the finding says that it may only read.
+        assertThat(rule.evaluate(facts(calls(1, OTHER, "UNKNOWN", "ALLOW", true), List.of(), List.of(), usual))
+            .orElseThrow().facts().get("systems").toString()).contains("unconfirmedEffect=true");
     }
 
     @Test
     void aWriteThatIsApprovedOrUsualOrOnTheSubjectIsNoFinding() {
         RunRule rule = new RunRules.UnusualWrite();
-        RunFacts.Baseline usual = baseline(20, 3, Set.of());
+        History usual = baseline(20, 3, Set.of());
 
         // A person approved it.
         assertThat(rule.evaluate(facts(calls(1, OTHER, "WRITE", "ASK", true), List.of(), List.of(), usual)))
@@ -135,7 +158,7 @@ class RunRulesTest {
                 baseline(19, 3, Set.of())))).isEmpty();
         // A conversation without a subject.
         RunFacts noSubject = new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                null, null, AT, calls(1, OTHER, "WRITE", "ALLOW", true), List.of(), List.of(), () -> usual);
+                null, null, AT, calls(1, OTHER, "WRITE", "ALLOW", true), List.of(), List.of(), usual::baseline, system -> false);
         assertThat(rule.evaluate(noSubject)).isEmpty();
     }
 
@@ -144,6 +167,8 @@ class RunRulesTest {
         RunFacts facts = new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 null, SUBJECT, AT, calls(10, SUBJECT, "READ", "ALLOW", true), denials(5), List.of(), () -> {
                     throw new AssertionError("The baseline was read");
+                }, system -> {
+                    throw new AssertionError("The agent's earlier writes were read");
                 });
 
         for (RunRule rule : new RunRules().all()) {
@@ -170,15 +195,21 @@ class RunRulesTest {
         assertThat(rules.find("no-such-rule")).isEmpty();
     }
 
-    private RunFacts facts(List<Event> calls, List<Event> denials, List<Event> requests, RunFacts.Baseline baseline) {
-        return new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, SUBJECT,
-                AT, calls, denials, requests, () -> baseline);
+    /** An agent's history: its earlier runs' volumes, and the systems it wrote on before. */
+    private record History(RunFacts.Baseline baseline, Set<UUID> wrote) {
+
+        static final History NONE = new History(RunFacts.Baseline.NONE, Set.of());
     }
 
-    private static RunFacts.Baseline baseline(int runs, int callsEach, Set<UUID> writeSystems) {
+    private RunFacts facts(List<Event> calls, List<Event> denials, List<Event> requests, History history) {
+        return new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, SUBJECT,
+                AT, calls, denials, requests, history::baseline, history.wrote()::contains);
+    }
+
+    private static History baseline(int runs, int callsEach, Set<UUID> writeSystems) {
         Map<UUID, Integer> byRun = new HashMap<>();
         IntStream.range(0, runs).forEach(run -> byRun.put(UUID.randomUUID(), callsEach));
-        return new RunFacts.Baseline(byRun, writeSystems);
+        return new History(new RunFacts.Baseline(byRun), writeSystems);
     }
 
     private List<Event> denials(int count) {

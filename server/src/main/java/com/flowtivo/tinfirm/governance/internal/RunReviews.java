@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.governance.internal;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,12 +14,13 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 
 /**
  * The security review of agent runs, Pro's and Enterprise's (ADR-0125, {@code RUN_REVIEW}): its rules, the findings
  * they raised and their triage, and a rule run over past runs. A paid feature's code, under {@code ee/} (ADR-0077,
- * decision 1), which checks the licence in force. The core finds it when used ({@link RunReviewService},
- * {@link ErasureService}) and never names its implementation: without {@code ee/} the server answers as Community,
+ * decision 1), which checks the licence in force. The core finds it when used ({@link RunReviewService}) and never
+ * names its implementation: without {@code ee/} the server answers as Community,
  * {@code 403 EDITION_REQUIRED}, and nothing is evaluated.
  * <p>
  * Each method runs in the caller's transaction and tenant context, after its access check ({@code VIEW_AUDIT}).
@@ -46,14 +46,9 @@ interface RunReviews {
     /** Stores a job for the worker and audits it; {@code 409 RUN_REVIEW_JOB_ACTIVE} while the company has one. */
     RunReviewJob startJob(UUID companyId, RunReviewJobRequest request);
 
-    /**
-     * Clears the notes of the findings on these conversations, whose content is being erased: a note is free text and
-     * may name the person. Runs in any edition's erasure, whatever the licence in force.
-     *
-     * @return how many notes were cleared
-     */
-    long eraseNotes(UUID companyId, Collection<UUID> conversationIds);
+    /** Cancels a job that waits or runs, and audits it; a job that ended is answered as it is. 404 for none. */
+    RunReviewJob cancelJob(UUID companyId, UUID jobId);
 
-    /** How many notes {@link #eraseNotes} would clear now, changing nothing: the erasure's preview. */
-    long countNotes(UUID companyId, Collection<UUID> conversationIds);
+    /** How far the review of the company's runs is, and how many runs it gave up on. */
+    RunReviewStatus status(UUID companyId);
 }
