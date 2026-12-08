@@ -167,13 +167,23 @@ class ProposalStore {
             .list();
     }
 
-    /** The trigger's open conversations become shadow conversations; how many did. */
-    int markOpen(UUID companyId, UUID triggerId) {
+    /** The trigger's open conversations that are not shadow conversations yet, in the order of their ids. */
+    List<UUID> openLive(UUID companyId, UUID triggerId) {
+        return jdbc.sql("""
+                SELECT id FROM conversation
+                 WHERE company_id = ? AND trigger_id = ? AND state = 'OPEN' AND NOT shadow ORDER BY id""")
+            .params(companyId, triggerId)
+            .query(UUID.class)
+            .list();
+    }
+
+    /** The conversation becomes a shadow conversation; false when it is one, or ended meanwhile. */
+    boolean markShadow(UUID companyId, UUID conversationId) {
         return jdbc.sql("""
                 UPDATE conversation SET shadow = true
-                 WHERE company_id = ? AND trigger_id = ? AND state = 'OPEN' AND NOT shadow""")
-            .params(companyId, triggerId)
-            .update();
+                 WHERE company_id = ? AND id = ? AND state = 'OPEN' AND NOT shadow""")
+            .params(companyId, conversationId)
+            .update() == 1;
     }
 
     /** With the conversation's content, at a purge or an erasure. */

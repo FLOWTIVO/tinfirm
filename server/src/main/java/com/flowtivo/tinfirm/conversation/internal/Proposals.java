@@ -29,6 +29,7 @@ import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
 import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.principal.Principals;
+import com.flowtivo.tinfirm.run.RunGitRevocations;
 import com.flowtivo.tinfirm.shared.api.model.ConversationObservation;
 import com.flowtivo.tinfirm.shared.api.model.ConversationProposal;
 import com.flowtivo.tinfirm.shared.api.model.ConversationProposals;
@@ -66,6 +67,9 @@ class Proposals implements ShadowConversations {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** The reason of the revocation of a running turn's git tokens when its trigger enters shadow mode. */
+    static final String SHADOW_MODE = "SHADOW_MODE";
+
     /** The tool name of a push's proposal, and of its change request's (the code hosts' fixed tool). */
     static final String PUSH = "push";
 
@@ -95,10 +99,16 @@ class Proposals implements ShadowConversations {
 
     private final TimeSource time;
 
+    private final RunGitRevocations revocations;
+
+    private final ConversationSignals signals;
+
     Proposals(ProposalStore store, ConversationStore conversations, ConversationsImpl callers, DecisionStore locks,
             DecisionPresenter presenter, BindingStore bindings, Accounts accounts, Principals principals,
             Systems systems, UserDisplayNames users, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time) {
+            TimeSource time, RunGitRevocations revocations, ConversationSignals signals) {
+        this.revocations = revocations;
+        this.signals = signals;
         this.store = store;
         this.conversations = conversations;
         this.callers = callers;
@@ -145,6 +155,8 @@ class Proposals implements ShadowConversations {
         if (!recorded) {
             return false;
         }
+        // The page's list of proposals is read again with the conversation.
+        signals.changed(held.conversationId(), ConversationSignals.Part.OUTPUTS);
         // Ids and names only (decision 7): the arguments, the target and a body stay with the conversation.
         auditLog.record(AuditRecord.company(held.companyId(), AuditAction.PROPOSAL_RECORDED,
                 Actor.agent(held.agentId()))
@@ -165,7 +177,25 @@ class Proposals implements ShadowConversations {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public int enter(UUID companyId, UUID triggerId) {
-        return store.markOpen(companyId, triggerId);
+        int marked = 0;
+        // In the order of their ids (CONVENTIONS §10), each under its lock, after its trigger's.
+        for (UUID conversationId : store.openLive(companyId, triggerId)) {
+            locks.lockConversation(conversationId);
+            if (!store.markShadow(companyId, conversationId)) {
+                continue;
+            }
+            marked++;
+            // A turn that runs now was assigned a workspace it may push, with a token to push it: its host drops
+            // the token (ADR-0116), so that the narrowing reaches the turn under way, not only the next one.
+            for (BindingStore.BindingRow binding : bindings.ofConversation(companyId, conversationId)) {
+                if (binding.info().bound() && binding.info().accountId() != null) {
+                    revocations.ofBinding(companyId, binding.info().id(), SHADOW_MODE,
+                            "its trigger entered shadow mode, where nothing is pushed");
+                }
+            }
+            signals.changed(conversationId, ConversationSignals.Part.STATUS, ConversationSignals.Part.WORKSPACE);
+        }
+        return marked;
     }
 
     @Override
@@ -209,6 +239,7 @@ class Proposals implements ShadowConversations {
         }
         Instant now = time.now();
         observations.forEach(observation -> store.observe(Ids.newId(), companyId, conversationId, observation, now));
+        signals.changed(conversationId, ConversationSignals.Part.OUTPUTS);
     }
 
     @Override

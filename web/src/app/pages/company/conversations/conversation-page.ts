@@ -189,7 +189,7 @@ import { ConversationProposals } from './conversation-proposals';
                 [conversationId]="c.id"
                 [subjectKey]="c.subject?.key ?? null"
                 [tracked]="c.place === 'TRACKER_ISSUE'"
-                [revision]="c.updatedAt"
+                [revision]="c"
               />
             }
 
