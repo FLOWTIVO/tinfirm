@@ -309,9 +309,17 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
         if (admin) {
             // An admin also gets the reviews whose owner cannot act: no owner, a suspended one, a Viewer. Who cannot
             // is decided per owner of a due review first, so that the query's limit cuts only what the reader gets.
+            // Two lookups for all of them, whatever their number: their principals, and the company's Viewers.
+            List<UUID> owners = reviews.dueOwners(companyId, startedBy);
+            Map<UUID, PrincipalInfo> known = principals.findAll(companyId, owners);
+            java.util.Set<UUID> viewers = owners.isEmpty() ? java.util.Set.of()
+                    : companies.usersWithRole(companyId, CompanyRole.VIEWER);
             List<UUID> theirs = new ArrayList<>();
-            for (UUID owner : reviews.dueOwners(companyId, startedBy)) {
-                if (owner.equals(principalId) ? readerActs : !canAct(companyId, owner, acts)) {
+            for (UUID owner : owners) {
+                PrincipalInfo info = known.get(owner);
+                boolean ownerActs = info != null && info.active() && info.userId() != null
+                        && !viewers.contains(info.userId());
+                if (owner.equals(principalId) ? readerActs : !ownerActs) {
                     theirs.add(owner);
                 }
             }
