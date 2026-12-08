@@ -13,7 +13,9 @@ export function toolModeText(tool: AgentTool): string {
     effect: tool.effect ?? null,
     chosenForEffect: tool.chosenForEffect,
   });
-  return mode === 'ALLOW' ? 'Allowed' : 'Needs your approval';
+  if (mode === 'ALLOW') return 'Allowed';
+  // ADR-0124: two people other than the person who started the conversation approve each call.
+  return tool.mode === 'ASK' && tool.twoApprovers ? 'Needs two approvers' : 'Needs your approval';
 }
 
 /**

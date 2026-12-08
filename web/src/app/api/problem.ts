@@ -101,6 +101,8 @@ export type ProblemCode =
   // Decisions (package 3c part 2)
   | 'AGENT_PAUSED'
   | 'DECISION_DECIDED'
+  // The second approval of a call that needs two approvers, by the same member (ADR-0124)
+  | 'DECISION_ALREADY_APPROVED'
   // A team's approval through an AI client (package 6, §15.10)
   | 'DECIDE_IN_APP'
   // Kill switches (package 6, §5.4) and idempotent submissions (package R, §3.5)
@@ -290,6 +292,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
     'The company’s retention removed this file’s content. Its name, size and hash stay; the file itself cannot be downloaded any more.',
   AGENT_PAUSED: 'The agent is paused: approvals wait until it is resumed.',
   DECISION_DECIDED: 'This was already decided, or it was cancelled.',
+  DECISION_ALREADY_APPROVED:
+    'You approved this call already. It needs the approval of a second person before it runs.',
   DECIDE_IN_APP:
     'A team’s approval is decided in Tinfirm, never through an AI client. Open the conversation in Tinfirm to decide it.',
   COMPANY_STOPPED:

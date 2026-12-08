@@ -42,6 +42,19 @@ export interface DraftTool {
    * "Allowed" whose tool became a write is confirmed for writes by picking "Allowed" again (I19).
    */
   readonly picked: 'READ' | 'WRITE' | null;
+  /**
+   * Whether each call needs two approvers (ADR-0124): only beside "Needs approval". Absent on a
+   * row that never had the setting.
+   */
+  readonly twoApprovers?: boolean;
+}
+
+/** The one tool an agent never calls itself: Tinfirm opens the change request, so it takes one approver. */
+export const OPEN_CHANGE_REQUEST = 'open_change_request';
+
+/** Whether the tool's row may be set to two approvers: stored as "Needs approval", and called by the agent. */
+export function takesTwoApprovers(tool: Pick<DraftTool, 'name' | 'mode'>): boolean {
+  return tool.mode === 'ASK' && tool.name !== OPEN_CHANGE_REQUEST;
 }
 
 export interface DraftSystem {
@@ -165,6 +178,7 @@ export function draftOf(agent: Agent | null): AgentDraft {
         offered: t.offered,
         chosenForEffect: t.chosenForEffect,
         picked: null,
+        twoApprovers: t.twoApprovers === true,
       })),
     })),
     repositories: agent.repositories.map((r) => ({
@@ -202,6 +216,7 @@ export function toolsForNewSystem(tools: readonly SystemTool[]): DraftTool[] {
       offered: true,
       chosenForEffect: null,
       picked: null,
+      twoApprovers: false,
     }));
 }
 
@@ -305,9 +320,11 @@ function systemInputs(draft: AgentDraft, saved?: AgentDraft): AgentSystemInput[]
         const was = before?.tools.find((b) => b.name === t.name);
         const anew =
           !!t.picked && (!was || was.mode !== t.mode || was.chosenForEffect !== t.picked);
+        // Sent only when on: the server reads its absence as one approver (ADR-0124).
+        const two = t.twoApprovers && takesTwoApprovers(t) ? { twoApprovers: true } : {};
         return anew
-          ? { name: t.name, mode: t.mode, chosenForEffect: t.picked }
-          : { name: t.name, mode: t.mode };
+          ? { name: t.name, mode: t.mode, chosenForEffect: t.picked, ...two }
+          : { name: t.name, mode: t.mode, ...two };
       }),
     };
   });
@@ -545,7 +562,14 @@ export function wideningOf(agent: Agent, draft: AgentDraft): WideningItem[] {
         items.push({
           key: `tool:${system.systemId}:${tool.name}`,
           kind: 'tool',
-          text: `${name}: Allowed, where it needed your approval`,
+          text: `${name}: Allowed, where it needed ${was.twoApprovers ? 'two approvers' : 'your approval'}`,
+        });
+      } else if (was.twoApprovers && !(tool.twoApprovers && takesTwoApprovers(tool))) {
+        // ADR-0124: two approvers turned off widens; turned on, it narrows and says nothing here.
+        items.push({
+          key: `tool:${system.systemId}:${tool.name}`,
+          kind: 'tool',
+          text: `${name}: Needs your approval, where it needed two approvers`,
         });
       }
     }

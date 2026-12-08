@@ -318,6 +318,7 @@ test.describe('W3: agents', { tag: '@app' }, () => {
         await expect(comment.locator('app-segmented label')).toHaveText([
           'As the agent says',
           'Ask me',
+          'Two approvers',
           'Off',
         ]);
         await expect(comment.locator('input[value=ALLOW]')).toHaveCount(0);

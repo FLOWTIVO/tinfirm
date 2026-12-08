@@ -192,6 +192,80 @@ describe('DecisionCard', () => {
     expect(q('decision-team')?.textContent).toContain('never through an AI client');
   });
 
+  describe('a call that needs two approvers (ADR-0124)', () => {
+    const TWO: Decision = {
+      ...anApproval(),
+      twoApprovers: true,
+      approvals: [],
+      approverPrincipalId: null,
+      approverName: null,
+    };
+
+    it('tells the person who started the conversation who approves, and offers no button', async () => {
+      await render({ ...TWO, mayDecide: false });
+      expect(q('decision-approvals')?.textContent).toContain('Needs two approvers');
+      expect(q('decision-approvals')?.textContent).toContain('0 of 2');
+      expect(q('decision-read-only')?.textContent?.trim()).toBe(
+        'Waiting for two approvers among the company’s Owners and Admins.',
+      );
+      expect(el.querySelector('[data-testid^=decide-]')).toBeNull();
+    });
+
+    it('sends an approval without a note, and stays open for the second approver', async () => {
+      await render(TWO);
+      expect(q('decision-hint')?.textContent).toContain('Your approval is one of two');
+      const note = el.querySelector('textarea')!;
+      note.value = 'Looks fine';
+      note.dispatchEvent(new Event('input'));
+      q('decide-APPROVED')!.click();
+      const request = http.expectOne((r) => r.url.endsWith('/decide'));
+      expect(request.request.body).toEqual({ outcome: 'APPROVED' });
+      const first: Decision = {
+        ...TWO,
+        mayDecide: false,
+        approvals: [
+          { principalId: 'p-ada', name: 'Ada Admin', approvedAt: '2026-12-08T10:00:00Z' },
+        ],
+      };
+      request.flush(first);
+      await fixture.whenStable();
+      expect(decided).toEqual([first]);
+      fixture.componentRef.setInput('decision', first);
+      await fixture.whenStable();
+      expect(q('decision-approvals')?.textContent).toContain('1 of 2: Ada Admin approved');
+      expect(q('decision-read-only')?.textContent?.trim()).toBe(
+        'Waiting for a second approver among the company’s Owners and Admins.',
+      );
+    });
+
+    it('sends a denial with its note, and names both approvers once decided', async () => {
+      await render(TWO);
+      const note = el.querySelector('textarea')!;
+      note.value = 'Not this month';
+      note.dispatchEvent(new Event('input'));
+      q('decide-DENIED')!.click();
+      const request = http.expectOne((r) => r.url.endsWith('/decide'));
+      expect(request.request.body).toEqual({ outcome: 'DENIED', note: 'Not this month' });
+      request.flush({ ...TWO, status: 'DECIDED', outcome: 'DENIED', mayDecide: false });
+      await fixture.whenStable();
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      await render({
+        ...TWO,
+        status: 'DECIDED',
+        outcome: 'APPROVED',
+        mayDecide: false,
+        approvals: [
+          { principalId: 'p-ada', name: 'Ada Admin', approvedAt: '2026-12-08T10:00:00Z' },
+          { principalId: 'p-oto', name: 'Oto Owner', approvedAt: '2026-12-08T10:05:00Z' },
+        ],
+      });
+      expect(q('decision-approvals')?.textContent?.trim()).toBe(
+        'Approved by Ada Admin and Oto Owner.',
+      );
+    });
+  });
+
   it('shows what a result would write, and sends it back with a note', async () => {
     await render(RESULT);
     expect(q('decision-summary')?.querySelector('strong')?.textContent).toBe('session');

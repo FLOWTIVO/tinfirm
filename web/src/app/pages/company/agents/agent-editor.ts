@@ -104,6 +104,7 @@ import {
   type DraftSkill,
   type DraftSystem,
   type DraftTool,
+  takesTwoApprovers,
   draftOf,
   EMPTY_DRAFT,
   asksSinceItWrites,
@@ -1641,6 +1642,27 @@ interface Loaded<T> {
                                                       setMode(s.systemId, t.name, $any($event))
                                                     "
                                                   />
+                                                  @if (takesTwoApprovers(t)) {
+                                                    <label
+                                                      class="flex shrink-0 items-center gap-1.5 ps-1 text-xs"
+                                                      title="Each call runs only after two people other than the person who started the conversation approved it, in Tinfirm"
+                                                    >
+                                                      <input
+                                                        type="checkbox"
+                                                        class="accent-primary size-4 shrink-0"
+                                                        data-testid="two-approvers"
+                                                        [checked]="!!t.twoApprovers"
+                                                        (change)="
+                                                          setTwoApprovers(
+                                                            s.systemId,
+                                                            t.name,
+                                                            $any($event.target).checked
+                                                          )
+                                                        "
+                                                      />
+                                                      Two approvers
+                                                    </label>
+                                                  }
                                                   <button
                                                     hlmBtn
                                                     variant="ghost"
@@ -2849,8 +2871,29 @@ export class AgentEditor {
       ...s,
       // The owner's pick, for the effect the row shows: the server chooses the mode anew for it.
       tools: s.tools.map((t) =>
-        t.name === tool ? { ...t, mode, picked: effectOfPick(t.effect) } : t,
+        t.name === tool
+          ? {
+              ...t,
+              mode,
+              picked: effectOfPick(t.effect),
+              // Two approvers are a setting of "Needs approval" (ADR-0124).
+              twoApprovers: mode === 'ASK' && t.twoApprovers === true,
+            }
+          : t,
       ),
+    }));
+  }
+
+  /** Whether the tool's row offers "Two approvers": stored as "Needs approval", and called by the agent. */
+  protected takesTwoApprovers(tool: DraftTool): boolean {
+    return takesTwoApprovers(tool);
+  }
+
+  /** ADR-0124: each call of the tool needs two approvers, or one again (a widening the notice names). */
+  protected setTwoApprovers(systemId: string, tool: string, on: boolean): void {
+    this.updateSystem(systemId, (s) => ({
+      ...s,
+      tools: s.tools.map((t) => (t.name === tool ? { ...t, twoApprovers: on } : t)),
     }));
   }
 
