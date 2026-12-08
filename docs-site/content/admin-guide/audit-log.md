@@ -121,7 +121,7 @@ An instance admin who opens a company they are not a member of cannot read perso
 | `system.`, `repository.` | Systems registered, changed, paused, resumed and removed; their tools, apps, bots and webhook secrets |
 | `account.`, `credential.`, `grant.` | Accounts connected and disconnected; the company's credentials changed, lent and withdrawn |
 | `service_identity.` | Who may use a service account |
-| `agent.`, `skill.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins |
+| `agent.`, `skill.`, `access_review_settings.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins; an agent's access marked as reviewed, and the interval between reviews |
 | `trigger.` | Triggers created, changed, fired, paused, resumed and reassigned |
 | `conversation.`, `decision.`, `run.`, `tool.` | Conversations started, read by an Owner and ended; questions and approvals; runs; every tool call and refusal |
 | `memory.`, `memory_settings.` | Memory notes saved, accepted, refused, tidied and deleted |
