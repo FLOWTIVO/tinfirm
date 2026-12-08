@@ -78,6 +78,7 @@ nav = [
     { "Govern" = [
       "admin-guide/kill-switches.md",
       "admin-guide/audit-log.md",
+      "admin-guide/findings.md",
       "admin-guide/retention.md",
     ] },
   ] },
