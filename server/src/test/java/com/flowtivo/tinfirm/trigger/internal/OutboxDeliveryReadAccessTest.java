@@ -130,7 +130,7 @@ class OutboxDeliveryReadAccessTest {
                 mock(ApplicationEventPublisher.class), new OutboxProperties(true, Duration.ofMinutes(5), 20, 10, 10,
                         Duration.ofMinutes(1), Duration.ofHours(1), Duration.ofDays(7)),
                 new TinfirmProperties(URI.create("https://tinfirm.test"), Set.of("worker")),
-                new TimeSource(Clock.systemUTC()));
+                new TimeSource(Clock.systemUTC()), mock(com.flowtivo.tinfirm.conversation.ShadowConversations.class));
     }
 
     @BeforeEach

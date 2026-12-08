@@ -27,6 +27,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemTools;
 import com.flowtivo.tinfirm.system.ToolCheck;
+import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
 import com.flowtivo.tinfirm.system.ToolOutcome;
 import com.flowtivo.tinfirm.system.ToolReplay;
@@ -57,6 +58,10 @@ import tools.jackson.databind.json.JsonMapper;
  * settled while the call ran keeps its answer; a record that fails settles the call ({@code TOOL_INTERRUPTED} for an
  * {@code UNSAFE} one).</li>
  * </ol>
+ * In a shadow conversation (ADR-0126) a {@code WRITE} tool raises no approval and is not carried out: the gate holds
+ * it ({@code ToolRunner.Ran.Proposed}), its record stores a proposal, and its answer is {@code DONE} with the words of
+ * {@code ToolRunner.proposedText}, kept in the journal as any answer is.
+ * <p>
  * Arguments that are not a JSON object, or larger than 64 KiB as JSON in UTF-8 ({@link #tooLarge}), are
  * {@code INVALID_REQUEST} before anything else. A request id the journal holds (sent again after a reconnect, to
  * another replica, after a restart) is answered from its row before anything else is checked: the stored answer of a
@@ -315,7 +320,7 @@ class ToolCalls {
             RunnerMessages.RunRequestAck answer = journal.timedOut(run, requestId, call.conversationId(), attempt);
             // On a thread of its own: the call's thread was interrupted.
             result.thenAccept(late -> workers.execute(run.companyId(), "The late end of tool call " + requestId,
-                    () -> recordLate(run, call, late)));
+                    () -> recordLate(run, requestId, call, late)));
             return answer;
         }
         catch (ExecutionException ex) {
@@ -346,7 +351,20 @@ class ToolCalls {
     }
 
     /** A call that ended after its timeout's answer went out: what it left, and {@code tool.called}; no answer. */
-    private void recordLate(ActiveRun run, ToolRunner.Prepared call, ToolRunner.Ran ran) {
+    private void recordLate(ActiveRun run, UUID requestId, ToolRunner.Prepared call, ToolRunner.Ran ran) {
+        if (ran instanceof ToolRunner.Ran.Proposed proposed) {
+            // ADR-0126: held at the gate after the timeout's answer went out; the proposal is still the record.
+            try {
+                transactions.runInCompany(run.companyId(), () -> {
+                    decisionStore.lockConversation(run.conversationId());
+                    runner.propose(call, proposed, "TOOL:" + requestId, null, systemName(run, call));
+                });
+            }
+            catch (RuntimeException ex) {
+                log.warn("The late proposal of a tool call of run {} could not be recorded", run.runId(), ex);
+            }
+            return;
+        }
         if (!(ran instanceof ToolRunner.Ran.Called called)) {
             return;
         }
@@ -457,7 +475,11 @@ class ToolCalls {
         if (mode instanceof ToolRules.Decision.Refused refused) {
             return Checked.answer(refuse(run, conversation, target, refused, requestId));
         }
-        if (mode instanceof ToolRules.Decision.Ask) {
+        // ADR-0126, decision 4: a shadow conversation's write raises no approval, since nothing would run. It goes
+        // on to the gate, which holds it, and its record stores the proposal.
+        boolean proposedOnly = conversation.shadow() && mode instanceof ToolRules.Decision.Ask ask
+                && ask.effect() == ToolEffect.WRITE;
+        if (mode instanceof ToolRules.Decision.Ask && !proposedOnly) {
             if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                 return Checked.answer(rejected(run, requestId, TOO_MANY_REQUESTS, "This conversation has "
                         + DecisionOps.MAX_OPEN + " approvals open already, the most it may have. End your turn now: "
@@ -498,6 +520,11 @@ class ToolCalls {
             // A kill switch went on after the call's check (D5: the reveal is the gate): nothing was called.
             case ToolRunner.Ran.Held held -> rejected(run, requestId, ToolRules.TOOL_DENIED, "The call did not run: "
                     + held.why() + ". End your turn now.");
+            // ADR-0126: a shadow conversation's write, held at the gate and recorded as a proposal. A result, not an
+            // error: the agent neither retries nor believes it happened.
+            case ToolRunner.Ran.Proposed proposed -> RunnerMessages.RunRequestAck.done(run.runId(), requestId,
+                    ToolRunner.proposedResult(runner.propose(call, proposed, "TOOL:" + requestId, what,
+                            systemName(run, call))), null);
             case ToolRunner.Ran.Called called -> {
                 runner.effects(call, called);
                 yield switch (called.outcome()) {
@@ -533,6 +560,9 @@ class ToolCalls {
         if (ran instanceof ToolRunner.Ran.Called called) {
             runner.effects(call, called);
             runner.audited(call, called, "ALLOW", null, null);
+        }
+        else if (ran instanceof ToolRunner.Ran.Proposed proposed) {
+            runner.propose(call, proposed, "TOOL:" + row.requestId(), null, "the system");
         }
         return journal.answerOf(row);
     }

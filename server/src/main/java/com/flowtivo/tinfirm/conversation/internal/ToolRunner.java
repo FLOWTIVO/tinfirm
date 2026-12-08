@@ -34,6 +34,11 @@ import tools.jackson.databind.JsonNode;
  * <p>
  * The label a comment starts with names the agent, and the person when the conversation acts through a grant:
  * {@code {agent} (Tinfirm agent):}, {@code {agent} (Tinfirm agent) for {person}:} (§5.4).
+ * <p>
+ * Shadow mode (ADR-0126): a tool whose effect is {@code READ} asks the gate with {@code ConversationBindings.read};
+ * every other call with {@code use}, which a shadow conversation holds ({@code Hold.SHADOW}). The call then ends
+ * {@link Ran.Proposed}: nothing was revealed, nothing was called, and its record stores a proposal
+ * ({@link #propose}) and answers the agent {@link #proposedText}.
  */
 @Component
 class ToolRunner {
@@ -48,8 +53,11 @@ class ToolRunner {
 
     private final ApplicationEventPublisher events;
 
+    private final Proposals proposals;
+
     ToolRunner(ConversationCore core, SystemTools systemTools, Accounts accounts, ToolAudit audit,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events, Proposals proposals) {
+        this.proposals = proposals;
         this.core = core;
         this.systemTools = systemTools;
         this.accounts = accounts;
@@ -94,6 +102,15 @@ class ToolRunner {
         }
 
         /**
+         * A shadow conversation's write (ADR-0126): the gate held it ({@code Hold.SHADOW}); nothing was revealed and
+         * nothing was called. Its record stores a proposal ({@link ToolRunner#propose}).
+         *
+         * @param binding the binding that would have written
+         */
+        record Proposed(BindingInfo binding) implements Ran {
+        }
+
+        /**
          * The system was called; its outcome, and the binding's use it acted with: a token's, or none
          * ({@code BindingUse.Open}).
          */
@@ -120,12 +137,16 @@ class ToolRunner {
 
     /** Runs the call outside any transaction: the token for the purpose, then the system. */
     Ran run(Prepared call, String purpose) {
-        ConversationBindings.BindingUse use = core.bindings().use(call.companyId(), call.bindingId(), purpose);
+        // ADR-0126: only a tool that reads declares itself a read; a shadow conversation holds every other use.
+        ConversationBindings.BindingUse use = call.effect() == ToolEffect.READ
+                ? core.bindings().read(call.companyId(), call.bindingId(), purpose)
+                : core.bindings().use(call.companyId(), call.bindingId(), purpose);
         if (use instanceof ConversationBindings.BindingUse.Failed failed) {
             return new Ran.Failed(failed.binding());
         }
         if (use instanceof ConversationBindings.BindingUse.Held held) {
-            return new Ran.Held(held.binding(), held.why());
+            return held.hold() == ConversationBindings.Hold.SHADOW ? new Ran.Proposed(held.binding())
+                    : new Ran.Held(held.binding(), held.why());
         }
         if (use instanceof ConversationBindings.BindingUse.Open open) {
             ToolOutcome outcome = systemTools.call(call.companyId(), call.systemId(), CallCredential.none(),
@@ -156,6 +177,40 @@ class ToolRunner {
                 + "now asks for one, so an admin sets it to need accounts.";
         return new ToolOutcome.Done(ToolCallResult.text(text, null, true),
                 CallResult.Failure.of(CallResult.Kind.UNAUTHORIZED, reconnect.message()), null);
+    }
+
+    /**
+     * Records a held write as the conversation's proposal (ADR-0126, decision 3), in the caller's transaction, which
+     * locked the conversation first, once per {@code sourceKey}: the tool, its system, the arguments as they would have
+     * been sent and the binding that would have written. Audited as {@code proposal.recorded}; never
+     * {@code tool.called}, since nothing was called. Answers what the agent is told.
+     *
+     * @param sourceKey what was held: {@code TOOL:{requestId}}, {@code DECISION:{decisionId}}
+     * @param what      the call in words, where the system module gave them
+     * @param system    the system's name, for the agent's answer
+     */
+    String propose(Prepared call, Ran.Proposed proposed, String sourceKey, @Nullable String what, String system) {
+        proposals.record(new Proposals.Held(call.companyId(), call.conversationId(), call.runId(), call.agentId(),
+                ProposalStore.Origin.TOOL, sourceKey, call.systemId(), call.tool(), null, what, call.arguments(),
+                proposed.binding()));
+        return proposedText(call.name(), system, call.personName());
+    }
+
+    /**
+     * What the agent is told of a write that was held: plainly, that it was recorded and not carried out, so that it
+     * neither calls again nor believes it happened.
+     */
+    static String proposedText(String name, String system, String person) {
+        return "Shadow mode: " + ToolRules.quoted(name) + " was NOT carried out. This conversation runs in shadow "
+                + "mode, where nothing is written outside Tinfirm: Tinfirm recorded your call as a proposal, with its "
+                + "arguments, for " + person + " to compare with what people do. Nothing changed at " + system
+                + ". Do not call it again, and do not report it as done: say in your summary that you proposed it, and "
+                + "go on with the rest of your work.";
+    }
+
+    /** {@link #proposedText} as a tool's result: a result, not an error, so that the agent does not retry. */
+    static RunnerMessages.ToolResult proposedResult(String text) {
+        return toolResult(ToolCallResult.text(text, null, false));
     }
 
     /**

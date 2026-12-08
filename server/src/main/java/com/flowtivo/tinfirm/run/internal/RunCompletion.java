@@ -259,7 +259,7 @@ class RunCompletion {
             workspace.add(new TurnEnded.RepositoryResult(row.repositoryId(), row.systemId(), row.bindingId(),
                     row.name(), run.branch() != null ? run.branch() : Branches.of(run.conversationKey()),
                     row.readOnly(), pushed, result != null ? result.headSha() : null,
-                    result != null ? result.commits() : null));
+                    result != null ? result.commits() : null, row.readOnlyCause()));
         }
         return workspace;
     }

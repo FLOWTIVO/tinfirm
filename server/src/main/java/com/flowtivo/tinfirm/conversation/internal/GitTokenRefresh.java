@@ -90,15 +90,24 @@ class GitTokenRefresh {
             if (scope.isEmpty()) {
                 continue;
             }
-            ConversationBindings.BindingUse use = bindings.use(companyId, group.getKey(), "run:" + run.runId(),
-                    new ConversationBindings.GitScope(scope));
+            // ADR-0126: a workspace whose every repository is read-only is only cloned and fetched, so its tokens are
+            // renewed as a read; a shadow conversation's always is (SHADOW), and the gate holds any other use of it.
+            boolean reads = scope.stream().allMatch(ConversationBindings.GitRepository::readOnly);
+            ConversationBindings.BindingUse use = reads
+                    ? bindings.read(companyId, group.getKey(), "run:" + run.runId(),
+                            new ConversationBindings.GitScope(scope))
+                    : bindings.use(companyId, group.getKey(), "run:" + run.runId(),
+                            new ConversationBindings.GitScope(scope));
             // GitHub refused the whole set for a repository it does not cover, and does not say which: each alone.
             boolean alone = use instanceof ConversationBindings.BindingUse.NotCovered && scope.size() > 1;
             for (ConversationBindings.GitRepository repository : scope) {
                 UUID componentId = repository.repositoryId();
                 if (alone && aboutItsRepositories(use)) {
-                    use = bindings.use(companyId, group.getKey(), "run:" + run.runId(),
-                            new ConversationBindings.GitScope(List.of(repository)));
+                    use = repository.readOnly()
+                            ? bindings.read(companyId, group.getKey(), "run:" + run.runId(),
+                                    new ConversationBindings.GitScope(List.of(repository)))
+                            : bindings.use(companyId, group.getKey(), "run:" + run.runId(),
+                                    new ConversationBindings.GitScope(List.of(repository)));
                 }
                 switch (use) {
                     case ConversationBindings.BindingUse.AppTokens app -> {

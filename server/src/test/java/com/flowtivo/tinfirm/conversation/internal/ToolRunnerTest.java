@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,8 +54,10 @@ class ToolRunnerTest {
 
     private final SystemTools systemTools = mock(SystemTools.class);
 
+    private final Proposals proposals = mock(Proposals.class);
+
     private final ToolRunner runner = new ToolRunner(core, systemTools, mock(Accounts.class), mock(ToolAudit.class),
-            mock(ApplicationEventPublisher.class));
+            mock(ApplicationEventPublisher.class), proposals);
 
     private final ToolRunner.Prepared call = new ToolRunner.Prepared(COMPANY, UUID.randomUUID(), UUID.randomUUID(),
             UUID.randomUUID(), BINDING, SYSTEM, "wiki_search", "search", JSON.createObjectNode(), ToolEffect.READ,
@@ -76,7 +79,7 @@ class ToolRunnerTest {
     @Test
     void theTokenGoesToSystemToolsPinnedToTheEndpointItWasRevealedFor() {
         CallCredential.Endpoint atA = new CallCredential.Endpoint(SystemKind.MCP, "https://a.test/mcp");
-        when(bindings.use(COMPANY, BINDING, "run-tool:1")).thenReturn(new ConversationBindings.BindingUse.Token(bound,
+        when(bindings.read(COMPANY, BINDING, "run-tool:1")).thenReturn(new ConversationBindings.BindingUse.Token(bound,
                 account, GrantInfo.Access.WRITE, new Accounts.RevealedCredential(new SystemCalls.Credential(
                         "tool-token-0001", false), null, atA)));
 
@@ -93,12 +96,72 @@ class ToolRunnerTest {
 
     @Test
     void anOpenBindingCallsWithoutACredential() {
-        when(bindings.use(COMPANY, BINDING, "run-tool:2")).thenReturn(new ConversationBindings.BindingUse.Open(bound));
+        when(bindings.read(COMPANY, BINDING, "run-tool:2")).thenReturn(new ConversationBindings.BindingUse.Open(bound));
 
         ToolRunner.Ran ran = runner.run(call, "run-tool:2");
 
         assertThat(ran).isInstanceOf(ToolRunner.Ran.Called.class);
         verify(systemTools).call(eq(COMPANY), eq(SYSTEM), eq(CallCredential.none()), eq("search"), any(),
                 eq("Analyst (Tinfirm agent):"));
+    }
+
+    // ---- shadow mode (ADR-0126) ------------------------------------------------------------------------------------
+
+    private ToolRunner.Prepared writing() {
+        return new ToolRunner.Prepared(COMPANY, call.conversationId(), call.runId(), call.agentId(), BINDING, SYSTEM,
+                "tracker_add_comment", "add_comment", JSON.createObjectNode().put("body", "Looks done."),
+                ToolEffect.WRITE, "Analyst", "Alice");
+    }
+
+    @Test
+    void aReadAsksTheGateAsAReadAndAWriteAsAUse() {
+        when(bindings.read(COMPANY, BINDING, "run-tool:3")).thenReturn(new ConversationBindings.BindingUse.Open(bound));
+        when(bindings.use(COMPANY, BINDING, "run-tool:3")).thenReturn(new ConversationBindings.BindingUse.Open(bound));
+
+        runner.run(call, "run-tool:3");
+        verify(bindings).read(COMPANY, BINDING, "run-tool:3");
+        verify(bindings, never()).use(COMPANY, BINDING, "run-tool:3");
+
+        runner.run(writing(), "run-tool:3");
+        verify(bindings).use(COMPANY, BINDING, "run-tool:3");
+    }
+
+    @Test
+    void aWriteTheGateHoldsForShadowModeIsProposedAndNeverCalled() {
+        when(bindings.use(COMPANY, BINDING, "run-tool:4")).thenReturn(new ConversationBindings.BindingUse.Held(bound,
+                ConversationBindings.Hold.SHADOW, "this conversation runs in shadow mode"));
+
+        ToolRunner.Ran ran = runner.run(writing(), "run-tool:4");
+
+        assertThat(ran).isEqualTo(new ToolRunner.Ran.Proposed(bound));
+        verify(systemTools, never()).call(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aKillSwitchStaysAHoldNotAProposal() {
+        when(bindings.use(COMPANY, BINDING, "run-tool:5")).thenReturn(new ConversationBindings.BindingUse.Held(bound,
+                ConversationBindings.Hold.TRIGGER_PAUSED, "the trigger Triage is paused"));
+
+        assertThat(runner.run(writing(), "run-tool:5")).isInstanceOf(ToolRunner.Ran.Held.class);
+        verify(systemTools, never()).call(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aProposalKeepsTheArgumentsAndTheBindingAndTellsTheAgentPlainly() {
+        ToolRunner.Prepared write = writing();
+
+        String told = runner.propose(write, new ToolRunner.Ran.Proposed(bound), "TOOL:r1", "Comment on SHOP-1",
+                "Jira");
+
+        ArgumentCaptor<Proposals.Held> held = ArgumentCaptor.forClass(Proposals.Held.class);
+        verify(proposals).record(held.capture());
+        assertThat(held.getValue().origin()).isEqualTo(ProposalStore.Origin.TOOL);
+        assertThat(held.getValue().sourceKey()).isEqualTo("TOOL:r1");
+        assertThat(held.getValue().tool()).isEqualTo("add_comment");
+        assertThat(held.getValue().arguments()).isEqualTo(write.arguments());
+        assertThat(held.getValue().binding()).isEqualTo(bound);
+        assertThat(told).contains("`tracker_add_comment` was NOT carried out", "recorded your call as a proposal",
+                "Nothing changed at Jira", "Do not call it again", "do not report it as done");
+        assertThat(ToolRunner.proposedResult(told).isError()).isFalse();
     }
 }

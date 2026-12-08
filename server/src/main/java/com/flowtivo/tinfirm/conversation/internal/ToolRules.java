@@ -243,6 +243,15 @@ final class ToolRules {
      * it runs as once bound (§5.4), within the protocol's 4000 characters.
      */
     static String description(ToolInfo tool, Decision decision, BindingView binding, Names names) {
+        return description(tool, decision, binding, names, false);
+    }
+
+    /**
+     * {@link #description(ToolInfo, Decision, BindingView, Names)} in a shadow conversation ({@code shadow}; ADR-0126):
+     * a tool that writes says that a call is recorded as a proposal and not carried out, in place of the approval it
+     * would wait for. The description informs the agent; the gate is what holds the write.
+     */
+    static String description(ToolInfo tool, Decision decision, BindingView binding, Names names, boolean shadow) {
         String whom = switch (binding.state()) {
             case UNBOUND -> "Not connected yet: the first call uses " + names.person() + "'s account on "
                     + names.system() + ", or asks " + names.person() + " to connect one.";
@@ -258,7 +267,10 @@ final class ToolRules {
                             + (binding.access() == GrantInfo.Access.READ ? ", read-only." : ".")
                     : "Runs as " + names.person() + "'s own account.";
         };
-        String ask = decision instanceof Decision.Ask ? "Each call waits for " + names.person() + "'s approval. " : "";
+        boolean writes = decision instanceof Decision.Ask asked && asked.effect() == ToolEffect.WRITE
+                || decision instanceof Decision.Allow allowed && allowed.effect() == ToolEffect.WRITE;
+        String ask = shadow && writes ? "Shadow mode: a call is recorded as a proposal and not carried out. "
+                : decision instanceof Decision.Ask ? "Each call waits for " + names.person() + "'s approval. " : "";
         String tail = ask + whom;
         String own = tool.description() != null && !tool.description().isBlank() ? tool.description().strip()
                 : tool.title() != null ? tool.title().strip() : "";

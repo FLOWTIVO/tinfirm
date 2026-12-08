@@ -126,6 +126,45 @@ class JiraPollingIntegrationTest extends PollingTestSupport {
     }
 
     @Test
+    void aShadowConversationKeepsWhatPeopleDidOnItsSubjectBesideItsProposals() throws Exception {
+        // ADR-0126, decision 8: the poll stores the edges it detects on the subject of a shadow conversation, whether
+        // or not they fire its trigger; a person's comment is the conversation's message already.
+        Bench bench = bench();
+        Jira jira = jira(bench);
+        Map<String, Object> draft = tracker(bench, unique("Shadow"), jira.systemId(), jira.aliceAccount(),
+                bench.alicePrincipal(), List.of(event("ASSIGNED")), "ISSUE", "SHOP", null);
+        draft.put("shadow", true);
+        UUID trigger = create(bench.alice(), bench, draft);
+        UUID poll = pollOf(bench, trigger);
+        armedAgo(bench, trigger, Duration.ofHours(1));
+        jira.stub().searchFor(jira.aliceToken(), List.of(
+                issue("10001", "SHOP-1", "alice", Duration.ofMinutes(20), Duration.ofMinutes(20), List.of())));
+        pass(bench, poll);
+        assertThat(firings(bench, trigger)).containsExactly("ASSIGNED:STARTED:SHOP-1");
+        UUID conversation = (UUID) conversations(bench, trigger).getFirst().get("id");
+        JsonNode before = json(bench.alice().get(bench.path("/conversations/" + conversation + "/proposals")));
+        assertThat(before.get("observations")).isEmpty();
+
+        // People work on the issue: a status, a label and a comment. None of them fires the trigger.
+        readAgo(bench, poll, Duration.ofMinutes(15));
+        jira.stub().searchFor(jira.aliceToken(), List.of(JiraStub.issue("10001", "SHOP-1", "Checkout fails SHOP-1",
+                "The *EUR* total is wrong.", "alice", List.of("billing"), "In Progress",
+                jiraAgo(Duration.ofMinutes(20)), jiraAgo(Duration.ofMinutes(5)),
+                List.of(JiraStub.comment("20009", "bob", "I am on it.", jiraAgo(Duration.ofMinutes(5)))))));
+        pass(bench, poll);
+        assertThat(firings(bench, trigger)).hasSize(1);
+
+        JsonNode after = json(bench.alice().get(bench.path("/conversations/" + conversation + "/proposals")));
+        List<String> seen = new java.util.ArrayList<>();
+        after.get("observations").forEach(observation -> seen.add(observation.get("event").asString() + ":"
+                + (observation.hasNonNull("value") ? observation.get("value").asString() : "")));
+        assertThat(seen).containsExactlyInAnyOrder("STATUS_ENTERED:In Progress", "LABEL_ADDED:billing",
+                "COMMENTED:I am on it.");
+        assertThat(after.get("observations").toString()).contains("Display bob");
+        assertThat(after.get("proposals")).isEmpty();
+    }
+
+    @Test
     void aRefusedTokenWaitsThePollAndPausesTheTrigger() throws Exception {
         Bench bench = bench();
         Jira jira = jira(bench);

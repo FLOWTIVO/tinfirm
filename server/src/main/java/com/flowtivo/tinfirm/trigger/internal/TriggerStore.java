@@ -43,7 +43,7 @@ class TriggerStore {
             + " next_run_at, last_run_at, last_outcome, agent_id, instruction, author_principal_id, team_group_id,"
             + " payer_principal_id, results::text AS results, max_firings_per_hour, status, paused_reason, paused_at,"
             + " waiting_reason, waiting_since, armed_at, missed_count, rate_skipped_count,"
-            + " open_events_acknowledged_at, deleted_at, deleted_cause, created_at, updated_at";
+            + " open_events_acknowledged_at, deleted_at, deleted_cause, created_at, updated_at, shadow";
 
     private static final String FIRING_COLUMNS = "id, trigger_id, subject_id, subject_key, event, value, changed_at,"
             + " due_at, manual_by, once, outcome, reason, chain_depth, conversation_id, run_id, created_at";
@@ -63,9 +63,9 @@ class TriggerStore {
                                      schedule_cron, schedule_zone, overlap, catch_up, next_run_at, agent_id,
                                      instruction, author_principal_id, team_group_id, payer_principal_id, results,
                                      max_firings_per_hour, armed_at, open_events_acknowledged_at,
-                                     open_events_acknowledged_by, created_at, updated_at, created_by)
+                                     open_events_acknowledged_by, created_at, updated_at, created_by, shadow)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)""")
+                        CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(trigger.id(), trigger.companyId(), trigger.name(), trigger.source().name(), trigger.systemId(),
                     TriggerJson.events(trigger.events()), trigger.subject().name(), trigger.scope(),
                     TriggerJson.conditions(trigger.conditions()), trigger.repeat().name(),
@@ -76,8 +76,15 @@ class TriggerStore {
                     trigger.authorPrincipalId(), trigger.teamGroupId(), trigger.payerPrincipalId(),
                     TriggerJson.results(trigger.results()), trigger.maxFiringsPerHour(), ts(trigger.armedAt()),
                     ts(trigger.openEventsAcknowledgedAt()), acknowledgedBy, ts(trigger.createdAt()),
-                    ts(trigger.updatedAt()), createdBy)
+                    ts(trigger.updatedAt()), createdBy, trigger.shadow())
             .update();
+    }
+
+    /** Shadow mode on or off (ADR-0126); whether the row changed. */
+    boolean setShadow(UUID companyId, UUID id, boolean shadow, Instant at) {
+        return jdbc.sql("UPDATE trigger SET shadow = ?, updated_at = ? WHERE company_id = ? AND id = ? AND shadow <> ?")
+            .params(shadow, ts(at), companyId, id, shadow)
+            .update() == 1;
     }
 
     Optional<TriggerInfo> find(UUID companyId, UUID id) {
@@ -1136,7 +1143,10 @@ class TriggerStore {
             return new Recent(0, null);
         }
         return jdbc.sql("SELECT count(*) AS n, max(updated_at) AS latest FROM outbox WHERE company_id = :companyId"
-                + " AND conversation_id IN (:ids) AND status = 'DROPPED' AND updated_at >= :since")
+                + " AND conversation_id IN (:ids) AND status = 'DROPPED' AND updated_at >= :since"
+                // A shadow conversation's rows end as proposals (ADR-0126): nothing was lost.
+                + " AND dropped_reason IS DISTINCT FROM :shadow")
+            .param("shadow", OutboxStore.SHADOW)
             .param("companyId", companyId)
             .param("ids", Set.copyOf(conversationIds))
             .param("since", ts(since))
@@ -1220,7 +1230,8 @@ class TriggerStore {
                 waiting != null ? WaitingReason.valueOf(waiting) : null, nullableInstant(rs, "waiting_since"),
                 instant(rs, "armed_at"), rs.getInt("missed_count"), rs.getInt("rate_skipped_count"),
                 nullableInstant(rs, "open_events_acknowledged_at"), nullableInstant(rs, "deleted_at"),
-                rs.getString("deleted_cause"), instant(rs, "created_at"), instant(rs, "updated_at"));
+                rs.getString("deleted_cause"), instant(rs, "created_at"), instant(rs, "updated_at"),
+                rs.getBoolean("shadow"));
     }
 
     private static FiringView firing(ResultSet rs, int rowNum) throws SQLException {
