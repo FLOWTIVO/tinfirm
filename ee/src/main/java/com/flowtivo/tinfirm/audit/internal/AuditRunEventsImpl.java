@@ -95,6 +95,13 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
+    public Optional<Event> runEnd(UUID companyId, UUID runId, long uptoSeq) {
+        return events("""
+                company_id = ? AND target_type = 'run' AND target_id = ? AND action = 'run.finished' AND seq <= ?
+                 ORDER BY seq DESC LIMIT 1""", companyId, runId.toString(), uptoSeq).stream().findFirst();
+    }
+
+    @Override
     public List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit) {
         return events("company_id = ? AND target_type = 'run' AND target_id = ? AND seq <= ? ORDER BY seq LIMIT ?",
                 companyId, runId.toString(), uptoSeq, limit);

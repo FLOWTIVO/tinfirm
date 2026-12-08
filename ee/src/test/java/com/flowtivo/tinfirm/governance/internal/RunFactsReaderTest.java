@@ -2,12 +2,19 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Proxy;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
+import com.flowtivo.tinfirm.audit.AuditRunEvents;
+import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
 import com.flowtivo.tinfirm.audit.AuditRunEvents.RunCalls;
 
 /**
@@ -51,6 +58,39 @@ class RunFactsReaderTest {
         runs.add(new RunCalls(RUN, 500, false, false));
 
         assertThat(RunFactsReader.baseline(runs, RUN).callsByRun()).hasSize(20).doesNotContainKey(RUN);
+    }
+
+    @Test
+    void aRunWithMoreEventsThanAreReadIsStillJudgedOnItsFirstOnes() {
+        UUID company = UUID.randomUUID();
+        Instant at = Instant.parse("2026-12-01T10:00:00Z");
+        Map<String, Object> ids = Map.of("conversationId", UUID.randomUUID().toString(), "agentId",
+                UUID.randomUUID().toString());
+        // The events read stop before the run's end, which the chain answers by itself.
+        List<Event> first = List.of(new Event(UUID.randomUUID(), 10, at, "run.started", null, RUN.toString(), ids),
+                new Event(UUID.randomUUID(), 11, at, "tool.denied", null, RUN.toString(), Map.of("step", "AGENT")));
+        Event end = new Event(UUID.randomUUID(), 99_999, at.plusSeconds(60), "run.finished", null, RUN.toString(),
+                ids);
+        AuditRunEvents chain = (AuditRunEvents) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] { AuditRunEvents.class }, (proxy, method, arguments) -> switch (method.getName()) {
+                    case "runEnd" -> Optional.of(end);
+                    case "ofRun" -> first;
+                    case "conversationStart" -> Optional.empty();
+                    case "accessRequestsOfRun" -> List.of();
+                    default -> throw new AssertionError(method.getName());
+                });
+        ObjectProvider<AuditRunEvents> provider = new ObjectProvider<>() {
+
+            @Override
+            public AuditRunEvents getObject() {
+                return chain;
+            }
+        };
+
+        RunFacts facts = new RunFactsReader(provider).read(company, RUN, Long.MAX_VALUE).orElseThrow();
+
+        assertThat(facts.endedAt()).isEqualTo(end.occurredAt());
+        assertThat(facts.denials()).hasSize(1);
     }
 
     private static List<RunCalls> runs(int runs, int each) {

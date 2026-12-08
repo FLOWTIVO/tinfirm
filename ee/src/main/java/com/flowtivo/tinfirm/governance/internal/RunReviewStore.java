@@ -285,13 +285,12 @@ class RunReviewStore {
             .single();
     }
 
-    /** Counts a run the job gave up on. */
+    /**
+     * Counts a run the job gave up on. Its failure is forgotten once the job's cursor passes it ({@link #progress}),
+     * never here: a later run of the same batch may have failed since, and keeps its count.
+     */
     void jobRunGivenUp(UUID jobId) {
-        jdbc.sql("""
-                UPDATE run_review_job SET runs_failed = runs_failed + 1, failing_seq = NULL, failing_attempts = 0
-                 WHERE id = ?""")
-            .params(jobId)
-            .update();
+        jdbc.sql("UPDATE run_review_job SET runs_failed = runs_failed + 1 WHERE id = ?").params(jobId).update();
     }
 
     /** Counts a pass of the job that failed outside a run's evaluation; answers how many in a row by now. */

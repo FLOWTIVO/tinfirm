@@ -38,6 +38,9 @@ public interface AuditRunEvents {
      */
     List<Event> runEndsWithin(UUID companyId, Instant from, Instant to, long afterSeq, int limit);
 
+    /** The run's latest {@code run.finished} up to {@code uptoSeq}: a run lost and resumed ends twice. */
+    Optional<Event> runEnd(UUID companyId, UUID runId, long uptoSeq);
+
     /** The events whose target is the run, up to {@code uptoSeq}, oldest first, at most {@code limit}. */
     List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit);
 

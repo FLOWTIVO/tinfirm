@@ -48,13 +48,12 @@ class RunFactsReader {
      */
     Optional<RunFacts> read(UUID companyId, UUID runId, long uptoSeq) {
         AuditRunEvents chain = events.getObject();
-        List<Event> ofRun = chain.ofRun(companyId, runId, uptoSeq, MAX_RUN_EVENTS);
-        // The run's latest end: a run lost and resumed ends twice.
-        Event end = ofRun.stream().filter(event -> "run.finished".equals(event.action())).reduce((a, b) -> b)
-            .orElse(null);
+        // The run's end is read by itself: a run with more events than are read is still judged, on its first ones.
+        Event end = chain.runEnd(companyId, runId, uptoSeq).orElse(null);
         if (end == null) {
             return Optional.empty();
         }
+        List<Event> ofRun = chain.ofRun(companyId, runId, uptoSeq, MAX_RUN_EVENTS);
         UUID conversationId = end.uuid("conversationId");
         UUID agentId = end.uuid("agentId");
         if (conversationId == null || agentId == null) {
@@ -62,7 +61,7 @@ class RunFactsReader {
         }
         // The run's start bounds its history: what the agent did before this run, whenever the rule is evaluated.
         Event start = ofRun.stream().filter(event -> "run.started".equals(event.action())).findFirst()
-            .orElse(ofRun.getFirst());
+            .orElse(ofRun.isEmpty() ? end : ofRun.getFirst());
         Optional<Event> conversation = chain.conversationStart(companyId, conversationId);
         Supplier<Long> since = memoized(
                 () -> chain.firstSeqSince(companyId, start.occurredAt().minus(BASELINE_PERIOD)));

@@ -900,6 +900,11 @@ class RunReviewIntegrationTest extends IntegrationTest {
         }
 
         @Override
+        public java.util.Optional<Event> runEnd(UUID companyId, UUID runId, long uptoSeq) {
+            return chain.runEnd(companyId, runId, uptoSeq);
+        }
+
+        @Override
         public List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit) {
             return chain.ofRun(companyId, runId, uptoSeq, limit);
         }
