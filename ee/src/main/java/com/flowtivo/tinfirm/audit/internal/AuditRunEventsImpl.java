@@ -78,11 +78,13 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
-    public List<Event> requestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq) {
+    public List<Event> accessRequestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq,
+            int limit) {
         return events("""
                 company_id = ? AND details ->> 'conversationId' = ? AND action = 'decision.created'
-                   AND details ->> 'runId' = ? AND seq <= ?
-                 ORDER BY seq LIMIT 100""", companyId, conversationId.toString(), runId.toString(), uptoSeq);
+                   AND details ->> 'runId' = ? AND details -> 'subject' ->> 'type' IN ('HOST', 'REPOSITORY')
+                   AND seq <= ?
+                 ORDER BY seq LIMIT ?""", companyId, conversationId.toString(), runId.toString(), uptoSeq, limit);
     }
 
     @Override

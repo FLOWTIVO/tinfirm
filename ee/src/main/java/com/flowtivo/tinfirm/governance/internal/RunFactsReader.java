@@ -59,13 +59,15 @@ class RunFactsReader {
                 conversation.map(event -> event.uuid("subjectSystemId")).orElse(null), end.occurredAt(),
                 ofRun.stream().filter(event -> "tool.called".equals(event.action())).toList(),
                 ofRun.stream().filter(event -> "tool.denied".equals(event.action())).toList(),
-                chain.requestsOfRun(companyId, conversationId, runId, end.seq()), baseline));
+                chain.accessRequestsOfRun(companyId, conversationId, runId, end.seq(), MAX_RUN_EVENTS), baseline));
     }
 
     private static RunFacts.Baseline baseline(AuditRunEvents chain, UUID companyId, UUID agentId, UUID runId,
             Event start) {
-        List<Event> calls = chain.agentToolCallsBefore(companyId, agentId, start.seq(),
-                start.occurredAt().minus(BASELINE_PERIOD), BASELINE_CALLS);
+        // One more than the window, to know whether the window cuts a run.
+        List<Event> read = chain.agentToolCallsBefore(companyId, agentId, start.seq(),
+                start.occurredAt().minus(BASELINE_PERIOD), BASELINE_CALLS + 1);
+        List<Event> calls = read.size() > BASELINE_CALLS ? read.subList(0, BASELINE_CALLS) : read;
         Map<UUID, Integer> byRun = new LinkedHashMap<>();
         Set<UUID> writeSystems = new HashSet<>();
         for (Event call : calls) {
@@ -78,11 +80,12 @@ class RunFactsReader {
                 writeSystems.add(system);
             }
         }
-        if (calls.size() == BASELINE_CALLS) {
-            // The window is cut inside its oldest run, whose count is incomplete.
-            UUID cut = calls.getLast().targetUuid();
-            if (cut != null) {
-                byRun.remove(cut);
+        if (read.size() > BASELINE_CALLS) {
+            // The call just past the window is of the window's oldest run: the window cuts that run, whose count
+            // is incomplete. When it is another run's, the oldest run is whole.
+            UUID oldest = calls.getLast().targetUuid();
+            if (oldest != null && oldest.equals(read.getLast().targetUuid())) {
+                byRun.remove(oldest);
             }
         }
         return new RunFacts.Baseline(byRun, writeSystems);

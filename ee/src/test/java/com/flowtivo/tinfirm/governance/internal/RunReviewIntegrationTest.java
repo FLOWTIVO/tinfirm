@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,9 @@ class RunReviewIntegrationTest extends IntegrationTest {
 
     @Autowired
     private SystemTransactions transactions;
+
+    @Autowired
+    private RunReviewStore store;
 
     @BeforeEach
     void pro() {
@@ -377,6 +381,57 @@ class RunReviewIntegrationTest extends IntegrationTest {
         assertThat(findings(owner, company, "")).hasSize(1);
     }
 
+    @Test
+    void oneReplicaAtATimeReviewsACompanyAndAPassThatLostItsLeaseWritesNothing() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        // Another replica holds the company's review.
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant theirs = now.plus(Duration.ofMinutes(5));
+        assertThat(transactions.inCompany(company.id(), () -> store.claim(company.id(), 0, now, theirs)))
+            .isPresent();
+
+        pass(company);
+
+        assertThat(findings(owner, company, "")).isEmpty();
+        // A pass whose lease ran out before theirs began moves no cursor, counts for no job and frees nothing.
+        Instant stale = now.minusSeconds(1);
+        assertThat(transactions.inCompany(company.id(),
+                () -> store.advance(company.id(), stale, Long.MAX_VALUE, now))).isFalse();
+        assertThat(transactions.inCompany(company.id(), () -> store.holds(company.id(), stale))).isFalse();
+        transactions.runInCompany(company.id(), () -> store.release(company.id(), stale, now));
+        assertThat(transactions.inCompany(company.id(), () -> store.holds(company.id(), theirs))).isTrue();
+        pass(company);
+        assertThat(findings(owner, company, "")).isEmpty();
+
+        // Their pass ends: the next one reviews the run, from the cursor nobody moved.
+        transactions.runInCompany(company.id(), () -> store.release(company.id(), theirs, now));
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(1);
+    }
+
+    @Test
+    void aRunsRequestsForAccessAreReadPastItsOtherDecisions() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+
+        // Many approvals of tool calls first, as a long run under ASK raises them, then the hosts.
+        run(company, agent, UUID.randomUUID(), run -> {
+            run.askedForTools(120);
+            run.requestedHosts(5);
+        });
+        pass(company);
+
+        JsonNode found = findings(owner, company, "?ruleId=access-requests").getFirst();
+        assertThat(found.get("facts").get("requests").asInt()).isEqualTo(5);
+        assertThat(found.get("evidenceEventIds")).hasSize(5);
+    }
+
     // ---- the chain, as the run and conversation modules write it ---------------------------------------------------
 
     /** One pass of the worker over the company, as its tick makes it. */
@@ -483,6 +538,18 @@ class RunReviewIntegrationTest extends IntegrationTest {
                     .detail("mode", mode)
                     .detail("ok", true)
                     .detail("code", null)
+                    .build());
+            }
+        }
+
+        void askedForTools(int calls) {
+            for (int call = 0; call < calls; call++) {
+                records.add(AuditRecord.company(companyId, AuditAction.DECISION_CREATED, Actor.agent(agent))
+                    .target("decision", UUID.randomUUID())
+                    .detail("conversationId", conversation.toString())
+                    .detail("runId", run.toString())
+                    .detail("kind", "APPROVAL")
+                    .detail("subject", Map.of("type", "TOOL_CALL", "tool", "comment"))
                     .build());
             }
         }
