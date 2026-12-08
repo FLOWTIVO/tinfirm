@@ -84,6 +84,8 @@ describe('TriggerShadowCard', () => {
     expect(text($('trigger-shadow-record'))).toBe(
       'Its proposals matched 12 of 15 times. 3 proposals are not marked yet.',
     );
+    // The number shrinks with retention, and says so beside itself.
+    expect(text($('trigger-shadow-record-note'))).toContain('its proposals leave the count');
     expect($('enter-shadow')).toBeNull();
 
     $<HTMLButtonElement>('leave-shadow')!.click();

@@ -77,6 +77,15 @@ export function proposalRecord(counts: TriggerProposalCounts | null | undefined)
               <p class="font-medium text-pretty" data-testid="trigger-shadow-record">
                 {{ record() }}
               </p>
+              @if (trigger().proposals) {
+                <p
+                  class="text-muted-foreground text-xs text-pretty"
+                  data-testid="trigger-shadow-record-note"
+                >
+                  Counted over the conversations whose content Tinfirm still keeps: once retention
+                  or an erasure removes a conversation's content, its proposals leave the count.
+                </p>
+              }
             }
           </div>
         </div>
