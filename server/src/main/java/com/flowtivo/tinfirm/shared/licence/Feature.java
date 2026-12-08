@@ -26,6 +26,11 @@ public enum Feature {
      * sandbox bridge, the VM executor and the driver protocol are in the core, in every edition.
      */
     ELASTIC_RUNNERS(Edition.PRO),
+    /**
+     * The security review of agent runs (ADR-0125): deterministic rules over the audit chain after each run ends and,
+     * on request, over past runs; their findings and the findings' triage.
+     */
+    RUN_REVIEW(Edition.PRO),
     LEGAL_HOLDS(Edition.ENTERPRISE),
     SAML(Edition.ENTERPRISE),
     SCIM(Edition.ENTERPRISE),
