@@ -36,8 +36,12 @@ public interface AuditRunEvents {
     /** The events whose target is the run, up to {@code uptoSeq}, oldest first, at most {@code limit}. */
     List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit);
 
-    /** The {@code decision.created} events of the conversation that name the run, up to {@code uptoSeq}. */
-    List<Event> requestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq);
+    /**
+     * The {@code decision.created} events of the conversation that name the run and whose subject is a network host
+     * or a repository ({@code HOST}, {@code REPOSITORY}), up to {@code uptoSeq}, oldest first, at most {@code limit}:
+     * the run's requests for access, without its questions and its tools' approvals.
+     */
+    List<Event> accessRequestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq, int limit);
 
     /** The conversation's {@code conversation.started}. */
     Optional<Event> conversationStart(UUID companyId, UUID conversationId);

@@ -20,7 +20,8 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * @param endedAt         the time of the {@code run.finished} event the rules are evaluated at
  * @param calls           the run's {@code tool.called} events, oldest first
  * @param denials         its {@code tool.denied} events: one per denied tool
- * @param requests        the {@code decision.created} events that name the run
+ * @param requests        the run's requests for access: the {@code decision.created} events that name it with a
+ *                        host or a repository as their subject
  * @param baselineSource  the agent's earlier tool calls, read when a rule first asks for them
  */
 record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @Nullable UUID triggerId,

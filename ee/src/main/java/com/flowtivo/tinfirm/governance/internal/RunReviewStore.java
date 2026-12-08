@@ -154,17 +154,34 @@ class RunReviewStore {
             .optional();
     }
 
-    /** Moves the cursor forward, never back. */
-    void advance(UUID companyId, long seq, Instant now) {
-        jdbc.sql("UPDATE run_review_cursor SET last_seq = greatest(last_seq, ?), updated_at = ? WHERE company_id = ?")
-            .params(seq, ts(now), companyId)
-            .update();
+    /**
+     * Whether the pass that claimed the company's review until {@code until} still holds it, its row locked until
+     * the transaction ends: false once the lease ran out and another replica took the review. The lease's end is its
+     * holder's token: a pass writes only while this answers true.
+     */
+    boolean holds(UUID companyId, Instant until) {
+        return jdbc.sql("SELECT 1 FROM run_review_cursor WHERE company_id = ? AND claimed_until = ? FOR UPDATE")
+            .params(companyId, ts(until))
+            .query(Integer.class)
+            .optional()
+            .isPresent();
     }
 
-    /** Ends the pass: the company's review is free again. */
-    void release(UUID companyId, Instant now) {
-        jdbc.sql("UPDATE run_review_cursor SET claimed_until = NULL, updated_at = ? WHERE company_id = ?")
-            .params(ts(now), companyId)
+    /** Moves the cursor forward, never back, for the pass that holds the lease; answers whether it still did. */
+    boolean advance(UUID companyId, Instant until, long seq, Instant now) {
+        return jdbc.sql("""
+                UPDATE run_review_cursor SET last_seq = greatest(last_seq, ?), updated_at = ?
+                 WHERE company_id = ? AND claimed_until = ?""")
+            .params(seq, ts(now), companyId, ts(until))
+            .update() == 1;
+    }
+
+    /** Ends the pass: the company's review is free again, unless another pass holds it by now. */
+    void release(UUID companyId, Instant until, Instant now) {
+        jdbc.sql("""
+                UPDATE run_review_cursor SET claimed_until = NULL, updated_at = ?
+                 WHERE company_id = ? AND claimed_until = ?""")
+            .params(ts(now), companyId, ts(until))
             .update();
     }
 

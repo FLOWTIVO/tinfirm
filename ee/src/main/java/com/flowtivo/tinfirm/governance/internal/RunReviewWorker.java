@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,7 +35,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * from a cursor, on a thread of its own, so a slow or failing rule never delays or fails a run.
  * <ul>
  * <li>A pass takes a company's review under a lease ({@code run_review_cursor.claimed_until}), so that one replica at
- * a time evaluates it; a replica that stops leaves the lease to run out.</li>
+ * a time evaluates it; a replica that stops leaves the lease to run out. The lease's end is the pass's token: it
+ * moves the cursor, records a job's progress and frees the review only while the row still carries it, so a pass
+ * that stalled past its lease writes nothing over the replica that took the review since.</li>
  * <li>It reads the {@code run.finished} events after the cursor, {@value #BATCH} at a time, and evaluates every rule
  * for each, as SYSTEM in the company's tenant context, each run in a transaction of its own: a run whose evaluation
  * fails is logged and passed over. A company's first pass starts at its chain's head.</li>
@@ -148,25 +151,38 @@ class RunReviewWorker {
         return evaluated;
     }
 
-    private record Claim(long cursor, long head) {
+    /** A pass's hold on a company's review: where it starts and ends, and the lease's end, its token. */
+    private record Claim(long cursor, long head, Instant until) {
+    }
+
+    /** The pass's lease ran out and another replica took the company's review: the pass writes nothing more. */
+    private static final class LeaseLost extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        LeaseLost(UUID companyId) {
+            super("The lease on the review of company " + companyId + " ran out during the pass");
+        }
     }
 
     /** One pass of a company: the runs that ended since its cursor, then its job over past runs. */
     int review(UUID companyId, long deadline) {
         AuditRunEvents chain = events.getObject();
-        Instant now = time.now();
+        // As the database keeps it, so that the lease's end compares equal when it is read back.
+        Instant now = time.now().truncatedTo(ChronoUnit.MICROS);
+        Instant until = now.plus(LEASE);
         Optional<Claim> claim = transactions.inCompany(companyId, () -> {
             long head = chain.head(companyId);
-            return store.claim(companyId, head, now, now.plus(LEASE)).map(cursor -> new Claim(cursor, head));
+            return store.claim(companyId, head, now, until).map(cursor -> new Claim(cursor, head, until));
         });
         if (claim.isEmpty()) {
             return 0;
         }
         try {
-            return ended(chain, companyId, claim.get(), deadline) + job(chain, companyId, deadline);
+            return ended(chain, companyId, claim.get(), deadline) + job(chain, companyId, claim.get(), deadline);
         }
         finally {
-            transactions.runInCompany(companyId, () -> store.release(companyId, time.now()));
+            transactions.runInCompany(companyId, () -> store.release(companyId, until, time.now()));
         }
     }
 
@@ -183,7 +199,10 @@ class RunReviewWorker {
             }
             evaluated += ends.size();
             long reached = ends.size() < BATCH ? claim.head() : ends.getLast().seq();
-            transactions.runInCompany(companyId, () -> store.advance(companyId, reached, time.now()));
+            if (!transactions.inCompany(companyId,
+                    () -> store.advance(companyId, claim.until(), reached, time.now()))) {
+                throw new LeaseLost(companyId);
+            }
             cursor = reached;
             if (System.nanoTime() >= deadline) {
                 break;
@@ -193,7 +212,7 @@ class RunReviewWorker {
     }
 
     /** The company's job over past runs, if it has one: its rule over the period's ends of runs, from its cursor. */
-    private int job(AuditRunEvents chain, UUID companyId, long deadline) {
+    private int job(AuditRunEvents chain, UUID companyId, Claim claim, long deadline) {
         Optional<RunReviewStore.JobRow> active = transactions.inCompany(companyId,
                 () -> store.activeJob(companyId));
         if (active.isEmpty()) {
@@ -221,6 +240,10 @@ class RunReviewWorker {
             boolean done = ends.size() < BATCH;
             int found = raised;
             transactions.runInCompany(companyId, () -> {
+                // Under the lease only: a pass that lost it counts nothing twice.
+                if (!store.holds(companyId, claim.until())) {
+                    throw new LeaseLost(companyId);
+                }
                 store.progress(job.id(), reached, ends.size(), found);
                 if (done) {
                     store.finish(job.id(), time.now(), null);
