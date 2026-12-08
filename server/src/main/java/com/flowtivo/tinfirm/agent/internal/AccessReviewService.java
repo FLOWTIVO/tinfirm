@@ -79,9 +79,6 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
 
     private static final int DUE_LIMIT = 200;
 
-    /** How many due reviews an admin's inbox looks through for those whose owner cannot act. */
-    private static final int DUE_SCAN = 500;
-
     private final AccessReviewStore reviews;
 
     private final AgentStore store;
@@ -308,13 +305,22 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
         }
         Duration interval = Duration.ofDays(reviews.intervalDays(companyId));
         Instant startedBy = time.now().minus(interval);
-        // An admin also gets the reviews whose owner cannot act: no owner, a suspended one, a Viewer.
-        List<AccessReviewStore.DueRow> rows = admin ? reviews.due(companyId, startedBy, null, DUE_SCAN)
-                : reviews.due(companyId, startedBy, principalId, limit);
+        List<AccessReviewStore.DueRow> rows;
+        if (admin) {
+            // An admin also gets the reviews whose owner cannot act: no owner, a suspended one, a Viewer. Who cannot
+            // is decided per owner of a due review first, so that the query's limit cuts only what the reader gets.
+            List<UUID> theirs = new ArrayList<>();
+            for (UUID owner : reviews.dueOwners(companyId, startedBy)) {
+                if (owner.equals(principalId) ? readerActs : !canAct(companyId, owner, acts)) {
+                    theirs.add(owner);
+                }
+            }
+            rows = reviews.dueOfOwnersOrNone(companyId, startedBy, theirs, limit);
+        }
+        else {
+            rows = reviews.due(companyId, startedBy, principalId, limit);
+        }
         return rows.stream()
-            .filter(row -> row.ownerPrincipalId() != null && row.ownerPrincipalId().equals(principalId) ? readerActs
-                    : admin && (row.ownerPrincipalId() == null || !canAct(companyId, row.ownerPrincipalId(), acts)))
-            .limit(limit)
             .map(row -> new Due(row.agentId(), row.name(), row.ownerPrincipalId(), row.from().plus(interval),
                     row.reviewedAt()))
             .toList();

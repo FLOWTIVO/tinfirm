@@ -133,6 +133,37 @@ class AccessReviewStore {
             .list();
     }
 
+    /** The owners of the reviews that are due, each once. */
+    List<UUID> dueOwners(UUID companyId, Instant startedBy) {
+        return jdbc.sql("""
+                SELECT DISTINCT a.owner_principal_id FROM agent a
+                 WHERE a.company_id = ? AND a.deleted_at IS NULL AND a.access_review_from <= ?
+                   AND a.owner_principal_id IS NOT NULL
+                   AND """ + REACHES)
+            .params(companyId, ts(startedBy))
+            .query(UUID.class)
+            .list();
+    }
+
+    /** The due reviews of the agents without an owner and of these owners' agents, the oldest first. */
+    List<DueRow> dueOfOwnersOrNone(UUID companyId, Instant startedBy, List<UUID> ownerPrincipalIds, int limit) {
+        return jdbc.sql("""
+                SELECT a.id, a.name, a.owner_principal_id, a.access_review_from, a.access_reviewed_at
+                  FROM agent a
+                 WHERE a.company_id = :companyId AND a.deleted_at IS NULL AND a.access_review_from <= :startedBy
+                   AND (a.owner_principal_id IS NULL OR a.owner_principal_id = ANY (:owners))
+                   AND """ + REACHES + """
+                 ORDER BY a.access_review_from, a.id
+                 LIMIT :limit""")
+            .param("companyId", companyId)
+            .param("startedBy", ts(startedBy))
+            .param("owners", ownerPrincipalIds.toArray(UUID[]::new))
+            .param("limit", limit)
+            .query((rs, row) -> new DueRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
+                    rs.getTimestamp(4).toInstant(), instant(rs.getTimestamp(5))))
+            .list();
+    }
+
     /** How many reviews are due in the company. */
     int countDue(UUID companyId, Instant startedBy) {
         return jdbc.sql("""
