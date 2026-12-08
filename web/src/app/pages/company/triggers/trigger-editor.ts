@@ -790,6 +790,7 @@ function capitalised(text: string): string {
                             [kind]="sourceKind()"
                             [limits]="limits()"
                             [error]="sectionError('results')"
+                            [creating]="!saved()"
                           />
                         }
                       }

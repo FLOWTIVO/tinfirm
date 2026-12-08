@@ -27,6 +27,24 @@ type ActionList = 'onSuccess' | 'onFailure';
   host: { class: 'flex flex-col gap-4' },
   template: `
     @let r = draft().results;
+    @if (creating() && draft().source !== 'CHANNEL') {
+      <label class="flex items-start gap-3 text-sm" for="trigger-shadow">
+        <hlm-switch
+          inputId="trigger-shadow"
+          class="mt-px"
+          [checked]="draft().shadow"
+          (checkedChange)="setShadow($event)"
+        />
+        <span class="flex flex-col gap-0.5">
+          <span class="font-medium">Start in shadow mode</span>
+          <span class="text-muted-foreground text-xs" data-testid="trigger-shadow-hint">
+            The agent works on live events and writes nothing outside Tinfirm: each write it or the
+            trigger would have made is recorded as a proposal, which you compare with what people
+            did. You take the trigger out of shadow mode on its page when you trust it.
+          </span>
+        </span>
+      </label>
+    }
     @if (tracker()) {
       <label class="flex items-start gap-3 text-sm" for="trigger-comment">
         <hlm-switch
@@ -161,6 +179,8 @@ export class TriggerResultsFields {
   readonly kind = input<SystemKind | null>(null);
   readonly limits = input<FiringLimits | null>(null);
   readonly error = input<string | null>(null);
+  /** A new trigger: only then is shadow mode part of the form (ADR-0126). */
+  readonly creating = input(false);
 
   protected readonly String = String;
   protected readonly actionLabels = ACTION_LABELS;
@@ -204,6 +224,10 @@ export class TriggerResultsFields {
 
   protected setValue(list: ActionList, i: number, value: string): void {
     this.setList(list, (actions) => actions.map((a, j) => (j === i ? { ...a, value } : a)));
+  }
+
+  protected setShadow(shadow: boolean): void {
+    this.draft.update((d) => ({ ...d, shadow }));
   }
 
   protected setFirings(value: string): void {

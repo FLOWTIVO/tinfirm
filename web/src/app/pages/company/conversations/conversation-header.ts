@@ -37,6 +37,7 @@ import { Notify } from '../../../core/notify';
 import { initials } from '../../../shared/forms';
 import { ChatPlace } from '../../../shared/chat/chat-place';
 import { ClientBadge } from '../../../shared/client-badge';
+import { ShadowBadge } from '../../../shared/shadow-badge';
 import { LiveDot, stoppedAtTimeLimit } from '../../../shared/run-status';
 import { ConversationStore } from './conversation-store';
 import { type ChipTone, retryable, stateChip, turnActive } from './conversation-view';
@@ -75,7 +76,7 @@ const ACTION_MESSAGES = {
  */
 @Component({
   selector: 'app-conversation-meta',
-  imports: [RouterLink, NgIcon, ChatPlace, ClientBadge],
+  imports: [RouterLink, NgIcon, ChatPlace, ClientBadge, ShadowBadge],
   providers: [provideIcons({ lucideExternalLink })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -102,6 +103,10 @@ const ACTION_MESSAGES = {
       <span data-testid="conversation-person"
         >for <span class="text-foreground">{{ c.personName }}</span></span
       >
+    }
+    @if (c.shadow) {
+      <span class="text-muted-foreground max-sm:hidden" aria-hidden="true">·</span>
+      <app-shadow-badge />
     }
     <span class="text-muted-foreground max-sm:hidden" aria-hidden="true">·</span>
     <span class="font-mono text-xs break-all" data-testid="conversation-key"
