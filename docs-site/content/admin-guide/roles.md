@@ -30,6 +30,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Stop all of the company's runs, pause systems | Yes | Yes | No | No |
 | Pause agents and triggers | Every one | Every one | Their own agents; triggers they wrote or whose team they are in | No |
 | Read the audit log | Yes | Yes | No | No |
+| Read and triage the [findings](findings.md) of the security review of runs | Yes | Yes | No | No |
 | See spend | Every run; another person's personal conversation by its key, without its title | Every run; other people's personal conversations summed per person | Their own, and their triggers' | No |
 | Read other people's conversations | Yes, in full; each read is recorded and shown to the person | No | No | No |
 | Appoint or remove Owners | Yes | No | No | No |
