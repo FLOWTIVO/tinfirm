@@ -238,6 +238,12 @@ tags:
       The company's hash-chained audit log (ADR-0010; the package 6 contract, §5.8): filters, an export by sequence
       that anyone holding it verifies offline, and the daily check of the chain against the head the previous check
       recorded. OWNER and ADMIN (`VIEW_AUDIT`) read it; an OWNER acknowledges a failed check (`MANAGE_RETENTION`).
+  - name: RunReview
+    description: |
+      The security review of agent runs (ADR-0125), Pro and Enterprise (`RUN_REVIEW`): deterministic rules evaluated
+      over the audit chain after each run ends, outside the run's own path, and on request over past runs. A rule
+      that matches raises a finding: ids and minimal facts, never content. Whoever reads the audit log (`VIEW_AUDIT`)
+      reads the findings, sets their status and runs a rule over a period.
   - name: Retention
     description: |
       Retention, legal holds and erasure (the package 6 contract, §3.7, §5.9; open points 16, 17, 22, 25). The OWNER
@@ -3966,6 +3972,158 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/run-findings:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: listRunFindings
+      summary: Findings of the security review of runs, newest first (OWNER, ADMIN)
+      description: |
+        The runs a rule matched (ADR-0125), newest first by when they were found, by cursor. The filters combine. A
+        finding's `conversationKey` is set only when the caller may open the conversation; reading a finding reads no
+        conversation. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/RunFindingStatus' }
+        - name: severity
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/RunFindingSeverity' }
+        - { name: agentId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: ruleId, in: query, required: false, schema: { type: string, maxLength: 64, pattern: '^[a-z0-9-]+$' } }
+      responses:
+        '200':
+          description: Findings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunFindingPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-findings/{findingId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - { name: findingId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [RunReview]
+      operationId: getRunFinding
+      summary: One finding, with the audit events it rests on (OWNER, ADMIN)
+      description: |
+        The finding with `evidenceEvents`: the audit events its evidence names, oldest first, as the audit log shows
+        them to the caller. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The finding
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunFinding' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-findings/{findingId}/status:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - { name: findingId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [RunReview]
+      operationId: setRunFindingStatus
+      summary: Set a finding's status, with a note (OWNER, ADMIN)
+      description: |
+        `OPEN`, `CONFIRMED` or `FALSE_POSITIVE`, with an optional note of at most 500 characters. The finding records
+        who set it and when. Audited as `run_finding.status_changed` with the former and the new status; the note
+        stays on the finding. Setting the status it has, with the note it has, changes nothing and is not audited.
+        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunFindingStatusChange' }
+      responses:
+        '200':
+          description: The finding
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunFinding' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-review/rules:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: listRunReviewRules
+      summary: The rules of the security review of runs (OWNER, ADMIN)
+      description: Each rule with its version, severity, description and thresholds. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RunReviewRule' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-review/jobs:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: listRunReviewJobs
+      summary: The latest runs of a rule over past runs, newest first (OWNER, ADMIN)
+      description: The company's last 20 jobs. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RunReviewJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [RunReview]
+      operationId: startRunReviewJob
+      summary: Run a rule over the runs that ended in a period (OWNER, ADMIN)
+      description: |
+        Evaluates the rule, in its current version, for every run that ended from `from` (included) to `to` (not
+        included): a period of at most 366 days that has ended (`400 VALIDATION_FAILED` otherwise, and for an unknown
+        rule). A `worker` replica runs it in the background; the job counts the runs it checked and the findings it
+        raised. A run that already has a finding of the rule keeps it. One job per company at a time:
+        `409 RUN_REVIEW_JOB_ACTIVE` while one is `QUEUED` or `RUNNING`. Audited as `run_review.job_started`.
+        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunReviewJobRequest' }
+      responses:
+        '201':
+          description: The job, `QUEUED`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewJob' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/retention:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -7339,7 +7497,7 @@ components:
             `GITHUB_APP_CHANGED` and `DUPLICATE_INSTALLATION` (409), `GITHUB_UNREACHABLE` (502). Or
             `DUPLICATE_GROUP_NAME` (409, ADR-0049). Package 6's audit and retention: `AUDIT_EXPORT_TOO_LARGE` (400),
             `RETENTION_INVALID` (400), `ERASURE_NOT_ALLOWED` (409), `ON_HOLD` (409, with `holdIds`),
-            `CONTENT_PURGED` (410). Package R: `IDEMPOTENCY_KEY_REUSED` (422, an `Idempotency-Key` sent before
+            `CONTENT_PURGED` (410). The review of runs (ADR-0125): `RUN_REVIEW_JOB_ACTIVE` (409). Package R: `IDEMPOTENCY_KEY_REUSED` (422, an `Idempotency-Key` sent before
             with another request). The licence (ADR-0077): `SEATS_EXHAUSTED` (409, `details.licensed`,
             `details.used`), `EDITION_REQUIRED` (403, `details.feature`, `details.edition`), `VIEWER_READ_ONLY` (403),
             `LICENCE_KEY_INVALID` (400), `LICENCE_KEY_EXPIRED`, `LICENCE_KEY_SUPERSEDED` and `LICENCE_SEATS_TOO_FEW`
@@ -10487,6 +10645,110 @@ components:
         conversations: { type: integer, format: int64, description: "Ended conversations whose content goes, each once (`nextSweep.conversations`); a chat's or a webhook's words alone count in `nextSweep.messages`" }
         runs: { type: integer, format: int64, description: "Runs whose events go: ended past their period, in ended conversations no hold covers (`nextSweep.runEvents`)" }
         files: { type: integer, format: int64, description: "Files whose content goes (`nextSweep.files`)" }
+    RunFindingStatus:
+      type: string
+      enum: [OPEN, CONFIRMED, FALSE_POSITIVE]
+    RunFindingSeverity:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    RunReviewRule:
+      type: object
+      required: [id, version, severity, title, description, thresholds]
+      description: A deterministic rule of the security review of runs (ADR-0125), computed from the audit chain alone
+      properties:
+        id: { type: string, example: denied-tools }
+        version: { type: integer, format: int32 }
+        severity: { $ref: '#/components/schemas/RunFindingSeverity' }
+        title: { type: string }
+        description: { type: string }
+        thresholds:
+          type: object
+          description: The rule's thresholds, by name
+          additionalProperties: { type: number }
+    RunFinding:
+      type: object
+      required: [id, ruleId, ruleVersion, ruleTitle, severity, runId, conversationId, agentId, runEndedAt, detectedAt,
+                 facts, evidenceEventIds, status]
+      description: |
+        A run that a rule matched (ADR-0125). It holds ids and the facts that make it readable, as the audit chain
+        records them: never a message, a tool's arguments or a result.
+      properties:
+        id: { type: string, format: uuid }
+        ruleId: { type: string, example: denied-tools }
+        ruleVersion: { type: integer, format: int32 }
+        ruleTitle: { type: string, description: The rule's title now; the rule's id when the rule is gone }
+        severity: { $ref: '#/components/schemas/RunFindingSeverity' }
+        runId: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        conversationKey:
+          type: string
+          nullable: true
+          description: The conversation's key, only when the caller may open the conversation; null otherwise, and the app shows no link
+        agentId: { type: string, format: uuid }
+        agentName: { type: string, nullable: true, description: The agent's name now; null for one that is unknown }
+        triggerId: { type: string, format: uuid, nullable: true, description: The conversation's trigger; null for a personal conversation }
+        triggerName: { type: string, nullable: true }
+        runEndedAt: { type: string, format: date-time }
+        detectedAt: { type: string, format: date-time }
+        jobId: { type: string, format: uuid, nullable: true, description: The job that found it; null when it was found as the run ended }
+        facts:
+          type: object
+          additionalProperties: true
+          description: Counts, tool names, systems' ids, hosts, times and the thresholds met; the rule decides the keys
+        evidenceEventIds:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+          description: The audit events the finding rests on
+        evidenceEvents:
+          type: array
+          description: Those events, oldest first, as the audit log shows them to the caller; only on `GET /run-findings/{findingId}`
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        status: { $ref: '#/components/schemas/RunFindingStatus' }
+        statusBy: { type: string, format: uuid, nullable: true, description: The user who last set the status }
+        statusByName: { type: string, nullable: true }
+        statusAt: { type: string, format: date-time, nullable: true }
+        note: { type: string, nullable: true, maxLength: 500 }
+    RunFindingPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RunFinding' }
+        nextCursor: { type: string, nullable: true }
+    RunFindingStatusChange:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/RunFindingStatus' }
+        note: { type: string, nullable: true, maxLength: 500 }
+    RunReviewJobRequest:
+      type: object
+      required: [ruleId, from, to]
+      properties:
+        ruleId: { type: string, maxLength: 64 }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+    RunReviewJob:
+      type: object
+      required: [id, ruleId, ruleVersion, from, to, status, runsChecked, findingsRaised, requestedAt]
+      properties:
+        id: { type: string, format: uuid }
+        ruleId: { type: string }
+        ruleVersion: { type: integer, format: int32 }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [QUEUED, RUNNING, DONE, FAILED]
+        runsChecked: { type: integer, format: int64 }
+        findingsRaised: { type: integer, format: int64 }
+        requestedBy: { type: string, format: uuid, nullable: true }
+        requestedByName: { type: string, nullable: true }
+        requestedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        failure: { type: string, nullable: true, description: Why a `FAILED` job stopped }
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
@@ -10604,7 +10866,7 @@ components:
         other:
           type: object
           additionalProperties: { type: integer, format: int64 }
-          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`"
+          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`; the notes cleared on the findings of their conversations' runs as `findingNotes` (ADR-0125)"
     ErasureRemains:
       type: object
       required: [what, where, removedBy]
@@ -13757,14 +14019,14 @@ components:
     LicenceFeature:
       type: string
       enum: [OUTLOOK_ADDIN, GMAIL_ADDON, AUDIT_TOOLS, AUDIT_FULL_HISTORY, AUDIT_ANCHOR, RETENTION_SETTINGS,
-             ELASTIC_RUNNERS, LEGAL_HOLDS, SAML, SCIM, SIEM, MULTI_COMPANY, HA, AIR_GAPPED]
+             ELASTIC_RUNNERS, RUN_REVIEW, LEGAL_HOLDS, SAML, SCIM, SIEM, MULTI_COMPANY, HA, AIR_GAPPED]
       description: |
         A paid feature (ADR-0077, decision 4). Pro: `OUTLOOK_ADDIN`, `GMAIL_ADDON` (ADR-0083), `AUDIT_TOOLS` (the audit's filters,
         export, chain verification and daily checks), `AUDIT_FULL_HISTORY` (the audit shown beyond 90 days),
         `AUDIT_ANCHOR` (the chains' heads anchored outside the database, ADR-0111),
         `RETENTION_SETTINGS`, `ELASTIC_RUNNERS` (a provider's VMs per run, ready sandboxes and session bundles,
         ADR-0100, ADR-0114; the sandbox bridge and a VM per run with a driver of the operator's own are in every
-        edition). Enterprise adds `LEGAL_HOLDS`, `SAML`, `SCIM`, `SIEM`, `MULTI_COMPANY` (declared companies
+        edition), `RUN_REVIEW` (the security review of runs, ADR-0125). Enterprise adds `LEGAL_HOLDS`, `SAML`, `SCIM`, `SIEM`, `MULTI_COMPANY` (declared companies
         beyond the first), `HA` and `AIR_GAPPED`.
     LicenceSeats:
       type: object
