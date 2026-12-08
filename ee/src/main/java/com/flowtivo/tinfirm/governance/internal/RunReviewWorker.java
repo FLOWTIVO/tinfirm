@@ -194,17 +194,27 @@ class RunReviewWorker {
             long after = cursor;
             List<Event> ends = transactions.inCompany(companyId,
                     () -> chain.runEndsAfter(companyId, after, claim.head(), BATCH));
+            // The budget is checked before each run, so that a batch of slow evaluations never outlives the lease;
+            // the cursor moves through the runs evaluated, and the rest wait for the next tick.
+            int checked = 0;
+            long last = cursor;
             for (Event end : ends) {
+                if (System.nanoTime() >= deadline) {
+                    break;
+                }
                 evaluate(companyId, end, rules.all(), null);
+                checked++;
+                last = end.seq();
             }
-            evaluated += ends.size();
-            long reached = ends.size() < BATCH ? claim.head() : ends.getLast().seq();
-            if (!transactions.inCompany(companyId,
+            evaluated += checked;
+            boolean whole = checked == ends.size();
+            long reached = whole && ends.size() < BATCH ? claim.head() : last;
+            if (reached > cursor && !transactions.inCompany(companyId,
                     () -> store.advance(companyId, claim.until(), reached, time.now()))) {
                 throw new LeaseLost(companyId);
             }
             cursor = reached;
-            if (System.nanoTime() >= deadline) {
+            if (!whole || System.nanoTime() >= deadline) {
                 break;
             }
         }
@@ -232,19 +242,29 @@ class RunReviewWorker {
             List<Event> ends = transactions.inCompany(companyId,
                     () -> chain.runEndsWithin(companyId, job.from(), job.to(), after, BATCH));
             int raised = 0;
+            int checked = 0;
+            long last = cursor;
             for (Event end : ends) {
+                if (System.nanoTime() >= deadline) {
+                    break;
+                }
                 raised += evaluate(companyId, end, List.of(rule.get()), job.id());
+                checked++;
+                last = end.seq();
             }
-            evaluated += ends.size();
-            long reached = ends.isEmpty() ? cursor : ends.getLast().seq();
-            boolean done = ends.size() < BATCH;
+            evaluated += checked;
+            // The job records the runs evaluated, and is done only once a batch that was the last was evaluated whole.
+            boolean whole = checked == ends.size();
+            long reached = last;
+            boolean done = whole && ends.size() < BATCH;
+            int count = checked;
             int found = raised;
             transactions.runInCompany(companyId, () -> {
                 // Under the lease only: a pass that lost it counts nothing twice.
                 if (!store.holds(companyId, claim.until())) {
                     throw new LeaseLost(companyId);
                 }
-                store.progress(job.id(), reached, ends.size(), found);
+                store.progress(job.id(), reached, count, found);
                 if (done) {
                     store.finish(job.id(), time.now(), null);
                 }
@@ -253,6 +273,9 @@ class RunReviewWorker {
             if (done) {
                 log.info("The job {} of rule {} over past runs of company {} is done", job.id(), job.ruleId(),
                         companyId);
+                break;
+            }
+            if (!whole) {
                 break;
             }
         }
