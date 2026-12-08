@@ -122,7 +122,8 @@ An instance admin who opens a company they are not a member of cannot read perso
 | `account.`, `credential.`, `grant.` | Accounts connected and disconnected; the company's credentials changed, lent and withdrawn |
 | `service_identity.` | Who may use a service account |
 | `agent.`, `skill.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins |
-| `trigger.` | Triggers created, changed, fired, paused, resumed and reassigned |
+| `trigger.` | Triggers created, changed, fired, paused, resumed and reassigned; put in shadow mode and taken out of it |
+| `proposal.` | A shadow conversation's write recorded as a proposal instead of being carried out, and a person's mark on it. The record names the conversation, the system, the tool and the account, never what would have been written |
 | `conversation.`, `decision.`, `run.`, `tool.` | Conversations started, read by an Owner and ended; questions and approvals; runs; every tool call and refusal |
 | `memory.`, `memory_settings.` | Memory notes saved, accepted, refused, tidied and deleted |
 | `model_settings.`, `model_key.`, `spend.` | The model gateway, keys and budgets, and spend exports |
