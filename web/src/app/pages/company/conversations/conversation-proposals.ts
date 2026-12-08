@@ -106,8 +106,9 @@ export function observationTitle(o: ConversationObservation): string {
  * "Does not match" (`markConversationProposal`), and may take a mark back; anyone else who sees
  * the conversation reads the marks.
  *
- * Inputs: the company and the conversation; `revision` changes when the conversation does (a turn
- * ended, a message came), and the lists are read again. Side by side from `lg`, one under the
+ * Inputs: the company and the conversation; `revision` is the conversation as the page last read
+ * it. The server signals the conversation again when a proposal or an observation is stored, and
+ * the lists are read again with it. Side by side from `lg`, one under the
  * other below.
  */
 @Component({
