@@ -7,8 +7,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -32,7 +32,7 @@ class RunReviewStore {
 
     private static final String JOB_COLUMNS = """
             id, company_id, rule_id, rule_version, period_from, period_to, status, cursor_seq, runs_checked,
-            findings_raised, requested_by, requested_at, finished_at, failure""";
+            findings_raised, runs_failed, requested_by, requested_at, finished_at, failure""";
 
     private final JdbcClient jdbc;
 
@@ -108,26 +108,6 @@ class RunReviewStore {
             .update();
     }
 
-    /** Clears the notes of the conversations' findings; answers how many. */
-    long eraseNotes(Collection<UUID> conversationIds) {
-        if (conversationIds.isEmpty()) {
-            return 0;
-        }
-        return jdbc.sql("UPDATE run_finding SET note = NULL WHERE conversation_id IN (:ids) AND note IS NOT NULL")
-            .param("ids", conversationIds)
-            .update();
-    }
-
-    long countNotes(Collection<UUID> conversationIds) {
-        if (conversationIds.isEmpty()) {
-            return 0;
-        }
-        return jdbc.sql("SELECT count(*) FROM run_finding WHERE conversation_id IN (:ids) AND note IS NOT NULL")
-            .param("ids", conversationIds)
-            .query(Long.class)
-            .single();
-    }
-
     // ---- the cursor ------------------------------------------------------------------------------------------------
 
     /** The companies with something to review (V095's {@code run_review_due}); in a transaction without a company. */
@@ -167,13 +147,62 @@ class RunReviewStore {
             .isPresent();
     }
 
-    /** Moves the cursor forward, never back, for the pass that holds the lease; answers whether it still did. */
+    /**
+     * Moves the cursor forward, never back, for the pass that holds the lease; answers whether it still did. A
+     * failure the cursor passes is forgotten: its run was evaluated after all, or given up on.
+     */
     boolean advance(UUID companyId, Instant until, long seq, Instant now) {
         return jdbc.sql("""
-                UPDATE run_review_cursor SET last_seq = greatest(last_seq, ?), updated_at = ?
+                UPDATE run_review_cursor
+                   SET last_seq = greatest(last_seq, ?), updated_at = ?,
+                       failing_attempts = CASE WHEN failing_seq <= ? THEN 0 ELSE failing_attempts END,
+                       failing_seq = CASE WHEN failing_seq <= ? THEN NULL ELSE failing_seq END
                  WHERE company_id = ? AND claimed_until = ?""")
-            .params(seq, ts(now), companyId, ts(until))
+            .params(seq, ts(now), seq, seq, companyId, ts(until))
             .update() == 1;
+    }
+
+    /**
+     * Records that the evaluation of the run at this position failed, for the pass that holds the lease: how often it
+     * has failed now, or empty when the pass lost its lease.
+     */
+    Optional<Integer> failed(UUID companyId, Instant until, long seq) {
+        return jdbc.sql("""
+                UPDATE run_review_cursor
+                   SET failing_attempts = CASE WHEN failing_seq = ? THEN failing_attempts + 1 ELSE 1 END,
+                       failing_seq = ?
+                 WHERE company_id = ? AND claimed_until = ?
+                RETURNING failing_attempts""")
+            .params(seq, seq, companyId, ts(until))
+            .query(Integer.class)
+            .optional();
+    }
+
+    /** Counts a run the review gave up on, for the pass that holds the lease; answers whether it still did. */
+    boolean skipped(UUID companyId, Instant until) {
+        return jdbc.sql("""
+                UPDATE run_review_cursor
+                   SET runs_skipped = runs_skipped + 1, failing_seq = NULL, failing_attempts = 0
+                 WHERE company_id = ? AND claimed_until = ?""")
+            .params(companyId, ts(until))
+            .update() == 1;
+    }
+
+    /**
+     * The company's review as its readers see it.
+     *
+     * @param reviewedAt  when the cursor last moved or a pass last ended
+     * @param runsSkipped the runs the review gave up on after their evaluation failed repeatedly
+     */
+    record Review(Instant reviewedAt, long runsSkipped) {
+    }
+
+    Optional<Review> review(UUID companyId) {
+        return jdbc.sql("SELECT updated_at, runs_skipped FROM run_review_cursor WHERE company_id = ?")
+            .params(companyId)
+            .query((rs, row) -> new Review(Objects.requireNonNull(instant(rs, "updated_at")),
+                    rs.getLong("runs_skipped")))
+            .optional();
     }
 
     /** Ends the pass: the company's review is free again, unless another pass holds it by now. */
@@ -189,8 +218,8 @@ class RunReviewStore {
 
     /** A job over past runs, as stored. */
     record JobRow(UUID id, UUID companyId, String ruleId, int ruleVersion, Instant from, Instant to, String status,
-            long cursorSeq, long runsChecked, long findingsRaised, @Nullable UUID requestedBy, Instant requestedAt,
-            @Nullable Instant finishedAt, @Nullable String failure) {
+            long cursorSeq, long runsChecked, long findingsRaised, long runsFailed, @Nullable UUID requestedBy,
+            Instant requestedAt, @Nullable Instant finishedAt, @Nullable String failure) {
     }
 
     void insertJob(JobRow job) {
@@ -220,24 +249,70 @@ class RunReviewStore {
             .list();
     }
 
-    /** Records a batch of a running job: where it is, and what it added to its counts. */
-    void progress(UUID jobId, long cursorSeq, long runsChecked, long findingsRaised) {
-        jdbc.sql("""
+    Optional<JobRow> job(UUID id, boolean lock) {
+        return jdbc.sql("SELECT " + JOB_COLUMNS + " FROM run_review_job WHERE id = ?" + (lock ? " FOR UPDATE" : ""))
+            .params(id)
+            .query(RunReviewStore::job)
+            .optional();
+    }
+
+    /**
+     * Records a batch of a running job: where it is, and what it added to its counts; a batch that was read ends the
+     * count of failed passes. Answers false when the job waits or runs no longer: an admin cancelled it.
+     */
+    boolean progress(UUID jobId, long cursorSeq, long runsChecked, long findingsRaised) {
+        return jdbc.sql("""
                 UPDATE run_review_job
-                   SET status = 'RUNNING', cursor_seq = ?, runs_checked = runs_checked + ?,
-                       findings_raised = findings_raised + ?
+                   SET status = 'RUNNING', cursor_seq = greatest(cursor_seq, ?), runs_checked = runs_checked + ?,
+                       findings_raised = findings_raised + ?, read_failures = 0,
+                       failing_attempts = CASE WHEN failing_seq <= ? THEN 0 ELSE failing_attempts END,
+                       failing_seq = CASE WHEN failing_seq <= ? THEN NULL ELSE failing_seq END
                  WHERE id = ? AND status IN ('QUEUED', 'RUNNING')""")
-            .params(cursorSeq, runsChecked, findingsRaised, jobId)
+            .params(cursorSeq, runsChecked, findingsRaised, cursorSeq, cursorSeq, jobId)
+            .update() == 1;
+    }
+
+    /** Records that the evaluation of the run at this position failed for the job; answers how often by now. */
+    int jobRunFailed(UUID jobId, long seq) {
+        return jdbc.sql("""
+                UPDATE run_review_job
+                   SET failing_attempts = CASE WHEN failing_seq = ? THEN failing_attempts + 1 ELSE 1 END,
+                       failing_seq = ?
+                 WHERE id = ?
+                RETURNING failing_attempts""")
+            .params(seq, seq, jobId)
+            .query(Integer.class)
+            .single();
+    }
+
+    /** Counts a run the job gave up on. */
+    void jobRunGivenUp(UUID jobId) {
+        jdbc.sql("""
+                UPDATE run_review_job SET runs_failed = runs_failed + 1, failing_seq = NULL, failing_attempts = 0
+                 WHERE id = ?""")
+            .params(jobId)
             .update();
     }
 
-    /** Ends a job: {@code DONE}, or {@code FAILED} with why. */
-    void finish(UUID jobId, Instant at, @Nullable String failure) {
-        jdbc.sql("""
+    /** Counts a pass of the job that failed outside a run's evaluation; answers how many in a row by now. */
+    int jobPassFailed(UUID jobId) {
+        return jdbc.sql("UPDATE run_review_job SET read_failures = read_failures + 1 WHERE id = ?"
+                + " RETURNING read_failures")
+            .params(jobId)
+            .query(Integer.class)
+            .single();
+    }
+
+    /**
+     * Ends a job that waits or runs: {@code DONE}, {@code FAILED} with why, or {@code CANCELLED}; answers false for
+     * one that ended already.
+     */
+    boolean finish(UUID jobId, String status, Instant at, @Nullable String failure) {
+        return jdbc.sql("""
                 UPDATE run_review_job SET status = ?, finished_at = ?, failure = ?
                  WHERE id = ? AND status IN ('QUEUED', 'RUNNING')""")
-            .params(failure == null ? "DONE" : "FAILED", ts(at), failure, jobId)
-            .update();
+            .params(status, ts(at), failure, jobId)
+            .update() == 1;
     }
 
     private static FindingRow finding(ResultSet rs, int row) throws SQLException {
@@ -255,7 +330,8 @@ class RunReviewStore {
         return new JobRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getString("rule_id"), rs.getInt("rule_version"), instant(rs, "period_from"),
                 instant(rs, "period_to"), rs.getString("status"), rs.getLong("cursor_seq"),
-                rs.getLong("runs_checked"), rs.getLong("findings_raised"), rs.getObject("requested_by", UUID.class),
+                rs.getLong("runs_checked"), rs.getLong("findings_raised"), rs.getLong("runs_failed"),
+                rs.getObject("requested_by", UUID.class),
                 instant(rs, "requested_at"), instant(rs, "finished_at"), rs.getString("failure"));
     }
 

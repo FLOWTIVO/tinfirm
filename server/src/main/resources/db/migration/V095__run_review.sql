@@ -55,8 +55,13 @@ CREATE INDEX run_finding_conversation_idx ON run_finding (conversation_id);
 -- ---- run_review_job ------------------------------------------------------------------------------------------------
 
 --   period_from, period_to  the runs that ended from the first (included) to the second (not included)
---   status                  QUEUED, RUNNING, DONE or FAILED
+--   status                  QUEUED, RUNNING, DONE, FAILED or CANCELLED (by an admin)
 --   cursor_seq              the position of the last run.finished event it evaluated: where a restart goes on
+--   failing_seq, failing_attempts
+--                           the event whose run's evaluation failed last, and how often: tried again at the next
+--                           pass, and given up after the third time (runs_failed)
+--   runs_failed             the runs it gave up on
+--   read_failures           the passes in a row that failed outside a run's evaluation: FAILED after the fifth
 --   failure                 why a FAILED job stopped
 CREATE TABLE run_review_job (
     id              uuid         PRIMARY KEY,
@@ -65,18 +70,24 @@ CREATE TABLE run_review_job (
     rule_version    integer      NOT NULL,
     period_from     timestamptz  NOT NULL,
     period_to       timestamptz  NOT NULL,
-    status          varchar(8)   NOT NULL DEFAULT 'QUEUED',
+    status          varchar(16)  NOT NULL DEFAULT 'QUEUED',
     cursor_seq      bigint       NOT NULL DEFAULT 0,
     runs_checked    bigint       NOT NULL DEFAULT 0,
     findings_raised bigint       NOT NULL DEFAULT 0,
+    runs_failed     bigint       NOT NULL DEFAULT 0,
+    failing_seq     bigint,
+    failing_attempts integer     NOT NULL DEFAULT 0,
+    read_failures   integer      NOT NULL DEFAULT 0,
     requested_by    uuid         REFERENCES app_user (id) ON DELETE SET NULL,
     requested_at    timestamptz  NOT NULL,
     finished_at     timestamptz,
     failure         varchar(500),
-    CONSTRAINT run_review_job_status_ck CHECK (status IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED')),
+    CONSTRAINT run_review_job_status_ck CHECK (status IN ('QUEUED', 'RUNNING', 'DONE', 'FAILED', 'CANCELLED')),
     CONSTRAINT run_review_job_period_ck CHECK (period_from < period_to),
-    CONSTRAINT run_review_job_counts_ck CHECK (cursor_seq >= 0 AND runs_checked >= 0 AND findings_raised >= 0),
-    CONSTRAINT run_review_job_finished_ck CHECK ((status IN ('DONE', 'FAILED')) = (finished_at IS NOT NULL))
+    CONSTRAINT run_review_job_counts_ck CHECK (cursor_seq >= 0 AND runs_checked >= 0 AND findings_raised >= 0
+        AND runs_failed >= 0 AND failing_attempts >= 0 AND read_failures >= 0),
+    CONSTRAINT run_review_job_finished_ck CHECK (
+        (status IN ('DONE', 'FAILED', 'CANCELLED')) = (finished_at IS NOT NULL))
 );
 
 -- One job per company at a time.
@@ -86,14 +97,22 @@ CREATE INDEX run_review_job_company_idx ON run_review_job (company_id, requested
 
 -- ---- run_review_cursor ---------------------------------------------------------------------------------------------
 
---   last_seq       the chain's position up to which every run.finished event was evaluated
+--   last_seq       the chain's position up to which every run that ended, and every late tool call of a run that had
+--                  ended, was evaluated
 --   claimed_until  a worker replica's lease on the company's review while it runs a pass; NULL or past: free
+--   failing_seq, failing_attempts
+--                  the event whose run's evaluation failed last, and how often: the cursor stops before it, it is
+--                  tried again at the next pass, and given up after the third time (runs_skipped)
+--   runs_skipped   the runs the review gave up on: shown to the admins
 CREATE TABLE run_review_cursor (
     company_id    uuid        PRIMARY KEY REFERENCES company (id),
     last_seq      bigint      NOT NULL,
     updated_at    timestamptz NOT NULL,
     claimed_until timestamptz,
-    CONSTRAINT run_review_cursor_seq_ck CHECK (last_seq >= 0)
+    failing_seq   bigint,
+    failing_attempts integer  NOT NULL DEFAULT 0,
+    runs_skipped  bigint      NOT NULL DEFAULT 0,
+    CONSTRAINT run_review_cursor_seq_ck CHECK (last_seq >= 0 AND failing_attempts >= 0 AND runs_skipped >= 0)
 );
 
 ALTER TABLE run_finding ENABLE ROW LEVEL SECURITY;
@@ -113,7 +132,8 @@ CREATE POLICY run_review_cursor_tenant ON run_review_cursor FOR ALL
     USING (company_id = app_company_id())
     WITH CHECK (company_id = app_company_id());
 
--- Written once and changed in place (a status, a job's progress, the cursor); never removed.
+-- Written once and changed in place (a status, a note that an erasure clears, a job's progress, the cursor); never
+-- removed.
 GRANT SELECT, INSERT, UPDATE ON run_finding, run_review_job, run_review_cursor TO ${app_role};
 
 -- The companies with something to review: their chain grew past their cursor (or they have none yet), or they have a

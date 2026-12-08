@@ -1,18 +1,21 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
-import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -20,10 +23,13 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Evaluates rules for one run, as of one of its {@code run.finished} events (ADR-0125, decisions 5 and 6), and stores
- * a finding for each that matches, unless the run has one of that rule already. A rule that throws is logged and
- * skipped for the run; the others go on. A finding is audited as {@code run_finding.opened}, by SYSTEM. In the
- * caller's transaction and tenant context, which is the worker's, never a run's.
+ * Evaluates rules for one run, on its events up to a position of the chain (ADR-0125, decisions 5 and 6), and stores
+ * a finding for each that matches, unless the run has one of that rule already. Every rule is evaluated before
+ * anything is stored. A rule that throws in its own code is logged and skipped for the run, and the others go on; a
+ * rule whose read of the chain fails ends the run's evaluation with that failure, since the database has aborted
+ * the transaction: nothing of the run is stored, and the worker tries the run again. A finding is audited as
+ * {@code run_finding.opened}, by SYSTEM. In the caller's transaction and tenant context, which is the worker's,
+ * never a run's.
  */
 @Component
 class RunReviewEvaluator {
@@ -53,24 +59,29 @@ class RunReviewEvaluator {
      * @param jobId the job over past runs that evaluates; null when the run just ended
      * @return how many findings were raised
      */
-    int evaluate(UUID companyId, Event end, List<RunRule> rules, @Nullable UUID jobId) {
-        Optional<RunFacts> read = reader.read(companyId, end);
+    int evaluate(UUID companyId, UUID runId, long uptoSeq, List<RunRule> rules, @Nullable UUID jobId) {
+        Optional<RunFacts> read = reader.read(companyId, runId, uptoSeq);
         if (read.isEmpty()) {
             return 0;
         }
         RunFacts facts = read.get();
-        int raised = 0;
+        Map<RunRule, RunRule.Match> matches = new LinkedHashMap<>();
         for (RunRule rule : rules) {
-            Optional<RunRule.Match> match;
             try {
-                match = rule.evaluate(facts);
+                rule.evaluate(facts).ifPresent(match -> matches.put(rule, match));
+            }
+            catch (DataAccessException | TransactionException ex) {
+                // A read of the chain failed inside the rule: the transaction is no longer usable.
+                throw ex;
             }
             catch (RuntimeException ex) {
                 log.warn("The rule {} v{} failed for run {} and was skipped", rule.id(), rule.version(),
                         facts.runId(), ex);
-                continue;
             }
-            if (match.isPresent() && raise(facts, rule, match.get(), jobId)) {
+        }
+        int raised = 0;
+        for (Map.Entry<RunRule, RunRule.Match> match : matches.entrySet()) {
+            if (raise(facts, match.getKey(), match.getValue(), jobId)) {
                 raised++;
             }
         }

@@ -19,6 +19,7 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 
@@ -75,6 +76,18 @@ class RunReviewService {
     public RunReviewJob startJob(UUID companyId, RunReviewJobRequest request) {
         companyAccess.require(companyId, CompanyPermission.VIEW_AUDIT);
         return reviews().startJob(companyId, request);
+    }
+
+    @Transactional
+    public RunReviewJob cancelJob(UUID companyId, UUID jobId) {
+        companyAccess.require(companyId, CompanyPermission.VIEW_AUDIT);
+        return reviews().cancelJob(companyId, jobId);
+    }
+
+    @Transactional(readOnly = true)
+    public RunReviewStatus status(UUID companyId) {
+        companyAccess.require(companyId, CompanyPermission.VIEW_AUDIT);
+        return reviews().status(companyId);
     }
 
     /**

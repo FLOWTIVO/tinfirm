@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,14 +23,21 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The chain's reads of the security review of runs (ADR-0125, {@code RUN_REVIEW}), in SQL on the store's columns
- * ({@link AuditEventStore}), each on one of the filters' indexes (V023): the action's for the ends of runs, the
- * target's for a run's events and a conversation's start, the conversation's for the requests, the actor's for an
- * agent's calls. Row-level security decides which chain the caller reads.
+ * ({@link AuditEventStore}). Each is bounded by positions of the chain and uses an index whose columns the runtime
+ * role may compare under row-level security (ids, types, actions, positions and times; never a key of the details):
+ * the chain's own for the points to evaluate, the action's (V023) for a period's ends of runs and a run's requests,
+ * the target's for a run's events and a conversation's start, the time's for a period's first position, the actor's
+ * for an agent's calls. Row-level security decides which chain the caller reads.
  */
 @Component
 class AuditRunEventsImpl implements AuditRunEvents {
 
     private static final JsonMapper DETAILS = JsonMapper.builder().build();
+
+    /** {@link AuditEventStore#COLUMNS}, of the alias {@code e}. */
+    private static final String POINT_COLUMNS = """
+            e.id, e.company_id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.target_type, e.target_id,
+            e.details::text AS details, e.prev_hash, e.hash""";
 
     private final JdbcClient jdbc;
 
@@ -56,10 +64,25 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
-    public List<Event> runEndsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit) {
-        return events("""
-                company_id = ? AND action = 'run.finished' AND target_type = 'run' AND seq > ? AND seq <= ?
-                 ORDER BY seq LIMIT ?""", companyId, afterSeq, uptoSeq, limit);
+    public List<Event> runPointsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit) {
+        // The chain's own range, on its (company_id, seq) index; a tool's event counts when its run ended before it.
+        return jdbc.sql("SELECT " + POINT_COLUMNS + """
+                  FROM audit_event e
+                 WHERE e.company_id = ? AND e.seq > ? AND e.seq <= ? AND e.target_type = 'run'
+                   AND (e.action = 'run.finished'
+                        OR (e.action IN ('tool.called', 'tool.denied')
+                            AND EXISTS (SELECT 1
+                                          FROM audit_event f
+                                         WHERE f.company_id = e.company_id AND f.target_type = 'run'
+                                           AND f.target_id = e.target_id AND f.action = 'run.finished'
+                                           AND f.seq < e.seq)))
+                 ORDER BY e.seq LIMIT ?""")
+            .params(companyId, afterSeq, uptoSeq, limit)
+            .query(AuditEventStore::map)
+            .list()
+            .stream()
+            .map(AuditRunEventsImpl::event)
+            .toList();
     }
 
     @Override
@@ -78,13 +101,14 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
-    public List<Event> accessRequestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq,
-            int limit) {
+    public List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit) {
+        // On audit_event_action_idx, bounded by the run's own range of the chain. Not by the conversation's index:
+        // under row-level security a clause on details (->>, not leakproof) is never an index condition for the
+        // runtime role, so the tests of the details are filters here.
         return events("""
-                company_id = ? AND details ->> 'conversationId' = ? AND action = 'decision.created'
+                company_id = ? AND action = 'decision.created' AND seq > ? AND seq <= ?
                    AND details ->> 'runId' = ? AND details -> 'subject' ->> 'type' IN ('HOST', 'REPOSITORY')
-                   AND seq <= ?
-                 ORDER BY seq LIMIT ?""", companyId, conversationId.toString(), runId.toString(), uptoSeq, limit);
+                 ORDER BY seq LIMIT ?""", companyId, afterSeq, uptoSeq, runId.toString(), limit);
     }
 
     @Override
@@ -95,11 +119,63 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
-    public List<Event> agentToolCallsBefore(UUID companyId, UUID agentId, long beforeSeq, Instant since, int limit) {
-        return events("""
-                company_id = ? AND actor_type = 'AGENT' AND actor_id = ? AND action = 'tool.called' AND seq < ?
-                   AND occurred_at >= ?
-                 ORDER BY seq DESC LIMIT ?""", companyId, agentId, beforeSeq, since.atOffset(ZoneOffset.UTC), limit);
+    public long firstSeqSince(UUID companyId, Instant since) {
+        // On audit_event_occurred_idx: the lower bound, by position, of a read that is bounded by time.
+        Long first = jdbc.sql("""
+                SELECT seq FROM audit_event WHERE company_id = ? AND occurred_at >= ?
+                 ORDER BY occurred_at, seq LIMIT 1""")
+            .params(companyId, since.atOffset(ZoneOffset.UTC))
+            .query(Long.class)
+            .optional()
+            .orElse(null);
+        return first != null ? first : head(companyId) + 1;
+    }
+
+    @Override
+    public List<RunCalls> agentRunCalls(UUID companyId, UUID agentId, long fromSeq, long beforeSeq, int window) {
+        // On audit_event_actor_idx, between two positions, newest first: at most window + 1 rows are read however
+        // long the agent's history is, and they are counted here, never sent.
+        return jdbc.sql("""
+                SELECT target_id, count(*) FILTER (WHERE rn <= :window) AS calls,
+                       bool_or(rn = :window) AS oldest, bool_or(rn = :window + 1) AS beyond
+                  FROM (SELECT target_id, row_number() OVER (ORDER BY seq DESC) AS rn
+                          FROM (SELECT target_id, seq
+                                  FROM audit_event
+                                 WHERE company_id = :companyId AND actor_type = 'AGENT' AND actor_id = :agentId
+                                   AND seq >= :fromSeq AND seq < :beforeSeq AND action = 'tool.called'
+                                   AND target_type = 'run'
+                                 ORDER BY seq DESC
+                                 LIMIT :window + 1) calls) numbered
+                 GROUP BY target_id""")
+            .param("window", window)
+            .param("companyId", companyId)
+            .param("agentId", agentId)
+            .param("fromSeq", fromSeq)
+            .param("beforeSeq", beforeSeq)
+            .query((rs, row) -> {
+                UUID run = Event.uuidOf(rs.getString("target_id"));
+                return run == null ? null
+                        : new RunCalls(run, rs.getInt("calls"), rs.getBoolean("oldest"), rs.getBoolean("beyond"));
+            })
+            .list()
+            .stream()
+            .filter(Objects::nonNull)
+            .toList();
+    }
+
+    @Override
+    public boolean agentWroteOn(UUID companyId, UUID agentId, UUID systemId, long fromSeq, long beforeSeq) {
+        return jdbc.sql("""
+                SELECT 1
+                  FROM audit_event
+                 WHERE company_id = ? AND actor_type = 'AGENT' AND actor_id = ? AND seq >= ? AND seq < ?
+                   AND action = 'tool.called' AND details ->> 'systemId' = ? AND details ->> 'effect' <> 'READ'
+                   AND details ->> 'ok' = 'true'
+                 ORDER BY seq DESC LIMIT 1""")
+            .params(companyId, agentId, fromSeq, beforeSeq, systemId.toString())
+            .query(Integer.class)
+            .optional()
+            .isPresent();
     }
 
     @Override

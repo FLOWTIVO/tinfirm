@@ -3,13 +3,17 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
 
@@ -38,20 +42,28 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * a time evaluates it; a replica that stops leaves the lease to run out. The lease's end is the pass's token: it
  * moves the cursor, records a job's progress and frees the review only while the row still carries it, so a pass
  * that stalled past its lease writes nothing over the replica that took the review since.</li>
- * <li>It reads the {@code run.finished} events after the cursor, {@value #BATCH} at a time, and evaluates every rule
- * for each, as SYSTEM in the company's tenant context, each run in a transaction of its own: a run whose evaluation
- * fails is logged and passed over. A company's first pass starts at its chain's head.</li>
- * <li>Then it goes on with the company's job over past runs, if it has one: the same batches over the period's
- * events, with the job's one rule, from the job's own cursor.</li>
+ * <li>It reads the points after the cursor, {@value #BATCH} at a time: each {@code run.finished}, and each tool call
+ * or denial recorded for a run that had ended already (a parked call that ran once its account was bound). Each
+ * point's run is evaluated on all its events so far, by every rule, as SYSTEM in the company's tenant context, in a
+ * transaction of its own. A company's first pass starts at its chain's head.</li>
+ * <li>A run whose evaluation fails stops the pass before it: the cursor stays, and the next pass tries it again. After
+ * {@value #MAX_ATTEMPTS} failures the review gives the run up, counts it ({@code run_review_cursor.runs_skipped},
+ * which the admins see) and goes on.</li>
+ * <li>A company's job over past runs: the same batches over the period's ends of runs, with the job's one rule, from
+ * the job's own cursor, with the same retries ({@code run_review_job.runs_failed}). A job whose pass fails outside a
+ * run's evaluation {@value #MAX_PASS_FAILURES} times in a row ends {@code FAILED}; one an admin cancelled stops at
+ * its next batch.</li>
  * </ul>
- * A tick ends after {@link #BUDGET}; what is left waits for the next.
+ * A tick works for at most {@link #BUDGET}: first the runs that ended, in every company due; then the jobs, each for at
+ * most {@link #JOB_SLICE}, so that one company's job over a year never keeps the others' runs waiting. What is left
+ * waits for the next tick.
  */
 @Component
 class RunReviewWorker {
 
     private static final Logger log = LoggerFactory.getLogger(RunReviewWorker.class);
 
-    /** The ends of runs read at a time. */
+    /** The points, and a job's ends of runs, read at a time. */
     static final int BATCH = 200;
 
     /** How long a pass holds a company's review at most, unless it ends first. */
@@ -59,6 +71,22 @@ class RunReviewWorker {
 
     /** How long a tick works before it leaves the rest to the next. */
     static final Duration BUDGET = Duration.ofSeconds(45);
+
+    /** How long a tick works on one company's job over past runs. */
+    static final Duration JOB_SLICE = Duration.ofSeconds(10);
+
+    /** How often a run's evaluation is tried before the review gives it up. */
+    static final int MAX_ATTEMPTS = 3;
+
+    /** How many passes of a job may fail in a row, outside a run's evaluation, before the job ends FAILED. */
+    static final int MAX_PASS_FAILURES = 5;
+
+    /** One run's evaluation, on its events up to a position: {@link RunReviewEvaluator#evaluate}, but in a test. */
+    @FunctionalInterface
+    interface Evaluation {
+
+        int evaluate(UUID companyId, UUID runId, long uptoSeq, List<RunRule> rules, @Nullable UUID jobId);
+    }
 
     private final RunReviewStore store;
 
@@ -130,25 +158,52 @@ class RunReviewWorker {
         }
     }
 
-    /** Reviews every company due, within the tick's budget; answers how many ends of runs were evaluated. */
+    /**
+     * Reviews every company due, within the tick's budget: the runs that ended in each, then the jobs over past runs,
+     * a slice each. Answers how many runs were evaluated.
+     */
     int reviewDue() {
         if (!licensing.has(Feature.RUN_REVIEW)) {
             return 0;
         }
         long deadline = System.nanoTime() + BUDGET.toNanos();
+        List<UUID> due = transactions.unscoped(() -> store.due(100));
         int evaluated = 0;
-        for (UUID companyId : transactions.unscoped(() -> store.due(100))) {
+        for (UUID companyId : due) {
             if (System.nanoTime() >= deadline) {
                 break;
             }
-            try {
-                evaluated += review(companyId, deadline);
+            evaluated += guarded(companyId, () -> pass(companyId, deadline, evaluator::evaluate, true, false));
+        }
+        for (UUID companyId : due) {
+            if (System.nanoTime() >= deadline) {
+                break;
             }
-            catch (RuntimeException ex) {
-                log.warn("The security review of the runs of company {} failed", companyId, ex);
+            if (transactions.inCompany(companyId, () -> store.activeJob(companyId)).isPresent()) {
+                long slice = Math.min(deadline, System.nanoTime() + JOB_SLICE.toNanos());
+                evaluated += guarded(companyId, () -> pass(companyId, slice, evaluator::evaluate, false, true));
             }
         }
         return evaluated;
+    }
+
+    private int guarded(UUID companyId, Supplier<Integer> pass) {
+        try {
+            return pass.get();
+        }
+        catch (RuntimeException ex) {
+            log.warn("The security review of the runs of company {} failed", companyId, ex);
+            return 0;
+        }
+    }
+
+    /** One pass of a company: the runs that ended since its cursor, then its job over past runs. */
+    int review(UUID companyId, long deadline) {
+        return review(companyId, deadline, evaluator::evaluate);
+    }
+
+    int review(UUID companyId, long deadline, Evaluation evaluation) {
+        return pass(companyId, deadline, evaluation, true, true);
     }
 
     /** A pass's hold on a company's review: where it starts and ends, and the lease's end, its token. */
@@ -165,64 +220,90 @@ class RunReviewWorker {
         }
     }
 
-    /** One pass of a company: the runs that ended since its cursor, then its job over past runs. */
-    int review(UUID companyId, long deadline) {
+    private int pass(UUID companyId, long deadline, Evaluation evaluation, boolean ended, boolean job) {
         AuditRunEvents chain = events.getObject();
         // As the database keeps it, so that the lease's end compares equal when it is read back.
         Instant now = time.now().truncatedTo(ChronoUnit.MICROS);
         Instant until = now.plus(LEASE);
-        Optional<Claim> claim = transactions.inCompany(companyId, () -> {
+        Optional<Claim> claimed = transactions.inCompany(companyId, () -> {
             long head = chain.head(companyId);
             return store.claim(companyId, head, now, until).map(cursor -> new Claim(cursor, head, until));
         });
-        if (claim.isEmpty()) {
+        if (claimed.isEmpty()) {
             return 0;
         }
+        Claim claim = claimed.get();
         try {
-            return ended(chain, companyId, claim.get(), deadline) + job(chain, companyId, claim.get(), deadline);
+            return (ended ? ended(chain, companyId, claim, deadline, evaluation) : 0)
+                    + (job ? job(chain, companyId, claim, deadline, evaluation) : 0);
         }
         finally {
             transactions.runInCompany(companyId, () -> store.release(companyId, until, time.now()));
         }
     }
 
-    /** The runs that ended after the cursor, up to the head the pass found: every rule. */
-    private int ended(AuditRunEvents chain, UUID companyId, Claim claim, long deadline) {
+    /** The points after the cursor, up to the head the pass found: each one's run, by every rule. */
+    private int ended(AuditRunEvents chain, UUID companyId, Claim claim, long deadline, Evaluation evaluation) {
         long cursor = claim.cursor();
         int evaluated = 0;
-        while (cursor < claim.head()) {
+        while (cursor < claim.head() && System.nanoTime() < deadline) {
             long after = cursor;
-            List<Event> ends = transactions.inCompany(companyId,
-                    () -> chain.runEndsAfter(companyId, after, claim.head(), BATCH));
-            // The budget is checked before each run, so that a batch of slow evaluations never outlives the lease;
-            // the cursor moves through the runs evaluated, and the rest wait for the next tick.
-            int checked = 0;
+            List<Event> points = transactions.inCompany(companyId,
+                    () -> chain.runPointsAfter(companyId, after, claim.head(), BATCH));
+            // A run with several points in the batch is evaluated once: on all its events up to the head.
+            Set<UUID> seen = new HashSet<>();
             long last = cursor;
-            for (Event end : ends) {
+            boolean stopped = false;
+            for (Event point : points) {
+                // The budget is checked before each run, so that a batch of slow evaluations never outlives the
+                // lease; the cursor moves through the points evaluated, and the rest wait for the next tick.
                 if (System.nanoTime() >= deadline) {
+                    stopped = true;
                     break;
                 }
-                evaluate(companyId, end, rules.all(), null);
-                checked++;
-                last = end.seq();
+                UUID runId = point.targetUuid();
+                if (runId != null && seen.add(runId)) {
+                    if (evaluate(evaluation, companyId, runId, claim.head(), rules.all(), null).isPresent()) {
+                        evaluated++;
+                    }
+                    else if (!givenUp(companyId, claim, point, runId)) {
+                        // The cursor stays before the run: the next pass tries it again.
+                        stopped = true;
+                        break;
+                    }
+                }
+                last = point.seq();
             }
-            evaluated += checked;
-            boolean whole = checked == ends.size();
-            long reached = whole && ends.size() < BATCH ? claim.head() : last;
+            long reached = !stopped && points.size() < BATCH ? claim.head() : last;
             if (reached > cursor && !transactions.inCompany(companyId,
                     () -> store.advance(companyId, claim.until(), reached, time.now()))) {
                 throw new LeaseLost(companyId);
             }
             cursor = reached;
-            if (!whole || System.nanoTime() >= deadline) {
+            if (stopped) {
                 break;
             }
         }
         return evaluated;
     }
 
+    /** Counts the failure of a run's evaluation; whether the review gives the run up now, after the last attempt. */
+    private boolean givenUp(UUID companyId, Claim claim, Event point, UUID runId) {
+        int attempts = transactions.inCompany(companyId, () -> store.failed(companyId, claim.until(), point.seq()))
+            .orElseThrow(() -> new LeaseLost(companyId));
+        if (attempts < MAX_ATTEMPTS) {
+            return false;
+        }
+        if (!transactions.inCompany(companyId, () -> store.skipped(companyId, claim.until()))) {
+            throw new LeaseLost(companyId);
+        }
+        log.warn("The security review gave up run {} of company {} after {} failed evaluations", runId, companyId,
+                attempts);
+        return true;
+    }
+
     /** The company's job over past runs, if it has one: its rule over the period's ends of runs, from its cursor. */
-    private int job(AuditRunEvents chain, UUID companyId, Claim claim, long deadline) {
+    private int job(AuditRunEvents chain, UUID companyId, Claim claim, long deadline, Evaluation evaluation) {
         Optional<RunReviewStore.JobRow> active = transactions.inCompany(companyId,
                 () -> store.activeJob(companyId));
         if (active.isEmpty()) {
@@ -231,10 +312,31 @@ class RunReviewWorker {
         RunReviewStore.JobRow job = active.get();
         Optional<RunRule> rule = rules.find(job.ruleId()).filter(found -> found.version() == job.ruleVersion());
         if (rule.isEmpty()) {
-            transactions.runInCompany(companyId, () -> store.finish(job.id(), time.now(), "The rule "
+            underLease(companyId, claim, () -> store.finish(job.id(), "FAILED", time.now(), "The rule "
                     + job.ruleId() + " v" + job.ruleVersion() + " is not one of this server's rules any more"));
             return 0;
         }
+        try {
+            return jobBatches(chain, companyId, claim, deadline, evaluation, job, rule.get());
+        }
+        catch (LeaseLost ex) {
+            throw ex;
+        }
+        catch (RuntimeException ex) {
+            // Not a run's evaluation: the period's read, or the job's own record. A job that never gets past it must
+            // not wait for good, with the company refused every other job.
+            underLease(companyId, claim, () -> {
+                if (store.jobPassFailed(job.id()) >= MAX_PASS_FAILURES) {
+                    store.finish(job.id(), "FAILED", time.now(), "Its runs could not be read " + MAX_PASS_FAILURES
+                            + " times in a row (" + ex.getClass().getSimpleName() + "): start it again");
+                }
+            });
+            throw ex;
+        }
+    }
+
+    private int jobBatches(AuditRunEvents chain, UUID companyId, Claim claim, long deadline, Evaluation evaluation,
+            RunReviewStore.JobRow job, RunRule rule) {
         long cursor = job.cursorSeq();
         int evaluated = 0;
         while (System.nanoTime() < deadline) {
@@ -243,54 +345,86 @@ class RunReviewWorker {
                     () -> chain.runEndsWithin(companyId, job.from(), job.to(), after, BATCH));
             int raised = 0;
             int checked = 0;
+            int failed = 0;
             long last = cursor;
+            boolean stopped = false;
             for (Event end : ends) {
                 if (System.nanoTime() >= deadline) {
+                    stopped = true;
                     break;
                 }
-                raised += evaluate(companyId, end, List.of(rule.get()), job.id());
-                checked++;
+                UUID runId = end.targetUuid();
+                if (runId != null) {
+                    // On all the run's events, those recorded after its end too.
+                    OptionalInt found = evaluate(evaluation, companyId, runId, Long.MAX_VALUE, List.of(rule),
+                            job.id());
+                    if (found.isPresent()) {
+                        raised += found.getAsInt();
+                        checked++;
+                    }
+                    else if (transactions.inCompany(companyId, () -> store.jobRunFailed(job.id(), end.seq()))
+                            < MAX_ATTEMPTS) {
+                        stopped = true;
+                        break;
+                    }
+                    else {
+                        failed++;
+                    }
+                }
                 last = end.seq();
             }
             evaluated += checked;
-            // The job records the runs evaluated, and is done only once a batch that was the last was evaluated whole.
-            boolean whole = checked == ends.size();
+            // The job records the runs evaluated, and is done only once its last batch was evaluated whole.
             long reached = last;
-            boolean done = whole && ends.size() < BATCH;
+            boolean done = !stopped && ends.size() < BATCH;
             int count = checked;
             int found = raised;
-            transactions.runInCompany(companyId, () -> {
-                // Under the lease only: a pass that lost it counts nothing twice.
-                if (!store.holds(companyId, claim.until())) {
-                    throw new LeaseLost(companyId);
+            int givenUp = failed;
+            boolean[] active = { true };
+            underLease(companyId, claim, () -> {
+                for (int run = 0; run < givenUp; run++) {
+                    store.jobRunGivenUp(job.id());
                 }
-                store.progress(job.id(), reached, count, found);
-                if (done) {
-                    store.finish(job.id(), time.now(), null);
+                active[0] = store.progress(job.id(), reached, count, found);
+                if (active[0] && done) {
+                    store.finish(job.id(), "DONE", time.now(), null);
                 }
             });
             cursor = reached;
-            if (done) {
+            if (done && active[0]) {
                 log.info("The job {} of rule {} over past runs of company {} is done", job.id(), job.ruleId(),
                         companyId);
-                break;
             }
-            if (!whole) {
+            if (done || stopped || !active[0]) {
                 break;
             }
         }
         return evaluated;
     }
 
-    /** One run in a transaction of its own: a run whose evaluation fails is passed over. */
-    private int evaluate(UUID companyId, Event end, List<RunRule> with, @Nullable UUID jobId) {
+    /** A write of the pass, only while it holds the lease: a pass that lost it counts nothing twice. */
+    private void underLease(UUID companyId, Claim claim, Runnable write) {
+        transactions.runInCompany(companyId, () -> {
+            if (!store.holds(companyId, claim.until())) {
+                throw new LeaseLost(companyId);
+            }
+            write.run();
+        });
+    }
+
+    /**
+     * One run in a transaction of its own; empty when its evaluation failed: nothing of it is stored, and the caller
+     * decides whether it is tried again.
+     */
+    private OptionalInt evaluate(Evaluation evaluation, UUID companyId, UUID runId, long uptoSeq, List<RunRule> with,
+            @Nullable UUID jobId) {
         try {
-            return transactions.inCompany(companyId, () -> evaluator.evaluate(companyId, end, with, jobId));
+            return OptionalInt.of(transactions.inCompany(companyId,
+                    () -> evaluation.evaluate(companyId, runId, uptoSeq, with, jobId)));
         }
         catch (RuntimeException ex) {
-            log.warn("The security review of run {} of company {} failed and was passed over", end.targetId(),
-                    companyId, ex);
-            return 0;
+            log.warn("The security review of run {} of company {} failed", runId, companyId, ex);
+            return OptionalInt.empty();
         }
     }
 }

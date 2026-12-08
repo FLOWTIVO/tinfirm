@@ -24,8 +24,13 @@ public interface AuditRunEvents {
     /** The chain's last position; 0 for a company without events. */
     long head(UUID companyId);
 
-    /** The {@code run.finished} events with {@code afterSeq < seq <= uptoSeq}, oldest first, at most {@code limit}. */
-    List<Event> runEndsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit);
+    /**
+     * The points at which a run is evaluated, with {@code afterSeq < seq <= uptoSeq}, oldest first, at most
+     * {@code limit}: each {@code run.finished}, and each {@code tool.called} or {@code tool.denied} of a run that had
+     * ended before it (a parked call that ran once its account was bound, a call still at its system when its run
+     * was cancelled or lost).
+     */
+    List<Event> runPointsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit);
 
     /**
      * The {@code run.finished} events that occurred from {@code from} (included) to {@code to} (not included) with
@@ -37,26 +42,45 @@ public interface AuditRunEvents {
     List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit);
 
     /**
-     * The {@code decision.created} events of the conversation that name the run and whose subject is a network host
-     * or a repository ({@code HOST}, {@code REPOSITORY}), up to {@code uptoSeq}, oldest first, at most {@code limit}:
-     * the run's requests for access, without its questions and its tools' approvals.
+     * The run's requests for access: the {@code decision.created} events with {@code afterSeq < seq <= uptoSeq} (the
+     * run's own range in the chain, from its start to its end) that name the run and whose subject is a network host
+     * or a repository ({@code HOST}, {@code REPOSITORY}), oldest first, at most {@code limit}; without its questions
+     * and its tools' approvals.
      */
-    List<Event> accessRequestsOfRun(UUID companyId, UUID conversationId, UUID runId, long uptoSeq, int limit);
+    List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit);
 
     /** The conversation's {@code conversation.started}. */
     Optional<Event> conversationStart(UUID companyId, UUID conversationId);
 
+    /** The position of the chain's first event that occurred at or after the time; past the head when none did. */
+    long firstSeqSince(UUID companyId, Instant since);
+
     /**
-     * The agent's {@code tool.called} events before {@code beforeSeq} that occurred from {@code since} on, newest
-     * first, at most {@code limit}.
+     * How many tool calls each of the agent's runs made, among the agent's last {@code window} {@code tool.called}
+     * events with {@code fromSeq <= seq < beforeSeq}, counted in the database.
      */
-    List<Event> agentToolCallsBefore(UUID companyId, UUID agentId, long beforeSeq, Instant since, int limit);
+    List<RunCalls> agentRunCalls(UUID companyId, UUID agentId, long fromSeq, long beforeSeq, int window);
+
+    /**
+     * Whether the agent made, with {@code fromSeq <= seq < beforeSeq}, a call that ran ({@code ok}) of a tool that is
+     * not {@code READ} on the system. Read backwards from {@code beforeSeq}: short when it did so lately.
+     */
+    boolean agentWroteOn(UUID companyId, UUID agentId, UUID systemId, long fromSeq, long beforeSeq);
 
     /**
      * These events of the company's chain, oldest first, as the audit log shows them to the signed-in caller: with the
      * names the caller may see (CONVENTIONS §8). An id that is not in the chain is absent.
      */
     List<AuditEvent> shown(UUID companyId, CompanyAccess access, Collection<UUID> eventIds);
+
+    /**
+     * A run's tool calls within a window of its agent's calls.
+     *
+     * @param oldest whether the window's oldest call is the run's
+     * @param beyond whether the call just past the window is the run's: with {@code oldest}, the window cuts the run
+     */
+    record RunCalls(UUID runId, int calls, boolean oldest, boolean beyond) {
+    }
 
     /**
      * An event of the chain: what it records, never its hash.
@@ -87,7 +111,8 @@ public interface AuditRunEvents {
             return details.get(key) instanceof Map<?, ?> value ? (Map<String, @Nullable Object>) value : Map.of();
         }
 
-        private static @Nullable UUID uuidOf(@Nullable String value) {
+        /** The value as a UUID; null when it is null or not one. */
+        public static @Nullable UUID uuidOf(@Nullable String value) {
             if (value == null) {
                 return null;
             }

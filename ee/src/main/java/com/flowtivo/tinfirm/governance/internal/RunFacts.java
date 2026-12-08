@@ -3,8 +3,8 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
@@ -22,11 +22,13 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * @param denials         its {@code tool.denied} events: one per denied tool
  * @param requests        the run's requests for access: the {@code decision.created} events that name it with a
  *                        host or a repository as their subject
- * @param baselineSource  the agent's earlier tool calls, read when a rule first asks for them
+ * @param baselineSource  the agent's earlier runs' volumes, read when a rule first asks for them
+ * @param wroteBefore     whether the agent made, in the 90 days before the run started, a call that ran of a tool
+ *                        that is not {@code READ} on the system; read when a rule asks
  */
 record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @Nullable UUID triggerId,
         @Nullable UUID subjectSystemId, Instant endedAt, List<Event> calls, List<Event> denials,
-        List<Event> requests, Supplier<Baseline> baselineSource) {
+        List<Event> requests, Supplier<Baseline> baselineSource, Predicate<UUID> wroteBefore) {
 
     RunFacts {
         calls = List.copyOf(calls);
@@ -39,18 +41,17 @@ record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @
     }
 
     /**
-     * The agent's usual, from its last tool calls before the run started (ADR-0125, decision 2).
+     * The agent's usual volume, from its last tool calls of the 90 days before the run started (ADR-0125, decision
+     * 2).
      *
-     * @param callsByRun   how many calls each earlier run made; a run cut by the window is left out
-     * @param writeSystems the systems the agent called a tool that is not {@code READ} on, in the whole window
+     * @param callsByRun how many calls each earlier run made; a run cut by the window is left out
      */
-    record Baseline(Map<UUID, Integer> callsByRun, Set<UUID> writeSystems) {
+    record Baseline(Map<UUID, Integer> callsByRun) {
 
-        static final Baseline NONE = new Baseline(Map.of(), Set.of());
+        static final Baseline NONE = new Baseline(Map.of());
 
         Baseline {
             callsByRun = Map.copyOf(callsByRun);
-            writeSystems = Set.copyOf(writeSystems);
         }
 
         int runs() {

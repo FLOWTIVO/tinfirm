@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
+import com.flowtivo.tinfirm.audit.AuditRunEvents;
 import com.flowtivo.tinfirm.ee.licence.TestLicences;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -51,6 +52,24 @@ class RunReviewIntegrationTest extends IntegrationTest {
 
     @Autowired
     private RunReviewStore store;
+
+    @Autowired
+    private RunReviewEvaluator evaluator;
+
+    @Autowired
+    private RunRules rules;
+
+    @Autowired
+    private AuditRunEvents chain;
+
+    @Autowired
+    private com.flowtivo.tinfirm.shared.licence.Licensing licensing;
+
+    @Autowired
+    private com.flowtivo.tinfirm.shared.time.TimeSource time;
+
+    @Autowired
+    private com.flowtivo.tinfirm.shared.config.TinfirmProperties tinfirm;
 
     @BeforeEach
     void pro() {
@@ -455,6 +474,481 @@ class RunReviewIntegrationTest extends IntegrationTest {
         assertThat(found.get("evidenceEventIds")).hasSize(5);
     }
 
+    @Test
+    void aToolCallRecordedAfterItsRunEndedIsEvaluatedAndOnlyThenUsual() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        UUID subject = UUID.randomUUID();
+        UUID elsewhere = UUID.randomUUID();
+        for (int earlier = 0; earlier < 20; earlier++) {
+            run(company, agent, UUID.randomUUID(), run -> run.called(1, subject, "READ", "ALLOW"));
+        }
+        UUID conversation = UUID.randomUUID();
+        record(company, AuditRecord.company(company.id(), AuditAction.CONVERSATION_STARTED, Actor.SYSTEM)
+            .target("conversation", conversation)
+            .detail("agentId", agent.toString())
+            .detail("subjectSystemId", subject.toString()));
+        pass(company);
+
+        // The run ends with its write still parked: reviewed, and nothing to find.
+        UUID parked = run(company, agent, conversation, run -> run.called(1, subject, "READ", "ALLOW"));
+        pass(company);
+        assertThat(findings(owner, company, "")).isEmpty();
+
+        // The account is bound and the parked write runs, audited against the run that parked it.
+        RunEvents late = new RunEvents(company.id(), parked, conversation, agent);
+        late.called(1, elsewhere, "WRITE", "ALLOW");
+        transactions.runInCompany(company.id(), () -> late.records.forEach(auditLog::record));
+        pass(company);
+
+        JsonNode found = findings(owner, company, "").getFirst();
+        assertThat(found.get("ruleId").asString()).isEqualTo("unusual-write");
+        assertThat(found.get("runId").asString()).isEqualTo(parked.toString());
+        // A later run's write there is usual by then: it was judged when it ran.
+        run(company, agent, conversation, run -> run.called(1, elsewhere, "WRITE", "ALLOW"));
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(1);
+    }
+
+    @Test
+    void aFailedWriteMakesNoSystemUsualAndTheUsualIsReadFromTheChainsOwnBounds() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        UUID subject = UUID.randomUUID();
+        UUID elsewhere = UUID.randomUUID();
+        List<UUID> earlier = new ArrayList<>();
+        for (int run = 0; run < 20; run++) {
+            earlier.add(run(company, agent, UUID.randomUUID(), events -> {
+                events.called(2, subject, "READ", "ALLOW");
+                // Tried there, and refused by the system: no write ran.
+                events.called(1, elsewhere, "WRITE", "ALLOW", false);
+            }));
+        }
+        UUID conversation = UUID.randomUUID();
+        record(company, AuditRecord.company(company.id(), AuditAction.CONVERSATION_STARTED, Actor.SYSTEM)
+            .target("conversation", conversation)
+            .detail("agentId", agent.toString())
+            .detail("subjectSystemId", subject.toString()));
+        pass(company);
+
+        run(company, agent, conversation, events -> events.called(1, elsewhere, "WRITE", "ALLOW"));
+        pass(company);
+
+        assertThat(findings(owner, company, "?ruleId=unusual-write")).hasSize(1);
+
+        // The chain's reads, as the runtime role makes them: the window by runs, its edge, and the period's bound.
+        transactions.runInCompany(company.id(), () -> {
+            long head = chain.head(company.id());
+            long since = chain.firstSeqSince(company.id(), Instant.now().minus(Duration.ofDays(90)));
+            assertThat(since).isPositive().isLessThan(head);
+            assertThat(chain.firstSeqSince(company.id(), Instant.now().plusSeconds(3600))).isEqualTo(head + 1);
+            assertThat(chain.agentRunCalls(company.id(), agent, since, head + 1, 50_000))
+                .hasSize(21)
+                .filteredOn(run -> earlier.contains(run.runId()))
+                .hasSize(20)
+                .allSatisfy(run -> assertThat(run.calls()).isEqualTo(3));
+            // A window of 5 calls: the newest run whole (1), one run whole (3), and one cut (1 of its 3).
+            List<AuditRunEvents.RunCalls> window = chain.agentRunCalls(company.id(), agent, since, head + 1, 5);
+            assertThat(window).filteredOn(run -> run.calls() > 0).hasSize(3);
+            assertThat(window).filteredOn(run -> run.oldest() && run.beyond()).hasSize(1);
+            assertThat(RunFactsReader.baseline(window, UUID.randomUUID()).runs()).isEqualTo(2);
+            // Before the last run nothing ran there; after it, something did. Nothing outside the bounds counts.
+            assertThat(chain.agentWroteOn(company.id(), agent, elsewhere, since, head + 1)).isTrue();
+            assertThat(chain.agentWroteOn(company.id(), agent, elsewhere, head + 1, head + 2)).isFalse();
+            assertThat(chain.agentWroteOn(company.id(), agent, subject, since, head + 1)).isFalse();
+        });
+    }
+
+    @Test
+    void aRunWhoseEvaluationFailsIsTriedAgainAndGivenUpWhereAnAdminSeesIt() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        UUID broken = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        UUID after = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        RunReviewWorker.Evaluation failing = (companyId, runId, uptoSeq, rules, jobId) -> {
+            if (runId.equals(broken)) {
+                throw new IllegalStateException("The database went away");
+            }
+            return evaluator.evaluate(companyId, runId, uptoSeq, rules, jobId);
+        };
+
+        // The first failure: the cursor stops before the run, and the run after it waits.
+        worker.review(company.id(), soon(), failing);
+        assertThat(findings(owner, company, "")).isEmpty();
+        assertThat(owner.get(company.path("/run-review/status")).json().get("runsSkipped").asLong()).isZero();
+        // It works the next time: both runs are reviewed, and nothing was skipped.
+        pass(company);
+        assertThat(findings(owner, company, "")).extracting(finding -> finding.get("runId").asString())
+            .containsExactlyInAnyOrder(broken.toString(), after.toString());
+
+        // A run that fails every time is given up after the third pass, counted, and the others go on.
+        UUID poison = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        UUID next = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        RunReviewWorker.Evaluation never = (companyId, runId, uptoSeq, rules, jobId) -> {
+            if (runId.equals(poison)) {
+                throw new IllegalStateException("It never works");
+            }
+            return evaluator.evaluate(companyId, runId, uptoSeq, rules, jobId);
+        };
+        worker.review(company.id(), soon(), never);
+        worker.review(company.id(), soon(), never);
+        assertThat(findings(owner, company, "")).hasSize(2);
+        worker.review(company.id(), soon(), never);
+        assertThat(findings(owner, company, "")).extracting(finding -> finding.get("runId").asString())
+            .contains(next.toString()).doesNotContain(poison.toString());
+        JsonNode status = owner.get(company.path("/run-review/status")).json();
+        assertThat(status.get("runsSkipped").asLong()).isEqualTo(1);
+        assertThat(status.hasNonNull("reviewedAt")).isTrue();
+
+        // A job over the period checks the run again, and counts one it gives up in the same way.
+        Instant from = Instant.now().minusSeconds(600);
+        assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
+        worker.review(company.id(), soon(), never);
+        worker.review(company.id(), soon(), never);
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("status").asString())
+            .isEqualTo("RUNNING");
+        worker.review(company.id(), soon(), never);
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsFailed").asLong()).isEqualTo(1);
+        assertThat(job.get("runsChecked").asLong()).isEqualTo(3);
+        // And once it works, a job finds it.
+        assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
+        pass(company);
+        assertThat(findings(owner, company, "?ruleId=denied-tools")).extracting(f -> f.get("runId").asString())
+            .contains(poison.toString());
+    }
+
+    @Test
+    void aRuleThatThrowsIsSkippedAndAFailedReadStoresNothingOfTheRun() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        UUID run = run(company, agent, UUID.randomUUID(), events -> {
+            events.denied(5);
+            events.requestedHosts(5);
+        });
+        RunRule throwing = new Throwing(new IllegalStateException("A bug in the rule"));
+        RunRule unreadable = new Throwing(new org.springframework.dao.QueryTimeoutException("The chain's read"));
+
+        // A read that fails inside a rule ends the run's evaluation: no finding of any rule is stored.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.inCompany(company.id(),
+                () -> evaluator.evaluate(company.id(), run, Long.MAX_VALUE,
+                        List.of(new RunRules.DeniedTools(), unreadable, new RunRules.AccessRequests()), null)))
+            .isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
+        assertThat(findings(owner, company, "")).isEmpty();
+
+        // A rule that throws in its own code is skipped for the run; the rules before and after it go on.
+        assertThat(transactions.inCompany(company.id(), () -> evaluator.evaluate(company.id(), run, Long.MAX_VALUE,
+                List.of(new RunRules.DeniedTools(), throwing, new RunRules.AccessRequests()), null))).isEqualTo(2);
+        assertThat(findings(owner, company, "")).extracting(finding -> finding.get("ruleId").asString())
+            .containsExactlyInAnyOrder("denied-tools", "access-requests");
+    }
+
+    @Test
+    void aJobIsCancelledByWhoMayStartItAndOneThatCannotReadEndsFailed() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        Instant from = Instant.now().minusSeconds(600);
+
+        String queued = job(owner, company, "denied-tools", from, Instant.now()).json().get("id").asString();
+        String cancel = company.path("/run-review/jobs/" + queued + "/cancel");
+        assertThat(loginAs(company.email("MEMBER")).post(cancel, Map.of()).status()).isEqualTo(403);
+        assertThat(loginAs(companyWithRoles().email("OWNER")).post(cancel, Map.of()).status()).isEqualTo(404);
+        ApiResponse cancelled = admin.post(cancel, Map.of());
+        assertThat(cancelled.status()).as("%s", cancelled).isEqualTo(200);
+        assertThat(cancelled.json().get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(cancelled.json().hasNonNull("finishedAt")).isTrue();
+        // Once more changes nothing; a job that does not exist is not found.
+        assertThat(admin.post(cancel, Map.of()).json().get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(auditEvents(owner, company, "run_review.job_cancelled")).hasSize(1);
+        assertThat(admin.post(company.path("/run-review/jobs/" + UUID.randomUUID() + "/cancel"), Map.of()).status())
+            .isEqualTo(404);
+        // The worker leaves a cancelled job alone, and the company may start another.
+        pass(company);
+        assertThat(findings(owner, company, "?ruleId=denied-tools")).hasSize(1);
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("runsChecked").asLong()).isZero();
+
+        // A job whose period cannot be read: each pass counts, and after the fifth it ends FAILED with why,
+        // instead of waiting for good with the company refused every other job.
+        assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
+        RunReviewWorker blind = new RunReviewWorker(store, evaluator, rules, provider(new Unreadable(chain)),
+                transactions, licensing, time, tinfirm);
+        try {
+            for (int failure = 1; failure <= RunReviewWorker.MAX_PASS_FAILURES; failure++) {
+                assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("status").asString())
+                    .isIn("QUEUED", "RUNNING");
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> blind.review(company.id(), soon()))
+                    .isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
+            }
+        }
+        finally {
+            blind.shutdown();
+        }
+        JsonNode failed = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(failed.get("status").asString()).isEqualTo("FAILED");
+        assertThat(failed.get("failure").asString()).contains("could not be read 5 times");
+        assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
+    }
+
+    @Test
+    void theWorkersOwnTickReviewsEveryCompanyDueAndGoesOnPastABatch() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        // The tick as the scheduler makes it: the company's first look starts at its chain's head.
+        worker.reviewDue();
+        assertThat(owner.get(company.path("/run-review/status")).json().hasNonNull("reviewedAt")).isTrue();
+        // More runs than one batch reads, and the one to find after them all.
+        for (int run = 0; run < RunReviewWorker.BATCH + 5; run++) {
+            run(company, agent, UUID.randomUUID(), events -> {
+            });
+        }
+        UUID last = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        Instant from = Instant.now().minusSeconds(600);
+        assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
+
+        assertThat(worker.reviewDue()).isGreaterThanOrEqualTo(2 * (RunReviewWorker.BATCH + 6));
+
+        assertThat(findings(owner, company, "")).extracting(finding -> finding.get("runId").asString())
+            .containsExactly(last.toString());
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsChecked").asLong()).isEqualTo(RunReviewWorker.BATCH + 6);
+        // Nothing is due any more: the next tick evaluates nothing of this company.
+        long before = owner.get(company.path("/run-review/jobs")).json().get(0).get("runsChecked").asLong();
+        worker.reviewDue();
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("runsChecked").asLong())
+            .isEqualTo(before);
+    }
+
+    @Test
+    void anExpiredLicenceKeepsTheFindingsStoredAndReviewsNothing() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(1);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+
+        // Past its end and its 30 days of grace: Community's answers, with the key still held.
+        LocalDate today = TestLicences.today();
+        TestLicences.hold("PRO", 100_000, today.minusYears(1), today.minusDays(60));
+        assertThat(worker.reviewDue()).isZero();
+        ApiResponse refused = owner.get(company.path("/run-findings"));
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.problemCode()).isEqualTo("EDITION_REQUIRED");
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM run_finding")).isEqualTo(1L);
+
+        // Renewed: the findings are there again, and the review goes on from its cursor.
+        pro();
+        assertThat(findings(owner, company, "")).hasSize(1);
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(2);
+    }
+
+    @Test
+    void anotherCompanysFindingsJobsAndCursorAreNotThereForTheRuntimeRole() throws Exception {
+        TestCompany company = companyWithRoles();
+        TestCompany other = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        pass(company);
+        String finding = findings(owner, company, "").getFirst().get("id").asString();
+        assertThat(job(owner, company, "denied-tools", Instant.now().minusSeconds(60), Instant.now()).status())
+            .isEqualTo(201);
+
+        // As tinfirm_app in the other company's context: row-level security shows none of it, and changes none.
+        for (String table : List.of("run_finding", "run_review_job", "run_review_cursor")) {
+            assertThat(TestContent.column(other.id(), "SELECT count(*) FROM " + table + " WHERE company_id = ?",
+                    company.id())).as(table).isEqualTo(0L);
+            assertThat(TestContent.column(company.id(), "SELECT count(*) FROM " + table)).as(table).isEqualTo(1L);
+        }
+        try (com.flowtivo.tinfirm.support.TenantSql sql = com.flowtivo.tinfirm.support.TenantSql.in(other.id())) {
+            assertThat(sql.update("UPDATE run_finding SET status = 'FALSE_POSITIVE' WHERE id = ?",
+                    UUID.fromString(finding))).isZero();
+            assertThat(sql.update("UPDATE run_review_cursor SET last_seq = 0 WHERE company_id = ?", company.id()))
+                .isZero();
+            assertThat(sql.update("UPDATE run_review_job SET status = 'RUNNING' WHERE company_id = ?",
+                    company.id())).isZero();
+        }
+        // The store, in the other company's context, finds nothing of it either.
+        assertThat(transactions.inCompany(other.id(), () -> store.finding(UUID.fromString(finding), false)))
+            .isEmpty();
+        assertThat(transactions.inCompany(other.id(), () -> store.activeJob(company.id()))).isEmpty();
+        assertThat(findings(owner, company, "").getFirst().get("status").asString()).isEqualTo("OPEN");
+    }
+
+    @Test
+    void anErasureClearsTheNotesInEveryConversationItReachesAndSaysTheFindingsStay() throws Exception {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        UUID member = memberPrincipal(company, company.userId("MEMBER"));
+        UUID admin = memberPrincipal(company, company.userId("ADMIN"));
+        // Another person's conversation, in which the member said something: as a trigger's conversation would be.
+        TestContent.Content others = TestContent.conversation(company.id(), agent, admin, company.userId("ADMIN"),
+                unique("others").toLowerCase(), "TINFIRM_THREAD", true);
+        try (com.flowtivo.tinfirm.support.TenantSql sql = com.flowtivo.tinfirm.support.TenantSql.in(company.id())) {
+            sql.accepted("""
+                    INSERT INTO message (id, company_id, conversation_id, kind, author_principal_id, body, created_at)
+                    VALUES (?, ?, ?, 'PERSON', ?, 'Said there', now())""",
+                    UUID.randomUUID(), company.id(), others.conversationId(), member);
+            sql.commit();
+        }
+        pass(company);
+        record(company, started(others.runId(), others.conversationId(), agent));
+        RunEvents events = new RunEvents(company.id(), others.runId(), others.conversationId(), agent);
+        events.denied(5);
+        transactions.runInCompany(company.id(), () -> events.records.forEach(auditLog::record));
+        record(company, finished(others.runId(), others.conversationId(), agent));
+        pass(company);
+        String id = findings(owner, company, "").getFirst().get("id").asString();
+        assertThat(owner.put(company.path("/run-findings/" + id + "/status"),
+                Map.of("status", "CONFIRMED", "note", "The member asked for this")).status()).isEqualTo(200);
+        assertThat(owner.delete(company.path("/members/" + company.userId("MEMBER"))).status()).isEqualTo(204);
+
+        JsonNode preview = owner.post(company.path("/principals/" + member + "/erase/preview"), Map.of()).json();
+        assertThat(preview.get("erases").get("other").get("findingNotes").asLong()).isEqualTo(1);
+        ApiResponse erased = owner.post(company.path("/principals/" + member + "/erase"), Map.of());
+
+        assertThat(erased.status()).as("%s", erased).isEqualTo(200);
+        assertThat(erased.json().get("erased").get("other").get("findingNotes").asLong()).isEqualTo(1);
+        JsonNode stays = null;
+        for (JsonNode remains : erased.json().get("remains")) {
+            if ("FINDINGS".equals(remains.get("what").asString())) {
+                stays = remains;
+            }
+        }
+        assertThat(stays).isNotNull();
+        assertThat(stays.get("count").asLong()).isEqualTo(1);
+        JsonNode after = owner.get(company.path("/run-findings/" + id)).json();
+        assertThat(after.hasNonNull("note")).isFalse();
+        assertThat(after.get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(after.get("statusBy").asString()).isEqualTo(company.userId("OWNER").toString());
+    }
+
+    /** A rule that fails. */
+    private record Throwing(RuntimeException failure) implements RunRule {
+
+        @Override
+        public String id() {
+            return "throwing";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity severity() {
+            return com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity.LOW;
+        }
+
+        @Override
+        public String title() {
+            return "Throws";
+        }
+
+        @Override
+        public String description() {
+            return "Throws";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of();
+        }
+
+        @Override
+        public java.util.Optional<Match> evaluate(RunFacts facts) {
+            throw failure;
+        }
+    }
+
+    /** The chain, but for a period's ends of runs, which cannot be read. */
+    private record Unreadable(AuditRunEvents chain) implements AuditRunEvents {
+
+        @Override
+        public long head(UUID companyId) {
+            return chain.head(companyId);
+        }
+
+        @Override
+        public List<Event> runPointsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit) {
+            return chain.runPointsAfter(companyId, afterSeq, uptoSeq, limit);
+        }
+
+        @Override
+        public List<Event> runEndsWithin(UUID companyId, Instant from, Instant to, long afterSeq, int limit) {
+            throw new org.springframework.dao.QueryTimeoutException("The period's read");
+        }
+
+        @Override
+        public List<Event> ofRun(UUID companyId, UUID runId, long uptoSeq, int limit) {
+            return chain.ofRun(companyId, runId, uptoSeq, limit);
+        }
+
+        @Override
+        public List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit) {
+            return chain.accessRequestsOfRun(companyId, runId, afterSeq, uptoSeq, limit);
+        }
+
+        @Override
+        public java.util.Optional<Event> conversationStart(UUID companyId, UUID conversationId) {
+            return chain.conversationStart(companyId, conversationId);
+        }
+
+        @Override
+        public long firstSeqSince(UUID companyId, Instant since) {
+            return chain.firstSeqSince(companyId, since);
+        }
+
+        @Override
+        public List<RunCalls> agentRunCalls(UUID companyId, UUID agentId, long fromSeq, long beforeSeq, int window) {
+            return chain.agentRunCalls(companyId, agentId, fromSeq, beforeSeq, window);
+        }
+
+        @Override
+        public boolean agentWroteOn(UUID companyId, UUID agentId, UUID systemId, long fromSeq, long beforeSeq) {
+            return chain.agentWroteOn(companyId, agentId, systemId, fromSeq, beforeSeq);
+        }
+
+        @Override
+        public List<com.flowtivo.tinfirm.shared.api.model.AuditEvent> shown(UUID companyId,
+                com.flowtivo.tinfirm.shared.access.CompanyAccess access, java.util.Collection<UUID> eventIds) {
+            return chain.shown(companyId, access, eventIds);
+        }
+    }
+
+    private static org.springframework.beans.factory.ObjectProvider<AuditRunEvents> provider(AuditRunEvents chain) {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+
+            @Override
+            public AuditRunEvents getObject() {
+                return chain;
+            }
+        };
+    }
+
+    private static long soon() {
+        return System.nanoTime() + Duration.ofSeconds(60).toNanos();
+    }
+
     // ---- the chain, as the run and conversation modules write it ---------------------------------------------------
 
     /** One pass of the worker over the company, as its tick makes it. */
@@ -550,6 +1044,10 @@ class RunReviewIntegrationTest extends IntegrationTest {
         }
 
         void called(int calls, UUID system, String effect, String mode) {
+            called(calls, system, effect, mode, true);
+        }
+
+        void called(int calls, UUID system, String effect, String mode, boolean ok) {
             for (int call = 0; call < calls; call++) {
                 records.add(AuditRecord.company(companyId, AuditAction.TOOL_CALLED, Actor.agent(agent))
                     .target("run", run)
@@ -559,8 +1057,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
                     .detail("tool", "search")
                     .detail("effect", effect)
                     .detail("mode", mode)
-                    .detail("ok", true)
-                    .detail("code", null)
+                    .detail("ok", ok)
+                    .detail("code", ok ? null : "TOOL_FAILED")
                     .build());
             }
         }

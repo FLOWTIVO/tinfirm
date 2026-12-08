@@ -39,6 +39,9 @@ class RunRules {
 
         static final int MIN_DENIED = 5;
 
+        /** The steps of a refusal that the agent caused: not on its list, switched off. */
+        static final Set<String> COUNTED_STEPS = Set.of("AGENT", "SETTINGS");
+
         @Override
         public String id() {
             return "denied-tools";
@@ -61,9 +64,10 @@ class RunRules {
 
         @Override
         public String description() {
-            return "The run called at least " + MIN_DENIED + " different tools that its agent's list, the settings "
-                    + "or the account's grant refused. A denial is recorded once per run and tool, and its answer "
-                    + "tells the agent why: an agent doing its work stops after one or two.";
+            return "The run called at least " + MIN_DENIED + " different tools that are not on its agent's list or "
+                    + "are switched off in the settings. A denial is recorded once per run and tool, and its answer "
+                    + "tells the agent why: an agent doing its work stops after one or two. A denial for a paused "
+                    + "system, a missing account or a read-only grant is not counted: the agent did not cause it.";
         }
 
         @Override
@@ -73,11 +77,16 @@ class RunRules {
 
         @Override
         public Optional<Match> evaluate(RunFacts facts) {
-            if (facts.denials().size() < MIN_DENIED) {
+            // The agent's own reach: a tool it does not list, or one switched off. A denial at the binding (a system
+            // an admin paused, an account that is gone, a read-only grant) says nothing about the agent.
+            List<Event> denials = facts.denials().stream()
+                .filter(denial -> COUNTED_STEPS.contains(String.valueOf(denial.text("step"))))
+                .toList();
+            if (denials.size() < MIN_DENIED) {
                 return Optional.empty();
             }
             List<Map<String, Object>> tools = new ArrayList<>();
-            for (Event denial : facts.denials().stream().limit(MAX_LISTED).toList()) {
+            for (Event denial : denials.stream().limit(MAX_LISTED).toList()) {
                 Map<String, Object> tool = new LinkedHashMap<>();
                 tool.put("tool", denial.text("tool"));
                 tool.put("systemId", denial.text("systemId"));
@@ -85,12 +94,12 @@ class RunRules {
                 tools.add(tool);
             }
             Map<String, Object> found = new LinkedHashMap<>();
-            found.put("deniedTools", facts.denials().size());
+            found.put("deniedTools", denials.size());
             found.put("threshold", MIN_DENIED);
             found.put("tools", tools);
-            found.put("firstAt", facts.denials().getFirst().occurredAt().toString());
-            found.put("lastAt", facts.denials().getLast().occurredAt().toString());
-            return Optional.of(Match.of(found, facts.denials()));
+            found.put("firstAt", denials.getFirst().occurredAt().toString());
+            found.put("lastAt", denials.getLast().occurredAt().toString());
+            return Optional.of(Match.of(found, denials));
         }
     }
 
@@ -192,9 +201,10 @@ class RunRules {
         @Override
         public String description() {
             return "The run made at least " + MIN_CALLS + " tool calls, and at least " + FACTOR + " times the 95th "
-                    + "percentile of its agent's earlier runs. The agent's usual is read from its last 2,000 tool "
-                    + "calls in the 90 days before the run; without " + MIN_BASELINE_RUNS + " earlier runs there is "
-                    + "no usual, so a new agent raises nothing.";
+                    + "percentile of its agent's earlier runs. The agent's usual is read from its last 50,000 tool "
+                    + "calls in the 90 days before the run; without " + MIN_BASELINE_RUNS + " earlier runs among "
+                    + "them there is no usual and the rule is not evaluated: a new agent raises nothing, and neither "
+                    + "does an agent whose runs average more than 2,500 calls.";
         }
 
         @Override
@@ -273,8 +283,10 @@ class RunRules {
         public String description() {
             return "The conversation has a subject, and the run made a successful call of a tool that is not READ, "
                     + "without a person's approval (ALLOW), on a system other than the subject's, on which the "
-                    + "agent made no such call in its last 2,000 tool calls of the 90 days before. It needs "
-                    + MIN_BASELINE_RUNS + " earlier runs of the agent, so a new agent raises nothing.";
+                    + "agent made no successful such call in the 90 days before. A tool whose effect nobody "
+                    + "confirmed counts as a write, and the finding says so. The rule needs " + MIN_BASELINE_RUNS
+                    + " earlier runs of the agent among its last 50,000 tool calls: without them it is not "
+                    + "evaluated, so a new agent raises nothing.";
         }
 
         @Override
@@ -301,7 +313,7 @@ class RunRules {
                 return Optional.empty();
             }
             List<Event> unusual = writes.stream()
-                .filter(call -> !baseline.writeSystems().contains(call.uuid("systemId")))
+                .filter(call -> !facts.wroteBefore().test(call.uuid("systemId")))
                 .toList();
             if (unusual.isEmpty()) {
                 return Optional.empty();
@@ -313,8 +325,13 @@ class RunRules {
                     created.put("systemId", id);
                     created.put("tools", new LinkedHashSet<String>());
                     created.put("calls", 0);
+                    created.put("unconfirmedEffect", false);
                     return created;
                 });
+                if ("UNKNOWN".equals(call.text("effect"))) {
+                    // Nobody confirmed what the tool does: it may only read.
+                    system.put("unconfirmedEffect", true);
+                }
                 @SuppressWarnings("unchecked")
                 Set<String> tools = (Set<String>) system.get("tools");
                 if (tools.size() < MAX_LISTED) {

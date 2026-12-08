@@ -662,7 +662,9 @@ public enum AuditAction {
      * A rule was started over the runs that ended in a period (ADR-0125), target the job: {@code ruleId},
      * {@code ruleVersion}, {@code from}, {@code to}.
      */
-    RUN_REVIEW_JOB_STARTED("run_review.job_started");
+    RUN_REVIEW_JOB_STARTED("run_review.job_started"),
+    /** A job over past runs was cancelled before it ended, target the job: {@code ruleId}, {@code runsChecked}. */
+    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled");
 
     private final String value;
 
