@@ -118,6 +118,7 @@ Notices inform. The ones every member may get:
 |---|---|
 | **Budget** | *80 % of your budget used*, with what is spent, when it resets and how many turns wait. Admins set the thresholds, 80 % and 100 % at first. **Your budget** opens it |
 | **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), or has **Memory notes to review** (**Review notes**). **Open trigger** goes to it |
+| **Access review** | *Review what {agent} can reach*: an agent you own is due for its review, every 90 days unless your admins chose otherwise. **Review** opens the agent's page, where you see what it used, remove what it does not need and choose **Mark as reviewed**. It has no **Dismiss**: it leaves once the agent is marked. See [Review what an agent can reach](agents.md#review-what-an-agent-can-reach) |
 | A chat system's name, such as **Slack** | *A Slack account was linked to you*, and *Your account was linked to Slack user … Not you? Unlink it.* If you did not link it yourself, **Unlink** it at once. See [Talk to agents in Slack and Microsoft Teams](chats.md) |
 
 Owners and Admins get more items: see [If you are an Owner or Admin](#if-you-are-an-owner-or-admin).
@@ -142,6 +143,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
 | *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Model access** |
 | *{name} left the company* | Their checklist is not closed: hand over their triggers and agents, and check their accounts, under **Members** |
+| *Review what {agent} can reach* | The agent has no owner, because its owner left: review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
 | *{name} joined as a Viewer: every seat was taken* | Free a seat or add seats, then change their role under **Members** |
 | *The licence ends on …* (marked **Licence**) | Ask for the renewal's key; an instance admin enters it |
 | *{n} open conversations older than the retention period* (Owners) | End the conversations nobody needs: retention removes texts only once a conversation has ended |

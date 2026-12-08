@@ -119,6 +119,7 @@ Open an agent from **Agents**. The page shows:
 - **What it may use**: **Systems and tools**, each tool with its effect and **Allowed** or **Needs your approval**; **Repositories** with their access; **Network hosts**.
 - **Instructions**, and **Skills** at the versions it pins, each with a download of the version it reads.
 - **Shared with**: the groups and people who may use it.
+- **Access review**, for whoever may edit it: how much it used each thing it can reach ([below](#review-what-an-agent-can-reach)).
 
 If it is not shared with you, **You cannot use this agent** says whom to ask.
 
@@ -143,6 +144,25 @@ Removing or lowering anything widens nothing, a removed skill included, and nor 
 - People who use the agent see **{agent} has a new version to accept** on its page and in **My settings**, with what it adds and **Accept version N**: *What it no longer has applies already; only this waits.* A change of the instructions shows as the lines removed and added; a skill as the version it moves to and the one it was. Until they accept, their turns keep the instructions and skills of the version they accepted.
 - You accept your own change, when you had accepted the version before it. Approving a repository or a host **for good** also makes a new version, which the person who approved it accepts the same way.
 - A trigger's runs keep the version its author accepted for the trigger, until the author accepts the new one on the trigger's page ([Write a trigger](triggers.md#a-new-version-of-its-agent)).
+
+## Review what an agent can reach
+
+An agent tends to collect access: a system added in case, a repository or a host approved for good. Everything it can reach is something a prompt-injected agent can use, so remove what it does not need. **Access review** on the agent's page shows whoever may edit the agent what it used.
+
+Each tool, repository and network host is a row, the unused ones first:
+
+| The row says | Means |
+|---|---|
+| **42 calls**, **3 pushes** | How often the agent used it in the last 90 days: a tool's calls, or the runs that pushed to a repository. **Last used** says when it last did, however long ago |
+| **Not used in 90 days** | It was used before, not in the last 90 days. **Last used** says when: a yearly report's tool looks like this, and is still needed |
+| **Never used** | No use on record |
+| **Usage not recorded** | Nothing is known. Tinfirm records a repository's pushes, not its reads, and it does not see which hosts a sandbox reached |
+
+The numbers come from the audit log, which records every tool call and every push. A call counts even when the system refused it.
+
+**Remove** takes one row off the agent. It asks first and names the triggers that use the agent, so that you do not break one: those you see by name, the others as a number, which an Owner or Admin can look up. A removal is a narrowing: it reaches everyone and every trigger at their next turn, nobody has to accept it, and it makes a new version. Adding the item back later is a widening that each person accepts again. To lower a tool to **Needs approval** or a repository to read-only instead, use **Edit**.
+
+**A review is due every 90 days**, unless your admins chose another interval. The agent's owner then gets *Review what {agent} can reach* in their [inbox](inbox.md#notices), and the panel says **A review is due since …**. Look at the rows, remove what the agent does not need, and choose **Mark as reviewed**: it records who reviewed and when, in the audit log too, and the next review is due an interval later. An agent whose owner left goes to the Owners and Admins. An agent that reaches nothing needs no review.
 
 ## Pause, resume or delete an agent
 

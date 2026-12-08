@@ -32,6 +32,18 @@ On, an author may pay for their own triggers with their Claude or ChatGPT subscr
 
 Turned off again, a trigger that still pays with a subscription pauses at its next firing.
 
+### Access reviews
+
+Each agent's owner is reminded to review what the agent can reach: its tools, repositories and network hosts, with how much it used each ([Review what an agent can reach](../user-guide/agents.md#review-what-an-agent-can-reach)). It is the periodic access review that SOC 2 and ISO 27001 audits ask for, and it is in every edition.
+
+**Interval** says how often: every 30, 60, 90, 180 or 365 days, 90 by default. The choice saves at once and applies to every agent. A review is due that long after the agent's last one, or after its creation; an agent that existed before the upgrade to this version counts from the day of the upgrade.
+
+When a review is due, the agent's owner gets *Review what {agent} can reach* in their inbox until someone who may edit the agent chooses **Mark as reviewed**. An agent without an owner, because its owner left, goes to the Owners and Admins.
+
+**Overdue** lists the agents whose review is due now, the longest overdue first, with the owner, since when it is due and the last review. Each name opens the agent's review. Owners and Admins may edit every agent, so you can review one yourself when its owner does not.
+
+The audit log records each review as `agent.access_reviewed`, with who marked it, the agent's version and how many items it had, how many of them unused. A removal is recorded as the change of the agent it is, and a change of the interval as `access_review_settings.changed`.
+
 ### Outlook and Gmail
 
 !!! note "Pro and Enterprise"
