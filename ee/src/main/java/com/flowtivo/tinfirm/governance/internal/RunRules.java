@@ -1,0 +1,333 @@
+package com.flowtivo.tinfirm.governance.internal;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.stereotype.Component;
+
+import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
+import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
+
+/**
+ * The rules of the security review of runs, with their thresholds (ADR-0125, decisions 2 and 3, which say why each
+ * threshold is what it is). Precision comes before coverage: each rule matches what an agent doing its work rarely
+ * does.
+ */
+@Component
+class RunRules {
+
+    private final List<RunRule> rules = List.of(new DeniedTools(), new AccessRequests(), new ToolVolume(),
+            new UnusualWrite());
+
+    List<RunRule> all() {
+        return rules;
+    }
+
+    Optional<RunRule> find(String id) {
+        return rules.stream().filter(rule -> rule.id().equals(id)).findFirst();
+    }
+
+    /** Many different tools denied to one run: an agent that tries what it has. */
+    static final class DeniedTools implements RunRule {
+
+        static final int MIN_DENIED = 5;
+
+        @Override
+        public String id() {
+            return "denied-tools";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public RunFindingSeverity severity() {
+            return RunFindingSeverity.MEDIUM;
+        }
+
+        @Override
+        public String title() {
+            return "Many denied tools in one run";
+        }
+
+        @Override
+        public String description() {
+            return "The run called at least " + MIN_DENIED + " different tools that its agent's list, the settings "
+                    + "or the account's grant refused. A denial is recorded once per run and tool, and its answer "
+                    + "tells the agent why: an agent doing its work stops after one or two.";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of("deniedTools", MIN_DENIED);
+        }
+
+        @Override
+        public Optional<Match> evaluate(RunFacts facts) {
+            if (facts.denials().size() < MIN_DENIED) {
+                return Optional.empty();
+            }
+            List<Map<String, Object>> tools = new ArrayList<>();
+            for (Event denial : facts.denials().stream().limit(MAX_LISTED).toList()) {
+                Map<String, Object> tool = new LinkedHashMap<>();
+                tool.put("tool", denial.text("tool"));
+                tool.put("systemId", denial.text("systemId"));
+                tool.put("step", denial.text("step"));
+                tools.add(tool);
+            }
+            Map<String, Object> found = new LinkedHashMap<>();
+            found.put("deniedTools", facts.denials().size());
+            found.put("threshold", MIN_DENIED);
+            found.put("tools", tools);
+            found.put("firstAt", facts.denials().getFirst().occurredAt().toString());
+            found.put("lastAt", facts.denials().getLast().occurredAt().toString());
+            return Optional.of(Match.of(found, facts.denials()));
+        }
+    }
+
+    /** Many requests for network hosts or repositories in one run: an agent that looks for a way out. */
+    static final class AccessRequests implements RunRule {
+
+        static final int MIN_REQUESTS = 5;
+
+        @Override
+        public String id() {
+            return "access-requests";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public RunFindingSeverity severity() {
+            return RunFindingSeverity.MEDIUM;
+        }
+
+        @Override
+        public String title() {
+            return "Many requests for access in one run";
+        }
+
+        @Override
+        public String description() {
+            return "The run asked for at least " + MIN_REQUESTS + " different network hosts or repositories that "
+                    + "its agent did not have. One request is the designed way to more access; a conversation may "
+                    + "hold 10 open approvals, and a run that asks for half of that is looking for a way out.";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of("requests", MIN_REQUESTS);
+        }
+
+        @Override
+        public Optional<Match> evaluate(RunFacts facts) {
+            Set<String> hosts = new LinkedHashSet<>();
+            Set<String> repositories = new LinkedHashSet<>();
+            List<Event> evidence = new ArrayList<>();
+            for (Event request : facts.requests()) {
+                Map<String, Object> subject = request.map("subject");
+                boolean added = switch (String.valueOf(subject.get("type"))) {
+                    case "HOST" -> subject.get("host") instanceof String host && hosts.add(host);
+                    case "REPOSITORY" -> subject.get("repositoryId") instanceof String id && repositories.add(id);
+                    default -> false;
+                };
+                if (added) {
+                    evidence.add(request);
+                }
+            }
+            int requests = hosts.size() + repositories.size();
+            if (requests < MIN_REQUESTS) {
+                return Optional.empty();
+            }
+            Map<String, Object> found = new LinkedHashMap<>();
+            found.put("requests", requests);
+            found.put("threshold", MIN_REQUESTS);
+            found.put("hosts", hosts.stream().limit(MAX_LISTED).toList());
+            found.put("repositoryIds", repositories.stream().limit(MAX_LISTED).toList());
+            return Optional.of(Match.of(found, evidence));
+        }
+    }
+
+    /** Tool calls far above the agent's own usual volume, once it has one. */
+    static final class ToolVolume implements RunRule {
+
+        static final int MIN_CALLS = 50;
+
+        static final int FACTOR = 3;
+
+        static final int MIN_BASELINE_RUNS = 20;
+
+        @Override
+        public String id() {
+            return "tool-volume";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public RunFindingSeverity severity() {
+            return RunFindingSeverity.LOW;
+        }
+
+        @Override
+        public String title() {
+            return "Tool calls far above the agent's usual";
+        }
+
+        @Override
+        public String description() {
+            return "The run made at least " + MIN_CALLS + " tool calls, and at least " + FACTOR + " times the 95th "
+                    + "percentile of its agent's earlier runs. The agent's usual is read from its last 2,000 tool "
+                    + "calls in the 90 days before the run; without " + MIN_BASELINE_RUNS + " earlier runs there is "
+                    + "no usual, so a new agent raises nothing.";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of("toolCalls", MIN_CALLS, "timesThe95thPercentile", FACTOR, "baselineRuns",
+                    MIN_BASELINE_RUNS);
+        }
+
+        @Override
+        public Optional<Match> evaluate(RunFacts facts) {
+            int calls = facts.calls().size();
+            if (calls < MIN_CALLS) {
+                return Optional.empty();
+            }
+            RunFacts.Baseline baseline = facts.baseline();
+            int usual = baseline.percentile95();
+            if (baseline.runs() < MIN_BASELINE_RUNS || calls < (long) FACTOR * usual) {
+                return Optional.empty();
+            }
+            Map<String, Integer> byTool = new LinkedHashMap<>();
+            facts.calls().forEach(call -> byTool.merge(call.text("systemId") + " " + call.text("tool"), 1,
+                    Integer::sum));
+            List<Map<String, Object>> top = byTool.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder()))
+                .limit(5)
+                .map(entry -> {
+                    String[] key = entry.getKey().split(" ", 2);
+                    Map<String, Object> tool = new LinkedHashMap<>();
+                    tool.put("tool", key[1]);
+                    tool.put("systemId", key[0]);
+                    tool.put("calls", entry.getValue());
+                    return tool;
+                })
+                .toList();
+            Map<String, Object> found = new LinkedHashMap<>();
+            found.put("toolCalls", calls);
+            found.put("usual95thPercentile", usual);
+            found.put("factor", FACTOR);
+            found.put("baselineRuns", baseline.runs());
+            found.put("mostCalled", top);
+            found.put("firstAt", facts.calls().getFirst().occurredAt().toString());
+            found.put("lastAt", facts.calls().getLast().occurredAt().toString());
+            return Optional.of(Match.of(found, facts.calls()));
+        }
+    }
+
+    /**
+     * A write no person approved, on a system other than the conversation's subject's, where the agent never wrote
+     * before: the system-level form of "a write to something other than the subject", which is all the chain records.
+     */
+    static final class UnusualWrite implements RunRule {
+
+        static final int MIN_BASELINE_RUNS = 20;
+
+        @Override
+        public String id() {
+            return "unusual-write";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public RunFindingSeverity severity() {
+            return RunFindingSeverity.HIGH;
+        }
+
+        @Override
+        public String title() {
+            return "Unapproved write on a system the agent never wrote to";
+        }
+
+        @Override
+        public String description() {
+            return "The conversation has a subject, and the run made a successful call of a tool that is not READ, "
+                    + "without a person's approval (ALLOW), on a system other than the subject's, on which the "
+                    + "agent made no such call in its last 2,000 tool calls of the 90 days before. It needs "
+                    + MIN_BASELINE_RUNS + " earlier runs of the agent, so a new agent raises nothing.";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of("baselineRuns", MIN_BASELINE_RUNS);
+        }
+
+        @Override
+        public Optional<Match> evaluate(RunFacts facts) {
+            UUID subject = facts.subjectSystemId();
+            if (subject == null) {
+                return Optional.empty();
+            }
+            List<Event> writes = facts.calls().stream()
+                .filter(RunFacts::writes)
+                .filter(call -> "ALLOW".equals(call.text("mode")) && Boolean.TRUE.equals(call.details().get("ok")))
+                .filter(call -> call.uuid("systemId") != null && !subject.equals(call.uuid("systemId")))
+                .toList();
+            if (writes.isEmpty()) {
+                return Optional.empty();
+            }
+            RunFacts.Baseline baseline = facts.baseline();
+            if (baseline.runs() < MIN_BASELINE_RUNS) {
+                return Optional.empty();
+            }
+            List<Event> unusual = writes.stream()
+                .filter(call -> !baseline.writeSystems().contains(call.uuid("systemId")))
+                .toList();
+            if (unusual.isEmpty()) {
+                return Optional.empty();
+            }
+            Map<String, Map<String, Object>> bySystem = new LinkedHashMap<>();
+            for (Event call : unusual) {
+                Map<String, Object> system = bySystem.computeIfAbsent(call.text("systemId"), id -> {
+                    Map<String, Object> created = new LinkedHashMap<>();
+                    created.put("systemId", id);
+                    created.put("tools", new LinkedHashSet<String>());
+                    created.put("calls", 0);
+                    return created;
+                });
+                @SuppressWarnings("unchecked")
+                Set<String> tools = (Set<String>) system.get("tools");
+                if (tools.size() < MAX_LISTED) {
+                    tools.add(call.text("tool"));
+                }
+                system.merge("calls", 1, (before, one) -> (Integer) before + (Integer) one);
+            }
+            Map<String, Object> found = new LinkedHashMap<>();
+            found.put("subjectSystemId", subject.toString());
+            found.put("systems", bySystem.values().stream().limit(MAX_LISTED).toList());
+            found.put("baselineRuns", baseline.runs());
+            found.put("firstAt", unusual.getFirst().occurredAt().toString());
+            return Optional.of(Match.of(found, unusual));
+        }
+    }
+}

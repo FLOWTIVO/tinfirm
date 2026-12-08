@@ -260,6 +260,8 @@ public enum ProblemCode {
     ON_HOLD,
     /** 410: the content was removed under retention or by an erasure; what describes it stays (contract §3.7). */
     CONTENT_PURGED,
+    /** 409: a rule is already running, or waits to run, over the company's past runs (ADR-0125). */
+    RUN_REVIEW_JOB_ACTIVE,
     /**
      * 400: a spend query over more than 366 days, with {@code to} not after {@code from}, more than two groupings or
      * an unknown zone (the package 6 contract, §5.2).

@@ -1,0 +1,250 @@
+package com.flowtivo.tinfirm.governance.internal;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import jakarta.annotation.PreDestroy;
+
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+import com.flowtivo.tinfirm.audit.AuditRunEvents;
+import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
+import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.licence.Feature;
+import com.flowtivo.tinfirm.shared.licence.Licensing;
+import com.flowtivo.tinfirm.shared.time.TimeSource;
+import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
+
+/**
+ * The security review's worker (ADR-0125, decisions 5 and 7), on replicas with the {@code worker} role, every
+ * {@code TINFIRM_RUN_REVIEW_TICK}, while the licence holds {@code RUN_REVIEW}. Nothing of it runs in a run's own
+ * transaction, nor on the scheduler's thread, which the run dispatcher shares: it follows each company's audit chain
+ * from a cursor, on a thread of its own, so a slow or failing rule never delays or fails a run.
+ * <ul>
+ * <li>A pass takes a company's review under a lease ({@code run_review_cursor.claimed_until}), so that one replica at
+ * a time evaluates it; a replica that stops leaves the lease to run out.</li>
+ * <li>It reads the {@code run.finished} events after the cursor, {@value #BATCH} at a time, and evaluates every rule
+ * for each, as SYSTEM in the company's tenant context, each run in a transaction of its own: a run whose evaluation
+ * fails is logged and passed over. A company's first pass starts at its chain's head.</li>
+ * <li>Then it goes on with the company's job over past runs, if it has one: the same batches over the period's
+ * events, with the job's one rule, from the job's own cursor.</li>
+ * </ul>
+ * A tick ends after {@link #BUDGET}; what is left waits for the next.
+ */
+@Component
+class RunReviewWorker {
+
+    private static final Logger log = LoggerFactory.getLogger(RunReviewWorker.class);
+
+    /** The ends of runs read at a time. */
+    static final int BATCH = 200;
+
+    /** How long a pass holds a company's review at most, unless it ends first. */
+    static final Duration LEASE = Duration.ofMinutes(5);
+
+    /** How long a tick works before it leaves the rest to the next. */
+    static final Duration BUDGET = Duration.ofSeconds(45);
+
+    private final RunReviewStore store;
+
+    private final RunReviewEvaluator evaluator;
+
+    private final RunRules rules;
+
+    private final ObjectProvider<AuditRunEvents> events;
+
+    private final SystemTransactions transactions;
+
+    private final Licensing licensing;
+
+    private final TimeSource time;
+
+    private final boolean worker;
+
+    /** Whether a tick's pass is under way: the next tick starts none beside it. */
+    private final AtomicBoolean passing = new AtomicBoolean();
+
+    private final ExecutorService executor = Executors
+        .newSingleThreadExecutor(Thread.ofVirtual().name("run-review-", 0).factory());
+
+    RunReviewWorker(RunReviewStore store, RunReviewEvaluator evaluator, RunRules rules,
+            ObjectProvider<AuditRunEvents> events, SystemTransactions transactions, Licensing licensing,
+            TimeSource time, TinfirmProperties tinfirm) {
+        this.store = store;
+        this.evaluator = evaluator;
+        this.rules = rules;
+        this.events = events;
+        this.transactions = transactions;
+        this.licensing = licensing;
+        this.time = time;
+        this.worker = tinfirm.hasRole(TinfirmProperties.WORKER_ROLE);
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdownNow();
+    }
+
+    /**
+     * The tick: starts a pass on the review's own thread unless one is still under way, and returns at once. Spring
+     * runs every fixed-delay job on one scheduler thread, the run dispatcher's among them: a pass there would hold up
+     * the runs it reviews.
+     */
+    @Scheduled(fixedDelayString = "${tinfirm.run-review.tick:PT1M}",
+            initialDelayString = "${tinfirm.run-review.initial-delay:PT1M}")
+    void scheduledReview() {
+        if (!worker || !passing.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            executor.execute(() -> {
+                try {
+                    reviewDue();
+                }
+                catch (RuntimeException ex) {
+                    log.warn("The security review of runs failed to run", ex);
+                }
+                finally {
+                    passing.set(false);
+                }
+            });
+        }
+        catch (RejectedExecutionException ex) {
+            // The server is stopping.
+            passing.set(false);
+        }
+    }
+
+    /** Reviews every company due, within the tick's budget; answers how many ends of runs were evaluated. */
+    int reviewDue() {
+        if (!licensing.has(Feature.RUN_REVIEW)) {
+            return 0;
+        }
+        long deadline = System.nanoTime() + BUDGET.toNanos();
+        int evaluated = 0;
+        for (UUID companyId : transactions.unscoped(() -> store.due(100))) {
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+            try {
+                evaluated += review(companyId, deadline);
+            }
+            catch (RuntimeException ex) {
+                log.warn("The security review of the runs of company {} failed", companyId, ex);
+            }
+        }
+        return evaluated;
+    }
+
+    private record Claim(long cursor, long head) {
+    }
+
+    /** One pass of a company: the runs that ended since its cursor, then its job over past runs. */
+    int review(UUID companyId, long deadline) {
+        AuditRunEvents chain = events.getObject();
+        Instant now = time.now();
+        Optional<Claim> claim = transactions.inCompany(companyId, () -> {
+            long head = chain.head(companyId);
+            return store.claim(companyId, head, now, now.plus(LEASE)).map(cursor -> new Claim(cursor, head));
+        });
+        if (claim.isEmpty()) {
+            return 0;
+        }
+        try {
+            return ended(chain, companyId, claim.get(), deadline) + job(chain, companyId, deadline);
+        }
+        finally {
+            transactions.runInCompany(companyId, () -> store.release(companyId, time.now()));
+        }
+    }
+
+    /** The runs that ended after the cursor, up to the head the pass found: every rule. */
+    private int ended(AuditRunEvents chain, UUID companyId, Claim claim, long deadline) {
+        long cursor = claim.cursor();
+        int evaluated = 0;
+        while (cursor < claim.head()) {
+            long after = cursor;
+            List<Event> ends = transactions.inCompany(companyId,
+                    () -> chain.runEndsAfter(companyId, after, claim.head(), BATCH));
+            for (Event end : ends) {
+                evaluate(companyId, end, rules.all(), null);
+            }
+            evaluated += ends.size();
+            long reached = ends.size() < BATCH ? claim.head() : ends.getLast().seq();
+            transactions.runInCompany(companyId, () -> store.advance(companyId, reached, time.now()));
+            cursor = reached;
+            if (System.nanoTime() >= deadline) {
+                break;
+            }
+        }
+        return evaluated;
+    }
+
+    /** The company's job over past runs, if it has one: its rule over the period's ends of runs, from its cursor. */
+    private int job(AuditRunEvents chain, UUID companyId, long deadline) {
+        Optional<RunReviewStore.JobRow> active = transactions.inCompany(companyId,
+                () -> store.activeJob(companyId));
+        if (active.isEmpty()) {
+            return 0;
+        }
+        RunReviewStore.JobRow job = active.get();
+        Optional<RunRule> rule = rules.find(job.ruleId()).filter(found -> found.version() == job.ruleVersion());
+        if (rule.isEmpty()) {
+            transactions.runInCompany(companyId, () -> store.finish(job.id(), time.now(), "The rule "
+                    + job.ruleId() + " v" + job.ruleVersion() + " is not one of this server's rules any more"));
+            return 0;
+        }
+        long cursor = job.cursorSeq();
+        int evaluated = 0;
+        while (System.nanoTime() < deadline) {
+            long after = cursor;
+            List<Event> ends = transactions.inCompany(companyId,
+                    () -> chain.runEndsWithin(companyId, job.from(), job.to(), after, BATCH));
+            int raised = 0;
+            for (Event end : ends) {
+                raised += evaluate(companyId, end, List.of(rule.get()), job.id());
+            }
+            evaluated += ends.size();
+            long reached = ends.isEmpty() ? cursor : ends.getLast().seq();
+            boolean done = ends.size() < BATCH;
+            int found = raised;
+            transactions.runInCompany(companyId, () -> {
+                store.progress(job.id(), reached, ends.size(), found);
+                if (done) {
+                    store.finish(job.id(), time.now(), null);
+                }
+            });
+            cursor = reached;
+            if (done) {
+                log.info("The job {} of rule {} over past runs of company {} is done", job.id(), job.ruleId(),
+                        companyId);
+                break;
+            }
+        }
+        return evaluated;
+    }
+
+    /** One run in a transaction of its own: a run whose evaluation fails is passed over. */
+    private int evaluate(UUID companyId, Event end, List<RunRule> with, @Nullable UUID jobId) {
+        try {
+            return transactions.inCompany(companyId, () -> evaluator.evaluate(companyId, end, with, jobId));
+        }
+        catch (RuntimeException ex) {
+            log.warn("The security review of run {} of company {} failed and was passed over", end.targetId(),
+                    companyId, ex);
+            return 0;
+        }
+    }
+}

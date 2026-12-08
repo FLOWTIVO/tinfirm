@@ -68,6 +68,10 @@ tinfirm:
   retention:
     # The tests sweep on demand, as of a time they choose; the job itself does not run during a test run.
     sweep-initial-delay: PT2H
+  run-review:
+    # The tests review a company's runs on demand (RunReviewIntegrationTest); the worker itself does not run during a
+    # test run.
+    initial-delay: PT2H
   conversation:
     change-requests:
       # The tests read the states of change requests on demand; the watch itself does not run during a test run.
