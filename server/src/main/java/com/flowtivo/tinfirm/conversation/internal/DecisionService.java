@@ -294,7 +294,8 @@ class DecisionService {
             return review(conversation, decision, subject, approvedNow, note, person, via);
         }
         if (!approvedNow) {
-            // One denial decides it, also when it needs two approvers (ADR-0124, decision 5).
+            // One denial decides it, also when it needs two approvers (ADR-0124, decision 5): by any approver, one
+            // who approved it before included, who so takes the approval back. A denial releases nothing.
             decisions.decide(decision, DecisionStore.Outcome.DENIED, null, null, note, null, null, person, via);
             return false;
         }

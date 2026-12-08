@@ -197,6 +197,12 @@ class TwoApproversIntegrationTest extends ConversationBench {
         // A scope is a repository's or a host's: no approval of such a call covers the conversation or the agent.
         assertThat(bench.admin().post(bench.path("/decisions/" + next + "/decide"), Map.of("outcome", "APPROVED",
                 "scope", "CONVERSATION")).status()).isEqualTo(400);
+        // An approver who approved may still take it back with a denial: a denial releases nothing.
+        assertThat(approve(bench.admin(), bench, next).json().get("mayDecide").asBoolean()).isFalse();
+        assertThat(bench.admin().post(bench.path("/decisions/" + next + "/decide"), Map.of("outcome", "DENIED"))
+            .json().get("outcome").asString()).isEqualTo("DENIED");
+        awaitWorkers();
+        JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
     }
 
     @Test
