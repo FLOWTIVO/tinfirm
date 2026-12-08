@@ -57,10 +57,13 @@ INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, use
 SELECT e.company_id, a.id, 'REPOSITORY', r.system_id, CAST(r.id AS varchar),
        CAST(e.occurred_at AT TIME ZONE 'UTC' AS date), count(*), max(e.occurred_at)
   FROM audit_event e
-  CROSS JOIN LATERAL jsonb_array_elements_text(e.details -> 'pushedRepositoryIds') AS pushed (id)
+  -- The CASE, not a WHERE: nothing promises that a filter runs before the function, which refuses a scalar.
+  CROSS JOIN LATERAL jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(e.details -> 'pushedRepositoryIds') = 'array'
+           THEN e.details -> 'pushedRepositoryIds' ELSE '[]'::jsonb END) AS pushed (id)
   JOIN agent a ON CAST(a.id AS varchar) = e.details ->> 'agentId' AND a.company_id = e.company_id
   JOIN system_repository r ON CAST(r.id AS varchar) = pushed.id AND r.company_id = e.company_id
- WHERE e.action = 'run.finished' AND jsonb_typeof(e.details -> 'pushedRepositoryIds') = 'array'
+ WHERE e.action = 'run.finished'
  GROUP BY 1, 2, 4, 5, 6;
 
 ALTER TABLE system_repository FORCE ROW LEVEL SECURITY;
