@@ -7,8 +7,10 @@
 --   trigger.shadow             the setting, chosen at creation or switched by a person (trigger.shadow_entered,
 --                              trigger.shadow_left)
 --   conversation.shadow        fixed when the conversation starts from its trigger's setting; set later only when its
---                              trigger enters shadow mode, and never taken back (conversation_shadow_stays_ck): a
---                              conversation that held a write back never acts afterwards
+--                              trigger enters shadow mode (its open conversations at the switch, and any other of
+--                              its conversations at the first write held afterwards), and never taken back
+--                              (conversation_shadow_stays_ck): a conversation that held a write back never acts
+--                              afterwards
 --   conversation_proposal      a write that was not carried out
 --   conversation_observation   what a tracker trigger's poll saw happen to the subject of a shadow conversation, beside
 --                              people's comments, which are messages already
@@ -103,15 +105,15 @@ CREATE INDEX conversation_proposal_conversation_idx ON conversation_proposal (co
 
 --   event       the edge the poll detected on the subject (ADR-0043), except a comment, which is a message
 --   value       the status entered, the label added or removed
---   actor       who did it, where the read says
 --   changed_at  when it happened at the system
+-- No name of who did it: a person's words and name on a subject are the conversation's EXTERNAL messages only, which
+-- an erasure of that person reaches.
 CREATE TABLE conversation_observation (
     id              uuid          PRIMARY KEY,
     company_id      uuid          NOT NULL,
     conversation_id uuid          NOT NULL,
     event           varchar(32)   NOT NULL,
     value           varchar(255),
-    actor           varchar(255),
     changed_at      timestamptz   NOT NULL,
     created_at      timestamptz   NOT NULL,
     CONSTRAINT conversation_observation_conversation_fk FOREIGN KEY (conversation_id, company_id)

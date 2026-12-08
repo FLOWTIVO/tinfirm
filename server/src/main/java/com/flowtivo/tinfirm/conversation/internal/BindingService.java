@@ -426,12 +426,14 @@ class BindingService implements ConversationBindings {
             ConversationHolds.Held holding = check instanceof BindingCheck.Usable
                     || check instanceof BindingCheck.Open ? holds.of(conversation).orElse(null) : null;
             // ADR-0126: a shadow conversation writes nothing. Whatever does not declare itself a read is held, on a
-            // binding with an account or without one.
-            if (holding == null && !reading && conversation.shadow()
+            // binding with an account or without one. Asked of the conversation's mark and of its trigger now, so that
+            // an ended conversation's write-back and a firing that raced with the switch are held too.
+            boolean shadow = holds.shadow(conversation);
+            if (holding == null && !reading && shadow
                     && (check instanceof BindingCheck.Usable || check instanceof BindingCheck.Open)) {
                 holding = new ConversationHolds.Held(Hold.SHADOW, SHADOW_WHY);
             }
-            return new Checked(check, conversation.actingPrincipalId(), holding, conversation.shadow());
+            return new Checked(check, conversation.actingPrincipalId(), holding, shadow);
         });
         ConversationHolds.Held held = checked.held();
         if (held != null) {

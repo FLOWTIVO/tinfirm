@@ -290,6 +290,11 @@ class ConversationPurgeImpl implements ConversationPurge {
     }
 
     @Override
+    public int purgeProposals(Collection<UUID> runIds) {
+        return proposals.deleteOfRuns(runIds);
+    }
+
+    @Override
     public int purgeToolCalls(Collection<UUID> runIds) {
         return toolCalls.deleteOfRuns(runIds);
     }

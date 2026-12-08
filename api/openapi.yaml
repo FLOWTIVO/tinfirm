@@ -5925,8 +5925,10 @@ paths:
         the target, the arguments as they would have been sent and the account that would have been used; and, for a
         tracker trigger's conversation, what its poll saw happen to the subject (`observations`: a status entered, a
         label, an assignment, a change request, a close, and people's comments), oldest first. Tinfirm compares
-        nothing. Empty for a conversation that is not a shadow conversation. At most the 500 newest of each. 404 to
-        whoever does not see the conversation.
+        nothing. A comment names its author as the conversation's `EXTERNAL` message does; no name is stored with any
+        other observation. A proposal goes with its conversation's content (retention, an erasure of it) and with an
+        erasure of an outside identity whose words its run read. Empty for a conversation that is not a shadow
+        conversation. At most the 500 newest of each. 404 to whoever does not see the conversation.
       responses:
         '200':
           description: The proposals and the observations
@@ -6954,7 +6956,11 @@ paths:
       description: |
         Shadow mode (ADR-0126): from now on the trigger's conversations write nothing outside Tinfirm, and each write
         (a `WRITE` tool call, the write-back, a push, a change request) is recorded as a proposal of its conversation.
-        Its open conversations become shadow conversations at once, and stay so until they end. A narrowing, so it
+        Its open conversations become shadow conversations at once, and stay so until they end. A conversation of
+        its that ended with a write still to deliver writes nothing either: the write is held when it comes, recorded
+        as a proposal, and marks its conversation a shadow conversation. A turn that runs at the switch loses its git
+        token (`run.git.revoke`, reason `SHADOW_MODE`) and what it did not push is a proposal; the revocation is sent
+        after the switch commits, so a push already under way on the runner host can still land. A narrowing, so it
         needs no acceptance. Audited as `trigger.shadow_entered` with the conversations marked. 400 INVALID_TRIGGER for
         a `CHANNEL` trigger; 403 TRIGGER_NOT_EDITABLE for its team. A trigger in shadow mode is answered as it is.
       responses:
@@ -11841,6 +11847,7 @@ components:
         conversationId: { type: string, format: uuid }
         conversationKey: { type: string, nullable: true }
         conversationTitle: { type: string, nullable: true }
+        conversationShadow: { type: boolean, default: false, description: "Its conversation is a shadow conversation (ADR-0126): a question of one is answered in Tinfirm, and no write of one asks for an approval" }
         agentId: { type: string, format: uuid, nullable: true }
         agentName: { type: string, nullable: true }
         runId: { type: string, format: uuid, nullable: true, description: The run that raised it }
@@ -11975,6 +11982,7 @@ components:
         title: { type: string }
         agentId: { type: string, format: uuid }
         agentName: { type: string, nullable: true }
+        shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126)" }
     InboxBinding:
       type: object
       required: [id, systemId, reason, choices]
@@ -12623,7 +12631,7 @@ components:
           type: string
           enum: [COMMENTED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED]
         value: { type: string, nullable: true, description: "The status entered, the label; a comment's text, cut to 2000 characters" }
-        actor: { type: string, nullable: true, description: 'Who did it, where the read says' }
+        actor: { type: string, nullable: true, description: "A comment's author's name at its system, from the conversation's EXTERNAL message; null for every other event, with which no name is stored" }
         at: { type: string, format: date-time, description: 'When it happened at the system' }
     ConversationMessage:
       type: object
@@ -13239,7 +13247,8 @@ components:
       type: object
       description: |
         A trigger's record in shadow mode (ADR-0126, decision 9): "its proposals matched `matched` of `marked` times".
-        Proposals whose conversation's content was purged or erased are not counted.
+        Counted over the proposals Tinfirm still keeps: those whose conversation's content was purged or erased, and
+        those an erasure deleted, are not counted, so the numbers can shrink.
       required: [total, marked, matched]
       properties:
         total: { type: integer, format: int32, description: 'Every proposal of its conversations' }

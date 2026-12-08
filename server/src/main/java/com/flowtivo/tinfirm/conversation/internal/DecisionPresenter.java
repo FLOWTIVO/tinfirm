@@ -227,6 +227,7 @@ class DecisionPresenter {
             .approverPrincipalId(row.approverPrincipalId());
         if (conversation != null) {
             dto.conversationKey(conversation.key()).conversationTitle(conversation.title())
+                .conversationShadow(conversation.shadow())
                 .agentId(conversation.agentId())
                 .agentName(agentName);
         }

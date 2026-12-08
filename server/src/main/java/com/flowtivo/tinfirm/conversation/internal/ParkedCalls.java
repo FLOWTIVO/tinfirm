@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.ToolCallResult;
+import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
 import com.flowtivo.tinfirm.system.ToolOutcome;
 import com.flowtivo.tinfirm.system.ToolReplay;
@@ -152,6 +153,7 @@ class ParkedCalls implements BindingHook {
         }
         // M6: the kill switches, read once. The reveal refuses them too (D5); this says why in the thread.
         ConversationHolds.Held held = holds.of(conversation).orElse(null);
+        boolean shadow = holds.shadow(conversation);
         ConversationTools.Texts texts = tools.texts(conversation);
         ToolRules.BindingView view = tools.view(binding.companyId(), binding, texts);
         // The approvals open now, counted once: the bind raises none past the ten (§5.8).
@@ -171,6 +173,11 @@ class ParkedCalls implements BindingHook {
                     ? new ToolRules.Decision.Refused(ToolRules.Step.SERVED, ToolRules.UNKNOWN_TOOL, "There is no "
                             + "tool " + ToolRules.quoted(call.name()) + " in this conversation any more.")
                     : tools.decide(conversation, effective, target.get(), call.name(), view);
+            if (shadow && decision instanceof ToolRules.Decision.Ask ask && ask.effect() == ToolEffect.WRITE) {
+                // ADR-0126, decision 4: a shadow conversation's write raises no approval. It runs as an allowed call
+                // does, the gate holds it, and it is settled as a proposal.
+                decision = new ToolRules.Decision.Allow(ask.tool(), ask.effect());
+            }
             switch (decision) {
                 case ToolRules.Decision.Refused refused -> next.add(call.settled(ParkedCallStore.Status.REFUSED,
                         "The call did not run: " + refused.message(), now));

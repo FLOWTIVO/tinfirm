@@ -240,7 +240,9 @@ class TriggerConversationsImpl implements TriggerConversations {
             return new External(stored.get(), false, 0, Optional.empty());
         }
         UUID id = Ids.newId();
-        boolean answers = comment.answers() && conversation.open()
+        // ADR-0126: a shadow conversation's question was never posted on the issue, so no comment there answers it;
+        // it stays open for whoever may answer it in Tinfirm.
+        boolean answers = comment.answers() && conversation.open() && !conversation.shadow()
                 && decisions.open(companyId, conversationId).stream().anyMatch(open -> "QUESTION".equals(open.kind()));
         String body = comment.body().isBlank() ? "(empty)"
                 : ConversationStore.cut(comment.body(), ConversationMessagesImpl.MAX_BODY);

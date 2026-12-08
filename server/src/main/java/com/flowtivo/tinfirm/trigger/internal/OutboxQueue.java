@@ -164,7 +164,8 @@ class OutboxQueue implements DisposableBean {
                         triggerConversations.outputsOf(event.companyId(), event.runId()));
                 // ADR-0126, decision 5: a shadow conversation's result is not held for a review, since nothing of it
                 // is written; its rows are queued, and the gate turns each into a proposal.
-                if (!plan.isEmpty() && context.trigger().results().review() && !context.conversation().shadow()) {
+                if (!plan.isEmpty() && context.trigger().results().review() && !context.conversation().shadow()
+                        && !context.trigger().shadow()) {
                     review(context, run, plan);
                 }
                 else {

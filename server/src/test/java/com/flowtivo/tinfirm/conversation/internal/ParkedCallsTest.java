@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -88,7 +89,9 @@ class ParkedCallsTest {
 
     private final TimeSource time = mock(TimeSource.class);
 
-    private final ParkedCalls parked = new ParkedCalls(store, conversationStore, core, tools, mock(DecisionOps.class),
+    private final DecisionOps decisions = mock(DecisionOps.class);
+
+    private final ParkedCalls parked = new ParkedCalls(store, conversationStore, core, tools, decisions,
             runner, settings, workers, transactions, holds, mock(DecisionStore.class), time);
 
     private final ConversationInfo conversation = mock(ConversationInfo.class);
@@ -180,6 +183,61 @@ class ParkedCallsTest {
         assertThat(writes).singleElement().satisfies(written -> assertThat(written).singleElement()
             .extracting(ParkedCallStore.ParkedCall::status).isEqualTo(ParkedCallStore.Status.ALLOWED));
         assertThat(afterCommit).hasSize(1);
+    }
+
+    // ---- ADR-0126: a shadow conversation's parked write ---------------------------------------------------------------
+
+    @Test
+    void aShadowConversationsWriteUnderAskRaisesNoApprovalAtTheBindAndGoesOnAsAnAllowedCall() {
+        ToolInfo served = new ToolInfo("comment", null, null, JSON.createObjectNode().put("type", "object"),
+                ToolEffect.WRITE, true, false);
+        when(tools.decide(any(), any(), any(), any(), any())).thenReturn(new ToolRules.Decision.Ask(served,
+                ToolEffect.WRITE));
+        when(holds.shadow(conversation)).thenReturn(true);
+        parkedOn(call(ParkedCallStore.Status.PARKED));
+
+        parked.bound(binding);
+
+        // No approval: the call goes to the gate, which holds it and records the proposal.
+        verify(decisions, never()).approval(any(), any(), any(), any(), any(), anyBoolean(), any());
+        assertThat(writes).singleElement().satisfies(written -> assertThat(written).singleElement()
+            .extracting(ParkedCallStore.ParkedCall::status).isEqualTo(ParkedCallStore.Status.ALLOWED));
+        assertThat(afterCommit).hasSize(1);
+    }
+
+    @Test
+    void aLiveConversationsWriteUnderAskStillRaisesItsApprovalAtTheBind() {
+        ToolInfo served = new ToolInfo("comment", null, null, JSON.createObjectNode().put("type", "object"),
+                ToolEffect.WRITE, true, false);
+        when(tools.decide(any(), any(), any(), any(), any())).thenReturn(new ToolRules.Decision.Ask(served,
+                ToolEffect.WRITE));
+        parkedOn(call(ParkedCallStore.Status.PARKED));
+
+        parked.bound(binding);
+
+        verify(decisions).approval(any(), any(), any(), any(), any(), anyBoolean(), any());
+        assertThat(afterCommit).isEmpty();
+    }
+
+    @Test
+    void aParkedWriteTheGateHoldsForShadowModeIsSettledAsAProposalAndNeverCalled() {
+        // The path a bind's work and a restart's recovery (CallRecovery) share: the call is taken and run.
+        parkedOn(call(ParkedCallStore.Status.ALLOWED));
+        ToolRunner.Ran.Proposed proposed = new ToolRunner.Ran.Proposed(binding);
+        when(runner.run(any(), eq("binding-call:" + BINDING))).thenReturn(proposed);
+        when(runner.propose(any(), eq(proposed), any(), any(), any())).thenReturn("Recorded as a proposal.");
+
+        parked.runAllowed(COMPANY, BINDING);
+
+        assertThat(writes).hasSize(2);
+        assertThat(writes.get(1)).singleElement().satisfies(call -> {
+            assertThat(call.status()).isEqualTo(ParkedCallStore.Status.DONE);
+            assertThat(call.result()).isEqualTo("Recorded as a proposal.");
+        });
+        verify(runner).propose(any(), eq(proposed), eq("TOOL:" + writes.get(1).getFirst().requestId()), any(),
+                any());
+        verify(runner, never()).record(any(), any(), any(), any(), any());
+        verify(turns).request(COMPANY, CONVERSATION, TurnReason.CONNECTED);
     }
 
     @Test
