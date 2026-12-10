@@ -153,6 +153,15 @@ _tinfirm_runner_host_started_now: >-
      and ((_tinfirm_runner_host_start.status | default({})).ActiveState | default('active'))
          not in ['active', 'activating'] }}
 
+# Whether the handler "Reload the runner host" reloads the service: it is active when the
+# handlers run, as "Read the runner host's state" has it from systemd, and this play's start
+# task did not start it. A service in any other state is left as it is: stopped (by proof.yml,
+# by hand, or not started yet in a play that failed), failed, or between two starts, where the
+# next start runs what is installed now.
+_tinfirm_runner_host_reload: >-
+  {{ ((_tinfirm_runner_host_service.status | default({})).ActiveState | default('')) == 'active'
+     and not (_tinfirm_runner_host_started_now | bool) }}
+
 # The lines of the installed binary's `doctor` that say this machine cannot confine the reader of
 # what sandboxes send back, or the front process of a sandbox, as confinement.yml takes them
 # (main.rs, `doctor_reader` and `doctor_front`): the lines `doctor` marks as failed and that

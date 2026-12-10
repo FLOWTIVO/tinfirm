@@ -13,15 +13,28 @@
     state: reloaded
     daemon_reload: true
 
+# What systemd says of the service when the handlers run. The handler below is for a host that
+# runs, and `reloaded` alone does not keep to that: it starts a service that does not run. A
+# play that failed before service.yml's start task and runs its handlers (--force-handlers)
+# would start a host that way, also one that the play has just stopped, such as a control host
+# whose user reaches Docker (proof.yml). And systemd cannot reload a host between two starts
+# (`Restart=always`, 5 seconds): there the handler would fail.
+- name: Read the runner host's state
+  ansible.builtin.systemd_service:
+    name: tinfirm-runner-host
+    daemon_reload: true
+  register: _tinfirm_runner_host_service
+  listen: Reload the runner host
+
 # SIGHUP drains (docs/archive/v1/CONVENTIONS.md §15.4 step 13): the active runs finish,
 # `run` exits 0, and systemd starts it again with the binary and the unit that are
 # installed now. For a host that already ran when the play changed one of them. Not for a
 # service that this play's start task has started (service.yml): its process is seconds old
 # and runs what is installed now, and a drain would only take the host offline until systemd
-# starts it again.
+# starts it again. And not for a service that does not run: only the start task starts one
+# (vars/main.yml, _tinfirm_runner_host_reload).
 - name: Reload the runner host
   ansible.builtin.systemd_service:
     name: tinfirm-runner-host
     state: reloaded
-    daemon_reload: true
-  when: not (_tinfirm_runner_host_started_now | bool)
+  when: _tinfirm_runner_host_reload | bool

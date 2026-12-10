@@ -255,6 +255,14 @@ that does not run ("Start the runner host"), and a handler at its end reloads on
 A host that runs without being enabled counts as one that runs: the play enables it, and reloads
 it when one of those changed.
 
+The handler only reloads, and only the start task starts a host. The handler reads the service's
+state first and leaves alone a service that is not active then: one that is stopped or failed, and
+one between two starts (`Restart=always`, 5 seconds), which systemd cannot reload and whose next
+start runs what is installed now. This counts in a play that fails before the start task and runs
+its handlers all the same (`--force-handlers`): it reloads a host that runs, and it starts none.
+A control host that the play has stopped because its user reaches Docker
+([What `control-host.yml` does](#what-control-hostyml-does), step 7) stays stopped.
+
 ### A runner host that the server rejects
 
 systemd starts the service again 5 seconds after `run` ends, whatever ended it: a drain (exit
@@ -406,7 +414,8 @@ The role `tinfirm_runner_host` with `tinfirm_runner_host_executor: vm`, which th
    start. A node that names a problem fails the play;
 7. checks, as the runner host's user, that it is in no `docker` group and that no Docker or
    containerd socket answers it, the rootless one included, which the first checks do not see.
-   Either fails the play before the host is started, and stops a host that already runs;
+   Either fails the play before the host is started, and stops a host that already runs, which
+   then stays stopped ([What the play does to the service](#what-the-play-does-to-the-service));
 8. installs the unit with `run --executor vm --vm-driver node --vm-template … --vm-port …`, the
    `--vm-probe`, `--egress-allow` and `--sandbox-env` settings and `--sandbox-docker`, sandboxed as
    above, and starts it when it does not run
@@ -796,9 +805,9 @@ confinement in both units and what the play takes of `doctor`'s answer (also of 
 systemd starts the runner host again in every rendering of its unit (after a drain, a crash and a
 failure, 5 seconds later and without a start limit; not after the two exit statuses of `run` for a
 rejected token and for a host that another process took, whose numbers it reads from the runner
-host's `src/exit.rs`), when the play's handler reloads the runner host (not after the start task
-started it, for each result that task can have, and for a play that failed before it), the units'
-order and copies, the
+host's `src/exit.rs`), when the play's handler reloads the runner host (a host that runs, and not
+after the start task started it, for each result that task can have, each state of the service,
+and a play that failed before the task), the units' order and copies, the
 runner host's egress options (the proxy by default, `--open-network`, `--egress-allow-public`, and what
 the play refuses) and its sandbox firewall (the bridges, the ports with and without the sandbox
 bridge, and an internal network of an earlier release), both firewalls with `nft -c -f` where `nft` may

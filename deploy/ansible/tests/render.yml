@@ -421,38 +421,67 @@
         dest: "{{ render_dir }}/confinement.json"
         mode: "0644"
 
-    # What the handler "Reload the runner host" takes of the result of service.yml's start task:
-    # whether that task started the service in this play, for results as systemd_service gives
-    # them (`status` is the unit's state before the task acted).
-    - name: Judge whether the start task started the runner host
+    # When the handler "Reload the runner host" reloads the service: what it takes of the result
+    # of service.yml's start task (whether that task started the service in this play; `status`
+    # there is the unit's state before the task acted) and of the unit's state when the handlers
+    # run, for results as systemd_service gives them.
+    - name: Judge the reload of the runner host
       ansible.builtin.set_fact:
-        _reload: "{{ _reload | default({}) | combine({item.case: {'started': _tinfirm_runner_host_started_now | bool}}) }}"
+        _reload: >-
+          {{ _reload | default({}) | combine({item.case: {
+               'started': _tinfirm_runner_host_started_now | bool,
+               'reload': _tinfirm_runner_host_reload | bool}}) }}
       loop:
         # A first install, or a host that was stopped.
-        - {case: stopped, start: {changed: true, status: {ActiveState: inactive}}}
+        - {case: stopped, start: {changed: true, status: {ActiveState: inactive}}, now: active}
         # After `run` exited with 75 or 77.
-        - {case: failed, start: {changed: true, status: {ActiveState: failed}}}
+        - {case: failed, start: {changed: true, status: {ActiveState: failed}}, now: active}
         # A stop was in progress: the start waits for it.
-        - {case: stopping, start: {changed: true, status: {ActiveState: deactivating}}}
-        - {case: running, start: {changed: false, status: {ActiveState: active}}}
+        - {case: stopping, start: {changed: true, status: {ActiveState: deactivating}}, now: active}
+        # Started by the task, and ended again before the handlers (status 77, say).
+        - {case: started-and-ended, start: {changed: true, status: {ActiveState: inactive}}, now: failed}
+        - {case: running, start: {changed: false, status: {ActiveState: active}}, now: active}
         # The task enabled a host that ran: a change, and no start.
-        - {case: running-not-enabled, start: {changed: true, status: {ActiveState: active}}}
+        - {case: running-not-enabled, start: {changed: true, status: {ActiveState: active}}, now: active}
+        # It ran at the start task and ended before the handlers: systemd starts it again.
+        - {case: running-and-ended, start: {changed: false, status: {ActiveState: active}}, now: activating}
         # Between two starts (RestartSec): the task leaves the start to systemd.
-        - {case: between-starts, start: {changed: false, status: {ActiveState: activating}}}
-        - {case: between-starts-not-enabled, start: {changed: true, status: {ActiveState: activating}}}
+        - {case: between-starts, start: {changed: false, status: {ActiveState: activating}}, now: activating}
+        - {case: between-starts-not-enabled, start: {changed: true, status: {ActiveState: activating}}, now: activating}
         # The start failed: the result has no status.
-        - {case: start-failed, start: {changed: false, failed: true, msg: Unable to start service tinfirm-runner-host}}
+        - {case: start-failed, start: {changed: false, failed: true, msg: Unable to start service tinfirm-runner-host}, now: inactive}
       loop_control:
         label: "{{ item.case }}"
       vars:
         _tinfirm_runner_host_start: "{{ item.start }}"
+        _tinfirm_runner_host_service:
+          status:
+            ActiveState: "{{ item.now }}"
 
-    # The play failed before the start task and runs its handlers (--force-handlers): no result.
-    - name: Judge a start task that did not run
+    # The play failed before the start task and runs its handlers (--force-handlers): no result of
+    # that task. The service runs; or it does not, because proof.yml stopped it, it was stopped
+    # before, or this is a first install, which has no unit yet.
+    - name: Judge the reload where the start task did not run
       ansible.builtin.set_fact:
-        _reload: "{{ _reload | combine({'not-run': {'started': _tinfirm_runner_host_started_now | bool}}) }}"
+        _reload: >-
+          {{ _reload | combine({'not-run-' ~ item.case: {
+               'started': _tinfirm_runner_host_started_now | bool,
+               'reload': _tinfirm_runner_host_reload | bool}}) }}
+      loop:
+        - {case: running, status: {ActiveState: active}}
+        - {case: stopped, status: {ActiveState: inactive}}
+        - {case: failed, status: {ActiveState: failed}}
+        - {case: between-starts, status: {ActiveState: activating}}
+        - {case: no-unit, status: {ActiveState: inactive, LoadState: not-found}}
+        # systemd gave no state.
+        - {case: no-state, status: {}}
+      loop_control:
+        label: "{{ item.case }}"
+      vars:
+        _tinfirm_runner_host_service:
+          status: "{{ item.status }}"
 
-    - name: Write what the handler takes of the start task
+    - name: Write when the handler reloads the runner host
       ansible.builtin.copy:
         content: "{{ _reload | to_nice_json }}\n"
         dest: "{{ render_dir }}/reload.json"
