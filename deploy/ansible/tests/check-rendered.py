@@ -9,8 +9,9 @@ It checks helper.json and listener.json field by field against the tables of
 runner/crates/tinfirm-node-agent/README.md ("Configuration"), node-driver.json against
 runner/README.md ("Sandbox nodes"), the rendered firewall against the units' own file with the
 same values, the units' command lines and order, when systemd starts the runner host again
-(its unit's restart settings against the exit statuses of `run`), and the hardening's files for
-each switch (README.md of the node agent, "The hardening mark" and "Hardening at each boot").
+(its unit's restart settings against the exit statuses of `run`), when the play's handler reloads
+it (not after the play's own start of it), and the hardening's files for each switch (README.md
+of the node agent, "The hardening mark" and "Hardening at each boot").
 Where nft can check a ruleset here (as root, or in a user and network namespace of its own), it
 checks both firewall files with `nft -c -f`.
 """
@@ -475,6 +476,35 @@ def restart(out):
               "(RestartPreventExitStatus, the numbers of exit.rs), and failed then")
 
 
+def task(path, name):
+    """The lines of the task or handler of that name in a file of tasks, without its comments:
+    one of the file's own items, not a task inside a block."""
+    items = [item for item in re.split(r"^- ", path.read_text(), flags=re.M) if item.startswith(f"name: {name}\n")]
+    return [line.strip() for line in items[0].splitlines() if not line.lstrip().startswith("#")] if len(items) == 1 else []
+
+
+def reload(out):
+    """When the play's handler reloads the runner host (SIGHUP, a drain): for a host that already
+    ran, and not when service.yml's start task started the service in this play, whose process
+    then runs what is installed now. What the handler takes of that task's result (vars/main.yml,
+    `_tinfirm_runner_host_started_now`), for results as systemd_service gives them, and the names
+    that tie the task, the value and the handler together: a name that no longer matches is an
+    undefined value, which reads as "not started" and brings the reload back without a failure."""
+    judged = json.loads((out / "reload.json").read_text())
+    wanted = {"stopped": True, "failed": True, "stopping": True, "running": False, "running-not-enabled": False,
+              "between-starts": False, "between-starts-not-enabled": False, "start-failed": False, "not-run": False}
+    check(set(judged) == set(wanted), "reload: every case of the start task's result is judged")
+    for case, started in wanted.items():
+        check(judged.get(case, {}).get("started") is started,
+              f"start task {case}: {'it started the service' if started else 'the service is not one it started'}")
+    role = HERE.parent / "roles" / "tinfirm_runner_host"
+    check("register: _tinfirm_runner_host_start" in task(role / "tasks" / "service.yml", "Start the runner host"),
+          "service.yml: the start task's result is kept under the name the handler's value reads")
+    handler = task(role / "handlers" / "main.yml", "Reload the runner host")
+    check("state: reloaded" in handler and "when: not (_tinfirm_runner_host_started_now | bool)" in handler,
+          "handler: no reload of a runner host that the play's start task started")
+
+
 def node_checks(out):
     """What the sandbox node's checks.yml takes of the play's SSH connection, against the one
     connection its firewall admits, and which setuid programs hardening.yml strips: every one
@@ -524,6 +554,7 @@ def main():
     sandbox_firewall(out)
     confinement(out)
     restart(out)
+    reload(out)
     node_checks(out)
     for name in ("firewall.nft", "firewall-one-vm-static.nft", "sandbox-firewall.nft",
                  "sandbox-firewall-nobridge.nft", "sandbox-firewall-older-network.nft"):

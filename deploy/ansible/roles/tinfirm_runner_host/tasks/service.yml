@@ -8,9 +8,12 @@
     mode: "0644"
   notify: Reload the runner host
 
+# The handler "Reload the runner host" reads this task's result: a service that this task has
+# started is not reloaded at the end of the play (vars/main.yml, _tinfirm_runner_host_started_now).
 - name: Start the runner host
   ansible.builtin.systemd_service:
     name: tinfirm-runner-host
     enabled: true
     state: started
     daemon_reload: true
+  register: _tinfirm_runner_host_start

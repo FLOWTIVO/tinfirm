@@ -142,6 +142,17 @@ _tinfirm_runner_host_images_build_argv: >-
      + (tinfirm_runner_host_images_build_args.items() | map('join', '=')
         | map('regex_replace', '^', '--build-arg=') | list) }}
 
+# Whether service.yml's "Start the runner host" started the service in this play: the task
+# changed something, and the service was not running before it. `status` in the task's result is
+# what systemd said before the task acted, and the task starts a service that is neither active
+# nor activating. `changed` alone does not say it: the task also enables the service, and a host
+# that ran without being enabled still runs what it started with. Without the task's result, no:
+# the play failed before the task, and runs its handlers with --force-handlers.
+_tinfirm_runner_host_started_now: >-
+  {{ (_tinfirm_runner_host_start.changed | default(false) | bool)
+     and ((_tinfirm_runner_host_start.status | default({})).ActiveState | default('active'))
+         not in ['active', 'activating'] }}
+
 # The lines of the installed binary's `doctor` that say this machine cannot confine the reader of
 # what sandboxes send back, or the front process of a sandbox, as confinement.yml takes them
 # (main.rs, `doctor_reader` and `doctor_front`): the lines `doctor` marks as failed and that

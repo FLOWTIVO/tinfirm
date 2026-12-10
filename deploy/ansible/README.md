@@ -49,7 +49,9 @@ The role:
    names it for a runner host of an earlier release, whose default was an open network) and the
    `--sandbox-env` mirror settings, sandboxed by systemd (`NoNewPrivileges`,
    `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, writable only its own directories),
-   and starts it. A stop's signal goes to `run` alone (`KillMode=mixed`), which cancels its runs
+   and starts it when it does not run
+   ([What the play does to the service](#what-the-play-does-to-the-service)). A stop's signal goes
+   to `run` alone (`KillMode=mixed`), which cancels its runs
    and pushes their work; sent to every process of the unit, it would also end the git commands
    and the readers that `run` needs for that. systemd starts `run` again after a drain, a crash
    and a failure (`Restart=always`), but not after the server rejected the host's token or gave
@@ -135,7 +137,7 @@ The main ones:
 | Variable | Default | Meaning |
 |---|---|---|
 | `tinfirm_runner_host_binary_src` / `_binary_url` | — | The runner host binary: a file on the control node, or a release archive to download. Set exactly one. Any release works with a server that speaks its protocol ([runner/README.md](../../runner/README.md#compatibility-with-the-server)). Take the archive of a release, for v1.0.0 `https://github.com/FLOWTIVO/tinfirm/releases/download/v1.0.0/tinfirm-runner-host-1.0.0-x86_64-unknown-linux-musl.tar.gz` (or `aarch64-unknown-linux-musl`), whose signed `SHA256SUMS` the role checks with FLOWTIVO's release key. For development, the `rolling` prerelease's archive, whose `<version>` is `rolling-<short sha>`, with `tinfirm_runner_host_public_key` set to the rolling key ([docs/operations/auto-deploy.md](../../docs/operations/auto-deploy.md#1-what-ci-publishes)) |
-| `tinfirm_runner_host_server_url`, `tinfirm_runner_host_token` | — | Login, done once; `tinfirm_runner_host_relogin: true` repeats it at every run of the play, and each login reloads the service, which drains the host: pass it for the one run that needs it (`-e tinfirm_runner_host_relogin=true`), not in the inventory. Use the server's public URL (`TINFIRM_PUBLIC_URL`): the model proxy sends the host's token only to that origin, and the relay refuses the model requests of a host without it |
+| `tinfirm_runner_host_server_url`, `tinfirm_runner_host_token` | — | Login, done once; `tinfirm_runner_host_relogin: true` repeats it at every run of the play, and each login reloads a host that runs, which drains it: pass it for the one run that needs it (`-e tinfirm_runner_host_relogin=true`), not in the inventory. Use the server's public URL (`TINFIRM_PUBLIC_URL`): the model proxy sends the host's token only to that origin, and the relay refuses the model requests of a host without it |
 | `tinfirm_runner_host_kata_version` | `4.3.1` | Kata Containers static release. The role knows the checksum of 4.3.1; another version needs `tinfirm_runner_host_kata_checksum` |
 | `tinfirm_runner_host_kata_runtime_name` | `kata` | Docker runtime name; must start with `kata` |
 | `tinfirm_runner_host_sandbox_docker` | `true` | `run --sandbox-docker` |
@@ -199,8 +201,9 @@ The main ones:
   `tinfirm_runner_host_docker_daemon_extra`. A change restarts Docker, which stops every
   running sandbox: drain first (`sudo systemctl reload tinfirm-runner-host` and wait until
   `systemctl status` shows it running again with no active runs).
-- **Upgrades** drain: a new binary or a changed unit triggers `systemctl reload`, the active
-  runs finish, and systemd starts the new binary (runner/README.md, "Drain and upgrades").
+- **Upgrades** drain: a new binary or a changed unit triggers `systemctl reload` of a host that
+  runs, the active runs finish, and systemd starts the new binary (runner/README.md, "Drain and
+  upgrades"; [What the play does to the service](#what-the-play-does-to-the-service)).
   The role builds the images before the reload; `images build` records the build arguments,
   and `run` rebuilds at its start any image that is still not its binary's
   ([ADR-0062](../../docs/adr/0062-runner-host-rebuilds-its-images.md)).
@@ -237,6 +240,21 @@ The main ones:
   pull, such as a mirrored `alpine`), the role runs `uname -r` in it under Kata and checks
   that the kernel differs from the VM's.
 
+### What the play does to the service
+
+The play acts on the service `tinfirm-runner-host` in two places: its last task starts a service
+that does not run ("Start the runner host"), and a handler at its end reloads one that does
+("Reload the runner host"). Which of the two acts depends on the service when the play comes to it:
+
+| The service | What the play does |
+| --- | --- |
+| Runs, and the play changed its binary, its unit or its login (on a control host also the node driver's file or the client key) | Reloads it at its end: `systemctl reload`, which drains. The active runs finish, `run` exits, and systemd starts it 5 seconds later with what is installed now |
+| Runs, and the play changed none of them | Nothing |
+| Does not run: a first install, a host that was stopped, or one that failed ([A runner host that the server rejects](#a-runner-host-that-the-server-rejects)) | Starts it, with what is installed now, and does not reload it: its process is seconds old, and a drain would only take the host offline for those 5 seconds |
+
+A host that runs without being enabled counts as one that runs: the play enables it, and reloads
+it when one of those changed.
+
 ### A runner host that the server rejects
 
 systemd starts the service again 5 seconds after `run` ends, whatever ended it: a drain (exit
@@ -249,7 +267,7 @@ good, and the service never failed.
 
 | `run` exits with | What happened | What to do |
 | --- | --- | --- |
-| `77` | The server rejected the host's token (close code 4401): the host was removed on the **Runner hosts** page, which revokes its token at once, or the token is not this host's | Register the host again, put the new token in `tinfirm_runner_host_token` (Ansible Vault) and run the play with `-e tinfirm_runner_host_relogin=true`: it logs in and starts the service |
+| `77` | The server rejected the host's token (close code 4401): the host was removed on the **Runner hosts** page, which revokes its token at once, or the token is not this host's | Register the host again, put the new token in `tinfirm_runner_host_token` (Ansible Vault) and run the play with `-e tinfirm_runner_host_relogin=true`: it logs in and starts the service, once, with no reload after the start ([What the play does to the service](#what-the-play-does-to-the-service)) |
 | `75` | Another process connected with this host's token and serves the host now (close code 4409) | Find it: a second unit, a `run` with a copy of the config directory, a clone of this VM. Stop it or register a host of its own for it, then `sudo systemctl start tinfirm-runner-host`. Starting this one first would stop the other's runs |
 
 What you see on the VM:
@@ -271,7 +289,8 @@ tinfirm-runner-host.service: Failed with result 'exit-code'.
   `status=75/TEMPFAIL`.
 - **Start it, do not reload it.** `systemctl reload` does nothing for a service that is not
   running. The play starts a failed service each time it runs ("Start the runner host"), and so
-  does `sudo systemctl start tinfirm-runner-host`. By hand, without the play: log in as the
+  does `sudo systemctl start tinfirm-runner-host`; the play does not reload a service that it
+  started. By hand, without the play: log in as the
   host's user (`sudo -u tinfirm env TINFIRM_RUNNER_CONFIG_DIR=/var/lib/tinfirm/config
   TINFIRM_RUNNER_DATA_DIR=/var/lib/tinfirm/data tinfirm-runner-host login --server <URL>`, which
   asks for the token), then start the service.
@@ -379,8 +398,8 @@ The role `tinfirm_runner_host` with `tinfirm_runner_host_executor: vm`, which th
    `/etc/tinfirm/node-driver/client.crt` (root's, 0644) and `client.key` (the user's, 0600, which
    the driver requires), and shows its fingerprint, which each node pins;
 5. writes `/etc/tinfirm/node-driver.json` with the nodes that have a `nodeSha256` now, and names
-   the others as waiting. A change of the file reloads the host, which drains. With no node
-   pinned at all, it stops a host that runs, removes the file, and starts none: the host is
+   the others as waiting. A change of the file reloads a host that runs, which drains it. With no
+   node pinned at all, it stops a host that runs, removes the file, and starts none: the host is
    installed and logged in, and does not run ([Take a node out](#take-a-node-out));
 6. asks every node of that file through the driver, as the runner host's user: `tinfirm-runner-host vm-driver
    node` with a `verify` of `tinfirm_runner_host_vm_template`, which is what `run` asks at its
@@ -390,7 +409,9 @@ The role `tinfirm_runner_host` with `tinfirm_runner_host_executor: vm`, which th
    Either fails the play before the host is started, and stops a host that already runs;
 8. installs the unit with `run --executor vm --vm-driver node --vm-template … --vm-port …`, the
    `--vm-probe`, `--egress-allow` and `--sandbox-env` settings and `--sandbox-docker`, sandboxed as
-   above, and starts it. The bridge and the egress proxy are always on with `--executor vm`.
+   above, and starts it when it does not run
+   ([What the play does to the service](#what-the-play-does-to-the-service)). The bridge and the
+   egress proxy are always on with `--executor vm`.
 
 The control host still runs the reader of what a sandbox sends back in a confined process, which
 needs Linux 5.19 or later with Landlock enabled at boot (runner/README.md, "The reader"); `run`
@@ -775,7 +796,9 @@ confinement in both units and what the play takes of `doctor`'s answer (also of 
 systemd starts the runner host again in every rendering of its unit (after a drain, a crash and a
 failure, 5 seconds later and without a start limit; not after the two exit statuses of `run` for a
 rejected token and for a host that another process took, whose numbers it reads from the runner
-host's `src/exit.rs`), the units' order and copies, the
+host's `src/exit.rs`), when the play's handler reloads the runner host (not after the start task
+started it, for each result that task can have, and for a play that failed before it), the units'
+order and copies, the
 runner host's egress options (the proxy by default, `--open-network`, `--egress-allow-public`, and what
 the play refuses) and its sandbox firewall (the bridges, the ports with and without the sandbox
 bridge, and an internal network of an earlier release), both firewalls with `nft -c -f` where `nft` may
@@ -859,13 +882,15 @@ changes anything), the node's egress (the four targets time out), and the firewa
 Not run: the play's SSH from another address than the management address, a wrong image
 checksum, a second node, an upgrade of a node, another distribution, and aarch64.
 
-Two things to know that the plays do not change:
+One thing to know that the plays do not change: where an earlier run left a node with its firewall
+loaded and its own name in no file, give Ansible more time once:
+`ANSIBLE_TIMEOUT=40 ansible-playbook … sandbox-node.yml`.
 
-- The first `control-host.yml` with a pinned node starts the host and reloads it in the same run
-  (the unit is new, and the driver's file changed): the host drains with no run and starts again
-  within 5 seconds.
-- Where an earlier run left a node with its firewall loaded and its own name in no file, give
-  Ansible more time once: `ANSIBLE_TIMEOUT=40 ansible-playbook … sandbox-node.yml`.
+In this round the first `control-host.yml` with a pinned node started the host and reloaded it in
+the same run (the unit was new, and the driver's file had changed): the host drained with no run
+and started again within 5 seconds. The role no longer reloads a host that the same run started
+([What the play does to the service](#what-the-play-does-to-the-service)); that change has not run
+on these machines.
 
 On 2026-11-22, at `cdf8209`, both plays ran again on a server, a control host and one node with
 its hardening off (the outputs are not in this repository), and the driver's `verify` was clean.

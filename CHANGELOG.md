@@ -6,6 +6,12 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [Unreleased]
+
+### Fixed
+
+- The runner host's Ansible role no longer drains a host right after it starts it. When the play started the service, at a first install or for a host that was stopped or had failed (after a rejected token, for example), its handler reloaded the service seconds later: the host drained with no run and was offline for about 5 seconds, until systemd started it again. The play now reloads only a host that already ran when its binary, its unit or its login changed; `deploy/ansible/README.md`, "What the play does to the service", says what it does to a running host and to a stopped one.
+
 ## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).

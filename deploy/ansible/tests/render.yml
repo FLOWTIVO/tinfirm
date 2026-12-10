@@ -421,6 +421,43 @@
         dest: "{{ render_dir }}/confinement.json"
         mode: "0644"
 
+    # What the handler "Reload the runner host" takes of the result of service.yml's start task:
+    # whether that task started the service in this play, for results as systemd_service gives
+    # them (`status` is the unit's state before the task acted).
+    - name: Judge whether the start task started the runner host
+      ansible.builtin.set_fact:
+        _reload: "{{ _reload | default({}) | combine({item.case: {'started': _tinfirm_runner_host_started_now | bool}}) }}"
+      loop:
+        # A first install, or a host that was stopped.
+        - {case: stopped, start: {changed: true, status: {ActiveState: inactive}}}
+        # After `run` exited with 75 or 77.
+        - {case: failed, start: {changed: true, status: {ActiveState: failed}}}
+        # A stop was in progress: the start waits for it.
+        - {case: stopping, start: {changed: true, status: {ActiveState: deactivating}}}
+        - {case: running, start: {changed: false, status: {ActiveState: active}}}
+        # The task enabled a host that ran: a change, and no start.
+        - {case: running-not-enabled, start: {changed: true, status: {ActiveState: active}}}
+        # Between two starts (RestartSec): the task leaves the start to systemd.
+        - {case: between-starts, start: {changed: false, status: {ActiveState: activating}}}
+        - {case: between-starts-not-enabled, start: {changed: true, status: {ActiveState: activating}}}
+        # The start failed: the result has no status.
+        - {case: start-failed, start: {changed: false, failed: true, msg: Unable to start service tinfirm-runner-host}}
+      loop_control:
+        label: "{{ item.case }}"
+      vars:
+        _tinfirm_runner_host_start: "{{ item.start }}"
+
+    # The play failed before the start task and runs its handlers (--force-handlers): no result.
+    - name: Judge a start task that did not run
+      ansible.builtin.set_fact:
+        _reload: "{{ _reload | combine({'not-run': {'started': _tinfirm_runner_host_started_now | bool}}) }}"
+
+    - name: Write what the handler takes of the start task
+      ansible.builtin.copy:
+        content: "{{ _reload | to_nice_json }}\n"
+        dest: "{{ render_dir }}/reload.json"
+        mode: "0644"
+
     # What checks.yml takes of this play's SSH connection, with example-vars.yml's addresses: the
     # node's firewall admits SSH from 10.0.0.9 to 10.0.0.20, port 22, and nothing else.
     - name: Judge this play's SSH connection
