@@ -109,13 +109,22 @@ class AgentStore {
         jdbc.sql("""
                 INSERT INTO agent (id, company_id, name, handle, description, instructions, runtimes,
                                    turn_time_limit_minutes, memory_allowed, owner_principal_id, status, version, created_at,
-                                   updated_at, created_by, isolation_level)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                   updated_at, created_by, isolation_level, access_review_from)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.description(), row.instructions(),
                     names(row.runtimes()), row.turnTimeLimitMinutes(), row.memoryAllowed(), row.ownerPrincipalId(),
                     row.status().name(),
                     row.version(), ts(row.createdAt()), ts(row.updatedAt()), row.createdBy(),
-                    row.isolationLevel() != null ? row.isolationLevel().name() : null)
+                    row.isolationLevel() != null ? row.isolationLevel().name() : null,
+                    // The first access review is due an interval after the creation (ADR-0122).
+                    ts(row.createdAt()))
+            .update();
+    }
+
+    /** Starts the interval of the agent's access review at {@code at} (ADR-0122); its last review stays. */
+    void startAccessReview(UUID companyId, UUID id, Instant at) {
+        jdbc.sql("UPDATE agent SET access_review_from = ? WHERE company_id = ? AND id = ?")
+            .params(ts(at), companyId, id)
             .update();
     }
 

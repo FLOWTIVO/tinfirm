@@ -433,6 +433,63 @@ class AgentService {
     }
 
     /**
+     * Removes one thing the agent can reach (ADR-0122): a narrowing by the writes of the three replacements above, under
+     * the agent's lock, so a new version audited as theirs, which reaches everyone at once. It can only remove: 404 for
+     * an item the agent does not list.
+     */
+    @Transactional
+    public void removeAccess(UUID companyId, UUID agentId, AccessRemoval removal) {
+        Edit edit = requireEditable(companyId, agentId);
+        AgentDefinition before = store.definition(companyId, agentId);
+        switch (removal) {
+            case AccessRemoval.Tool tool -> {
+                AgentDefinition.SystemEntry system = before.system(tool.systemId())
+                    .filter(entry -> entry.tool(tool.tool()).isPresent())
+                    .orElseThrow(AgentService::noSuchAccess);
+                Map<UUID, List<AgentDefinition.ToolEntry>> kept = tools(before);
+                kept.put(system.systemId(),
+                        system.tools().stream().filter(entry -> !entry.name().equals(tool.tool())).toList());
+                writeSystems(edit.row(), before, kept);
+                changed(edit, before, AuditAction.AGENT_TOOLS_CHANGED, null);
+            }
+            case AccessRemoval.WholeSystem system -> {
+                before.system(system.systemId()).orElseThrow(AgentService::noSuchAccess);
+                Map<UUID, List<AgentDefinition.ToolEntry>> kept = tools(before);
+                kept.remove(system.systemId());
+                writeSystems(edit.row(), before, kept);
+                changed(edit, before, AuditAction.AGENT_TOOLS_CHANGED, null);
+            }
+            case AccessRemoval.Repository repository -> {
+                before.repository(repository.repositoryId()).orElseThrow(AgentService::noSuchAccess);
+                writeRepositories(edit.row(), before.repositories()
+                    .stream()
+                    .filter(entry -> !entry.repositoryId().equals(repository.repositoryId()))
+                    .toList());
+                changed(edit, before, AuditAction.AGENT_REPOSITORIES_CHANGED, null);
+            }
+            case AccessRemoval.Host host -> {
+                AgentStore.HostRow row = store.hosts(companyId, agentId)
+                    .stream()
+                    .filter(entry -> entry.host().equals(host.host()))
+                    .findFirst()
+                    .orElseThrow(AgentService::noSuchAccess);
+                store.deleteHosts(companyId, List.of(row.id()));
+                changed(edit, before, AuditAction.AGENT_HOSTS_CHANGED, null);
+            }
+        }
+    }
+
+    private static Map<UUID, List<AgentDefinition.ToolEntry>> tools(AgentDefinition definition) {
+        Map<UUID, List<AgentDefinition.ToolEntry>> tools = new LinkedHashMap<>();
+        definition.systems().forEach(system -> tools.put(system.systemId(), system.tools()));
+        return tools;
+    }
+
+    private static ApiException noSuchAccess() {
+        return ApiException.notFound("The agent does not list this");
+    }
+
+    /**
      * Replaces the groups whose members may use the agent and, unless {@code principalIds} is null, the members who may
      * use it on their own; not a change of the definition, so no version.
      */
@@ -696,6 +753,11 @@ class AgentService {
         AgentVersions.Versioned versioned = versions.next(row, before, row.name(), row.handle(), row.runtimes(),
                 decisionId, time.now());
         AgentDefinition after = store.definition(companyId, row.id());
+        if (!AccessReviewService.reaches(before) && AccessReviewService.reaches(after)) {
+            // An agent that reached nothing has nothing to review: its interval starts with its first access, and
+            // again when an emptied agent gets some (ADR-0122).
+            store.startAccessReview(companyId, row.id(), time.now());
+        }
         Actor actor = CurrentActor.actor();
         AuditRecord.Builder audit = switch (action) {
             case AGENT_TOOLS_CHANGED -> toolsAudit(companyId, row.id(), actor, after, versioned.version(),

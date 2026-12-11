@@ -6,6 +6,12 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [Unreleased]
+
+### Added
+
+- **Access reviews for agents.** The agent's page shows whoever may edit it what is known of the agent's use of each system, tool, repository and network host it can reach: a tool's calls in the last 90 days and its last one, a repository's pushes, from an aggregate of the audit log. Unused tools are marked; a repository or host, whose reads and traffic are not recorded, is never called unused. One click removes what the agent does not need, for everyone at once, after showing the triggers that use it. Every 90 days (a company setting under Settings › General) the agent's owner gets an inbox item to review it, the admins when the owner cannot act; "Mark as reviewed" names the version reviewed and is audited, and admins see what is overdue. In every edition. Migration `V092`, which takes an exclusive lock on the agents' table while it fills the usage ([ADR-0122](docs/adr/0122-access-reviews-for-agents.md)).
+
 ## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).

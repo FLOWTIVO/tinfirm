@@ -131,6 +131,7 @@ The binding is kept for the conversation and checked at every use (the acting pr
 - Settings narrow the agent; removing a tool from the agent removes it for everyone at their next turn. The one exception is a person's own MCP servers, added to their own settings and to the triggers whose every row is their own account.
 - **Widening is accepted, narrowing is not.** A change that widens a shared agent (a new system, tool, repository or network host; a repository from `READ` to `WRITE`; a tool from `ASK` to `ALLOW`) reaches a person's conversations only after that person accepts it, and a trigger's runs only after its author does; until then they keep the version they accepted. Narrowing applies to everyone at their next turn. Instructions and descriptions are not widening.
 - An agent can be paused: its conversations' turns wait and its triggers do not fire.
+- **Access is reviewed** ([ADR-0122](adr/0122-access-reviews-for-agents.md)). Whoever may edit an agent sees, for each system, tool, repository and network host it can reach, what is known of its use: a tool's calls in the last 90 days and its last one, a repository's pushes (its reads are not recorded), from an aggregate of the audit log. They remove what it does not need: a narrowing. Every 90 days (the company's setting) the agent's owner gets an inbox item to review it, the admins when the owner cannot act (none, suspended, a Viewer); "Mark as reviewed" records who, when and which version. Nothing is removed automatically.
 - **Skills** ([ADR-0064](adr/0064-skills-library.md)) come from the company's library, where every member creates them and shares them as agents are shared. An agent pins a version of each; a new version reaches no agent until its editors move the pin, so whoever edits a shared skill changes no agent. Skills are not widening: like instructions, they follow the current version for everyone. A run gets them as files, read-only, where its runtime reads a user's skills; the runtime lists them to the model, which reads one when it fits the work.
 
 ## 7. Triggers and channels
@@ -296,6 +297,7 @@ Built since, on `main`:
 - More than one model gateway: an adapter per vendor, and a company's gateway whose keys its gateway team provides ([ADR-0094](adr/0094-more-than-one-model-gateway.md)).
 - The sandbox bridge, a VM per run and its driver protocol, in every edition; elastic runners for Pro and Enterprise: a provider's VMs per run (DigitalOcean's driver), session bundles, ready VMs and their schedule ([ADR-0095](adr/0095-sandbox-bridge.md) to [ADR-0100](adr/0100-elastic-runners-in-pro.md), [ADR-0114](adr/0114-the-secure-sandbox-is-in-the-core.md)).
 - The company's own services at the bundled LiteLLM's own port, where the operator admits them ([ADR-0110](adr/0110-no-model-port.md)).
+- Access reviews for agents: usage per tool and repository, removal, and a review due every interval ([ADR-0122](adr/0122-access-reviews-for-agents.md)).
 
 The scenarios that validate the design (V1 to V11) are in [the record](reviews/2026-10-12-platform-redesign.md#validation-scenarios).
 

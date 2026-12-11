@@ -151,6 +151,7 @@ export type ProblemCode =
   | 'TOO_MANY_TRIGGERS'
   | 'TRIGGER_LIMIT_TOO_HIGH'
   | 'SETTINGS_CHANGED'
+  | 'AGENT_VERSION_CHANGED'
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
@@ -363,6 +364,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_LIMIT_TOO_HIGH: 'This is more firings per hour than the company allows.',
   SETTINGS_CHANGED:
     'Someone changed these settings meanwhile. They were read again; make your change on top of them.',
+  AGENT_VERSION_CHANGED:
+    'The agent changed since you opened its review. Look at it again, then mark it as reviewed.',
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',
