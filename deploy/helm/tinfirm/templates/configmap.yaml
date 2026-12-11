@@ -1,4 +1,5 @@
 {{- include "tinfirm.companies.validate" . }}
+{{- include "tinfirm.networks.validate" . }}
 # Non-secret server configuration (docs/CONVENTIONS.md §4). Secret values come from the
 # referenced Secrets in the Deployment, never from here.
 apiVersion: v1
@@ -25,6 +26,16 @@ data:
   TINFIRM_CONNECTION_TIMEOUT: {{ .Values.connection.timeout | quote }}
   {{- with include "tinfirm.internalHosts" . }}
   TINFIRM_CONNECTION_INTERNAL_HOSTS: {{ . | quote }}
+  {{- end }}
+  {{- range .Values.networks }}
+  {{- $key := upper .key }}
+  # The network {{ .key }} (ADR-0122).
+  TINFIRM_NETWORKS_{{ $key }}_NAME: {{ .name | quote }}
+  TINFIRM_NETWORKS_{{ $key }}_PROXY: {{ include "tinfirm.network.proxy" (dict "root" $ "network" .) | quote }}
+  {{- with .companies }}
+  TINFIRM_NETWORKS_{{ $key }}_COMPANIES: {{ join "," . | quote }}
+  {{- end }}
+  TINFIRM_NETWORKS_{{ $key }}_ALLOW_HTTP: {{ .allowHttp | default false | toString | quote }}
   {{- end }}
   {{- with .Values.errorReports.mode }}
   TINFIRM_ERROR_REPORTS: {{ . | quote }}

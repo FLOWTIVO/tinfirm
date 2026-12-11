@@ -445,6 +445,77 @@
         }
       }
     },
+    "networks": {
+      "description": "The operator's networks (ADR-0122): company MCP servers behind a VPN, reached through a gateway beside the VPN client (TINFIRM_NETWORKS_<KEY>_*). Each without proxy renders a gateway: a Deployment, a Service and a NetworkPolicy.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "name"],
+        "properties": {
+          "key": { "description": "The network's key: lower-case letters and digits, starting with a letter. Never change it: its servers would be on a network the deployment no longer declares.", "type": "string", "pattern": "^[a-z][a-z0-9]{0,39}$" },
+          "name": { "description": "TINFIRM_NETWORKS_<KEY>_NAME: what admins choose the network by.", "type": "string", "minLength": 1, "maxLength": 100, "pattern": "\\S" },
+          "companies": {
+            "description": "TINFIRM_NETWORKS_<KEY>_COMPANIES: the keys of the companies in `companies` whose MCP servers may use it; empty for every company.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,39}$" }
+          },
+          "allowHttp": { "description": "TINFIRM_NETWORKS_<KEY>_ALLOW_HTTP: accept http endpoints through it.", "type": "boolean" },
+          "proxy": {
+            "description": "A gateway the operator runs, http://host:port without credentials, a path or a query: the chart then renders none. Empty = the chart's.",
+            "anyOf": [{ "const": "" }, { "type": "string", "pattern": "^http://[^\\s/@?#:]+:[0-9]{1,5}/?$" }]
+          },
+          "gateway": {
+            "description": "The tinfirm-egress container of the gateway the chart renders.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "allow": {
+                "description": "TINFIRM_EGRESS_ALLOW: where the gateway may connect: ranges, addresses, names and *.suffixes, each with an optional :port. Required without proxy.",
+                "type": "array",
+                "items": { "type": "string", "pattern": "^[^\\s,]+$" }
+              },
+              "deny": {
+                "description": "TINFIRM_EGRESS_DENY: ranges refused whatever allow says: the cluster's pod and service ranges.",
+                "type": "array",
+                "items": { "type": "string", "pattern": "^[^\\s,]+$" }
+              },
+              "upstreamSocks5": { "description": "TINFIRM_EGRESS_UPSTREAM_SOCKS5: the VPN client's SOCKS5 proxy in userspace mode, host:port. Empty = none.", "type": "string" },
+              "resources": { "description": "The container's resources. Empty = egress.resources.", "type": "object" }
+            }
+          },
+          "vpn": { "description": "The VPN client: a Kubernetes container spec without name, which the chart sets to vpn. Required without proxy.", "type": "object" },
+          "volumes": { "description": "The gateway pod's volumes, for the VPN client's configuration and state.", "type": "array", "items": { "type": "object" } },
+          "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
+          "podSecurityContext": { "description": "The gateway pod's; the egress container keeps egress.securityContext.", "type": "object" },
+          "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
+          "tolerations": { "type": "array", "items": { "type": "object" } },
+          "affinity": { "type": "object" }
+        }
+      }
+    },
+    "egress": {
+      "description": "The tinfirm-egress container of the networks' gateways (ADR-0122).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository"],
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "description": "Empty = the server's tag.", "type": "string", "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$" },
+            "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "logFormat": { "description": "TINFIRM_EGRESS_LOG_FORMAT", "type": "string", "enum": ["json", "text"] },
+        "securityContext": { "type": "object" },
+        "resources": { "type": "object" }
+      }
+    },
     "errorReports": {
       "type": "object",
       "additionalProperties": false,

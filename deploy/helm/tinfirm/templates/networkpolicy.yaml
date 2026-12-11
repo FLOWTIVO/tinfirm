@@ -4,9 +4,10 @@
 # (from any source while neither is set), and optionally the management port from the
 # metrics scraper. Nothing else.
 # Egress (when enabled): DNS, PostgreSQL, the bundled LiteLLM, the OIDC issuers, https to
-# public addresses (the company's systems), plus configured extras (such as a company MCP
-# server in another namespace). The LiteLLM pods have a policy of their own
-# (litellm-networkpolicy.yaml).
+# public addresses (the company's systems), the networks' gateways (ADR-0122), plus configured
+# extras (such as a company MCP server in another namespace). The LiteLLM pods and the
+# gateways have policies of their own (litellm-networkpolicy.yaml,
+# network-gateway-networkpolicy.yaml).
 # Vanilla NetworkPolicy is L3/L4: it cannot pin host names, so the database, issuer and
 # systems rules are port-scoped; narrow their `to` peers where the addresses are stable.
 apiVersion: networking.k8s.io/v1
@@ -108,6 +109,17 @@ spec:
           port: {{ . }}
         {{- end }}
     {{- end }}
+    {{- end }}
+    {{- if include "tinfirm.networks.gateways" . }}
+    # The networks' gateways (ADR-0122): the requests of the company MCP servers behind a VPN.
+    # A gateway named with `proxy` needs a rule in `extra`.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "tinfirm.network.componentLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 3128
     {{- end }}
     {{- with $np.egress.extra }}
     {{- toYaml . | nindent 4 }}

@@ -221,6 +221,74 @@ connection:
   # them too (networkPolicy.egress.extra).
   internalHosts: []
 
+# The operator's networks (ADR-0122, docs/operations/networks.md): company MCP servers behind a
+# VPN (OpenVPN, NetBird, Tailscale, WireGuard, any other). The server reaches such a server
+# through its network's gateway, an HTTP proxy beside the VPN client that reaches only that
+# network; whoever manages a company MCP server chooses its network in the app, and every other
+# server is reached directly. Each entry declares TINFIRM_NETWORKS_<KEY>_* and, unless `proxy`
+# names a gateway you run yourself, renders a gateway: a Deployment whose pod runs the
+# tinfirm-egress container and the VPN client you give in `vpn`, sharing the pod's network, a
+# Service, and a NetworkPolicy that admits the server's pods alone to its port 3128.
+networks: []
+  # - key: office                # lower-case letters and digits, starting with a letter
+  #   name: Office (OpenVPN)     # TINFIRM_NETWORKS_<KEY>_NAME: what admins choose it by
+  #   companies: []              # ..._COMPANIES: keys in `companies` that may use it; empty: all
+  #   allowHttp: false           # ..._ALLOW_HTTP: accept http endpoints through it
+  #   # A gateway you run yourself instead, http://host:port: the chart renders none, and the
+  #   # server's NetworkPolicy needs a rule for it in networkPolicy.egress.extra.
+  #   proxy: ""
+  #   # The tinfirm-egress container (runner/crates/tinfirm-egress/README.md).
+  #   gateway:
+  #     # Where the gateway may connect (TINFIRM_EGRESS_ALLOW): ranges, addresses, names,
+  #     # `*.suffix`, each with an optional `:port`. Required.
+  #     allow: ["10.20.0.0/16:443", "*.corp.example:443"]
+  #     # Refused whatever `allow` says (TINFIRM_EGRESS_DENY): the cluster's pod and service
+  #     # ranges, which a VPN's private ranges may overlap.
+  #     deny: ["10.244.0.0/16", "10.96.0.0/12"]
+  #     # A VPN client in userspace mode reaches the network through its SOCKS5 proxy
+  #     # (TINFIRM_EGRESS_UPSTREAM_SOCKS5): NetBird's netstack mode, Tailscale's userspace
+  #     # networking, e.g. 127.0.0.1:1080.
+  #     upstreamSocks5: ""
+  #     resources: {}            # empty: egress.resources
+  #   # The VPN client: a container spec without `name`, as your VPN documents it (image,
+  #   # args, env with secretKeyRef, securityContext with NET_ADMIN for a kernel-mode client,
+  #   # volumeMounts). docs/operations/networks.md has OpenVPN, NetBird and Tailscale.
+  #   vpn: {}
+  #   volumes: []                # the pod's volumes, for the VPN's configuration and state
+  #   podAnnotations: {}
+  #   podSecurityContext: {}     # the pod's; the egress container keeps its own
+  #   nodeSelector: {}
+  #   tolerations: []
+  #   affinity: {}
+
+# The gateways' tinfirm-egress container, for every network in `networks` without `proxy`.
+egress:
+  image:
+    repository: ghcr.io/flowtivo/tinfirm-egress
+    # Empty = the server's tag (image.tag, else v<appVersion>): both are released together.
+    tag: ""
+    digest: ""
+    pullPolicy: IfNotPresent
+  # Its log format (TINFIRM_EGRESS_LOG_FORMAT): json or text.
+  logFormat: json
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    # The image's user; dropped on OpenShift, which assigns one.
+    runAsUser: 10001
+    runAsGroup: 10001
+    capabilities:
+      drop: [ALL]
+    seccompProfile:
+      type: RuntimeDefault
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 128Mi
+
 # Error reports (ADR-0070, docs/operations/error-reports.md): the server's and the web app's
 # errors, scrubbed and grouped, on the instance admins' page Errors, and delivered to the
 # vendor's error tracker in Sentry's protocol only while the mode is automatic.
