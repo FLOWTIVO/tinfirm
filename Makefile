@@ -149,7 +149,7 @@ helm-lint: ## Helm: the chart's LICENSE, lint --strict and template, with defaul
 	done
 	deploy/helm/check-runner-pod.sh
 
-deploy-lint: ## Compose config (with and without oidc, SAML, Entra ID and second-company examples, the HTTPS overlay), hadolint, shellcheck, actionlint, the action pins
+deploy-lint: ## Compose config (with and without oidc, SAML, Entra ID, second-company and networks examples, the HTTPS overlay), hadolint, shellcheck, actionlint, the action pins
 	$(COMPOSE) --env-file $(COMPOSE_DIR)/.env.example config --quiet
 	$(COMPOSE) --env-file $(COMPOSE_DIR)/.env.example --profile oidc config --quiet
 	$(COMPOSE_OIDC) --env-file $(COMPOSE_DIR)/.env.example config --quiet
@@ -161,6 +161,9 @@ deploy-lint: ## Compose config (with and without oidc, SAML, Entra ID and second
 	  $(COMPOSE) -f $(COMPOSE_DIR)/compose.companies.example.yaml --env-file $(COMPOSE_DIR)/.env.example config --quiet
 	TINFIRM_TLS_HOST=lint.example.com \
 	  $(COMPOSE) -f $(COMPOSE_DIR)/compose.tls.yaml --env-file $(COMPOSE_DIR)/.env.example config --quiet
+	TINFIRM_OFFICE_VPN_IMAGE=lint TINFIRM_OFFICE_ALLOW=10.0.0.0/8:443 TINFIRM_LAB_VPN_IMAGE=lint \
+	  TINFIRM_LAB_SETUP_KEY=lint TINFIRM_LAB_ALLOW=100.64.0.0/10:443 \
+	  $(COMPOSE) -f $(COMPOSE_DIR)/compose.networks.example.yaml --env-file $(COMPOSE_DIR)/.env.example config --quiet
 	for file in $(DOCKERFILES); do echo "--- $$file"; docker run --rm -i $(HADOLINT_IMAGE) < "$$file"; done
 	docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) $(SHELL_SCRIPTS)
 	docker run --rm -v "$(CURDIR):/repo:ro" -w /repo $(ACTIONLINT_IMAGE) -color

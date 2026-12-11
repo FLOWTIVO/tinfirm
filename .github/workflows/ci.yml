@@ -457,7 +457,7 @@ jobs:
       # too; the admission policies by capability; the renders that must fail.
       - name: Helm, the pod driver's objects
         run: deploy/helm/check-runner-pod.sh
-      - name: Compose config (with and without the oidc profile, SAML, the Entra ID and second-company examples, and the HTTPS overlay)
+      - name: Compose config (with and without the oidc profile, SAML, the Entra ID, second-company and networks examples, and the HTTPS overlay)
         run: |
           set -euo pipefail
           compose=(docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env.example)
@@ -472,6 +472,9 @@ jobs:
             "${compose[@]}" -f deploy/compose/compose.companies.example.yaml config --quiet
           TINFIRM_TLS_HOST=lint.example.com \
             "${compose[@]}" -f deploy/compose/compose.tls.yaml config --quiet
+          TINFIRM_OFFICE_VPN_IMAGE=lint TINFIRM_OFFICE_ALLOW=10.0.0.0/8:443 TINFIRM_LAB_VPN_IMAGE=lint \
+            TINFIRM_LAB_SETUP_KEY=lint TINFIRM_LAB_ALLOW=100.64.0.0/10:443 \
+            "${compose[@]}" -f deploy/compose/compose.networks.example.yaml config --quiet
       # Dependabot bumps the Compose file's LiteLLM alone. The chart's goes with it, and the
       # filter of LiteLLM's fields with both (LiteLlmRequests, which the server's relay
       # applies): it removes the new version's all_litellm_params, which
