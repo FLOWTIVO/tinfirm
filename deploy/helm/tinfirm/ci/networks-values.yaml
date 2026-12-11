@@ -1,0 +1,70 @@
+# helm lint/template with the operator's networks (ADR-0122): an OpenVPN client in kernel mode, a
+# NetBird client in netstack mode behind its SOCKS5 proxy, for one company only, and a gateway the
+# operator runs elsewhere, for which the chart renders nothing.
+publicUrl: https://tinfirm.example.com
+companies:
+  - key: main
+    name: My Company
+  - key: lab
+    name: Lab
+networks:
+  - key: office
+    name: Office (OpenVPN)
+    gateway:
+      allow: ["10.20.0.0/16:443", "*.corp.example:443"]
+      deny: ["10.244.0.0/16", "10.96.0.0/12"]
+    vpn:
+      image: ghcr.io/example/openvpn-client:2.6
+      args: ["--config", "/etc/openvpn/client.ovpn"]
+      securityContext:
+        capabilities:
+          add: [NET_ADMIN]
+      volumeMounts:
+        - name: openvpn
+          mountPath: /etc/openvpn
+          readOnly: true
+        - name: tun
+          mountPath: /dev/net/tun
+    volumes:
+      - name: openvpn
+        secret:
+          secretName: tinfirm-openvpn
+      - name: tun
+        hostPath:
+          path: /dev/net/tun
+          type: CharDevice
+  - key: lab
+    name: Lab (NetBird)
+    companies: [lab]
+    allowHttp: true
+    gateway:
+      allow: ["100.64.0.0/10"]
+      deny: ["10.244.0.0/16", "10.96.0.0/12"]
+      upstreamSocks5: 127.0.0.1:1080
+    vpn:
+      image: netbirdio/netbird:0.60.0
+      env:
+        - name: NB_USE_NETSTACK_MODE
+          value: "true"
+        - name: NB_MANAGEMENT_URL
+          value: https://netbird.example.com
+        - name: NB_SETUP_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tinfirm-netbird
+              key: setup-key
+  - key: branch
+    name: Branch office
+    proxy: http://egress.branch.svc:3128
+networkPolicy:
+  enabled: true
+  egress:
+    enabled: true
+    extra:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: branch
+        ports:
+          - protocol: TCP
+            port: 3128

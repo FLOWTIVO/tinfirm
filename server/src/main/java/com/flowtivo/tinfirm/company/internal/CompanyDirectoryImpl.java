@@ -33,6 +33,15 @@ class CompanyDirectoryImpl implements CompanyDirectory {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<String> keyOf(UUID companyId) {
+        return jdbc.sql("SELECT key FROM company WHERE id = ? AND key IS NOT NULL")
+            .param(companyId)
+            .query(String.class)
+            .optional();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<CompanyRole> roleOf(UUID companyId, UUID userId) {
         return jdbc.sql("SELECT role FROM company_membership WHERE company_id = ? AND user_id = ?")
             .params(companyId, userId)

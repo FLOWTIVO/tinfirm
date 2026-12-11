@@ -49,13 +49,14 @@ public final class GuardedHosts {
 
     /**
      * Registers the host for the duration of a request within the reach: none for {@code ANY}, which the resolver
-     * does not filter.
+     * does not filter, and none for {@code GATEWAY}, whose host the server never resolves (a network's gateway does,
+     * ADR-0122).
      */
     public Registration open(String host, AddressGuard.Reach reach) {
         return switch (reach) {
             case PUBLIC -> register(inFlight, host);
             case PRIVATE_NETWORK -> register(privateNetwork, host);
-            case ANY -> Registration.NONE;
+            case ANY, GATEWAY -> Registration.NONE;
         };
     }
 

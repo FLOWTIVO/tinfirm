@@ -9,7 +9,8 @@ name: Release
 #
 # One run: gate (ci.yml, the security scan included) -> set version, commit, tag v<version> -> build and push
 # ghcr.io/flowtivo/tinfirm-server:v<version> and :sha-<sha> (and the runner host's
-# ghcr.io/flowtivo/tinfirm-runner-host, the same tags), and the chart
+# ghcr.io/flowtivo/tinfirm-runner-host and the egress gateway's ghcr.io/flowtivo/tinfirm-egress,
+# the same tags), and the chart
 # oci://ghcr.io/flowtivo/charts/tinfirm:<version> (ADR-0080) -> GitHub Release -> next
 # -SNAPSHOT version on the branch -> the release assets (runner-artifacts.yml) on the GitHub
 # Release.
@@ -23,7 +24,7 @@ name: Release
 # repository names `image.tag: v<version>`, an edit made there (ADR-0107).
 #
 # Signed artifacts (ADR-0081): `signing-key` checks the cosign key before anything is
-# published, `sign` signs the two images and the chart by digest after the push, and attests
+# published, `sign` signs the three images and the chart by digest after the push, and attests
 # an SBOM of each image, and `sign-assets` signs the assets' SHA256SUMS once they are on
 # the GitHub Release. All three run in the protected environment `release`, the only place
 # that holds COSIGN_PRIVATE_KEY and COSIGN_PASSWORD, so each waits for a required reviewer.
@@ -186,15 +187,19 @@ jobs:
         # The runner host's workspace (ADR-0109): its --version and hello.runnerVersion are
         # the release's version, as are its assets' names and its image's tag.
         cargo:runner
-      # The runner host's image (ADR-0101, decision 8) is released with the server, under the
-      # same version: the chart's runner.image.tag defaults to the server's.
+      # The runner host's image (ADR-0101, decision 8) and the egress gateway's (ADR-0122, the
+      # stage `egress` of the same Dockerfile) are released with the server, under the same
+      # version: the chart's runner.image.tag and egress.image.tag default to the server's.
       # CACHE_SCOPE=main: the BuildKit cache mounts of builds from main and releases, never
       # the ones pull-request builds write (`-pr`, the Dockerfiles' default).
       components: >-
         [{"component":"server","image":"ghcr.io/flowtivo/tinfirm-server",
           "context":".","file":"./Dockerfile","build_args":"CACHE_SCOPE=main"},
          {"component":"runner-host","image":"ghcr.io/flowtivo/tinfirm-runner-host",
-          "context":".","file":"./deploy/release/runner-musl.Dockerfile","build_args":"CACHE_SCOPE=main"}]
+          "context":".","file":"./deploy/release/runner-musl.Dockerfile","build_args":"CACHE_SCOPE=main"},
+         {"component":"egress","image":"ghcr.io/flowtivo/tinfirm-egress",
+          "context":".","file":"./deploy/release/runner-musl.Dockerfile","target":"egress",
+          "build_args":"CACHE_SCOPE=main"}]
       # Every job of reusable-release.yml but its `caller` check, the image build among them,
       # on the release runners: vars.CI_RELEASE_RUNNER, else ubuntu-latest (header).
       runner: ${{ vars.CI_RELEASE_RUNNER || 'ubuntu-latest' }}
@@ -243,7 +248,8 @@ jobs:
         run: |
           deploy/release/sign-images.sh sign "${RUNNER_TEMP}/sbom" \
             "ghcr.io/flowtivo/tinfirm-server:v${VERSION}" \
-            "ghcr.io/flowtivo/tinfirm-runner-host:v${VERSION}"
+            "ghcr.io/flowtivo/tinfirm-runner-host:v${VERSION}" \
+            "ghcr.io/flowtivo/tinfirm-egress:v${VERSION}"
       # The chart reusable-release.yml published (ADR-0080), signed by digest too: no SBOM,
       # it is no image. Its version has no `v`.
       - name: Sign the chart

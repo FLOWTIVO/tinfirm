@@ -457,7 +457,7 @@ jobs:
       # too; the admission policies by capability; the renders that must fail.
       - name: Helm, the pod driver's objects
         run: deploy/helm/check-runner-pod.sh
-      - name: Compose config (with and without the oidc profile, SAML, the Entra ID and second-company examples, and the HTTPS overlay)
+      - name: Compose config (with and without the oidc profile, SAML, the Entra ID, second-company and networks examples, and the HTTPS overlay)
         run: |
           set -euo pipefail
           compose=(docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env.example)
@@ -472,6 +472,9 @@ jobs:
             "${compose[@]}" -f deploy/compose/compose.companies.example.yaml config --quiet
           TINFIRM_TLS_HOST=lint.example.com \
             "${compose[@]}" -f deploy/compose/compose.tls.yaml config --quiet
+          TINFIRM_OFFICE_VPN_IMAGE=lint TINFIRM_OFFICE_ALLOW=10.0.0.0/8:443 TINFIRM_LAB_VPN_IMAGE=lint \
+            TINFIRM_LAB_SETUP_KEY=lint TINFIRM_LAB_ALLOW=100.64.0.0/10:443 \
+            "${compose[@]}" -f deploy/compose/compose.networks.example.yaml config --quiet
       # Dependabot bumps the Compose file's LiteLLM alone. The chart's goes with it, and the
       # filter of LiteLLM's fields with both (LiteLlmRequests, which the server's relay
       # applies): it removes the new version's all_litellm_params, which
@@ -787,11 +790,12 @@ jobs:
             docker image rm "${IMAGE}:${tag}" 2>/dev/null || true
           done
 
-  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the last
-  # stage of runner-musl.Dockerfile), as `publish` does the server's: sha-<sha>, and `main`
+  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the stage
+  # `image` of runner-musl.Dockerfile) and the egress gateway of the networks of MCP servers
+  # (ADR-0122, its stage `egress`), as `publish` does the server's: sha-<sha>, and `main`
   # while main has not moved on. A job of its own, so that the server's publishing and
-  # rolling never wait on it; `main-complete` does, because the chart's runner image follows
-  # `image.tag`.
+  # rolling never wait on it; `main-complete` does, because the chart's runner and egress
+  # images follow `image.tag`.
   publish-services:
     name: Publish · ${{ matrix.name }} image (main)
     needs: [helm, image, runner]
@@ -804,6 +808,10 @@ jobs:
         include:
           - name: runner-host
             dockerfile: deploy/release/runner-musl.Dockerfile
+            target: image
+          - name: egress
+            dockerfile: deploy/release/runner-musl.Dockerfile
+            target: egress
     concurrency:
       group: publish-${{ matrix.name }}-image
       cancel-in-progress: false
@@ -813,6 +821,7 @@ jobs:
     env:
       IMAGE: ghcr.io/flowtivo/tinfirm-${{ matrix.name }}
       DOCKERFILE: ${{ matrix.dockerfile }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -820,7 +829,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          docker build --progress=plain -f "$DOCKERFILE" \
+          docker build --progress=plain -f "$DOCKERFILE" --target "$TARGET" \
             --build-arg "REVISION=${GITHUB_SHA}" \
             --build-arg "CACHE_SCOPE=${CACHE_SCOPE}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \

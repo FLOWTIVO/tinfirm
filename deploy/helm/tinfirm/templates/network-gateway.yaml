@@ -1,0 +1,124 @@
+{{- include "tinfirm.networks.validate" . }}
+{{- range .Values.networks }}
+{{- if not .proxy }}
+{{- $ctx := dict "root" $ "network" . }}
+{{- $gateway := .gateway | default dict }}
+---
+# The gateway of the network {{ .key }} (ADR-0122, docs/operations/networks.md): the VPN client
+# and tinfirm-egress in one pod, sharing its network. The server sends the requests of the
+# company MCP servers on this network to the proxy on port 3128
+# (TINFIRM_NETWORKS_{{ upper .key }}_PROXY), which reaches only the destinations of
+# gateway.allow, resolved on the network. The proxy has no authentication: its NetworkPolicy
+# admits the server's pods alone (network-gateway-networkpolicy.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tinfirm.network.fullname" $ctx }}
+  labels:
+    {{- include "tinfirm.network.labels" $ctx | nindent 4 }}
+spec:
+  # One: a VPN identity is usually one device, which two clients would contend for.
+  replicas: 1
+  revisionHistoryLimit: 5
+  # The old pod's VPN session ends before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "tinfirm.network.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with .podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "tinfirm.network.labels" $ctx | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "tinfirm.serviceAccountName" $ }}
+      # Neither the gateway nor a VPN client calls the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "tinfirm.securityContext" (dict "context" .podSecurityContext "root" $) | nindent 8 }}
+      containers:
+        - name: vpn
+          {{- toYaml .vpn | nindent 10 }}
+        - name: egress
+          image: {{ include "tinfirm.egress.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.egress.image.pullPolicy }}
+          args: ["serve"]
+          env:
+            - name: TINFIRM_EGRESS_LISTEN
+              value: "0.0.0.0:3128"
+            - name: TINFIRM_EGRESS_ALLOW
+              value: {{ join "," $gateway.allow | quote }}
+            {{- with $gateway.deny }}
+            - name: TINFIRM_EGRESS_DENY
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $gateway.upstreamSocks5 }}
+            - name: TINFIRM_EGRESS_UPSTREAM_SOCKS5
+              value: {{ . | quote }}
+            {{- end }}
+            - name: TINFIRM_EGRESS_LOG_FORMAT
+              value: {{ $.Values.egress.logFormat | quote }}
+          securityContext:
+            {{- include "tinfirm.securityContext" (dict "context" $.Values.egress.securityContext "root" $) | nindent 12 }}
+          ports:
+            - name: proxy
+              containerPort: 3128
+              protocol: TCP
+          # The image has no shell: `check` asks the gateway's own /healthz.
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/tinfirm-egress", "check"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["/usr/local/bin/tinfirm-egress", "check"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml ($gateway.resources | default $.Values.egress.resources) | nindent 12 }}
+      {{- with .volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+# The proxy of the network {{ .key }}, for the server only. Always ClusterIP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "tinfirm.network.fullname" $ctx }}
+  labels:
+    {{- include "tinfirm.network.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: proxy
+      protocol: TCP
+  selector:
+    {{- include "tinfirm.network.selectorLabels" $ctx | nindent 4 }}
+{{- end }}
+{{- end }}

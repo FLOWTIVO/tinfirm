@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 
-# Static Linux builds of tinfirm-runner-host and tinfirm-node-agent (musl), for the release
-# assets tinfirm-runner-host-<version>-<target>.tar.gz and
-# tinfirm-node-agent-<version>-<target>.tar.gz, and the runner host's image. The stage
-# `binary` is the two FILES alone: deploy/release/assets.sh exports them and packages each:
+# Static Linux builds of tinfirm-runner-host, tinfirm-node-agent and tinfirm-egress (musl),
+# for the release assets tinfirm-runner-host-<version>-<target>.tar.gz and
+# tinfirm-node-agent-<version>-<target>.tar.gz, the runner host's image and the egress
+# gateway's image. The stage `binary` is the first two FILES alone: deploy/release/assets.sh
+# exports them and packages each:
 #
 #   docker build -f deploy/release/runner-musl.Dockerfile --target binary \
 #     --build-arg TARGET=aarch64-unknown-linux-musl --output type=local,dest=out .
@@ -15,7 +16,15 @@
 # hold the node agent, and does not build it: the agent runs on a sandbox node as two
 # systemd services, never in the runner pod (ADR-0112, decision 4).
 #
-# Both targets cross-compile on the build platform (no emulation) with cargo-zigbuild: zig
+# The stage `egress` is the image of tinfirm-egress, the egress gateway of a network of MCP
+# servers (runner/crates/tinfirm-egress/README.md): its static binary alone on scratch, which
+# runs beside a VPN client in the client's network namespace (ADR-0122). It is built only when
+# asked for, and published as ghcr.io/flowtivo/tinfirm-egress (ci.yml's publish-services, and
+# each release):
+#
+#   docker build -f deploy/release/runner-musl.Dockerfile --target egress -t tinfirm-egress:local .
+#
+# Every target cross-compiles on the build platform (no emulation) with cargo-zigbuild: zig
 # is the C compiler for ring and the linker against Rust's bundled musl. The result is one
 # static executable that runs on any Linux of its architecture, whatever its libc.
 #
@@ -148,10 +157,74 @@ RUN --mount=type=cache,id=tinfirm-cargo-registry-${CACHE_SCOPE},target=/usr/loca
       *) echo "expected a static $machine executable" >&2; exit 1 ;; \
     esac
 
+# ---- 2c. Build the egress gateway --------------------------------------------------------
+# A cargo run of its own, with `-p tinfirm-egress` alone, as the node agent's: the gateway is
+# built with the features of its own dependencies, and links no other crate of the workspace.
+# The same toolchain, workspace, lock and cache mounts as `build`, and the same check that the
+# result is static. Only the image `egress` needs this stage.
+FROM toolchain AS egress-build
+ARG TARGET
+ARG CACHE_SCOPE
+ARG TARGETARCH
+WORKDIR /src
+COPY protocol/ protocol/
+COPY runner/ runner/
+COPY ee/runner/ ee/runner/
+WORKDIR /src/runner
+RUN --mount=type=cache,id=tinfirm-cargo-registry-${CACHE_SCOPE},target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=tinfirm-runner-musl-target-${CACHE_SCOPE},target=/src/runner/target,sharing=locked \
+    set -eu; \
+    if [ -z "${TARGET:-}" ]; then \
+      case "$TARGETARCH" in \
+        amd64) TARGET=x86_64-unknown-linux-musl ;; \
+        arm64) TARGET=aarch64-unknown-linux-musl ;; \
+        *) echo "no TARGET, and no musl target for the platform '$TARGETARCH'" >&2; exit 1 ;; \
+      esac; \
+    fi; \
+    case "$TARGET" in \
+      x86_64-unknown-linux-musl) machine=x86-64 ;; \
+      aarch64-unknown-linux-musl) machine=aarch64 ;; \
+      *) echo "TARGET must be x86_64-unknown-linux-musl or aarch64-unknown-linux-musl, not '$TARGET'" >&2; exit 1 ;; \
+    esac; \
+    cargo zigbuild --release --locked --target "$TARGET" -p tinfirm-egress; \
+    install -D -m 755 "target/$TARGET/release/tinfirm-egress" /out/tinfirm-egress; \
+    info="$(file -b /out/tinfirm-egress)"; \
+    echo "tinfirm-egress for $TARGET: $info"; \
+    case "$info" in \
+      *"$machine"*"statically linked"* | *"$machine"*"static-pie linked"*) ;; \
+      *) echo "expected a static $machine executable" >&2; exit 1 ;; \
+    esac
+
 # ---- 3. The binaries alone, for --output type=local -------------------------------------
 FROM scratch AS binary
 COPY --from=build /out/tinfirm-runner-host /tinfirm-runner-host
 COPY --from=node-agent /out/tinfirm-node-agent /tinfirm-node-agent
+
+# ---- 3b. The egress gateway's image: the static binary alone -----------------------------
+# No shell, no CA certificates (the gateway terminates no TLS: a tunnel is bytes) and no
+# /etc/passwd: the user is a number. The resolver of the static binary (musl) reads the
+# /etc/resolv.conf and /etc/hosts that Docker and Kubernetes mount into every container.
+# `check` asks the gateway's /healthz, so the health check needs no curl. Not the default
+# target: the runner host's image below is the last stage.
+FROM scratch AS egress
+ARG VERSION=0.1.0-SNAPSHOT
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="tinfirm-egress" \
+      org.opencontainers.image.description="Tinfirm egress gateway: the HTTP proxy a network of MCP servers is reached through, beside a VPN client" \
+      org.opencontainers.image.vendor="FLOWTIVO" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+# The licences (ADR-0082): the repository's (MIT) and the crates' (the workspace's list, of
+# which the gateway uses a part).
+COPY LICENSE /licenses/LICENSE
+COPY runner/THIRD-PARTY-LICENSES.txt /licenses/THIRD-PARTY-runner.txt
+COPY --from=egress-build /out/tinfirm-egress /usr/local/bin/tinfirm-egress
+USER 10001:10001
+EXPOSE 3128
+HEALTHCHECK CMD ["/usr/local/bin/tinfirm-egress", "check"]
+ENTRYPOINT ["/usr/local/bin/tinfirm-egress"]
+CMD ["serve"]
 
 # ---- 4. The image: the binary, git and the CA certificates -------------------------------
 # git for the clones and mirrors, ca-certificates for the server's and the providers' TLS

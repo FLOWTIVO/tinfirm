@@ -76,6 +76,16 @@ public abstract class IntegrationTest {
         registry.add("tinfirm.gmail.client-id", () -> FakeGoogle.CLIENT_ID);
         // The vendor's error tracker (ADR-0070): the stub's DSN, so that an instance admin may turn delivery on.
         registry.add("tinfirm.error-reports.dsn", SentryStub::dsn);
+        // The operator's networks (ADR-0122): the MCP stub stands in for each one's gateway, taking the requests in the
+        // absolute form a proxy does, so that a server on a host only the network knows (.invalid) answers through it.
+        // "office" is every company's; "lab" the SCIM Off company's only, which the tests' own companies are not.
+        String gateway = "http://127.0.0.1:" + McpStub.server().port();
+        registry.add("tinfirm.networks.office.name", () -> "Office (test)");
+        registry.add("tinfirm.networks.office.proxy", () -> gateway);
+        registry.add("tinfirm.networks.office.allow-http", () -> "true");
+        registry.add("tinfirm.networks.lab.name", () -> "Lab (test)");
+        registry.add("tinfirm.networks.lab.proxy", () -> gateway);
+        registry.add("tinfirm.networks.lab.companies", () -> "scimoff");
     }
 
     /** The shared stub servers forget the requests of this class's tests, which verified them ({@link StubServers}). */

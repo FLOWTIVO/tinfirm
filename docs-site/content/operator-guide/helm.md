@@ -133,6 +133,8 @@ The server calls the company's systems, such as Jira, GitHub, GitLab and MCP ser
 
 A member's personal MCP server never gets any of these exceptions. The server's network policy must let it reach these systems too: [What the server calls out to](#what-the-server-calls-out-to).
 
+For company MCP servers that only a VPN reaches, declare **networks** instead: `networks` renders a gateway, a VPN client with Tinfirm's egress proxy, for each one, and admins choose a network per MCP server. [Networks of MCP servers](networks.md) has the values and recipes for OpenVPN, NetBird and Tailscale.
+
 ### Sign-in
 
 | Value | Default | Meaning |
@@ -614,6 +616,7 @@ An empty `podSelector` admits the whole namespace. `networkPolicy.ingress.extraF
 | The bundled LiteLLM | none | LiteLLM's pods, port 4000 |
 | Identity providers | `networkPolicy.egress.oidc.to`, `.ports` | Any address on port 443, only while `auth.oidc.providers` is not empty |
 | The internet over https | `networkPolicy.egress.systems.to`, `.ports` | Port 443 on every public IPv4 and IPv6 address: not the private, shared, unique local, site-local, loopback, link-local, unspecified, multicast or reserved ranges, nor the special-use ranges no internet host is in (documentation, benchmarking, IETF protocol assignments, discard-only), nor the local-use translation prefix `64:ff9b:1::/48`. `to: []` drops the rule. |
+| The networks' gateways | none | The gateways' pods the chart renders for `networks`, port 3128 ([Networks of MCP servers](networks.md)). A gateway you run yourself (`proxy`) needs a rule in `extra`. |
 | Everything else | `networkPolicy.egress.extra` | Nothing |
 
 On OpenShift the DNS rule also admits OpenShift's DNS ([OpenShift and Pod Security](#openshift-and-pod-security)). Every rule that defaults to any address has an IPv4 and an IPv6 peer, so the defaults hold on IPv6 and dual-stack clusters; a cluster without IPv6 ignores the IPv6 peers.

@@ -32,18 +32,24 @@ public record CallCredential(@Nullable String token, boolean oauth, @Nullable St
 
     /**
      * The endpoint a credential was revealed for: the system's kind and base URL as the caller's snapshot had them
-     * (ADR-0079).
+     * (ADR-0079), and the network an MCP server is reached through (ADR-0122): one URL through another network may be
+     * another server, so a change of either is a move.
      */
-    public record Endpoint(SystemKind kind, @Nullable String baseUrl) {
+    public record Endpoint(SystemKind kind, @Nullable String baseUrl, @Nullable String network) {
+
+        /** An endpoint reached directly. */
+        public Endpoint(SystemKind kind, @Nullable String baseUrl) {
+            this(kind, baseUrl, null);
+        }
 
         /** The system's endpoint as the snapshot has it. */
         public static Endpoint of(SystemInfo system) {
-            return new Endpoint(system.kind(), system.baseUrl());
+            return new Endpoint(system.kind(), system.baseUrl(), system.network());
         }
 
-        /** Whether the system still has this endpoint: the same kind and base URL. */
-        public boolean is(SystemKind kind, @Nullable String baseUrl) {
-            return this.kind == kind && Objects.equals(this.baseUrl, baseUrl);
+        /** Whether the system still has this endpoint: the same kind, base URL and network. */
+        public boolean is(SystemKind kind, @Nullable String baseUrl, @Nullable String network) {
+            return this.kind == kind && Objects.equals(this.baseUrl, baseUrl) && Objects.equals(this.network, network);
         }
     }
 

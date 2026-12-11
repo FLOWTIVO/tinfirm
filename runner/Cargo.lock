@@ -2444,6 +2444,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinfirm-egress"
+version = "1.0.1-SNAPSHOT"
+dependencies = [
+ "anyhow",
+ "clap",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "tinfirm-node-agent"
 version = "1.0.1-SNAPSHOT"
 dependencies = [

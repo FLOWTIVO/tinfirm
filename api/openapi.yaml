@@ -1629,8 +1629,12 @@ paths:
         afterwards. A `SLACK` or `TEAMS` system's base URL is fixed (package 5). A `WEBHOOK` system has no base URL:
         Tinfirm generates its secret and answers it once, in `webhook.secret` (package 5, §5.12). Audited as
         `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB) takes `pollIntervalSeconds`, how often its
-        triggers' polls read it (package 4, §5.4).
-        Problems: 400 VALIDATION_FAILED (a `handle`, which is never chosen; a chat or webhook system without its
+        triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
+        deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
+        network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
+        resolves; it is audited with the system.
+        Problems: 400 NETWORK_INVALID (a network the deployment does not declare for the company, or one for a personal
+        server); 400 VALIDATION_FAILED (a `handle`, which is never chosen; a chat or webhook system without its
         settings, or settings of another kind; `pollIntervalSeconds` for another kind than a tracker, or outside 30 to
         3600);
         400 MAPPING_INVALID (a mapping's pointer that is not RFC 6901); 400 WEBHOOK_LIMIT_TOO_HIGH (`maxPerMinute` above
@@ -1689,8 +1693,10 @@ paths:
         request that changes nothing is not. `accountsRequired` false (an MCP server only, ADR-0071), or a new
         endpoint of a server that needs no account, first reaches the server at the endpoint it will have, without a
         credential, `initialize` then `tools/list`, outside any transaction: a server that does not answer both is
-        `400 CREDENTIAL_REQUIRED` with its answer, and nothing changes; a paused one is `409 SYSTEM_PAUSED`. Problems
-        as for the create.
+        `400 CREDENTIAL_REQUIRED` with its answer, and nothing changes; a paused one is `409 SYSTEM_PAUSED`. A company
+        MCP server's `network` (ADR-0122) changes as its endpoint does: one URL through another network may be another
+        server, so another network, or none, is a new endpoint (audited with `network` and `previousNetwork`), and the
+        base URL is checked again for the network it will be reached through. Problems as for the create.
       requestBody:
         required: true
         content:
@@ -2453,6 +2459,26 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/networks:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Systems]
+      operationId: listNetworks
+      summary: The networks the deployment declares for the company's MCP servers (OWNER, ADMIN)
+      description: |
+        The operator's networks (ADR-0122, `TINFIRM_NETWORKS_<KEY>_*`) that the company's MCP servers may be reached
+        through, in key order: each a gateway beside a VPN client, which the server sends the server's requests to.
+        Empty when the deployment declares none for the company. Not audited. Problems: 403 (a MEMBER or a VIEWER).
+      responses:
+        '200':
+          description: Networks
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NetworkList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/companies/{companyId}/system-settings:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -8183,6 +8209,12 @@ components:
             (`TINFIRM_CONNECTION_INTERNAL_HOSTS`, ADR-0066), a service on the deployment's own network; false for a
             personal MCP server, which is never reached there, and for a kind without a base URL. An `MCP` server
             that receives data and is not on an internal host is shown as a third-party server
+        network:
+          allOf: [{ $ref: '#/components/schemas/SystemNetwork' }]
+          nullable: true
+          description: |
+            A company MCP server's network (ADR-0122): the operator's network it is reached through, whose gateway
+            resolves and checks its host; null for a server reached directly, and for every other system
         githubApp: { type: boolean, description: "A company GITHUB system: whether it holds a GitHub App (ADR-0116), for whoever manages it; absent otherwise" }
         pollIntervalSeconds:
           type: integer
@@ -8598,6 +8630,38 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ExternalSystem' }
         nextCursor: { type: string, nullable: true }
+    SystemNetwork:
+      type: object
+      required: [key, declared]
+      properties:
+        key: { type: string, example: office, description: "The network's key, as the deployment declares it" }
+        name:
+          type: string
+          nullable: true
+          example: Office (OpenVPN)
+          description: Its name, while the deployment declares it for the company; null otherwise
+        declared:
+          type: boolean
+          description: |
+            Whether the deployment still declares the network for the company. False: the server is reached through
+            no network and nothing is sent to it, never directly, until whoever manages it chooses another network or
+            none
+    Network:
+      type: object
+      required: [key, name, allowHttp]
+      properties:
+        key: { type: string, example: office, description: 'The key of `TINFIRM_NETWORKS_<KEY>_*`, lower case' }
+        name: { type: string, example: Office (OpenVPN) }
+        allowHttp:
+          type: boolean
+          description: Whether an http endpoint is accepted through it (`TINFIRM_NETWORKS_<KEY>_ALLOW_HTTP`)
+    NetworkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Network' }
     SystemCreateRequest:
       type: object
       required: [name, kind]
@@ -8623,6 +8687,12 @@ components:
           type: string
           maxLength: 64
           description: 'MCP only: the header a stored token goes in; absent: `Authorization: Bearer`'
+        network:
+          type: string
+          maxLength: 40
+          description: |
+            A company MCP server only (ADR-0122): the key of a network the deployment declares for the company, which
+            the server is then reached through; absent or blank: reached directly
         pollIntervalSeconds:
           type: integer
           format: int32
@@ -8654,6 +8724,13 @@ components:
           deprecated: true
           description: 'The handle never changes. Present: 400 VALIDATION_FAILED, never a silent rename'
         authHeader: { type: string, maxLength: 64, description: 'MCP only; blank: `Authorization: Bearer`' }
+        network:
+          type: string
+          maxLength: 40
+          description: |
+            A company MCP server only (ADR-0122): the key of another network the deployment declares for the company;
+            blank: reached directly. Another network, or none, is a new endpoint, as a new `baseUrl` is: it removes every
+            account and credential on the server, and its app
         accountsRequired:
           type: boolean
           description: |

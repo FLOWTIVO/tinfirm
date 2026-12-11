@@ -13,6 +13,8 @@
 *.key
 # The SAML service provider's dev key and certificate (make up-saml).
 deploy/compose/.saml/
+# The VPN clients' profiles and keys of the networks of MCP servers (compose.networks.example.yaml).
+deploy/compose/vpn/
 
 # Java / Maven
 target/
