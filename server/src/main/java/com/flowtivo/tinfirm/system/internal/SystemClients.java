@@ -34,9 +34,9 @@ import com.flowtivo.tinfirm.vault.VaultService;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The clients of one system: its outbound client (a personal MCP server's never reaches private addresses), its MCP
- * client, its app's OAuth profile and client, and its "who am I" per kind (the package 1 contract, §3.6: the identity
- * on the system). The app's client secret is revealed here only, for the one request that needs it: a company
+ * The clients of one system: its outbound client (a personal MCP server's never reaches private addresses; a company
+ * MCP server's goes through the operator's network it names, ADR-0122), its MCP client, its app's OAuth profile and
+ * client, and its "who am I" per kind (the package 1 contract, §3.6: the identity on the system). The app's client secret is revealed here only, for the one request that needs it: a company
  * system's as the company's secret, a personal server's as its owner's own (I3), and is never returned.
  */
 @Component
@@ -66,8 +66,11 @@ class SystemClients {
 
     private final OAuthDiscoveryProperties discoveryProperties;
 
+    private final Networks networks;
+
     SystemClients(OutboundHttp http, VaultService vault, Principals principals, TinfirmProperties tinfirm,
-            ChatEndpoints chatEndpoints, OAuthDiscoveryProperties discoveryProperties) {
+            ChatEndpoints chatEndpoints, OAuthDiscoveryProperties discoveryProperties, Networks networks) {
+        this.networks = networks;
         this.http = http;
         this.vault = vault;
         this.principals = principals;
@@ -76,14 +79,30 @@ class SystemClients {
         this.discoveryProperties = discoveryProperties;
     }
 
-    /** The system's outbound client: a personal server's never reaches private addresses. */
+    /**
+     * The system's outbound client: a personal server's never reaches private addresses; a company MCP server's goes
+     * through the network it names (ADR-0122), and sends nothing when the deployment no longer declares that network
+     * for its company, never falling back to a direct request.
+     */
     OutboundHttp http(SystemStore.SystemRow system) {
-        return http.of(system.personal());
+        String network = system.network();
+        if (network != null && (system.personal() || !networks.usable(system.companyId(), network))) {
+            return http.unusable(network);
+        }
+        return http.of(system.personal(), network);
     }
 
-    /** The outbound client of a system of this ownership that does not exist yet. */
+    /** The outbound client of a system of this ownership that does not exist yet, reached directly. */
     OutboundHttp http(boolean personal) {
         return http.of(personal);
+    }
+
+    /**
+     * The outbound client of a system of this ownership through the network, or directly for none, which the caller
+     * checked the company may use ({@link Networks#require}): a registration's, or a change's to another network.
+     */
+    OutboundHttp http(boolean personal, @Nullable String network) {
+        return http.of(personal, network);
     }
 
     /** Slack's Web API at a {@code SLACK} system's base URL, for its user accounts (open point 13). */
@@ -95,8 +114,15 @@ class SystemClients {
         return new McpClient(http(system));
     }
 
-    OAuthDiscovery discovery(boolean personal) {
-        return new OAuthDiscovery(http(personal), discoveryProperties.origins());
+    /** The MCP client of the server through another network, or directly for none: a change's, checked before. */
+    McpClient mcp(SystemStore.SystemRow system, @Nullable String network) {
+        return Objects.equals(network, system.network()) ? mcp(system)
+                : new McpClient(http(system.personal(), network));
+    }
+
+    /** The discovery of the server's app, through the network it is reached through. */
+    OAuthDiscovery discovery(SystemStore.SystemRow system) {
+        return new OAuthDiscovery(http(system), discoveryProperties.origins());
     }
 
     OAuthClient oauth(SystemStore.SystemRow system) {

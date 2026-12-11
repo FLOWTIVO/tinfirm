@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
  * a company system on one of the operator's internal hosts resolves to. Never a public address, as such a host may be
  * called over http and its traffic must stay on the deployment's own network, and never loopback, link-local (a
  * cloud's metadata service), unspecified, multicast or special-use addresses, which no host of that network needs.
+ * And there is {@link Reach#GATEWAY} (ADR-0122), for a company MCP server reached through a network: the server
+ * resolves nothing and connects to no address of the host, the network's gateway does, and checks it.
  */
 public final class AddressGuard {
 
@@ -46,7 +48,15 @@ public final class AddressGuard {
         PRIVATE_NETWORK,
 
         /** Any address: the operator allows private addresses for every company system. */
-        ANY
+        ANY,
+
+        /**
+         * No address of the server's own: a company MCP server reached through one of the operator's networks
+         * (ADR-0122). The server neither resolves the host nor connects to it; it sends every request to the network's
+         * gateway, an HTTP proxy beside a VPN client, which resolves the host in the network and refuses every
+         * destination outside the network's allowlist. A host's name may resolve nowhere else (a VPN's own DNS).
+         */
+        GATEWAY
     }
 
     private AddressGuard() {
@@ -59,6 +69,10 @@ public final class AddressGuard {
 
     /** Why the host may not be called within the reach, or null when every address it resolves to is allowed. */
     public static @Nullable String problem(String host, Reach reach) {
+        if (reach == Reach.GATEWAY) {
+            // Resolved by the network's gateway, never here: its allowlist is the check.
+            return null;
+        }
         InetAddress[] addresses;
         try {
             addresses = InetAddress.getAllByName(host);
@@ -87,6 +101,9 @@ public final class AddressGuard {
     public static @Nullable String problem(InetAddress address, Reach reach) {
         if (reach == Reach.ANY) {
             return null;
+        }
+        if (reach == Reach.GATEWAY) {
+            return "an address the server never connects to: a network's gateway does";
         }
         if (address.isLoopbackAddress()) {
             return "a loopback address";

@@ -7,16 +7,17 @@ import org.springframework.core.env.Environment;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.FixedEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.GmailEndpoints;
+import com.flowtivo.tinfirm.system.internal.http.NetworkProperties;
 import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthDiscoveryProperties;
 
 /**
- * The settings of the system module: its outbound client's, the chat platforms' fixed endpoints, Google's of the
- * Gmail add-on, and the origins an MCP server's authorization server may name endpoints on.
+ * The settings of the system module: its outbound client's, the operator's networks (ADR-0122), the chat platforms'
+ * fixed endpoints, Google's of the Gmail add-on, and the origins an MCP server's authorization server may name endpoints on.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ OutboundProperties.class, ChatEndpoints.class, GmailEndpoints.class,
-        OAuthDiscoveryProperties.class })
+@EnableConfigurationProperties({ OutboundProperties.class, NetworkProperties.class, ChatEndpoints.class,
+        GmailEndpoints.class, OAuthDiscoveryProperties.class })
 class SystemConfiguration {
 
     /**

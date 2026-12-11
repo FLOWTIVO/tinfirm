@@ -14,8 +14,8 @@ import com.flowtivo.tinfirm.support.TenantSql;
 
 /**
  * What the database itself refuses about systems (the package 1 contract, §3.3 to §3.5, §9), as the runtime role: I6
- * (a personal system is an MCP server, owned by a member's principal), the kind's base URL, a handle's form, a tool's
- * confirmation, and another company's rows.
+ * (a personal system is an MCP server, owned by a member's principal), the kind's base URL, a handle's form, a
+ * company MCP server's network, a tool's confirmation, and another company's rows.
  */
 class SystemConstraintTest extends IntegrationTest {
 
@@ -53,6 +53,28 @@ class SystemConstraintTest extends IntegrationTest {
                     "https://mcp.example.test", null)).isEqualTo("external_system_name_uq");
             assertThat(sql.refused(INSERT, UUID.randomUUID(), company.id(), "Other", "mine", "MCP",
                     "https://mcp.example.test", null)).isEqualTo("external_system_handle_uq");
+        }
+    }
+
+    /** V092 (ADR-0122): a network is a company MCP server's only, named by a key. */
+    @Test
+    void aNetworkIsACompanyMcpServersOnly() throws SQLException {
+        TestCompany company = companyWithRoles();
+        String insert = """
+                INSERT INTO external_system (id, company_id, name, handle, kind, base_url, owner_principal_id,
+                                             settings, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, jsonb_build_object('network', ?::text), now(), now())""";
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            UUID member = (UUID) sql.column("SELECT id FROM principal WHERE user_id = ? AND status = 'ACTIVE'",
+                    company.userId("MEMBER")).getFirst();
+            sql.accepted(insert, UUID.randomUUID(), company.id(), "Wiki", "wiki", "MCP",
+                    "https://wiki.office.internal/mcp", null, "office");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), "Mine", "mine", "MCP",
+                    "https://wiki.office.internal/mcp", member, "office")).isEqualTo("external_system_network_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), "Jira", "jira", "JIRA_DC",
+                    "https://jira.office.internal", null, "office")).isEqualTo("external_system_network_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), "Bad", "bad", "MCP",
+                    "https://wiki.office.internal/mcp", null, "Office-VPN")).isEqualTo("external_system_network_ck");
         }
     }
 

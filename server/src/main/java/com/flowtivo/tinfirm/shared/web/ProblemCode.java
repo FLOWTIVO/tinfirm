@@ -141,6 +141,11 @@ public enum ProblemCode {
     SYSTEM_KIND_INVALID,
     /** 400: a personal system is an MCP server, held and used by its owner only, never granted (I6). */
     PERSONAL_SYSTEM,
+    /**
+     * 400: the network named for an MCP server is not one the deployment declares for the company, or the server is a
+     * personal one, which is never reached through a network (ADR-0122).
+     */
+    NETWORK_INVALID,
     /** 409: the company switched personal MCP servers off (contract §10). */
     PERSONAL_SYSTEMS_OFF,
     /** 409: the system has no app, so accounts on it cannot sign in with OAuth (contract §7). */

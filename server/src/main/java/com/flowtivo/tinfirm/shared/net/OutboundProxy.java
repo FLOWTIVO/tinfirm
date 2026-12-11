@@ -77,6 +77,37 @@ public final class OutboundProxy {
         };
     }
 
+    /**
+     * The proxy of a network's gateway (ADR-0122): every request goes through it, whatever its host, and nothing is
+     * reached directly. Unlike {@link #selector}, a blank value is no proxy at all, which the caller refuses.
+     *
+     * @param variable the variable the value comes from, named in the refusal of a value that is not an
+     *                 {@code http://host:port} URL (the value itself is not echoed: it may hold credentials)
+     * @throws IllegalStateException for a value that is not an {@code http://host:port} URL
+     */
+    public static ProxySelector fixed(String configured, String variable) {
+        InetSocketAddress address;
+        try {
+            address = address(configured.strip());
+        }
+        catch (IllegalStateException ex) {
+            throw new IllegalStateException(variable + " names a network's gateway as http://host:port, without "
+                    + "credentials, a path or a query");
+        }
+        Proxy proxy = new Proxy(Proxy.Type.HTTP, address);
+        return new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                return List.of(proxy);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException ex) {
+                // The gateway or nothing: a request never falls back to a direct connection.
+            }
+        };
+    }
+
     private static InetSocketAddress address(String configured) {
         URI uri;
         try {

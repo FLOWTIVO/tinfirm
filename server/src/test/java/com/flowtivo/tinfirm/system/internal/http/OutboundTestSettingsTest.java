@@ -27,7 +27,7 @@ class OutboundTestSettingsTest {
         .withUserConfiguration(Outbound.class);
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(OutboundProperties.class)
+    @EnableConfigurationProperties({ OutboundProperties.class, NetworkProperties.class })
     @Import(OutboundHttp.class)
     static class Outbound {
     }
