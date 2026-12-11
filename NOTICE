@@ -57,6 +57,9 @@ artefact that includes them carries their notices:
   which cargo-about generates from runner/Cargo.lock (make runner-licences).
   The runner host's image, ghcr.io/flowtivo/tinfirm-runner-host, carries it
   as /licenses/THIRD-PARTY-runner.txt.
+* The egress gateway's image, ghcr.io/flowtivo/tinfirm-egress, in /licenses/:
+  LICENSE, and THIRD-PARTY-runner.txt, the same file as the runner host's: the
+  gateway is a crate of the same workspace and uses a part of its crates.
 * The web app: its production build (npm run build in web/) writes the
   notices of the npm packages it bundles to 3rdpartylicenses.txt, beside
   browser/ in web/dist/tinfirm-web/. The server's image, which serves the web
