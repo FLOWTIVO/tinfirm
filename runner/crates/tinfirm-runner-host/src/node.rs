@@ -550,7 +550,7 @@ pub fn fingerprint(cert: &Path) -> Result<String> {
 
 fn tls_config(pin: [u8; 32], cert: Vec<u8>, key: Vec<u8>) -> Result<Arc<rustls::ClientConfig>> {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::connection::ring_provider());
     let verifier = Arc::new(PinnedNode {
         pin,
         provider: provider.clone(),

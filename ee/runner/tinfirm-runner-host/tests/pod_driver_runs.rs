@@ -282,7 +282,7 @@ async fn fake_api(api_dir: &Path, config: PodConfig) -> FakeApi {
     let leaf_key = rcgen::KeyPair::generate().unwrap();
     let leaf_cert = leaf.signed_by(&leaf_key, &issuer).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        tinfirm_runner_host::connection::ring_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()

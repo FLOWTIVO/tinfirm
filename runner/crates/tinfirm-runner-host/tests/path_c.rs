@@ -64,7 +64,7 @@ const GATEWAY_ANSWER: &str = r#"{"id":"msg_path_c","type":"message","role":"assi
 async fn gateway(cert: Vec<u8>, key: Vec<u8>) -> (SocketAddr, Arc<Mutex<Vec<String>>>) {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        tinfirm_runner_host::connection::ring_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()

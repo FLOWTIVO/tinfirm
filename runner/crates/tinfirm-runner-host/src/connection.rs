@@ -150,7 +150,16 @@ impl Fatal {
 
 /// Installs the rustls crypto provider (once per process).
 pub fn init_tls() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = ring_provider().install_default();
+}
+
+/// The rustls crypto provider of every TLS connection of the runner host: ring's.
+/// rustls 0.23.48 deprecates its ring provider: ring has no post-quantum key exchange. The
+/// runner keeps ring (ADR-0095) until moving to the aws-lc-rs provider is decided on its own:
+/// its C build for the static musl release and its licences (ADR-0082) come with it.
+#[allow(deprecated)]
+pub fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// Runs the connection until `drain` is requested and everything is delivered, or a fatal
