@@ -72,6 +72,18 @@ class TriggerPorts {
         return trigger(conversation.companyId(), conversation.triggerId()).filter(TriggerAudience.TriggerView::paused);
     }
 
+    /**
+     * Whether the conversation writes nothing outside Tinfirm (ADR-0126): it is a shadow conversation, or its trigger
+     * is in shadow mode now. The second covers what the mark does not reach: a conversation that ended with
+     * write-back still to deliver, and one whose firing raced with the switch.
+     */
+    boolean shadow(ConversationInfo conversation) {
+        return conversation.shadow() || conversation.triggered()
+                && trigger(conversation.companyId(), conversation.triggerId())
+                    .filter(TriggerAudience.TriggerView::shadow)
+                    .isPresent();
+    }
+
     /** Whether firings of the trigger's conversation wait for a turn. */
     boolean firingsWaiting(ConversationInfo conversation) {
         TriggerTurns port = turns.getIfAvailable();

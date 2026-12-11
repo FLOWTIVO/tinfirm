@@ -23,6 +23,7 @@ export const READ_ONLY_CAUSES: Record<NonNullable<RunRepository['readOnlyCause']
   AGENT: 'The agent may only read this repository',
   GRANT: 'Read-only: the conversation acts through a read-only grant here',
   REQUEST: 'Read access was what the approval gave',
+  SHADOW: 'Shadow mode: what the run would have pushed is recorded as a proposal',
 };
 
 /**

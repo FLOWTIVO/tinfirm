@@ -340,6 +340,11 @@ public interface TurnSource {
 
     /** Why a repository of a workspace is read-only (contract §3.11). */
     enum ReadOnlyCause {
-        AGENT, GRANT, REQUEST
+        AGENT, GRANT, REQUEST,
+        /**
+         * A shadow conversation's (ADR-0126, decision 6): cloned and worked in, never pushed, and no change request
+         * opens; the cause only when no other makes the repository read-only.
+         */
+        SHADOW
     }
 }

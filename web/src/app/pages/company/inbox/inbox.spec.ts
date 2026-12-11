@@ -238,6 +238,7 @@ describe('Inbox (plan §5)', () => {
     expect(q('[data-testid=inbox-row-conversation]')?.getAttribute('href')).toBe(
       `/c/c1/conversations/${IDS.conversation}`,
     );
+    expect(q('[data-testid=shadow-badge]')).toBeNull();
     expect(row.textContent).toContain('waiting');
     expect(button('Add a note', row)).toBeDefined();
     q('[data-testid=inbox-quick-APPROVED]')!.click();
@@ -398,6 +399,29 @@ describe('Inbox (plan §5)', () => {
     await fixture.whenStable();
     expect(q('[data-testid=decide-APPROVED-CONVERSATION]')).not.toBeNull();
     expect(q('[data-testid=decide-APPROVED-AGENT]')).toBeNull();
+  });
+
+  it("marks a row of a shadow conversation, by its conversation or by its decision's", async () => {
+    const waits = INBOX_ITEMS.BINDING();
+    await render(
+      anInbox({ items: [{ ...waits, conversation: { ...waits.conversation!, shadow: true } }] }),
+    );
+    expect(text('[data-testid=inbox-need] [data-testid=shadow-badge]')).toBe('Shadow');
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const asked = INBOX_ITEMS.DECISION();
+    await render(
+      anInbox({
+        items: [
+          {
+            ...asked,
+            conversation: null,
+            decision: { ...asked.decision!, conversationShadow: true },
+          },
+        ],
+      }),
+    );
+    expect(text('[data-testid=inbox-need] [data-testid=shadow-badge]')).toBe('Shadow');
   });
 
   it('connects an account in place: the token the system takes', async () => {

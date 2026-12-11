@@ -82,6 +82,7 @@ export interface IdentityTrigger {
                       [status]="i.trigger.status"
                       [pausedReason]="i.trigger.pausedReason ?? null"
                       [waitingReason]="i.trigger.waitingReason ?? null"
+                      [shadow]="i.trigger.shadow ?? false"
                     />
                   </span>
                   <span class="text-muted-foreground text-xs">{{ how(i) }}</span>

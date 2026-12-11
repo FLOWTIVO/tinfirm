@@ -6,6 +6,12 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [Unreleased]
+
+### Added
+
+- **Shadow mode for a trigger.** A tracker, schedule or webhook trigger can run in shadow mode: its conversations start from live events and its agent works as usual, and nothing is written outside Tinfirm. Each write (a tool that writes, the trigger's result and actions, a push and its change request) is recorded as a proposal of the conversation, with exactly what would have been sent and the account it would have run as. The conversation's page lists the proposals beside what people did on the same issue, the trigger's author and team mark each one as matching or not, and the trigger's page shows the record ("its proposals matched 12 of 15 times"). Only the trigger's author takes it out of shadow mode. Tools that read still run, and their arguments reach their systems. From the switch on nothing of the trigger is written, a late result of an ended conversation included; a turn that runs at the switch loses its git token, and a push already under way on its host can still land. A shadow conversation's question is answered in Tinfirm, not by a comment on the issue. New: migration `V096`, `POST /triggers/{id}/shadow` and `/shadow/leave`, `GET /conversations/{id}/proposals` and `PUT …/proposals/{proposalId}/mark`, the audit actions `trigger.shadow_entered`, `trigger.shadow_left`, `proposal.recorded` and `proposal.marked` ([ADR-0126](docs/adr/0126-shadow-mode-for-a-trigger.md), [Shadow mode](docs-site/content/user-guide/triggers.md#shadow-mode-let-an-agent-work-without-acting)).
+
 ## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).

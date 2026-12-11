@@ -9,15 +9,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.agent.EffectiveSettings;
+import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnEnded;
+import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.system.ChangeRequests;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
+import com.flowtivo.tinfirm.system.ToolEffect;
 
 /**
  * What part 3 does at the end of a turn ({@link TurnEndHook}, in the transaction that ended its run, after part 1
@@ -51,8 +56,18 @@ class OutputTurnEnd implements TurnEndHook {
 
     private final ApplicationEventPublisher events;
 
+    private final Proposals proposals;
+
+    private final TriggerPorts triggers;
+
+    private final Settings settings;
+
     OutputTurnEnd(OutputService outputs, ChangeRequestStore changeRequests, ChangeRequestPolicy policy,
-            Systems systems, RunReads runs, ApplicationEventPublisher events) {
+            Systems systems, RunReads runs, ApplicationEventPublisher events, Proposals proposals,
+            TriggerPorts triggers, Settings settings) {
+        this.proposals = proposals;
+        this.triggers = triggers;
+        this.settings = settings;
         this.events = events;
         this.outputs = outputs;
         this.changeRequests = changeRequests;
@@ -67,6 +82,49 @@ class OutputTurnEnd implements TurnEndHook {
         outputs.turnDocuments(conversation, end);
         pushes(end);
         changeRequests(conversation, end);
+        heldPushes(conversation, end);
+    }
+
+    /**
+     * ADR-0126, decision 6: what a turn would have pushed, had its conversation not written nothing. Either its
+     * workspace was read-only for the cause {@code SHADOW}, or its trigger entered shadow mode while it ran and its
+     * host dropped the git token (a writable repository left unpushed). A repository with new commits is a proposal
+     * {@code PUSH} (the branch, the commits and the head commit, which is all that is kept of the change), whatever
+     * the turn's status: a host pushes a failed turn's commits too. After a turn that succeeded or was cancelled, as
+     * a live one's change request, it is also a proposal {@code CHANGE_REQUEST} when {@code open_change_request} is on
+     * the agent for its code host, under {@code ALLOW} or {@code ASK} alike. A branch that was pushed before the
+     * switch is {@link ChangeRequestPolicy}'s, which records the change request it would have opened.
+     */
+    private void heldPushes(ConversationInfo conversation, TurnEnded.TurnEnd end) {
+        if (!triggers.shadow(conversation)) {
+            return;
+        }
+        for (TurnEnded.RepositoryResult repository : end.repositories()) {
+            UUID repositoryId = repository.repositoryId();
+            UUID systemId = repository.systemId();
+            boolean commits = repository.commits() != null && repository.commits() > 0;
+            boolean wouldPush = repository.readOnlyCause() == TurnSource.ReadOnlyCause.SHADOW
+                    || !repository.readOnly();
+            if (repositoryId == null || systemId == null || !commits || !wouldPush
+                    || Boolean.TRUE.equals(repository.pushed())) {
+                continue;
+            }
+            proposals.heldPush(conversation, end.runId(), repositoryId, systemId, repository.name(),
+                    repository.branch(), repository.commits(), repository.headSha());
+            SystemInfo system = systems.find(end.companyId(), systemId).orElse(null);
+            if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB
+                    || end.status() != RunStatus.SUCCEEDED && end.status() != RunStatus.CANCELLED) {
+                continue;
+            }
+            EffectiveSettings.ToolDecision mode = settings.effective(end.companyId(), end.agentId(),
+                    conversation.settingsOwner())
+                .modeOf(system.id(), FixedTools.OPEN_CHANGE_REQUEST, ToolEffect.WRITE);
+            if (mode == EffectiveSettings.ToolDecision.ALLOW || mode == EffectiveSettings.ToolDecision.ASK) {
+                proposals.heldChangeRequest(conversation, end.runId(), repositoryId, systemId,
+                        ChangeRequestOpener.changeRequestName(system.kind()), repository.name(), repository.branch(),
+                        repository.commits(), repository.headSha());
+            }
+        }
     }
 
     /**

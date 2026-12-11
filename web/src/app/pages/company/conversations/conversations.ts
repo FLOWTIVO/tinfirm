@@ -37,6 +37,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { pagedResource } from '../../../core/paged-resource';
 import { isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
+import { ShadowBadge } from '../../../shared/shadow-badge';
 import { initials } from '../../../shared/forms';
 import { plural } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -104,6 +105,7 @@ interface ListParams extends ConversationFilters {
     HlmNativeSelectImports,
     HlmSpinner,
     ErrorState,
+    ShadowBadge,
     ListSkeleton,
     PageHeader,
     ViewerNotice,
@@ -646,6 +648,10 @@ interface ListParams extends ConversationFilters {
                 [title]="s.title ?? ''"
                 >{{ s.key }}</span
               >
+            }
+            @if (c.shadow) {
+              <span class="text-faint" aria-hidden="true">·</span>
+              <app-shadow-badge />
             }
             @if (c.trigger; as t) {
               <span class="text-faint" aria-hidden="true">·</span>

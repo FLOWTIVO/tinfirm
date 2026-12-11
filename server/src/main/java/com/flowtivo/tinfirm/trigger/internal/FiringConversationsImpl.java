@@ -88,7 +88,8 @@ class FiringConversationsImpl implements FiringConversations {
                     effective.runtime(), held.place(), null, null, accounts, workspace, chainDepth, firingId,
                     startedBy, held.held());
         };
-        TriggerConversations.Started started = conversations.start(start);
+        // ADR-0126: a trigger in shadow mode starts shadow conversations.
+        TriggerConversations.Started started = conversations.start(start.inShadow(trigger.shadow()));
         if (firingId != null) {
             // The first turn's request: the firing, which waits for the next turn when none started.
             store.firingTaken(companyId, firingId, started.conversation().id(), started.runId().orElse(null));

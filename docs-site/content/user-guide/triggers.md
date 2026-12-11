@@ -307,6 +307,29 @@ A paused trigger does not run, and a run over the firing limit is skipped as a f
 
 **Delete**, for its author and admins: *Its open conversations end and what they have not written back is dropped; their history stays. Its name is free again.* Deleting its agent, or its source system, deletes the trigger too.
 
+## Shadow mode: let an agent work without acting
+
+Shadow mode answers one question before you let a new agent act: would it have done what your people did?
+
+A trigger in shadow mode starts conversations from live events and its agent works as usual, with the trigger's accounts. Nothing is written outside Tinfirm. Each write is recorded as a **proposal** instead:
+
+| What would have been written | What happens in shadow mode |
+|---|---|
+| A tool that writes: a comment, a transition, a label, any tool of an MCP server whose effect is not confirmed as reading | Not called. The agent is told that the call was recorded as a proposal and not carried out, so it neither tries again nor reports it as done. No approval is asked for, even when the tool asks before each call. |
+| The trigger's own result: the comment, the actions when it succeeds or fails, a question or an answer on the issue, an attached document, a link | Not written, and not held for a review. |
+| A question the agent asks | Asked in Tinfirm only, of the trigger's author and its team. The comment that would have asked it on the issue is a proposal, so nobody there saw it: a comment on the issue does not answer it, and you answer in Tinfirm. |
+| A push and its change request | Nothing is pushed and no change request opens, and no approval is asked for one. Tinfirm records the branch, the number of commits and the head commit. The commits themselves are not kept: ask the agent in its instruction to save a patch as an output when you want to see the change. |
+
+Tools that read run as usual, so the agent sees your live systems, and what it passes to a read tool reaches that system. Its turns cost model spend like any other turn. Shadow mode holds what Tinfirm would write with the trigger's accounts; the network hosts the agent's sandbox may reach are the ones its agent allows, as in any run.
+
+**Turn it on.** When you create the trigger, switch on **Start in shadow mode** under **Results**. For a trigger that exists, its author or an admin chooses **Put in shadow mode** on the trigger's page; its open conversations follow at once, and a conversation of it that had already ended writes nothing more either (a result that was still waiting to be written becomes a proposal). A turn that is running at that moment loses its access to push, and what it had not pushed is recorded as a proposal. Tinfirm tells the runner host right after the switch, so a push that had already started can still land: to be certain, pause the trigger with **stop the turns running now** first, then put it in shadow mode. A trigger on a chat's channels cannot run in shadow mode: people who mention the agent expect an answer.
+
+**Compare.** Each conversation of the trigger is marked **Shadow** and lists its proposals: the system, the tool, the target, exactly what would have been sent, and the account it would have run as. Beside them it lists what Tinfirm saw people do on the same issue or change request while the conversation was open: comments, status changes, labels, change requests and the close. Tinfirm compares nothing itself. The trigger's author and its team mark each proposal **Matches what we did** or **Does not match**; press the same mark again to take it back.
+
+**Read the record.** The trigger's page says, for example, *Its proposals matched 12 of 15 times. 3 proposals are not marked yet.* The record counts the proposals Tinfirm still keeps: when the company's retention or an erasure removes a conversation's content, its proposals leave the count, so the numbers can go down.
+
+**Leave shadow mode.** Only the trigger's author chooses **Leave shadow mode**, and confirms it: from then on the conversations the trigger starts write for real, with the accounts the author chose. An admin cannot do it on the author's behalf. Conversations that started in shadow mode stay as they are until they end. The audit log records who put the trigger in shadow mode and who took it out, with the record at that moment.
+
 ## A new version of its agent
 
 When the trigger's agent gets a version that may do more, the trigger's runs keep the version its author accepted. The trigger's page shows **{agent} has a new version**, with what it adds, and the author's inbox shows **A new version of its agent to accept**. Only the author chooses **Accept version N**, never an admin on their behalf; an admin and the team see the card without the button, with **Waiting for {author} to accept**. What the agent no longer has applies to the trigger's runs at once. A change of the agent's instructions or skills waits the same way when the agent can act ([Make and share an agent](agents.md#change-an-agent-versions-widening-and-narrowing)), shown as the lines removed and added; until it is accepted, the runs keep the instructions and skills of the accepted version.

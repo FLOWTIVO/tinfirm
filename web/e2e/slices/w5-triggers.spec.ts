@@ -612,6 +612,136 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     }
   });
 
+  test('shadow mode: a trigger works on a live issue, writes nothing, and its proposals are marked (ADR-0126)', async ({
+    alicePage,
+    pageAs,
+    api,
+    apiPath,
+    appPath,
+    runner,
+    stubs,
+    seed,
+  }, testInfo) => {
+    const name = `Shadow prepare ${testInfo.project.name}`;
+    const said = `Shadow brief (${testInfo.project.name})`;
+    const admin = await api('admin');
+    const alice = await api('alice');
+    await deleteTriggers(admin, apiPath, [name]);
+    try {
+      const page = alicePage;
+      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}`));
+      await fillRule(
+        page,
+        seed,
+        name,
+        'ASSIGNED',
+        'Prepare the issue: write a brief as a comment.',
+      );
+      await choose(page, seed.serviceIdentity.id);
+      await chooseModel(page);
+      await openSection(page, 'Team');
+      await page.locator('#trigger-team').selectOption(seed.groups['Analysts']);
+      // A new trigger may start in shadow mode: nothing is written outside Tinfirm.
+      await openSection(page, 'Results');
+      await page.locator('#trigger-shadow').click();
+      await expect(page.getByTestId('trigger-shadow-hint')).toContainText('writes nothing outside');
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'shadow-editor');
+      await page.getByTestId('save-trigger').click();
+      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
+      const triggerId = page.url().split('/').pop()!;
+      await expect(page.getByTestId('trigger-shadow')).toContainText('Shadow mode');
+      await expect(page.getByTestId('trigger-shadow-record')).toContainText('no proposal yet');
+
+      // It fires on a live issue and its agent works as usual.
+      await page.getByTestId('run-now').click();
+      const dialog = page.getByTestId('run-now-dialog');
+      await dialog.locator('[data-subject="SHOP-2"]').click();
+      await dialog.getByTestId('confirm-run-now').click();
+      await expect(page.getByTestId('run-now-result')).toContainText('Started a conversation');
+      const firing: Body = (await alice.get(apiPath(`/triggers/${triggerId}/firings`))).items[0];
+      const run = await runner.awaitRun({ conversationId: firing.conversationId });
+      await stubs.clearCalls();
+      // A read runs, with the trigger's account.
+      await runner.tool(run.runId, { tool: 'jira_get', arguments: { key: 'SHOP-2' } });
+      expect(
+        (await stubs.calls('jira')).some((c) => c.path.startsWith('/rest/api/2/issue/SHOP-2')),
+      ).toBe(true);
+      // A write, which asks before each call elsewhere: no approval, no call, a plain answer.
+      const held = await runner.tool(run.runId, {
+        tool: 'jira_comment',
+        arguments: { key: 'SHOP-2', body: said },
+      });
+      expect(held.status).toBe('DONE');
+      expect(JSON.stringify(held.payload)).toContain('was NOT carried out');
+      await runner.finish(run.runId, { summary: `${said}: done.` });
+
+      // The tool call and the trigger's result are its proposals; the issue has neither.
+      const listed = await eventually('the proposals', async () => {
+        const body: Body = await alice.get(
+          apiPath(`/conversations/${firing.conversationId}/proposals`),
+        );
+        return body.proposals.length >= 2 ? body : null;
+      });
+      expect(listed.proposals[0].origin).toBe('TOOL');
+      expect(listed.proposals[0].arguments.body).toBe(said);
+      expect(listed.proposals.some((p: Body) => p.origin === 'WRITE_BACK')).toBe(true);
+      expect((await stubs.jiraIssue('SHOP-2')).comments.some((c) => c.body.includes(said))).toBe(
+        false,
+      );
+      const decisions: Body = await alice.get(apiPath('/decisions?open=true&limit=100'));
+      expect(decisions.items.some((d: Body) => d.conversationId === firing.conversationId)).toBe(
+        false,
+      );
+
+      // The conversation's page: marked Shadow, its proposals beside what people did, and the marks.
+      await page.goto(appPath(`/conversations/${firing.conversationId}`));
+      const panel = page.getByTestId('conversation-proposals');
+      await expect(panel).toBeVisible();
+      await expect(page.getByTestId('shadow-badge').first()).toBeVisible();
+      await expect(panel.getByTestId('proposal').first()).toContainText(said);
+      await expect(panel.getByTestId('proposal-account').first()).toContainText('Not carried out');
+      await expectNoHorizontalOverflow(page);
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'shadow-conversation');
+      await shoot(page, testInfo, 'w5', 'shadow-conversation', { dark: true });
+      await page.emulateMedia({ colorScheme: 'light' });
+      // At a phone's width the two lists follow each other, and nothing overflows.
+      const desktop = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(panel.getByTestId('proposal').first()).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await capture(page, testInfo, 'shadow-conversation-390');
+      await page.setViewportSize(desktop);
+      const matches = panel.getByTestId('mark-matches').first();
+      await matches.click();
+      await expect(matches).toHaveAttribute('aria-pressed', 'true');
+      await page.goto(appPath('/conversations'));
+      await expect(page.getByTestId('shadow-badge').first()).toBeVisible();
+
+      // The trigger's page: its record. Its team reads it and cannot leave shadow mode.
+      await page.goto(appPath(`/triggers/${triggerId}`));
+      await expect(page.getByTestId('trigger-shadow-record')).toContainText(
+        'Its proposals matched 1 of 1 time.',
+      );
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'shadow-trigger');
+      const carol = await pageAs('carol');
+      await carol.goto(appPath(`/triggers/${triggerId}`));
+      await expect(carol.getByTestId('shadow-author-only')).toBeVisible();
+      await expect(carol.getByTestId('leave-shadow')).toHaveCount(0);
+
+      // Only its author leaves shadow mode, after a second press.
+      await page.getByTestId('leave-shadow').click();
+      await expect(page.getByTestId('leave-shadow-confirm')).toContainText('write for real');
+      await page.getByTestId('leave-shadow-confirmed').click();
+      await expect(page.getByTestId('trigger-shadow')).toHaveCount(0);
+      expect((await alice.get<Body>(apiPath(`/triggers/${triggerId}`))).shadow).toBe(false);
+    } finally {
+      await deleteTriggers(admin, apiPath, [name]);
+    }
+  });
+
   test('V4: Alice’s own trigger fires on what is assigned to her, with her account, and not on Bob’s @serial', async ({
     alicePage,
     bobPage,

@@ -260,6 +260,50 @@ class ErasureTest extends IntegrationTest {
             .status()).isEqualTo(404);
     }
 
+    @Test
+    void anOutsideIdentitysErasureDeletesTheProposalsOfTheRunsThatQuotedThem() throws Exception {
+        // ADR-0126: what a shadow conversation's agent would have written in a run that read the identity's words may
+        // quote them, as the run's events and its tool calls' journal do. No name is kept beside a proposal.
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID system = createSystem(owner, company, unique("Jira"), "JIRA_DC", JiraStub.newInstance().baseUrl(), false);
+        UUID agent = TestRuns.agent(company.id());
+        UUID member = memberPrincipal(company, company.userId("MEMBER"));
+        TestContent.Content open = TestContent.conversation(company.id(), agent, member, company.userId("MEMBER"),
+                unique("shadow").toLowerCase(), "CHAT_THREAD", false);
+        UUID quoting = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            String insert = """
+                    INSERT INTO conversation_proposal (id, company_id, conversation_id, run_id, origin, source_key,
+                                                       tool, arguments, created_at)
+                    VALUES (?, ?, ?, ?, 'TOOL', ?, 'comment', CAST(? AS jsonb), now())""";
+            sql.accepted(insert, quoting, company.id(), open.conversationId(), open.runId(), "TOOL:" + quoting,
+                    "{\"body\": \"As Dana wrote: secret-words\"}");
+            // A proposal of no run of theirs stays.
+            sql.accepted(insert, other, company.id(), open.conversationId(), null, "TOOL:" + other,
+                    "{\"body\": \"Unrelated\"}");
+            sql.commit();
+        }
+        String externalId = "U" + UUID.randomUUID().toString().substring(0, 8);
+        TestIdentityContent.register(company.id(), system, externalId, new TestIdentityContent.Words(
+                Set.of(open.conversationId()), Set.of(open.personMessageId()), Set.of(open.runId())));
+
+        ApiResponse erased = owner.post(company.path("/systems/" + system + "/identities/" + externalId + "/erase"),
+                null);
+
+        assertThat(erased.status()).as("%s", erased).isEqualTo(200);
+        assertThat(erased.json().get("erased").get("other").get("proposals").asLong()).isEqualTo(1);
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM conversation_proposal WHERE id = ?",
+                quoting)).isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM conversation_proposal WHERE id = ?", other))
+            .isEqualTo(1L);
+        // Nothing of who did what on the subject is stored beside the proposals: the table has no such column.
+        assertThat(TestContent.column(company.id(), """
+                SELECT count(*) FROM information_schema.columns
+                 WHERE table_name = 'conversation_observation' AND column_name = 'actor'""")).isEqualTo(0L);
+    }
+
     private static List<String> remains(ApiResponse erased) {
         List<String> what = new ArrayList<>();
         erased.json().get("remains").forEach(remain -> what.add(remain.get("what").asString()));

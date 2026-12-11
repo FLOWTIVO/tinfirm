@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.run.ConversationLock;
 import com.flowtivo.tinfirm.system.SystemPolls;
@@ -51,8 +52,16 @@ class SubjectHandling {
 
     private final ConversationLock conversationLock;
 
+    private final ShadowConversations shadows;
+
+    /** The edges stored as a shadow conversation's observations; a comment is its message already (§5.8). */
+    private static final Set<TriggerEvent> OBSERVED = Set.of(TriggerEvent.UPDATED, TriggerEvent.STATUS_ENTERED,
+            TriggerEvent.LABEL_ADDED, TriggerEvent.LABEL_REMOVED, TriggerEvent.ASSIGNED,
+            TriggerEvent.CHANGE_REQUEST_OPENED, TriggerEvent.CHANGE_REQUEST_UPDATED, TriggerEvent.CLOSED);
+
     SubjectHandling(PollStore store, TriggerLocks locks, Firings firings, TriggerConversations conversations,
-            ConversationLock conversationLock) {
+            ConversationLock conversationLock, ShadowConversations shadows) {
+        this.shadows = shadows;
         this.store = store;
         this.locks = locks;
         this.firings = firings;
@@ -113,6 +122,17 @@ class SubjectHandling {
         boolean commented = !detection.newComments().isEmpty();
         if (closed || commented) {
             pass.triggers().forEach(trigger -> touched.put(trigger.id(), trigger));
+        }
+        // ADR-0126, decision 8: what else happened to the subject is stored in the open conversations of the triggers
+        // in shadow mode, whether or not it fires them.
+        List<ShadowConversations.Observation> observations = detection.events().stream()
+            .filter(event -> OBSERVED.contains(event.event()))
+            .map(event -> new ShadowConversations.Observation(event.event().name(), event.value(),
+                    event.changedAt()))
+            .toList();
+        if (!observations.isEmpty()) {
+            pass.triggers().stream().filter(TriggerInfo::shadow)
+                .forEach(trigger -> touched.put(trigger.id(), trigger));
         }
         Map<UUID, TriggerInfo> locked = new LinkedHashMap<>();
         for (UUID triggerId : new TreeSet<>(touched.keySet())) {
@@ -177,6 +197,13 @@ class SubjectHandling {
                 for (SystemPolls.Comment comment : comments) {
                     conversations.external(companyId, open.get().id(), Firings.external(comment, true));
                 }
+            }
+        }
+        // Beside people's comments, in the shadow conversations open on the subject before this pass, so that their
+        // proposals stand beside what people did; before a close ends them.
+        if (!observations.isEmpty()) {
+            for (UUID conversationId : new TreeSet<>(openOf.values())) {
+                shadows.observed(companyId, conversationId, observations);
             }
         }
         if (closed) {

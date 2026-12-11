@@ -232,6 +232,12 @@ class ApprovedCalls {
                     + "connected for this conversation now.";
             // D5: a kill switch went on after the call was prepared; the reveal refused it.
             case ToolRunner.Ran.Held held -> "The approved call did not run: " + held.why() + ".";
+            // ADR-0126: approved after its trigger entered shadow mode. Recorded as a proposal, never carried out.
+            case ToolRunner.Ran.Proposed proposed -> {
+                SystemInfo system = tools.systemOf(companyId, call.systemId());
+                yield runner.propose(call, proposed, "DECISION:" + decisionId, null,
+                        system != null ? system.name() : "the system");
+            }
             case ToolRunner.Ran.Called called -> {
                 runner.record(call, called, "ASK", decisionId, null);
                 yield switch (called.outcome()) {

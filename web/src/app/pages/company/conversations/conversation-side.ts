@@ -36,6 +36,8 @@ export function readOnlyWhy(
       return 'the approval gave it read access';
     case 'AGENT':
       return 'the agent reads it only';
+    case 'SHADOW':
+      return 'shadow mode: nothing is pushed';
     default:
       return 'read-only';
   }
