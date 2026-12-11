@@ -22,6 +22,7 @@ import com.flowtivo.tinfirm.account.AccountInfo;
 import com.flowtivo.tinfirm.account.Accounts;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
+import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.conversation.InboxItems;
 import com.flowtivo.tinfirm.conversation.RetentionInbox;
 import com.flowtivo.tinfirm.principal.PrincipalEvents;
@@ -137,6 +138,18 @@ class InboxService {
 
     @Transactional(readOnly = true)
     public Inbox inbox(UUID companyId) {
+        return inbox(companyId, ConversationView.APP);
+    }
+
+    /**
+     * {@link #inbox(UUID)} as the view shows it: through a person's AI client, only the decisions of the
+     * conversations the caller sees there, as its person or as one of its trigger's people (G9). So an approval that
+     * needs two approvers, which goes to every Owner and Admin, never reaches a client with a call of someone else's
+     * conversation (ADR-0124, decisions 4 and 6).
+     */
+    @Transactional(readOnly = true)
+    public Inbox inbox(UUID companyId, ConversationView view) {
+        boolean client = view == ConversationView.CLIENT;
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_COMPANY);
         UUID userId = CurrentActor.requireUser().id();
         UUID caller = principals.ofMember(companyId, userId).map(PrincipalInfo::id).orElse(null);
@@ -147,15 +160,17 @@ class InboxService {
             DecisionPresenter.Decider decider = presenter.decider(access, userId);
             Set<UUID> acting = decider.acting().triggerIds();
             List<DecisionStore.DecisionRow> open = decisions.openFor(caller, decider.groupIds(), acting,
-                    decider.admin(), LIMIT);
-            List<Decision> presented = presenter.decisions(companyId, open, decider);
-            // A decision's conversation, as the other items name theirs, when the caller sees it.
+                    decider.admin(), client, LIMIT);
+            // A decision's conversation, as the other items name theirs, when the caller sees it. An approver of a
+            // decision that needs two approvers may not: they get the decision alone (ADR-0124, decision 4).
             ConversationsImpl.Caller viewer = conversations.caller(access, userId);
+            List<Decision> presented = presenter.decisions(companyId, open, decider,
+                    conversation -> viewer.sees(conversation, view));
             Map<UUID, Boolean> seen = new HashMap<>();
             for (int i = 0; i < open.size(); i++) {
                 UUID conversationId = open.get(i).conversationId();
                 boolean sees = seen.computeIfAbsent(conversationId, id -> conversationStore.find(companyId, id)
-                    .map(row -> viewer.sees(row.info()))
+                    .map(row -> viewer.sees(row.info(), view))
                     .orElse(false));
                 items.add(new Item(open.get(i).createdAt(), new InboxItem(InboxItemKind.DECISION,
                         utc(open.get(i).createdAt())).decision(presented.get(i))
@@ -193,7 +208,7 @@ class InboxService {
                                 ? runs.queueReasonText(companyId, waiting.activeRunId()).orElse(null) : null)
                         .retryAt(run != null && run.retryAt() != null ? utc(run.retryAt()) : null))));
             }
-            counts.decisions(decisions.countOpenFor(caller, decider.groupIds(), acting, decider.admin()))
+            counts.decisions(decisions.countOpenFor(caller, decider.groupIds(), acting, decider.admin(), client))
                 .bindings(store.countBindings(caller))
                 .failed(store.countFailed(caller, acting))
                 .waiting(store.countWaiting(caller));

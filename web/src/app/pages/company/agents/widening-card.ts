@@ -37,6 +37,7 @@ export interface WideningSection {
 const WAS_TOOL: Record<NonNullable<AgentWidenedTool['was']>, string> = {
   ASK: 'it needed your approval',
   ALLOW_FOR_READS: 'it was allowed only while it read',
+  ASK_TWO_APPROVERS: 'it needed two approvers',
 };
 
 function toolText(tool: AgentWidenedTool, agent: WideningAgent): string {

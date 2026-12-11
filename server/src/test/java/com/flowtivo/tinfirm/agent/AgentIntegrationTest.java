@@ -577,6 +577,66 @@ class AgentIntegrationTest extends IntegrationTest {
         }
     }
 
+    /** ADR-0124, decisions 1 and 2: the setting beside ASK; turned on it narrows, turned off it waits for acceptance. */
+    @Test
+    void twoApproversIsSetBesideAskAndTurningItOffWaitsForAcceptance() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID alicePrincipal = memberPrincipal(company, company.userId("MEMBER"));
+        UUID github = createSystem(owner, company, unique("GitHub"), "GITHUB", "https://api.github.com", false);
+        ApiResponse created = owner.post(company.path("/agents"), Map.of("name", unique("Payer"), "runtimes",
+                List.of("CLAUDE_CODE"), "sharePrincipalIds", List.of(alicePrincipal.toString()), "systems",
+                List.of(Map.of("systemId", github.toString(), "tools", List.of(Map.of("name", "comment", "mode",
+                        "ASK"))))));
+        assertThat(created.status()).as("%s", created).isEqualTo(201);
+        UUID agentId = UUID.fromString(created.json().get("id").asString());
+        String path = company.path("/agents/" + agentId);
+        com.flowtivo.tinfirm.shared.security.SystemContext.callInCompany(company.id(),
+                () -> settings.firstUse(company.id(), agentId, alicePrincipal));
+        SettingsOwner person = new SettingsOwner.Person(alicePrincipal);
+        assertThat(effective(company, agentId, person).twoApprovers(github, "comment")).isFalse();
+
+        // Only beside ASK, and not on the tool Tinfirm calls itself.
+        assertThat(owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "comment", "mode", "ALLOW", "twoApprovers", true)))))).status())
+            .isEqualTo(400);
+        assertThat(owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "open_change_request", "mode", "ASK", "twoApprovers", true))))))
+            .status()).isEqualTo(400);
+
+        // Turned on: a version that narrows, in effect for everyone at once.
+        JsonNode on = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "comment", "mode", "ASK", "twoApprovers", true)))))).json();
+        assertThat(on.get("version").asInt()).isEqualTo(2);
+        assertThat(on.get("systems").get(0).get("tools").get(0).get("twoApprovers").asBoolean()).isTrue();
+        assertThat(alice.get(path).json().get("wideningPending").asBoolean()).isFalse();
+        assertThat(effective(company, agentId, person).twoApprovers(github, "comment")).isTrue();
+        assertThat(alice.post(path + "/accept", Map.of("version", 2)).status()).isEqualTo(200);
+
+        // Not sent, it is kept: a request from before the setting existed never takes it off.
+        JsonNode kept = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "comment", "mode", "ASK")))))).json();
+        assertThat(kept.get("version").asInt()).isEqualTo(2);
+        assertThat(kept.get("systems").get(0).get("tools").get(0).get("twoApprovers").asBoolean()).isTrue();
+
+        // Turned off, explicitly: a widening. Whoever accepted two approvers keeps them until they accept the new
+        // version.
+        JsonNode off = owner.put(path + "/systems", Map.of("systems", List.of(Map.of("systemId", github.toString(),
+                "tools", List.of(Map.of("name", "comment", "mode", "ASK", "twoApprovers", false)))))).json();
+        assertThat(off.get("version").asInt()).isEqualTo(3);
+        JsonNode agent = alice.get(path).json();
+        assertThat(agent.get("wideningPending").asBoolean()).isTrue();
+        assertThat(agent.get("widening").get("tools")).singleElement().satisfies(tool -> {
+            assertThat(tool.get("tool").asString()).isEqualTo("comment");
+            assertThat(tool.get("mode").asString()).isEqualTo("ASK");
+            assertThat(tool.get("was").asString()).isEqualTo("ASK_TWO_APPROVERS");
+        });
+        assertThat(effective(company, agentId, person).twoApprovers(github, "comment")).isTrue();
+        assertThat(alice.post(path + "/accept", Map.of("version", 3)).status()).isEqualTo(200);
+        assertThat(effective(company, agentId, person).twoApprovers(github, "comment")).isFalse();
+    }
+
     private EffectiveSettings effective(TestCompany company, UUID agentId, SettingsOwner who) {
         return com.flowtivo.tinfirm.shared.security.SystemContext.callInCompany(company.id(),
                 () -> settings.effective(company.id(), agentId, who));

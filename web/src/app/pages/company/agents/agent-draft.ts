@@ -42,6 +42,38 @@ export interface DraftTool {
    * "Allowed" whose tool became a write is confirmed for writes by picking "Allowed" again (I19).
    */
   readonly picked: 'READ' | 'WRITE' | null;
+  /**
+   * Whether each call needs two approvers (ADR-0124): only beside "Needs approval". Absent on a
+   * row that never had the setting.
+   */
+  readonly twoApprovers?: boolean;
+}
+
+/** The one tool an agent never calls itself: Tinfirm opens the change request, so it takes one approver. */
+export const OPEN_CHANGE_REQUEST = 'open_change_request';
+
+/**
+ * What the editor says under its tools once one of them needs two approvers (ADR-0124): who
+ * approves, and a warning when the company has too few Owners and Admins for a personal
+ * conversation's call to be approved. `admins` is null while the members are not read.
+ */
+export function twoApproversHint(admins: number | null): { text: string; warning: string | null } {
+  const text =
+    'Two approvers: each call waits for two people other than the person who started the conversation. In a person’s own conversation they are two of the company’s Owners and Admins; in a trigger’s, two members of its team, or two Owners or Admins when it has no team. They approve in Tinfirm.';
+  if (admins === null || admins >= 3) return { text, warning: null };
+  const count = `This company has ${admins} ${admins === 1 ? 'Owner or Admin' : 'Owners and Admins'}`;
+  return {
+    text,
+    warning:
+      admins < 2
+        ? `${count}: no call of a person’s own conversation can get two approvals. Add Owners or Admins first.`
+        : `${count}: a call that one of them starts cannot get two approvals, since the person who starts a conversation never approves its calls.`,
+  };
+}
+
+/** Whether the tool's row may be set to two approvers: stored as "Needs approval", and called by the agent. */
+export function takesTwoApprovers(tool: Pick<DraftTool, 'name' | 'mode'>): boolean {
+  return tool.mode === 'ASK' && tool.name !== OPEN_CHANGE_REQUEST;
 }
 
 export interface DraftSystem {
@@ -165,6 +197,7 @@ export function draftOf(agent: Agent | null): AgentDraft {
         offered: t.offered,
         chosenForEffect: t.chosenForEffect,
         picked: null,
+        twoApprovers: t.twoApprovers === true,
       })),
     })),
     repositories: agent.repositories.map((r) => ({
@@ -202,6 +235,7 @@ export function toolsForNewSystem(tools: readonly SystemTool[]): DraftTool[] {
       offered: true,
       chosenForEffect: null,
       picked: null,
+      twoApprovers: false,
     }));
 }
 
@@ -305,9 +339,18 @@ function systemInputs(draft: AgentDraft, saved?: AgentDraft): AgentSystemInput[]
         const was = before?.tools.find((b) => b.name === t.name);
         const anew =
           !!t.picked && (!was || was.mode !== t.mode || was.chosenForEffect !== t.picked);
+        // Sent when on, and as an explicit false when turned off: the server keeps the stored value
+        // of a tool that stays "Needs approval" when the field is absent (ADR-0124).
+        const two = !takesTwoApprovers(t)
+          ? {}
+          : t.twoApprovers
+            ? { twoApprovers: true }
+            : was?.twoApprovers
+              ? { twoApprovers: false }
+              : {};
         return anew
-          ? { name: t.name, mode: t.mode, chosenForEffect: t.picked }
-          : { name: t.name, mode: t.mode };
+          ? { name: t.name, mode: t.mode, chosenForEffect: t.picked, ...two }
+          : { name: t.name, mode: t.mode, ...two };
       }),
     };
   });
@@ -545,7 +588,14 @@ export function wideningOf(agent: Agent, draft: AgentDraft): WideningItem[] {
         items.push({
           key: `tool:${system.systemId}:${tool.name}`,
           kind: 'tool',
-          text: `${name}: Allowed, where it needed your approval`,
+          text: `${name}: Allowed, where it needed ${was.twoApprovers ? 'two approvers' : 'your approval'}`,
+        });
+      } else if (was.twoApprovers && !(tool.twoApprovers && takesTwoApprovers(tool))) {
+        // ADR-0124: two approvers turned off widens; turned on, it narrows and says nothing here.
+        items.push({
+          key: `tool:${system.systemId}:${tool.name}`,
+          kind: 'tool',
+          text: `${name}: Needs your approval, where it needed two approvers`,
         });
       }
     }

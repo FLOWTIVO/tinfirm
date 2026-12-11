@@ -139,8 +139,18 @@ class DecisionService {
     public Decision get(UUID companyId, ConversationView view, UUID decisionId) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_COMPANY);
         Visible visible = visible(access, decisionId, view);
-        ownerReads.read(access, CurrentActor.requireUser().id(), visible.conversation(), OwnerReads.What.DECISIONS);
-        return presenter.decision(visible.decision(), presenter.decider(access, CurrentActor.requireUser().id()));
+        if (visible.reads()) {
+            ownerReads.read(access, CurrentActor.requireUser().id(), visible.conversation(),
+                    OwnerReads.What.DECISIONS);
+        }
+        return present(visible.decision(), presenter.decider(access, CurrentActor.requireUser().id()),
+                visible.reads());
+    }
+
+    /** The decision as the caller sees it: an approver who may not read its conversation, without its content. */
+    private Decision present(DecisionStore.DecisionRow decision, DecisionPresenter.Decider decider, boolean reads) {
+        return presenter.decisions(decision.companyId(), List.of(decision), decider, conversation -> reads)
+            .getFirst();
     }
 
 
@@ -155,6 +165,14 @@ class DecisionService {
     }
 
     /**
+     * Whether the decision is decided in the app only, never through a person's AI client: a team's approval, and an
+     * approval that needs two approvers (ADR-0124, decision 6).
+     */
+    static boolean inAppOnly(DecisionStore.DecisionRow decision, ConversationInfo conversation) {
+        return decision.twoApprovers() || teamApproval(decision, conversation);
+    }
+
+    /**
      * {@code POST /decisions/{decisionId}/decide}. Through a client, a team's approval is {@code 409 DECIDE_IN_APP},
      * whoever asks, and a decision decided is audited with {@code via CLIENT}. With an idempotency key (package R,
      * §3.5), the same request again answers the decision as it is now, and decides nothing.
@@ -165,8 +183,9 @@ class DecisionService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.WORK);
         UUID userId = CurrentActor.requireUser().id();
         Visible visible = visible(access, decisionId, view);
-        if (view == ConversationView.CLIENT && teamApproval(visible.decision(), visible.conversation())) {
-            throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, "This approval is the team's: decide it in "
+        if (view == ConversationView.CLIENT && inAppOnly(visible.decision(), visible.conversation())) {
+            throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, (visible.decision().twoApprovers()
+                    ? "This approval needs two approvers" : "This approval is the team's") + ": decide it in "
                     + "Tinfirm, where the call and its arguments are shown, not through an AI client",
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
@@ -180,20 +199,23 @@ class DecisionService {
                     + "decisions wait until the suspension is lifted, or for someone else to decide them");
         }
         if (!decider.approves(visible.decision(), visible.conversation())) {
-            throw ApiException.conflict(ProblemCode.CONVERSATION_BOUND, "Only the conversation's person decides its "
-                    + "questions and approvals; a trigger's, its team or its author (its approver)");
+            throw ApiException.conflict(ProblemCode.CONVERSATION_BOUND, visible.decision().twoApprovers()
+                    ? "This call needs two approvers, neither of them the person who started the conversation: the "
+                            + "company's Owners and Admins, or its trigger's team"
+                    : "Only the conversation's person decides its "
+                            + "questions and approvals; a trigger's, its team or its author (its approver)");
         }
         // The key before anything is locked or decided: a replay finds the decision decided.
         SubmissionKeys.Claim claim = keys.claim(companyId, caller, idempotencyKey,
                 SubmissionKeys.Operation.decideDecision, SubmissionKeys.requestSha256("POST", "/api/companies/"
                         + companyId + "/decisions/" + decisionId + "/decide", request));
         if (claim instanceof SubmissionKeys.Claim.Replay) {
-            return new Submitted<>(presenter.decision(store.find(decisionId).orElseThrow(DecisionService::notFound),
-                    decider), true);
+            return new Submitted<>(present(store.find(decisionId).orElseThrow(DecisionService::notFound),
+                    decider, visible.reads()), true);
         }
         decideAs(companyId, userId, visible.conversation(), decisionId, request, Objects.requireNonNull(caller), via);
         keys.made(claim, SubmissionKeys.DECISION, decisionId);
-        return new Submitted<>(presenter.decision(store.find(decisionId).orElseThrow(), decider), false);
+        return new Submitted<>(present(store.find(decisionId).orElseThrow(), decider, visible.reads()), false);
     }
 
     /**
@@ -272,8 +294,14 @@ class DecisionService {
             return review(conversation, decision, subject, approvedNow, note, person, via);
         }
         if (!approvedNow) {
+            // One denial decides it, also when it needs two approvers (ADR-0124, decision 5): by any approver, one
+            // who approved it before included, who so takes the approval back. A denial releases nothing.
             decisions.decide(decision, DecisionStore.Outcome.DENIED, null, null, note, null, null, person, via);
             return false;
+        }
+        if (decision.twoApprovers() && note != null) {
+            throw ApiException.validation("An approval of a call that needs two approvers takes no note; a denial "
+                    + "does");
         }
         if (companySwitches.runsStopped(companyId).isPresent()) {
             // G4: nothing runs while the company's runs are stopped; answers and denials are taken.
@@ -295,6 +323,10 @@ class DecisionService {
         }
         RepositoryAccess access = subject.type() == DecisionSubject.Type.REPOSITORY
                 ? repositoryAccess(conversation, subject, request) : null;
+        if (decision.twoApprovers() && decisions.approveOnce(decision, conversation, person) < 2) {
+            // ADR-0124: the first of two approvals. The decision stays open, nothing runs and no turn follows.
+            return true;
+        }
         decisions.decide(decision, DecisionStore.Outcome.APPROVED, null, null, note, scope, access, person, via);
         switch (subject.type()) {
             case RESULT -> throw new IllegalStateException("A result's review is decided by review()");
@@ -409,17 +441,32 @@ class DecisionService {
         return text == null ? "**" + option + "**" : "**" + option + "**\n\n" + text;
     }
 
-    /** A decision of a conversation the caller sees, with that conversation. */
-    private record Visible(DecisionStore.DecisionRow decision, ConversationInfo conversation) {
+    /**
+     * A decision the caller sees, with its conversation.
+     *
+     * @param reads whether the caller may read the conversation; false for an approver of a decision that needs two
+     *              approvers who sees the decision alone (ADR-0124, decision 4)
+     */
+    private record Visible(DecisionStore.DecisionRow decision, ConversationInfo conversation, boolean reads) {
     }
 
+    /**
+     * The decision of a conversation the caller sees; or, in the app, one that needs two approvers and that the caller
+     * may approve, whose conversation they need not see. Anything else is {@code 404}.
+     */
     private Visible visible(CompanyAccess access, UUID decisionId, ConversationView view) {
         UUID userId = CurrentActor.requireUser().id();
         DecisionStore.DecisionRow decision = store.find(decisionId).orElseThrow(DecisionService::notFound);
         ConversationInfo conversation = core.conversations().find(access.companyId(), decision.conversationId())
-            .filter(found -> core.conversations().maySee(access, userId, found, view))
             .orElseThrow(DecisionService::notFound);
-        return new Visible(decision, conversation);
+        if (core.conversations().maySee(access, userId, conversation, view)) {
+            return new Visible(decision, conversation, true);
+        }
+        if (decision.twoApprovers() && view == ConversationView.APP
+                && presenter.decider(access, userId).approves(decision, conversation)) {
+            return new Visible(decision, conversation, false);
+        }
+        throw notFound();
     }
 
     static ApiException notFound() {

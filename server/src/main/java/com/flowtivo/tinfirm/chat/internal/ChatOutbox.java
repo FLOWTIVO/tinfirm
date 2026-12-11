@@ -220,8 +220,10 @@ class ChatOutbox {
         else {
             text = "**" + thread.agentName() + " asks to " + (card.what() != null ? card.what() : "go on") + ".**"
                     + (card.reason() != null ? "\n\n" + card.reason() : "")
-                    + (thread.channel() ? "\n\nIts team approves or denies it here, or in Tinfirm with its details."
-                            : "\n\nApprove or deny it here, or in Tinfirm with its details.");
+                    + (card.twoApprovers() ? "\n\nIt needs two approvers: the decision is taken in Tinfirm."
+                            : thread.channel()
+                                    ? "\n\nIts team approves or denies it here, or in Tinfirm with its details."
+                                    : "\n\nApprove or deny it here, or in Tinfirm with its details.");
         }
         queue(thread, PlaceOutbox.Entry.post(thread.systemId(), thread.subjectKey(), question ? OutboxCause.QUESTION
                 : OutboxCause.APPROVAL, card(event.decisionId()), cut(text)).withDecision(event.decisionId())

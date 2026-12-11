@@ -24,6 +24,7 @@ import {
   type OwnServerOption,
   ownServerTools,
   ownToolMode,
+  ONE_APPROVER_TOOL,
   OWN_TOOL_CHOICES,
   payerOptions,
   payerValue,
@@ -660,7 +661,9 @@ let nextId = 0;
                         class="max-sm:[&_label]:h-10"
                         [inputId]="id + '-tool-' + s.systemId + '-' + t.name + '-choice'"
                         [label]="t.title + ': how it goes for ' + w.you"
-                        [options]="toolChoices()"
+                        [options]="
+                          t.name === oneApproverTool ? oneApproverChoices() : toolChoices()
+                        "
                         [value]="choice"
                         [disabled]="disabled() || t.pending"
                         (valueChange)="setTool(s.systemId, t.name, $any($event))"
@@ -939,6 +942,11 @@ export class AgentSettingsForm {
   protected readonly toolChoices = computed(() =>
     this.subject() === 'trigger' ? TRIGGER_TOOL_CHOICES : TOOL_CHOICES,
   );
+  /** The choices of the tool Tinfirm calls itself: no "Two approvers" (ADR-0124). */
+  protected readonly oneApproverChoices = computed(() =>
+    this.toolChoices().filter((choice) => choice.value !== 'ASK_TWO'),
+  );
+  protected readonly oneApproverTool = ONE_APPROVER_TOOL;
   protected readonly askEveryWriteShown = computed(
     () => this.offerAskEveryWrite() ?? this.subject() === 'person',
   );
@@ -1036,7 +1044,9 @@ export class AgentSettingsForm {
     const w = this.words();
     return [
       row.effectLabel,
-      `${this.agent().name} ${row.agentMode === 'ASK' ? w.asks : 'runs it'}`,
+      `${this.agent().name} ${
+        row.agentMode !== 'ASK' ? 'runs it' : row.agentTwoApprovers ? 'asks two approvers' : w.asks
+      }`,
       row.pending ? w.pending(this.pendingVersion() ?? 'not accepted yet') : '',
     ]
       .filter(Boolean)
@@ -1132,8 +1142,8 @@ export class AgentSettingsForm {
   }
 
   protected setTool(systemId: string, tool: string, choice: SettingsToolChoice): void {
-    // Only the three choices of TOOL_CHOICES reach here; anything else is never stored.
-    if (choice !== '' && choice !== 'ASK' && choice !== 'OFF') return;
+    // Only the choices of TOOL_CHOICES reach here; anything else is never stored.
+    if (choice !== '' && choice !== 'ASK' && choice !== 'ASK_TWO' && choice !== 'OFF') return;
     this.draft.update((d) => withToolChoice(d, systemId, tool, choice));
   }
 

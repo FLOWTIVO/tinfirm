@@ -183,7 +183,8 @@ class ParkedCalls implements BindingHook {
                         decisions.approval(conversation, call.runId(), call.requestId(), DecisionSubject.toolCall(
                                 binding.systemId(), call.name(), call.tool(), call.arguments(), call.what()), null,
                                 true, ToolCalls.approvalCard(call.name(), call.what(),
-                                        texts.names(target.get().system())));
+                                        texts.names(target.get().system()), ask.twoApprovers()),
+                                ask.twoApprovers());
                         approvals++;
                     }
                 }

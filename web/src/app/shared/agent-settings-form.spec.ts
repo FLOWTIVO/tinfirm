@@ -27,6 +27,7 @@ import {
   settingsSystemRows,
   subscriptionGone,
   systemSummary,
+  toolChoice,
   toolOutcome,
   withToolChoice,
 } from './agent-settings-model';
@@ -93,9 +94,14 @@ describe('settingsSystemRows: what the agent does with each tool for the reader'
     (_, tool, widening) => {
       const [row] = settingsSystemRows(agentWith(tool), widening)[0].tools;
       expect(row.agentMode).toBe('ASK');
-      expect(row.options.map((o) => o.label)).toEqual(['As the agent says', 'Ask me', 'Off']);
+      expect(row.options.map((o) => o.label)).toEqual([
+        'As the agent says',
+        'Ask me',
+        'Two approvers',
+        'Off',
+      ]);
       expect(row.options.map((o) => o.value)).not.toContain('ALLOW');
-      for (const choice of ['', 'ASK', 'OFF'] as const) {
+      for (const choice of ['', 'ASK', 'ASK_TWO', 'OFF'] as const) {
         expect(toolOutcome(row, choice)).not.toBe('Allowed');
       }
     },
@@ -107,7 +113,7 @@ describe('settingsSystemRows: what the agent does with each tool for the reader'
       null,
     )[0].tools;
     expect(row.agentMode).toBe('ALLOW');
-    expect(row.options.map((o) => o.value)).toEqual(['', 'ASK', 'OFF']);
+    expect(row.options.map((o) => o.value)).toEqual(['', 'ASK', 'ASK_TWO', 'OFF']);
     expect([toolOutcome(row, ''), toolOutcome(row, 'ASK'), toolOutcome(row, 'OFF')]).toEqual([
       'Allowed',
       'Needs your approval',
@@ -143,6 +149,24 @@ describe('the settings request', () => {
     expect(settingsRequest(next).toolModes).toEqual([
       { systemId: IDS.github, tool: 'get_file_contents', mode: 'OFF' },
     ]);
+  });
+
+  it('stores "Two approvers" as ASK with twoApprovers, and reads it back as that choice (ADR-0124)', () => {
+    const next = withToolChoice(draft, IDS.jira, 'add_comment', 'ASK_TWO');
+    expect(settingsRequest(next).toolModes).toEqual([
+      { systemId: IDS.jira, tool: 'add_comment', mode: 'ASK', twoApprovers: true },
+    ]);
+    expect(toolChoice(next, IDS.jira, 'add_comment')).toBe('ASK_TWO');
+    expect(settingsRequest(withToolChoice(next, IDS.jira, 'add_comment', 'ASK')).toolModes).toEqual(
+      [{ systemId: IDS.jira, tool: 'add_comment', mode: 'ASK' }],
+    );
+    const row = settingsSystemRows(anAgent(), null)
+      .flatMap((s) => s.tools)
+      .find((t) => t.name === 'add_comment')!;
+    expect(toolOutcome(row, 'ASK_TWO')).toBe('Needs two approvers');
+    expect(toolOutcome({ ...row, agentMode: 'ASK', agentTwoApprovers: true }, '')).toBe(
+      'Needs two approvers',
+    );
   });
 
   it('asks on every write for a trigger anyone may drive, keeping what is off', () => {
@@ -378,7 +402,12 @@ describe('AgentSettingsForm', () => {
     expect(el.querySelector('[data-field=instructions]')).toBeNull();
     // Its tools are open as the editor had them, and ask its team rather than "me".
     expect(expander(IDS.github).getAttribute('aria-expanded')).toBe('true');
-    expect(labels(toolRow('create_pull_request'))).toEqual(['As the agent says', 'Ask', 'Off']);
+    expect(labels(toolRow('create_pull_request'))).toEqual([
+      'As the agent says',
+      'Ask',
+      'Two approvers',
+      'Off',
+    ]);
     expect(words(toolRow('create_pull_request'))).toContain('Business analyst asks first');
     // The editor offers "Ask before every write" itself.
     expect(el.querySelector('[data-testid=settings-ask-every-write]')).toBeNull();
@@ -418,7 +447,7 @@ describe('AgentSettingsForm', () => {
     await openSystem(IDS.jira);
     const row = toolRow('comment');
     expect(row.dataset['agentMode']).toBe('ASK');
-    expect(labels(row)).toEqual(['As the agent says', 'Ask me', 'Off']);
+    expect(labels(row)).toEqual(['As the agent says', 'Ask me', 'Two approvers', 'Off']);
     expect(words(row)).toContain('Business analyst asks you');
     expect(text(`[data-system="${IDS.jira}"] [data-summary]`)).not.toContain('runs');
     for (const input of row.querySelectorAll<HTMLInputElement>('input[type=radio]')) {

@@ -123,7 +123,7 @@ An instance admin who opens a company they are not a member of cannot read perso
 | `service_identity.` | Who may use a service account |
 | `agent.`, `skill.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins |
 | `trigger.` | Triggers created, changed, fired, paused, resumed and reassigned |
-| `conversation.`, `decision.`, `run.`, `tool.` | Conversations started, read by an Owner and ended; questions and approvals; runs; every tool call and refusal |
+| `conversation.`, `decision.`, `run.`, `tool.` | Conversations started, read by an Owner and ended; questions and approvals; runs; every tool call and refusal. For a tool that needs [two approvers](../user-guide/agents.md#two-approvers): each approval (`decision.approval_given`), one that lapsed (`decision.approval_lapsed`), and both approvers on the decision and on its tool call (`approverPrincipalIds`) |
 | `memory.`, `memory_settings.` | Memory notes saved, accepted, refused, tidied and deleted |
 | `model_settings.`, `model_key.`, `spend.` | The model gateway, keys and budgets, and spend exports |
 | `runner_host.` | Runner hosts registered, changed and removed |

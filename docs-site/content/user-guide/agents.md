@@ -63,6 +63,24 @@ Adding a system lists every tool it serves and has switched on. Each tool row sh
 
 A tool you allowed while it read, and which now writes or is unconfirmed, needs approval again until you pick **Allowed** once more. So a change at an MCP server never lets a write run unasked.
 
+### Two approvers
+
+For a tool where one mistake is expensive, such as a payment, a production deploy, a message to every customer or a deletion, tick **Two approvers** beside **Needs approval**. Each call of that tool then runs only after two different people approved it, and neither of them is the person who started the conversation:
+
+| Conversation | Who the two approvers are |
+|---|---|
+| A person's own conversation | Two of the company's Owners and Admins, never the person themselves |
+| A trigger's conversation | Two members of the trigger's team; for a trigger without a team, two Owners or Admins |
+
+- They approve in Tinfirm, in the [inbox](inbox.md#an-approval-that-needs-two-approvers): never with a button in Slack or Teams, and never through an AI client.
+- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments.
+- One denial ends it. The first approval waits 24 hours for the second, then it no longer counts.
+- An approval covers that one call. The next call of the tool needs two approvals again.
+- A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved. The editor warns when the company has fewer than three.
+- Whoever may edit the agent can turn **Two approvers** off, and then approves their own next call alone. The audit log records the change.
+
+Turning **Two approvers** on narrows the agent and applies to everyone at once. Turning it off widens the agent: everyone who uses it keeps two approvers until they accept the new version ([below](#change-an-agent-versions-widening-and-narrowing)). **Open a pull request** and **Open a merge request** take one approver.
+
 On GitHub and GitLab, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
 
 An agent lists at most 100 systems and 200 tools per system.
@@ -132,6 +150,7 @@ A version **widens** the one before when it:
 
 - adds a system, or adds a tool;
 - raises a tool from **Needs approval** to **Allowed**, or allows a tool for writes that was allowed only while it read;
+- turns **Two approvers** off on a tool;
 - adds a repository, or raises one from read-only to read and write;
 - adds a network host that no host before covers;
 - changes the instructions, adds a skill or moves a skill's pin, when the agent **can act** after the change: it has a tool **Allowed** for writes, a repository with read and write access, or a network host.

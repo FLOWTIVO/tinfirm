@@ -74,6 +74,8 @@ public enum ProblemCode {
     AGENT_PAUSED,
     /** 409: the decision was decided or cancelled already (I16). */
     DECISION_DECIDED,
+    /** 409: the caller approved this decision already, and it needs a second approver (ADR-0124). */
+    DECISION_ALREADY_APPROVED,
     /** 409: the company has a runner host with this name. */
     DUPLICATE_RUNNER_HOST_NAME,
     /** 409: a runner host cannot be deleted while runs use it. */

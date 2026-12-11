@@ -78,7 +78,7 @@ class PlaceDecisionsImpl implements PlaceDecisions {
                         row.question(), row.options(), what(row), row.reason(),
                         row.outcome() != null ? row.outcome().name() : null, row.answer(), via.name(), via.via(),
                         row.subject() != null ? row.subject().type().name() : null, row.decidedByPrincipalId(),
-                        row.approverGroupId());
+                        row.approverGroupId(), row.twoApprovers());
             });
     }
 
@@ -119,6 +119,10 @@ class PlaceDecisionsImpl implements PlaceDecisions {
         if (!decision.open()) {
             PlaceStore.Via via = places.via(decisionId);
             return new AlreadyDecided(via.name(), via.via(), decision.status().name());
+        }
+        if (decision.twoApprovers()) {
+            // ADR-0124, decision 6: never with a button of a chat.
+            return new NotAllowed("This needs two approvers, who decide it in Tinfirm");
         }
         if (conversation.personPrincipalId() == null) {
             return decideForTrigger(companyId, conversation, decision, decider, choice);
