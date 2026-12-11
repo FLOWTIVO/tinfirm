@@ -54,7 +54,7 @@ RUN npm run build \
 RUN find dist/tinfirm-web/browser -maxdepth 1 -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -k -n {} +
 
 # ---- 2. Server jar --------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk-resolute@sha256:cc29fcc9d85b743118f2dd9fa5cffd7233809580c8aa4d379f021e0cac5bf524 AS server
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk-resolute@sha256:0b7981c0306dc94e3ecb33daa687a2c0f6f9b8f47b099c0b5f808e2cd84ebbd2 AS server
 ARG CACHE_SCOPE
 WORKDIR /src/server
 # unzip: the Maven wrapper takes the distribution's .tar.gz where unzip is missing, and its digest
@@ -100,7 +100,7 @@ RUN --mount=type=cache,id=tinfirm-m2-${CACHE_SCOPE},target=/root/.m2,sharing=loc
              /build/extracted/snapshot-dependencies /build/extracted/application
 
 # ---- 3. Runtime -----------------------------------------------------------------------
-FROM eclipse-temurin:25-jre-resolute@sha256:a0862ac8790c648f6b5db8a113b9990d24fbe8e65f3c4ba8d68b0302d270c1e6 AS runtime
+FROM eclipse-temurin:25-jre-resolute@sha256:1e7c7628a7039379d9c207e91f9532e13cfae43482c2f5c82b6efc901a0d853f AS runtime
 ARG VERSION=0.1.0-SNAPSHOT
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="tinfirm-server" \
