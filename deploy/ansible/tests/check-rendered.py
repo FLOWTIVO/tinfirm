@@ -9,7 +9,8 @@ It checks helper.json and listener.json field by field against the tables of
 runner/crates/tinfirm-node-agent/README.md ("Configuration"), node-driver.json against
 runner/README.md ("Sandbox nodes"), the rendered firewall against the units' own file with the
 same values, the units' command lines and order, when systemd starts the runner host again
-(its unit's restart settings against the exit statuses of `run`), and the hardening's files for
+(its unit's restart settings against the exit statuses of `run`), when the play's handler reloads
+it (a host that runs, and not after the play's own start of it), and the hardening's files for
 each switch (README.md of the node agent, "The hardening mark" and "Hardening at each boot").
 Where nft can check a ruleset here (as root, or in a user and network namespace of its own), it
 checks both firewall files with `nft -c -f`.
@@ -475,6 +476,53 @@ def restart(out):
               "(RestartPreventExitStatus, the numbers of exit.rs), and failed then")
 
 
+def task(path, name):
+    """The lines of the task or handler of that name in a file of tasks, without its comments:
+    one of the file's own items, not a task inside a block."""
+    items = [item for item in re.split(r"^- ", path.read_text(), flags=re.M) if item.startswith(f"name: {name}\n")]
+    return [line.strip() for line in items[0].splitlines() if not line.lstrip().startswith("#")] if len(items) == 1 else []
+
+
+def reload(out):
+    """When the play's handler reloads the runner host (SIGHUP, a drain): a host that runs when the
+    handlers run, and that service.yml's start task did not start in this play. A service that
+    the task started runs what is installed now; one that does not run is left as it is, since
+    `reloaded` would start it, which is the start task's business alone; one between two starts
+    cannot be reloaded. What the handler takes of the task's result and of the state it reads
+    (vars/main.yml, `_tinfirm_runner_host_started_now` and `_tinfirm_runner_host_reload`), for
+    results as systemd_service gives them, and the names that tie the tasks, the values and the
+    handlers together: a name that no longer matches is an undefined value, which reads as "not
+    started" or "not running" and changes what the play does without a failure."""
+    judged = json.loads((out / "reload.json").read_text())
+    # Per case: whether the start task started the service, and whether the handler reloads it.
+    wanted = {"stopped": (True, False), "failed": (True, False), "stopping": (True, False),
+              "started-and-ended": (True, False), "running": (False, True), "running-not-enabled": (False, True),
+              "running-and-ended": (False, False), "between-starts": (False, False),
+              "between-starts-not-enabled": (False, False), "start-failed": (False, False),
+              "not-run-running": (False, True), "not-run-stopped": (False, False), "not-run-failed": (False, False),
+              "not-run-between-starts": (False, False), "not-run-no-unit": (False, False),
+              "not-run-no-state": (False, False)}
+    check(set(judged) == set(wanted), "reload: every case of the start task's result and the service's state is judged")
+    for case, (started, reloads) in wanted.items():
+        got = judged.get(case, {})
+        check((got.get("started"), got.get("reload")) == (started, reloads),
+              f"reload {case}: the start task {'started the service' if started else 'did not start the service'}, "
+              f"the handler {'reloads it' if reloads else 'leaves it alone'}")
+    role = HERE.parent / "roles" / "tinfirm_runner_host"
+    check("register: _tinfirm_runner_host_start" in task(role / "tasks" / "service.yml", "Start the runner host"),
+          "service.yml: the start task's result is kept under the name the handler's value reads")
+    handlers = (role / "handlers" / "main.yml").read_text()
+    state = task(role / "handlers" / "main.yml", "Read the runner host's state")
+    handler = task(role / "handlers" / "main.yml", "Reload the runner host")
+    check("listen: Reload the runner host" in state and "register: _tinfirm_runner_host_service" in state
+          and not any(line.startswith(("state:", "enabled:", "when:")) for line in state),
+          "handlers: the service's state is read whenever the reload is notified, and only read")
+    check(0 <= handlers.find("\n- name: Read the runner host's state\n") < handlers.find("\n- name: Reload the runner host\n"),
+          "handlers: the state is read before the reload, in the file's order")
+    check("state: reloaded" in handler and "when: _tinfirm_runner_host_reload | bool" in handler,
+          "handlers: the reload only where the value says so")
+
+
 def node_checks(out):
     """What the sandbox node's checks.yml takes of the play's SSH connection, against the one
     connection its firewall admits, and which setuid programs hardening.yml strips: every one
@@ -524,6 +572,7 @@ def main():
     sandbox_firewall(out)
     confinement(out)
     restart(out)
+    reload(out)
     node_checks(out)
     for name in ("firewall.nft", "firewall-one-vm-static.nft", "sandbox-firewall.nft",
                  "sandbox-firewall-nobridge.nft", "sandbox-firewall-older-network.nft"):
