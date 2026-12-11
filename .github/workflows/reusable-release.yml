@@ -20,7 +20,7 @@ name: Release (reusable)
 # Per ADR-0106, the composite actions are this repository's (.github/actions/), every
 # third-party action is pinned by commit SHA, the jobs that mint App tokens run in the
 # caller's `environment` (H3 of the security review of 2026-10-27) and a component may
-# pass `build_args`.
+# pass `build_args` and a `target` stage.
 #
 # A local action is read from the job's checked-out workspace, so every job that uses one
 # checks this repository out first.
@@ -84,7 +84,8 @@ on:
       components:
         description: |
           JSON array of images to build, each `{"component","image","context","file"}`,
-          and optionally `"build_args"`: newline-separated KEY=value build arguments.
+          and optionally `"build_args"`: newline-separated KEY=value build arguments, and
+          `"target"`: the Dockerfile's stage to build (default: its last).
           `image` is the full name without a tag, e.g. ghcr.io/flowtivo/tinfirm-server.
         required: true
         type: string
@@ -471,6 +472,8 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          # The component's stage, where it names one; empty builds the Dockerfile's last.
+          target: ${{ matrix.target }}
           # The component's own build arguments, if it declares any (release.yml:
           # CACHE_SCOPE=main, so that the release's builds read main's BuildKit cache mounts
           # and never a pull request's), then the release's version and commit, which a

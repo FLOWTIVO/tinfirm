@@ -787,11 +787,12 @@ jobs:
             docker image rm "${IMAGE}:${tag}" 2>/dev/null || true
           done
 
-  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the last
-  # stage of runner-musl.Dockerfile), as `publish` does the server's: sha-<sha>, and `main`
+  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the stage
+  # `image` of runner-musl.Dockerfile) and the egress gateway of the networks of MCP servers
+  # (ADR-0122, its stage `egress`), as `publish` does the server's: sha-<sha>, and `main`
   # while main has not moved on. A job of its own, so that the server's publishing and
-  # rolling never wait on it; `main-complete` does, because the chart's runner image follows
-  # `image.tag`.
+  # rolling never wait on it; `main-complete` does, because the chart's runner and egress
+  # images follow `image.tag`.
   publish-services:
     name: Publish · ${{ matrix.name }} image (main)
     needs: [helm, image, runner]
@@ -804,6 +805,10 @@ jobs:
         include:
           - name: runner-host
             dockerfile: deploy/release/runner-musl.Dockerfile
+            target: image
+          - name: egress
+            dockerfile: deploy/release/runner-musl.Dockerfile
+            target: egress
     concurrency:
       group: publish-${{ matrix.name }}-image
       cancel-in-progress: false
@@ -813,6 +818,7 @@ jobs:
     env:
       IMAGE: ghcr.io/flowtivo/tinfirm-${{ matrix.name }}
       DOCKERFILE: ${{ matrix.dockerfile }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -820,7 +826,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          docker build --progress=plain -f "$DOCKERFILE" \
+          docker build --progress=plain -f "$DOCKERFILE" --target "$TARGET" \
             --build-arg "REVISION=${GITHUB_SHA}" \
             --build-arg "CACHE_SCOPE=${CACHE_SCOPE}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
