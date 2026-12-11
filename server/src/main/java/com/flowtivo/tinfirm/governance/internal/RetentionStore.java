@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -82,6 +83,44 @@ class RetentionStore {
             .params(ts(sweptBefore), limit)
             .query(UUID.class)
             .list();
+    }
+
+    // ---- the notes of the review's findings (ADR-0125) -------------------------------------------------------------
+
+    /**
+     * Clears the notes of the findings of the security review on these conversations' runs, whose content is being
+     * erased: a note is an admin's free text and may name the person. The core's, since an erasure runs in every
+     * edition, whatever the licence in force; the findings themselves are the review's, under {@code ee/}.
+     *
+     * @return how many notes were cleared
+     */
+    long eraseFindingNotes(Collection<UUID> conversationIds) {
+        if (conversationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbc.sql("UPDATE run_finding SET note = NULL WHERE conversation_id IN (:ids) AND note IS NOT NULL")
+            .param("ids", conversationIds)
+            .update();
+    }
+
+    /** How many notes {@link #eraseFindingNotes} would clear now. */
+    long countFindingNotes(Collection<UUID> conversationIds) {
+        return countFindings(conversationIds, " AND note IS NOT NULL");
+    }
+
+    /** How many findings name these conversations: what stays of them after an erasure. */
+    long countFindings(Collection<UUID> conversationIds) {
+        return countFindings(conversationIds, "");
+    }
+
+    private long countFindings(Collection<UUID> conversationIds, String and) {
+        if (conversationIds.isEmpty()) {
+            return 0;
+        }
+        return jdbc.sql("SELECT count(*) FROM run_finding WHERE conversation_id IN (:ids)" + and)
+            .param("ids", conversationIds)
+            .query(Long.class)
+            .single();
     }
 
     // ---- legal holds -----------------------------------------------------------------------------------------------

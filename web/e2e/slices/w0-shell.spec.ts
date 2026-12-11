@@ -13,6 +13,7 @@ const COMPANY = [
   'Members',
   'Kill switches',
   'Audit log',
+  'Findings',
   'Retention',
   'Settings',
 ];

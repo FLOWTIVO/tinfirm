@@ -129,6 +129,8 @@ export type ProblemCode =
   | 'RETENTION_INVALID'
   | 'ERASURE_NOT_ALLOWED'
   | 'ON_HOLD'
+  // The security review of runs (ADR-0125)
+  | 'RUN_REVIEW_JOB_ACTIVE'
   | 'ADMIN_ACCESS_REQUIRED'
   // The inbox's notices (§15.7)
   | 'NOTICE_NOT_DISMISSIBLE'
@@ -333,6 +335,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   ERASURE_NOT_ALLOWED:
     'Only ended conversations of a member still in the company can be erased. End it first.',
   ON_HOLD: 'A legal hold covers some of this, so nothing was erased. Lift the hold first.',
+  RUN_REVIEW_JOB_ACTIVE:
+    'A rule is already running over past runs. Wait until it is done, then start the next.',
   ADMIN_ACCESS_REQUIRED:
     'Open an access to this company with a reason first: an instance admin who is not a member needs one.',
   CHANNEL_UNAVAILABLE:

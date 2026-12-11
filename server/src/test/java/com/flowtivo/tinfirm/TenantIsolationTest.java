@@ -161,6 +161,23 @@ class TenantIsolationTest extends IntegrationTest {
         pathValues.put("{holdId}", holdOfB.json().get("id").asString());
         pathValues.put("{checkId}", TestAuditChecks.failed(b.id()).toString());
         pathValues.put("{externalId}", "b-only-identity");
+        // A finding of the security review of company B's runs, and a job over its past runs (ADR-0125).
+        UUID findingOfB = UUID.randomUUID();
+        UUID jobOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.accepted("""
+                    INSERT INTO run_finding (id, company_id, rule_id, rule_version, severity, run_id, conversation_id,
+                                             agent_id, run_ended_at, detected_at, facts, evidence_event_ids)
+                    VALUES (?, ?, 'denied-tools', 1, 'MEDIUM', ?, ?, ?, now(), now(), '{"deniedTools":5}', '{}')""",
+                    findingOfB, b.id(), runOfB, conversationOfB, UUID.randomUUID());
+            sql.accepted("""
+                    INSERT INTO run_review_job (id, company_id, rule_id, rule_version, period_from, period_to,
+                                                requested_at)
+                    VALUES (?, ?, 'denied-tools', 1, now() - interval '1 day', now(), now())""", jobOfB, b.id());
+            sql.commit();
+        }
+        pathValues.put("{findingId}", findingOfB.toString());
+        pathValues.put("{jobId}", jobOfB.toString());
         // A notice of the inbox of company B's OWNER, which they dismissed (CONVENTIONS §15.7).
         String noticeOfB = "COMPANY_SPEND:" + YearMonth.now(ZoneOffset.UTC);
         try (TenantSql sql = TenantSql.in(b.id())) {

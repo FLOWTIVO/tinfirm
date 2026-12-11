@@ -103,6 +103,7 @@ class ModularityTest {
                 "com.flowtivo.tinfirm.audit.internal.AuditService",
                 "com.flowtivo.tinfirm.governance.internal.HoldService",
                 "com.flowtivo.tinfirm.governance.internal.RetentionService",
+                "com.flowtivo.tinfirm.governance.internal.RunReviewService",
                 "com.flowtivo.tinfirm.mcp.internal.OutlookController",
                 "com.flowtivo.tinfirm.mcp.internal.GmailController",
                 "com.flowtivo.tinfirm.company.internal.ScimTokenService",

@@ -245,6 +245,8 @@ The limits marked "seed" are the instance's starting values: each company's admi
 | `TINFIRM_RETENTION_SWEEP_INTERVAL` | `P1D` | How often each company is swept for retention | `extraConfig` |
 | `TINFIRM_RETENTION_SWEEP_TICK` | `PT1H` | How often the server looks for companies due | `extraConfig` |
 | `TINFIRM_RETENTION_SWEEP_INITIAL_DELAY` | `PT15M` | The first look after a start | `extraConfig` |
+| `TINFIRM_RUN_REVIEW_TICK` | `PT1M` | How often the server reviews the runs that ended, and goes on with a rule run over past runs ([Findings](../admin-guide/findings.md)); Pro and Enterprise | `extraConfig` |
+| `TINFIRM_RUN_REVIEW_INITIAL_DELAY` | `PT1M` | The first review after a start | `extraConfig` |
 
 The audit's checks, export and anchor, and retention periods, are part of Pro and Enterprise: [Editions and prices](../admin-guide/editions.md).
 

@@ -6,6 +6,12 @@ Releases are cut by hand with `.github/workflows/release.yml`, which dates a ver
 
 Between releases, `main` is a development channel: images tagged `sha-<commit>` and `main`, charts `0.0.0-sha-<commit>` and the `rolling` prerelease ([README](README.md#status)).
 
+## [Unreleased]
+
+### Added
+
+- **Security review of agent runs** (Pro and Enterprise, `RUN_REVIEW`; [ADR-0125](docs/adr/0125-security-review-of-agent-runs.md)). After each run ends, four deterministic rules, with no model, are evaluated over the audit log by a worker outside the run's own path: many denied tools, many requests for hosts or repositories, tool calls far above the agent's usual, and a first unapproved write on a system other than the conversation's subject's. A rule that matches raises a finding with ids and minimal facts, never content. A tool call recorded after its run ended is reviewed with its run, and a run whose check fails is tried again, then counted where admins see it. Owners and Admins read and triage findings on the new **Findings** page (open, confirmed, false positive, with a note; each change audited) and can run a rule over the runs of a past period, or cancel that. New: migration V095, `TINFIRM_RUN_REVIEW_TICK`, the API's `/run-findings` and `/run-review` paths, the audit actions `run_finding.opened`, `run_finding.status_changed`, `run_review.job_started` and `run_review.job_cancelled` ([Findings](docs-site/content/admin-guide/findings.md)).
+
 ## [1.0.0] - 2026-12-06
 
 The first release of Tinfirm: a self-hosted platform on which a company runs AI agents. People talk to them, triggers start them from the company's systems, each run works in a sandbox with the accounts its audience allows, and every decision that needs a person comes to one inbox ([PLATFORM.md](docs/PLATFORM.md)).
