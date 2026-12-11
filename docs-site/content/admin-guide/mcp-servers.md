@@ -33,7 +33,7 @@ Share this with whoever runs the server:
 ## Register a company MCP server
 
 1. Open **Systems**, choose **Register a system**, and the kind **MCP server**.
-2. **Details**: the **Name**, and the **MCP endpoint**, the URL the server answers MCP at, for example `https://tools.example.com/mcp`. Use https, without a user name, password, query or fragment.
+2. **Details**: the **Name**, and the **MCP endpoint**, the URL the server answers MCP at, for example `https://tools.example.com/mcp`. Use https, without a user name, password, query or fragment. Where your operator declared networks, **Network** chooses how Tinfirm reaches it: *Directly, without a network*, or through one of them ([Servers behind a VPN](#servers-behind-a-vpn)).
 3. **Settings**: **Token header** (optional) is the header a token goes in. Leave it empty for `Authorization: Bearer`. Name another header, such as `X-Api-Key`, if the server reads the token there.
 4. Choose **Register**.
 
@@ -153,6 +153,16 @@ It keeps its name, handle, tools with their confirmed effects, agents' tools and
 
 Tinfirm reaches MCP servers over https only, and refuses private addresses. For a company server on your own network, ask your operator to name its host as an internal host: that host may then be reached at a private address and over http. Your operator may also let every company system reach private addresses. [Server configuration](../reference/configuration.md) lists the settings. When the Tinfirm server's outbound traffic is limited, your operator also allows the server's host.
 
+## Servers behind a VPN
+
+Your operator can declare **networks**: each is a VPN, such as an office behind OpenVPN, a NetBird network or a tailnet, that Tinfirm reaches through a gateway the operator runs ([Networks of MCP servers](../operator-guide/networks.md)). For a company MCP server inside one, choose that network under **Network** when you register it, or with **Change**. Tinfirm then sends every request to the server through the network's gateway, which finds the server's host inside the VPN; the endpoint may use a name that resolves only there. The server's page shows *through* the network's name.
+
+- **Only the networks your operator declares for your company** are offered, and only on company servers: a member's own server is never reached through a network.
+- **Another network is a new endpoint.** The same address through another route may be another server, so choosing another network, or none, removes every account and credential on the server, as a new endpoint does ([Move a server to a new endpoint](#move-a-server-to-a-new-endpoint)). The dialog says so before you save.
+- **https only**, unless your operator allows http through that network.
+- **Signing in with OAuth** opens the server's sign-in page in your own browser, not through the network: if that page is inside the VPN too, connect to the VPN first, or use a token.
+- **When your operator removes a network**, its servers stay, and the page says *a network the deployment no longer declares: nothing is sent*. Choose another network, or none.
+
 ## Members' own MCP servers
 
 Any member may add an MCP server of their own, under **Accounts**, **Your MCP servers**, **Add your MCP server**: a **Name**, the **Address** (*The server's MCP endpoint (streamable HTTP), over https.*) and a **Header for your token (optional)**.
@@ -168,7 +178,7 @@ The company decides whether members may do this, under **Settings**, **General**
 ## Keep it safe
 
 - **A credential is the company's.** Whoever it is lent to acts at the server as its user. Lend it read-only where you can, and give its user at the server only what the groups and service accounts that borrow it need.
-- **The server receives what agents pass to its tools.** A call's arguments go to the server as the agent wrote them, a read tool's too, and they can include what the agent read elsewhere in the conversation: a ticket, a file, another system's answer. Nothing asks before such a call. The server's page says so under its name, and calls a server that is not on one of your operator's internal hosts, a member's own included, *a third-party server*. Give an agent a third-party server's tools only where what its conversations read may go there. A call's arguments are at most 64 KiB as JSON; a larger call is refused and nothing is sent.
+- **The server receives what agents pass to its tools.** A call's arguments go to the server as the agent wrote them, a read tool's too, and they can include what the agent read elsewhere in the conversation: a ticket, a file, another system's answer. Nothing asks before such a call. The server's page says so under its name, and calls a server that is neither on one of your operator's internal hosts nor reached through one of their networks, a member's own included, *a third-party server*. Give an agent a third-party server's tools only where what its conversations read may go there. A call's arguments are at most 64 KiB as JSON; a larger call is refused and nothing is sent.
 - **What a tool returns comes from outside.** A tool that reads a ticket or a web page can return text written to steer the agent. Tinfirm tells the agent that tool results are other people's words, but the agent may still follow them. Give agents that read such content no tool that writes to anything they could be steered against.
 - **Confirm effects as they are.** Tinfirm knows a write only by your word. Leave writes at **Needs approval** on agents unless their work needs otherwise, and switch off what no agent should call.
 - **Rotate a token** by storing the new one on the credential, or a member on their account, then revoking the old one at the server.
@@ -196,6 +206,9 @@ The company decides whether members may do this, under **Settings**, **General**
 |---|---|---|
 | *Couldn't read the server's tools: … answered 404 to initialize* (or 405) | The endpoint is not the server's MCP URL | **Change** it to the URL the server answers MCP at, often ending in `/mcp` |
 | *The server's answer to initialize is not a JSON-RPC message with the request's id* | The URL answers a web page or another API | The same |
+| *The gateway of the network … refused to open a connection to …* | The network's gateway does not allow the server's host or port, cannot find the host inside the VPN, or the server does not answer | Check the endpoint; ask your operator whether the network allows it ([Networks of MCP servers](../operator-guide/networks.md#troubleshooting)) |
+| *… could not be reached through the network …* | Tinfirm cannot reach the network's gateway | Ask your operator |
+| *… a network the deployment no longer declares: nothing is sent* | Your operator removed the network, or no longer offers it to your company | **Change** the server: another network, or none |
 | *The server asks for a credential, and none was given* | The server wants a token, and nobody's account or credential could be used | **Add a credential**, or connect your own account under **Accounts** |
 | *The server refused the account it was read with* | The token is wrong or revoked, the **Token header** is not the one the server reads, or the sign-in was revoked | **Store a new token** or **Sign in again**; check the token header with **Change** |
 | **Needs no account** is refused | The server asks for a credential, or does not answer `tools/list` without one | Keep it needing accounts |
