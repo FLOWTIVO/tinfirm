@@ -59,7 +59,7 @@ For a destination `host:port`, from a `CONNECT` or from the URL of a plain http 
 2. **An IP literal** must pass [the guard](#the-guard), and a range entry whose port matches (or that has none) must hold it. A name entry never allows an address.
 3. **A name** is allowed when a name or suffix entry with a matching port matches it, or when every address it resolves to is held by a range entry with a matching port. A name that no entry of either kind could allow is refused before any lookup.
 4. The gateway resolves the name itself, in its own network namespace: the resolver of its container (`/etc/resolv.conf`, `/etc/hosts`), which a VPN client in kernel mode points at the VPN's DNS. A name that does not resolve gets `502` with `cannot be resolved`. Every address must pass the guard. A name that only a name or suffix entry allows must resolve to private addresses (RFC 1918, 100.64.0.0/10, fc00::/7) or to addresses that a range entry holds, whatever that entry's port: a VPN name that resolves to a public address is refused, as its traffic would leave the VPN.
-5. The gateway connects to the checked addresses, in the resolver's order, and never resolves the name again: a second DNS answer cannot lead elsewhere.
+5. The gateway connects to the checked addresses, in the resolver's order, and never resolves the name again: a second DNS answer cannot lead elsewhere. It tries at most the first four, each for the connect timeout, so that a DNS answer with many addresses that do not answer cannot hold a connection for long.
 
 Each decision is logged once, at `info`: the client, the method, the destination, the outcome (`allowed`, `refused` or `failed`), and either the address connected to and whether it went `direct` or through `socks5`, or the status and the reason. No header, no body and no path of a request is logged.
 
@@ -81,7 +81,7 @@ With `ip_nonlocal_bind` on in the gateway's network namespace, every address can
 With `--upstream-socks5`, every connection goes through that SOCKS5 proxy (RFC 1928, no authentication).
 
 - An IP literal goes to the proxy as its address, after the checks.
-- The gateway first resolves a name itself. When it resolves, the same checks apply, and the gateway asks the proxy for the checked addresses, in order.
+- The gateway first resolves a name itself. When it resolves, the same checks apply, and the gateway asks the proxy for the checked addresses, in order, at most the first four.
 - When a name does not resolve here and a name or suffix entry allows it, the gateway passes the **name** to the proxy, which resolves it: a userspace VPN client resolves the VPN's own names (Tailscale's MagicDNS). The gateway then checks no address: range entries cannot apply to such a name, and the VPN's access control is what limits it.
 - A name that does not resolve here and that only a range entry could allow gets `502`.
 

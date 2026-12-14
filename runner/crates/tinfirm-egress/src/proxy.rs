@@ -33,6 +33,16 @@ use crate::socks5::{self, Destination, Upstream};
 /// The header of the gateway's own answers.
 pub const TINFIRM_EGRESS: HeaderName = HeaderName::from_static("tinfirm-egress");
 
+/// The most addresses of one destination the gateway tries to connect to, in the resolver's
+/// order. Each attempt may take the connect timeout, so a DNS answer with many addresses that
+/// do not answer cannot hold a connection slot for long. Every address is still checked.
+pub(crate) const MAX_CONNECT_ATTEMPTS: usize = 4;
+
+/// The addresses tried for a route: the first [`MAX_CONNECT_ATTEMPTS`], in order.
+fn attempted(addresses: Vec<SocketAddr>) -> impl Iterator<Item = SocketAddr> {
+    addresses.into_iter().take(MAX_CONNECT_ATTEMPTS)
+}
+
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub(crate) type ProxyBody = UnsyncBoxBody<Bytes, BoxError>;
 
@@ -302,7 +312,7 @@ pub(crate) async fn open(state: &State, target: &Target) -> Result<Opened, Refus
     match (route, &state.upstream) {
         (Route::Addresses(addresses), None) => {
             let mut last = None;
-            for address in addresses {
+            for address in attempted(addresses) {
                 match tokio::time::timeout(timeout, TcpStream::connect(address)).await {
                     Ok(Ok(stream)) => {
                         let _ = stream.set_nodelay(true);
@@ -324,7 +334,7 @@ pub(crate) async fn open(state: &State, target: &Target) -> Result<Opened, Refus
         }
         (Route::Addresses(addresses), Some(upstream)) => {
             let mut last = None;
-            for address in addresses {
+            for address in attempted(addresses) {
                 let through = socks5::connect(upstream, Destination::Address(address));
                 match tokio::time::timeout(timeout, through).await {
                     Ok(Ok(stream)) => return Ok(opened(stream, address.to_string(), "socks5")),
@@ -558,6 +568,17 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Tracked<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_first_addresses_of_a_destination_are_tried_in_order() {
+        let addresses: Vec<SocketAddr> = (1..=6)
+            .map(|n| SocketAddr::from(([10, 0, 0, n], 443)))
+            .collect();
+        let tried: Vec<SocketAddr> = attempted(addresses.clone()).collect();
+        assert_eq!(tried, addresses[..MAX_CONNECT_ATTEMPTS]);
+        let two = addresses[..2].to_vec();
+        assert_eq!(attempted(two.clone()).collect::<Vec<_>>(), two);
+    }
 
     #[test]
     fn hop_by_hop_headers_and_the_ones_connection_names_are_removed() {
