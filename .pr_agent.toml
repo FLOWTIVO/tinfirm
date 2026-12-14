@@ -49,7 +49,8 @@ num_max_findings = 10
 # That cap — not the model — is what produces "files were not included in this
 # review because of the token budget" on larger PRs. Raise it so /review sees
 # the whole diff; cost scales with it, but the workflow already runs on
-# OpenAI's flex tier.
+# OpenAI's flex tier. It also keeps every call under the 272,000 input tokens
+# above which both models below bill the whole request at long-context rates.
 max_model_tokens = 200000
 output_run_details = true
 # What the reviewer is told about this repository, read from the default
@@ -67,14 +68,32 @@ repo_context_files = ["docs/CONVENTIONS.md", "CONTRIBUTING.md"]
 # CONTRIBUTING.md; raise this to send more of them. At 700 lines the cost is
 # about 25k tokens per call.
 repo_context_max_lines = 700
-# To move to `gpt-6.1-sol`: the image behind the action's floating tag (see
-# pr_agent.yml) must contain upstream commit c0aa60b (2026-10-06), the first
-# with that model in MAX_TOKENS — the first release after v0.47.0. On an older
-# image the model fails in get_max_tokens before any call, and so does every
-# review. Bump the image digest in pr_agent.yml to that release first, then
-# change this line.
-model = "gpt-5.6-sol"
-fallback_models = ["gpt-5.6-terra"]
+# The one model of every tool: /review, /improve and /describe all call
+# `model`, since neither `model_weak` nor `model_reasoning` is set.
+#
+# Both models here must offer Flex processing, which pr_agent.yml asks for
+# (`service_tier: flex`): OpenAI's pricing page lists the ones that do. No
+# model from GPT-6.2 on has it (gpt-6.2-*, gpt-6.3-astra), and OpenAI is winding
+# Flex down; once it rejects flex, every review fails until that line goes.
+#
+# gpt-6.1-sol: "near-Astra performance at a lower cost", in OpenAI's words, at
+# $1 / $5 per 1M tokens on Flex. The pinned PR-Agent 0.47.0 does not have it in
+# its model registry, so it runs on PR-Agent's generic path, which needs the
+# `no_temperature_models` entry below. Releases from 0.48.0 on list it: after
+# bumping the image in pr_agent.yml to one of them, drop that entry.
+model = "gpt-6.1-sol"
+# Used when a call to `model` fails; it then posts the review in its place, at
+# $5 / $25 on Flex. 0.47.0 knows gpt-6-astra and sends it no temperature, so
+# it needs no entry below.
+fallback_models = ["gpt-6-astra"]
+# Without this entry, PR-Agent sends `temperature: 0.2` with `reasoning_effort`
+# to gpt-6.1-sol, litellm refuses the request before it leaves the runner
+# ("doesn't support temperature=0.2 while reasoning is active"), and every
+# review falls through to the fallback model. With it, the request is
+# `{model, reasoning_effort: "medium", service_tier: "flex"}`, the shape
+# 0.47.0 sends to gpt-6-astra. This list REPLACES PR-Agent's default one (o1,
+# o3 and older codex ids), which neither model here needs.
+no_temperature_models = ["gpt-6.1-sol"]
 
 [ignore]
 # Do not spend review budget on lockfiles. The generated code never reaches a
