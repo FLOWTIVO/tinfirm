@@ -119,7 +119,8 @@ class NetworkRoutingTest {
     @Test
     void aGatewayThatDoesNotAnswerIsNamed() throws IOException {
         int closed;
-        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        // Only reserves a free local port and closes it, so that nothing answers there: no data goes over it.
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) { // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             closed = socket.getLocalPort();
         }
         OutboundHttp office = company(false, "http://127.0.0.1:" + closed).of(false, "office");
@@ -216,7 +217,8 @@ class NetworkRoutingTest {
 
         Gateway() {
             try {
-                socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+                // A stand-in gateway on the loopback address: an HTTP proxy speaks plain HTTP, as the real one does.
+                socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()); // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             }
             catch (IOException ex) {
                 throw new IllegalStateException(ex);
