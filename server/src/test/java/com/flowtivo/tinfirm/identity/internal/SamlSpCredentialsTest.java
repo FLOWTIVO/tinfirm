@@ -94,7 +94,8 @@ class SamlSpCredentialsTest {
     }
 
     private static String rsa2048() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        // A key too weak on purpose: the test checks that the start refuses it.
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA"); // nosemgrep: java.lang.security.audit.crypto.weak-rsa.use-of-weak-rsa-key
         generator.initialize(2048);
         byte[] der = generator.generateKeyPair().getPrivate().getEncoded();
         return "-----BEGIN PRIVATE" + " KEY-----\n" + Base64.getMimeEncoder().encodeToString(der) + "\n-----END PRIVATE"

@@ -31,6 +31,7 @@ one of the two protocols per connection ([Protocol versions](#protocol-versions)
 | `crates/tinfirm-bridge` | The [sandbox bridge](#sandbox-bridge): one pinned TLS stream per run between this host and its sandbox |
 | `crates/tinfirm-runner-host` | The `tinfirm-runner-host` binary (and the library the tests drive) |
 | `crates/tinfirm-node-agent` | The `tinfirm-node-agent` binary of a [sandbox node](#sandbox-nodes): an unprivileged listener and a root helper that make and delete jailed Firecracker VMs ([its README](crates/tinfirm-node-agent/README.md)). It links no other crate of the workspace |
+| `crates/tinfirm-egress` | The `tinfirm-egress` binary: the HTTP proxy of a network of MCP servers, beside a VPN client, that the server reaches those servers through ([its README](crates/tinfirm-egress/README.md), [ADR-0122](../docs/adr/0122-networks-of-mcp-servers.md)). It links no other crate of the workspace |
 | `images/` | Dockerfiles of the runner images, embedded into the binary, and the recipe of the sandbox VMs' image (`images/vm`) |
 
 All of it is MIT. The binary also compiles in the paid code of elastic runners, from

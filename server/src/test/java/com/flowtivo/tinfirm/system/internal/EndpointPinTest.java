@@ -60,7 +60,7 @@ class EndpointPinTest {
         SystemStore.SystemRow row = row("https://jira.test");
         assertThat(EndpointPin.moved(row, revealedAt("https://jira.test"))).isNull();
         assertThat(EndpointPin.moved(row, CallCredential.none())).isNull();
-        assertThat(EndpointPin.moved(row, SystemKind.JIRA_DC, "https://jira.test")).isNull();
+        assertThat(EndpointPin.moved(row, SystemKind.JIRA_DC, "https://jira.test", null)).isNull();
     }
 
     @Test
@@ -70,7 +70,26 @@ class EndpointPinTest {
         assertThat(moved).isNotNull();
         assertThat(moved.kind()).isEqualTo(CallResult.Kind.INVALID);
         assertThat(moved.message()).isEqualTo("The endpoint of Jira changed meanwhile: nothing was sent to the new one");
-        assertThat(EndpointPin.moved(row, SystemKind.JIRA_CLOUD, "https://jira.test")).isNotNull();
+        assertThat(EndpointPin.moved(row, SystemKind.JIRA_CLOUD, "https://jira.test", null)).isNotNull();
+    }
+
+    /** Another network is another endpoint (ADR-0122): through none, or through another, nothing is sent. */
+    @Test
+    void anotherNetworkIsAMove() {
+        Instant now = Instant.now();
+        SystemStore.SystemRow routed = new SystemStore.SystemRow(SYSTEM, COMPANY, "Wiki", "wiki", SystemKind.MCP,
+                "https://wiki.office.internal/mcp", null, null, null, null, null,
+                JsonMapper.builder().build().createObjectNode().put("network", "office"), "OK", null, now, now, null,
+                null, true);
+        assertThat(EndpointPin.moved(routed, SystemKind.MCP, "https://wiki.office.internal/mcp", "office")).isNull();
+        assertThat(EndpointPin.moved(routed, SystemKind.MCP, "https://wiki.office.internal/mcp", null)).isNotNull();
+        assertThat(EndpointPin.moved(routed, SystemKind.MCP, "https://wiki.office.internal/mcp", "lab")).isNotNull();
+        CallCredential direct = CallCredential.of(new SystemCalls.Credential("mcp-token-0001", false), null,
+                new CallCredential.Endpoint(SystemKind.MCP, "https://wiki.office.internal/mcp"));
+        assertThat(EndpointPin.moved(routed, direct)).isNotNull();
+        CallCredential through = CallCredential.of(new SystemCalls.Credential("mcp-token-0001", false), null,
+                new CallCredential.Endpoint(SystemKind.MCP, "https://wiki.office.internal/mcp", "office"));
+        assertThat(EndpointPin.moved(routed, through)).isNull();
     }
 
     @Test

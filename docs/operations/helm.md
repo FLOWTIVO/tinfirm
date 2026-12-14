@@ -57,6 +57,10 @@ The values are in the public guide's [Sign-in](../../docs-site/content/operator-
 - A declared company beyond the first needs an Enterprise licence whose key covers it: until then it is not created and waits, with a warning in the log, and companies that already exist keep working whatever the licence (`DeclaredCompaniesService.apply`, [ADR-0077](../adr/0077-licence-editions-and-seats.md) decision 4).
 - `bootstrap.companyName` is gone (section 6).
 
+### 2.5.1 Networks of MCP servers: `networks`, `egress`
+
+`networks` declares the networks of MCP servers ([ADR-0122](../adr/0122-networks-of-mcp-servers.md)); [networks.md](networks.md) has the values, the recipes for OpenVPN, NetBird and Tailscale, and the troubleshooting. The ConfigMap gets `TINFIRM_NETWORKS_<KEY>_*`. For a network without `proxy`, `templates/network-gateway.yaml` renders a Deployment (one replica, `Recreate`; the containers `vpn`, the operator's spec, and `egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag) and a Service on 3128, and `templates/network-gateway-networkpolicy.yaml` admits the server's pods alone to that port. `tinfirm.networks.validate` refuses a key of another form or twice, a network without a name, `companies` that are not keys of `companies`, and a gateway without `gateway.allow` or `vpn`. `ci/networks-values.yaml` renders all three forms.
+
 ### 2.6 Other values
 
 The public guide has the values; the notes behind some of them:

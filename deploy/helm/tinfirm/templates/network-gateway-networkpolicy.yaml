@@ -1,0 +1,33 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- range .Values.networks }}
+{{- if not .proxy }}
+{{- $ctx := dict "root" $ "network" . }}
+---
+# The gateway of the network {{ .key }} (ADR-0122). Ingress: the proxy's port from the server's
+# pods, and from nothing else: the proxy has no authentication, and whoever reaches it reaches
+# the network. Egress is the VPN client's (its servers, its relays, its coordination service)
+# and the chart cannot know it: it is not restricted here. The gateway itself connects only to
+# gateway.allow, never to gateway.deny (the cluster's ranges), loopback or link-local addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "tinfirm.network.fullname" $ctx }}
+  labels:
+    {{- include "tinfirm.network.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "tinfirm.network.selectorLabels" $ctx | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "tinfirm.selectorLabels" $ | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 3128
+{{- end }}
+{{- end }}
+{{- end }}
