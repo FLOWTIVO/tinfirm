@@ -258,10 +258,13 @@ describe('Systems', () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   let notify: ReturnType<typeof fakeNotify>['notify'];
+  let company: ReturnType<typeof fakeCurrentCompany>['fake'];
 
   async function open(items: ExternalSystem[], role: Role = 'ADMIN') {
     const notifier = fakeNotify();
     notify = notifier.notify;
+    const current = fakeCurrentCompany(role);
+    company = current.fake;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -269,7 +272,7 @@ describe('Systems', () => {
           { path: 'c/:companyId/systems/:systemId', component: SystemPageStub },
         ]),
         ...provideTestHttp(),
-        fakeCurrentCompany(role).provider,
+        current.provider,
         notifier.provider,
       ],
     });
@@ -647,6 +650,43 @@ describe('Systems', () => {
     });
     await settle();
     expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-wiki');
+  });
+
+  it('drops networks read for an earlier opening, or for another company (ADR-0122)', async () => {
+    await open([]);
+    const options = () =>
+      Array.from(
+        dialog().querySelector<HTMLSelectElement>('select#system-network')?.options ?? [],
+      ).map((o) => o.textContent?.trim());
+    await startRegistering();
+    await pick('MCP');
+    const earlier = http.expectOne(NETWORKS);
+    // Opened again before the first answer came.
+    dialog().querySelector<HTMLButtonElement>('button[hlmDialogClose]')!.click();
+    await settle();
+    await startRegistering();
+    await pick('MCP');
+    const current = http.expectOne(NETWORKS);
+    current.flush({ items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: false }] });
+    earlier.flush({ items: [{ key: 'lab', name: 'Lab (NetBird)', allowHttp: true }] });
+    await next();
+    expect(options()).toEqual(['Directly, without a network', 'Office (OpenVPN)']);
+    // An opening starts without the networks of the one before, until they are read again.
+    await back();
+    dialog().querySelector<HTMLButtonElement>('button[hlmDialogClose]')!.click();
+    await settle();
+    await startRegistering();
+    await pick('MCP');
+    const another = http.expectOne(NETWORKS);
+    await next();
+    expect(options()).toEqual([]);
+    // The company changed while they were read.
+    company.id.set('c2');
+    another.flush({ items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: false }] });
+    await settle();
+    expect(options()).toEqual([]);
+    // The page reads the other company's systems.
+    http.expectOne((r) => r.url === '/api/companies/c2/systems').flush({ items: [] });
   });
 
   it('shows no network to choose when the deployment declares none', async () => {

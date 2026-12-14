@@ -1038,6 +1038,8 @@ export class SystemDialog {
         this.reached.set(0);
         this.bounced.set(false);
         this.networksRead = false;
+        this.opening++;
+        this.declared.set([]);
       });
     });
     // The networks are read once a company MCP server is picked or changed: no other kind, and no
@@ -1055,19 +1057,27 @@ export class SystemDialog {
   /** Whether this opening read the networks already. */
   private networksRead = false;
 
+  /** Counts the openings, so that an answer read for an earlier one is dropped. */
+  private opening = 0;
+
   /**
    * The networks the company's MCP servers may be reached through. None when the deployment
    * declares none, or when they cannot be read: the select is then not shown, and nothing changes.
+   * An answer that comes after the dialog was opened again, or for another company, is dropped:
+   * it would offer networks that a registration or a change of this one cannot name.
    */
   private async loadNetworks(): Promise<void> {
     const companyId = this.current.id();
     if (!companyId) return;
+    const opening = this.opening;
+    let networks: Network[];
     try {
-      const list = await this.api.invoke(listNetworks, { companyId });
-      this.declared.set(list.items);
+      networks = (await this.api.invoke(listNetworks, { companyId })).items;
     } catch {
-      this.declared.set([]);
+      networks = [];
     }
+    if (opening !== this.opening || companyId !== this.current.id()) return;
+    this.declared.set(networks);
   }
 
   protected setNetwork(network: string): void {
