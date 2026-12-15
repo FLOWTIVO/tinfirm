@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys the Compose stack to one Linux host over SSH (single-host installs, e.g. a small VM
 # behind a reverse proxy or a tunnel). Builds the server image locally for the host's
-# architecture, ships it with `docker save | ssh docker load`, copies deploy/compose/, and
-# restarts the stack.
+# architecture, ships it with `docker save | ssh docker load`, copies the files of
+# deploy/compose/ that git tracks, and restarts the stack.
 #
 #   deploy/compose/deploy-host.sh <user@host> [public-url] [http-port]
 #
@@ -41,8 +41,12 @@ echo "==> shipping the image to $TARGET"
 docker save --platform "$platform" "$tag" | gzip -1 | "${SSH[@]}" 'gunzip | sudo -n docker load'
 
 echo "==> copying deploy/compose"
+# Only the files git tracks there: what this machine keeps beside them, ignored by git (.env,
+# .env.audit-anchor, .saml/, vpn/, any key), is its own, and the host keeps its own copies,
+# which nothing here overwrites.
 "${SSH[@]}" "mkdir -p ~/$REMOTE_DIR/deploy/compose && chmod 700 ~/$REMOTE_DIR"
-rsync -a --exclude .env "$ROOT/deploy/compose/" "$TARGET:$REMOTE_DIR/deploy/compose/"
+git -C "$ROOT/deploy/compose" ls-files -z -- . |
+  rsync -a --from0 --files-from=- "$ROOT/deploy/compose/" "$TARGET:$REMOTE_DIR/deploy/compose/"
 
 echo "==> configuring and restarting"
 "${SSH[@]}" TAG="$tag" PUBLIC_URL="$PUBLIC_URL" HTTP_PORT="$HTTP_PORT" REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
