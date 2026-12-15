@@ -387,7 +387,7 @@ class TriggerPolls {
             SystemPolls.Position position = single ? new SystemPolls.Position(window.offset(), window.cursor())
                     : SystemPolls.Position.START;
             int readHere = 0;
-            // The first page's ETag, kept once every subject the listing read was handled.
+            // The first page's ETag, kept once the listing was read to its end and its every subject handled.
             @Nullable String readEtag = null;
             boolean whole = true;
             pages:
@@ -514,10 +514,11 @@ class TriggerPolls {
             if (listed != null) {
                 remaining = Math.max(0, remaining - readHere);
                 read.add(listed);
-                if (whole && !listed.failed && readEtag != null) {
+                // A listing cut at the pass's budget left pages unread: a 304 to its first page must not skip them.
+                if (whole && !listed.cut && !listed.failed && readEtag != null) {
                     etags.put(listing.id(), readEtag);
                 }
-                else if (!whole || listed.failed) {
+                else if (!whole || listed.cut || listed.failed) {
                     etags.remove(listing.id());
                 }
             }
