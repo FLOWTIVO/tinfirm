@@ -486,10 +486,7 @@ class ExternalProvisioning {
      */
     private Optional<ScimBinding> scimUser(SignIn login) {
         UUID companyId = Objects.requireNonNull(login.companyId());
-        Optional<UUID> member = login.externalIds()
-            .stream()
-            .flatMap(id -> Stream.of(id, id.toLowerCase(Locale.ROOT)))
-            .distinct()
+        Optional<UUID> member = scimIds(login)
             .map(id -> memberships.scimMemberByExternalId(companyId, id))
             .flatMap(Optional::stream)
             .findFirst();
@@ -505,6 +502,35 @@ class ExternalProvisioning {
             .filter(user -> companyId.equals(user.getScimCompanyId()) && !user.isInstanceAdmin())
             .filter(user -> !memberships.ownsACompany(user.getId()))
             .map(user -> new ScimBinding(user, matched));
+    }
+
+    /**
+     * The {@code externalId}s SCIM may know the sign-in's person by, in the order they are tried. SCIM's
+     * {@code externalId} is case-exact (RFC 7643, §3.1), and so are the subjects of OIDC and SAML, which are opaque: the
+     * subject is matched as it is, never case-folded, so that a subject that differs from a provisioned one only in its
+     * case never binds to that user. Only an Entra ID object id, a UUID whose case means nothing, is tried in both
+     * cases of its canonical form, as an IdP may send it in either.
+     */
+    private static Stream<String> scimIds(SignIn login) {
+        String object = login.entra() != null ? login.entra().objectId() : null;
+        return login.externalIds()
+            .stream()
+            .flatMap(id -> id.equals(object) ? uuidForms(id) : Stream.of(id))
+            .distinct();
+    }
+
+    /** A UUID in its canonical form, lower and upper case; anything else as it is. */
+    private static Stream<String> uuidForms(String id) {
+        try {
+            String canonical = UUID.fromString(id).toString();
+            if (canonical.equalsIgnoreCase(id)) {
+                return Stream.of(canonical, canonical.toUpperCase(Locale.ROOT));
+            }
+        }
+        catch (IllegalArgumentException ex) {
+            // Not a UUID: matched as it is.
+        }
+        return Stream.of(id);
     }
 
     /** A SCIM user a first sign-in binds to, and how it matched: {@code externalId} or {@code email}. */
