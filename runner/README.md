@@ -2757,9 +2757,12 @@ new session (`resumeOutcome` `NO_SESSION`).
    `TINFIRM_RUN_MAX_WALL_CLOCK`) the host stops the run (`session/cancel`) with `TIME_LIMIT`
    under protocol v2 (`GUARD_STOPPED` under v1) and the message `the run reached its time
    limit (60 min)`; its work is pushed as for any stop and its session kept, so the server
-   lets a retry go on from where it stopped. Guards stop the run (`session/cancel`, then
-   `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the same tool call 5 times in
-   a row, or when the agent sends no ACP message at all for
+   lets a retry go on from where it stopped. The limit counts from the run's start: a clone
+   that is still waiting for its remote then (or for its mirror's lock) is ended, its git
+   killed and the lock released, and the run fails the same way with `the run reached its
+   time limit (60 min) while its repositories were cloned`. Guards stop the run
+   (`session/cancel`, then `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the
+   same tool call 5 times in a row, or when the agent sends no ACP message at all for
    `TINFIRM_RUNNER_INACTIVITY_TIMEOUT` seconds (default 1200; a long tool call that still
    reports progress keeps the run alive). A model refusal
    (`stopReason: refusal`) finishes `FAILED` / `MODEL_REFUSED` and never pauses the
