@@ -519,12 +519,15 @@ class ExternalProvisioning {
             .distinct();
     }
 
-    /** A UUID in its canonical form, lower and upper case; anything else as it is. */
-    private static Stream<String> uuidForms(String id) {
+    /**
+     * A UUID as it came, then its canonical form in lower and upper case (a SCIM {@code externalId} that holds it
+     * as it came still matches); anything else as it is.
+     */
+    static Stream<String> uuidForms(String id) {
         try {
             String canonical = UUID.fromString(id).toString();
             if (canonical.equalsIgnoreCase(id)) {
-                return Stream.of(canonical, canonical.toUpperCase(Locale.ROOT));
+                return Stream.of(id, canonical, canonical.toUpperCase(Locale.ROOT)).distinct();
             }
         }
         catch (IllegalArgumentException ex) {
