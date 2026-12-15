@@ -13,5 +13,11 @@ enum LostCause {
      * The host reconnected with the run, but with another epoch, or so long after the lease expired that the run
      * could not have been resumed any more.
      */
-    STALE_ON_RECONNECT
+    STALE_ON_RECONNECT,
+
+    /**
+     * The run was lost by lease expiry, and the company's runs were stopped while its host might still bring it back
+     * (package 6, §5.4): it is never resumed, as the stop cancels what runs.
+     */
+    COMPANY_STOPPED
 }
