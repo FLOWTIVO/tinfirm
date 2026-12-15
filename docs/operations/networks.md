@@ -67,7 +67,7 @@ The allowlist is a second limit, not the only one.
 
 `networks` in the chart's values declares the networks. For each network without its own `proxy`, the chart renders:
 
-- a Deployment `<release>-egress-<key>`, with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
+- a Deployment `<release>-egress-<key>` (over 63 characters, its first 52 and a hash of the whole name, so that every network and release keeps a gateway of its own), with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
 - a ClusterIP Service on port 3128;
 - with `networkPolicy.enabled`, a NetworkPolicy that admits only the server's pods to port 3128, and an egress rule in the server's policy to the gateways.
 
@@ -194,4 +194,4 @@ The test of an MCP server (its page, **Test**) shows what failed.
 | *the network … is not one the deployment declares for this server's company* | The network's variables are gone, or `_COMPANIES` no longer names the company | Declare it again, or choose another network or none on the server |
 | `400 NETWORK_INVALID` | The form named a network the deployment does not declare for the company, or a network on a personal server | Choose a network that the list offers |
 
-`kubectl -n <namespace> logs deploy/<release>-egress-<key> -c egress` shows the gateway's decisions, one line each: the client, the destination, `allowed`, `refused` or `failed`, and why. No header, body or path is logged. `-c vpn` shows the VPN client's log.
+`kubectl -n <namespace> logs deploy/<release>-egress-<key> -c egress` (the name in the network's `_PROXY`) shows the gateway's decisions, one line each: the client, the destination, `allowed`, `refused` or `failed`, and why. No header, body or path is logged. `-c vpn` shows the VPN client's log.

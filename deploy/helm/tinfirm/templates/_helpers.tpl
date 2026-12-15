@@ -813,9 +813,21 @@ companies declared in `companies`; and, for a gateway the chart renders (no `pro
 {{- end }}
 {{- end }}
 
-{{/* A network's gateway: its Deployment's and Service's name. */}}
+{{/*
+A network's gateway: its Deployment's, Service's and NetworkPolicy's name, and its proxy's host.
+`<fullname>-egress-<key>` when that fits a DNS label (63 characters). A longer one keeps its
+first 52 characters and ends in 10 of the SHA-256 of the release's namespace and name and the
+whole name, so that two networks (or two releases) whose names differ only past that point still
+get two gateways.
+*/}}
 {{- define "tinfirm.network.fullname" -}}
-{{- printf "%s-egress-%s" (include "tinfirm.fullname" .root | trunc 22 | trimSuffix "-") .network.key | trunc 63 | trimSuffix "-" }}
+{{- $name := printf "%s-egress-%s" (include "tinfirm.fullname" .root) .network.key }}
+{{- if le (len $name) 63 }}
+{{- $name }}
+{{- else }}
+{{- $hash := printf "%s/%s/%s" .root.Release.Namespace .root.Release.Name $name | sha256sum | trunc 10 }}
+{{- printf "%s-%s" ($name | trunc 52 | trimSuffix "-") $hash }}
+{{- end }}
 {{- end }}
 
 {{/* The selector labels every gateway has, which the server's NetworkPolicy admits it to. */}}
