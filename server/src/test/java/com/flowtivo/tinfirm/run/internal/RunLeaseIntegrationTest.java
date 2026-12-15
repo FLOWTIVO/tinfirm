@@ -37,8 +37,8 @@ import tools.jackson.databind.JsonNode;
  * talks, a run lost by lease expiry and resumed when its host still runs it (its model token answering again), a
  * resumption that meets the person's next turn, a run's end sent again after the server's restart, a restarted host's
  * runs lost, stale epochs, frames of another host's run, and the tokens of lost runs revoked once they can no longer
- * come back; the company's stop, after which no lost run comes back. Time is moved by changing the stored
- * timestamps.
+ * come back; the company's stop, after which no lost run comes back; a lost run's spend settled once it can no longer
+ * come back. Time is moved by changing the stored timestamps.
  */
 @Timeout(value = 300, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RunLeaseIntegrationTest extends RunTestBench {
@@ -177,6 +177,39 @@ class RunLeaseIntegrationTest extends RunTestBench {
             assertThat(TestTurns.conversation(run.turn().conversationId()).resumed).isEmpty();
             again.assertFramesValid();
         }
+    }
+
+    @Test
+    void aLostRunsSpendIsSettledOnlyOnceItCanNoLongerComeBackWithAllItUsed() {
+        Running run = running();
+        Bench bench = run.bench();
+        UUID runId = run.turn().runId();
+        assertThat(relay(run.token(), run.host().token())).isEqualTo(200);
+        lose(run);
+
+        // Pending until the resume window closed: settled earlier, what the run uses once resumed would never count.
+        await().atMost(WAIT).until(() -> query(bench.companyId(), "SELECT state FROM spend_settlement WHERE run_id = ?",
+                runId) != null);
+        assertThat(query(bench.companyId(), """
+                SELECT s.state = 'PENDING' AND s.due_at >= r.finished_at + interval '10 minutes'
+                  FROM spend_settlement s JOIN run r ON r.id = s.run_id WHERE s.run_id = ?""", runId))
+            .isEqualTo(true);
+
+        try (FakeRunner again = comeBack(run)) {
+            awaitRun(bench, runId, "RUNNING");
+            // Resumed: the pending settlement goes, and the run's last end settles all of it.
+            assertThat(query(bench.companyId(), "SELECT count(*) FROM spend_settlement WHERE run_id = ?", runId))
+                .isEqualTo(0L);
+            assertThat(relay(run.token(), run.host().token())).isEqualTo(200);
+            again.send(finished(runId, 1, "SUCCEEDED", 0, "Done after all.", "session-s"));
+            awaitRun(bench, runId, "SUCCEEDED");
+            again.assertFramesValid();
+        }
+        assertThat(query(bench.companyId(), """
+                SELECT s.state = 'PENDING' AND s.ended_at = r.finished_at
+                       AND s.due_at < r.finished_at + interval '5 minutes'
+                  FROM spend_settlement s JOIN run r ON r.id = s.run_id WHERE s.run_id = ?""", runId))
+            .isEqualTo(true);
     }
 
     @Test
