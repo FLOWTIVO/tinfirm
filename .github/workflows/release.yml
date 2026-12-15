@@ -279,15 +279,27 @@ jobs:
   # once it does, which builds on the release runners again. A dispatch of Actions -> Release
   # assets builds on the CI runners: runner-artifacts.yml takes the release runners only from
   # this job (its header).
+  # The assets of a tag and a Release this run made, and of no other. reusable-release.yml's
+  # `sha` comes from its `tag` job, which runs only once `guard` found no tag of this version,
+  # and pushes the commit and the tag atomically; `published` from its `announce` job, once
+  # the tag has its Release. A dispatch of a version released before fails at `guard` and
+  # leaves both empty, so it never reaches the assets of that release. A failure after them
+  # (the chart, the next version, the merge-back) still gets its assets: the release shipped.
   assets:
     needs: [release]
-    if: ${{ always() && (needs.release.result == 'success' || needs.release.result == 'failure') }}
+    if: >-
+      ${{ always()
+        && (needs.release.result == 'success' || needs.release.result == 'failure')
+        && needs.release.outputs.sha != ''
+        && needs.release.outputs.published == 'true' }}
     uses: ./.github/workflows/runner-artifacts.yml
     permissions:
       contents: write
     with:
       release_tag: v${{ inputs.version }}
       ref: v${{ inputs.version }}
+      # The commit this run tagged: `publish` uploads nothing unless the tag is still there.
+      sha: ${{ needs.release.outputs.sha }}
       # The Linux binaries on the release runners too (header), with the `main` cache scope
       # (runner-artifacts.yml, whose `check` job allows vars.CI_RELEASE_RUNNER from release.yml
       # only).
