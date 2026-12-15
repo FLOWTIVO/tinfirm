@@ -2,9 +2,11 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -109,6 +111,10 @@ class OutboxAccountsIntegrationTest extends OutboxTestSupport {
             .willReturn(JiraStub.json(201, Map.of("id", "1001"))));
         JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/remotelink")))
             .willReturn(JiraStub.json(201, Map.of("id", 101))));
+        // svc-ba's 503 leaves the comment ambiguous, so the next attempt reads the issue first: no comment there.
+        JiraStub.server().stubFor(get(urlPathEqualTo(jira.issue("")))
+            .willReturn(JiraStub.json(200, JiraStub.issue("10001", KEY, "Checkout fails", "", "alice", List.of(),
+                    "To Do", "2026-12-01T10:00:00.000+0000", List.of()))));
 
         try (FakeRunner runner = runner(bench)) {
             UUID conversationId = start(bench, triggerId, system, "10001", KEY, stub.baseUrl() + "/browse/" + KEY)
