@@ -205,6 +205,15 @@ public interface AgentMemory {
     /** What {@link #eraseLearnedIn} would delete now, counted, for the erasure's dry run; changes nothing. */
     long countLearnedIn(UUID companyId, Collection<UUID> conversationIds);
 
+    /**
+     * Every conversation that the notes {@link #eraseLearnedIn} would delete were learned in: each note's own and, for a
+     * merged note, those of the notes it was merged from. An erasure checks the holds on all of them, since a merged
+     * note learned in a held conversation is kept by the hold (ADR-0063, decision 9). With {@code lock}, those notes
+     * are locked ({@code FOR UPDATE}, in the order of their ids) until the erasure's transaction ends, so that a
+     * compaction cannot merge another source into them before they go.
+     */
+    Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds, boolean lock);
+
     // ---- compaction ------------------------------------------------------------------------------------------------
 
     /** What a company's compaction did: how many memories, and the notes that went as duplicates, merges and drops. */
