@@ -415,8 +415,13 @@ impl Pool {
         // Until it has its VM, or starts one: a claim that waits for room (the VMs of the host,
         // some of them still starting, fill its pool size) asks again whenever a VM comes up,
         // fails or goes, and one whose shape has enough VMs starting waits for them.
+        // Its deadline before any room: a claim that has timed out never starts a VM, however
+        // often the room changes.
         let mut start = start;
         while !start {
+            if Instant::now() >= deadline {
+                break;
+            }
             let changed = self.room.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
@@ -427,8 +432,8 @@ impl Pool {
             tokio::select! {
                 biased;
                 got = &mut answer => return answered(got.ok(), asked),
-                _ = &mut changed => {}
                 _ = tokio::time::sleep_until(deadline) => break,
+                _ = &mut changed => {}
             }
         }
         // The VM this claim started: dropped with the claim, the task goes on detached.
