@@ -8,7 +8,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +111,92 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
         GitHubStub.server().verify(getRequestedFor(urlPathEqualTo(listing))
             .withHeader("If-None-Match", equalTo("W/\"shop-1\"")));
         assertThat(firings(bench, shop)).hasSize(1);
+    }
+
+    @Test
+    void anIssueListedBeforeItSettledFiresOnceItHasAndOnlyAWholeListingIsAskedForConditionally() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        // Labelled seconds ago, within the settle time: the pass leaves it for a later one.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(601, 6, "acme/shop", "Totals", "Wrong",
+                    List.of(), List.of("ai"), isoAgo(Duration.ofSeconds(10)), isoAgo(Duration.ofSeconds(10)), 0)))
+                .withHeader("ETag", "W/\"fresh-1\"")));
+        TriggerPolls.Outcome fresh = pass(bench, poll);
+        assertThat(fresh.handled()).isZero();
+        assertThat(firings(bench, shop)).isEmpty();
+
+        // Later the listing is unchanged, so GitHub would answer its ETag with 304, and the issue has settled: the
+        // pass reads the listing in full, and the issue fires.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(601, 6, "acme/shop", "Totals", "Wrong",
+                    List.of(), List.of("ai"), isoAgo(Duration.ofSeconds(100)), isoAgo(Duration.ofSeconds(100)), 0)))
+                .withHeader("ETag", "W/\"fresh-1\"")));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .withHeader("If-None-Match", equalTo("W/\"fresh-1\""))
+            .willReturn(aResponse().withStatus(304)));
+        TriggerPolls.Outcome settled = pass(bench, poll);
+        assertThat(settled.handled()).isEqualTo(1);
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#6");
+
+        // Read whole, the listing's ETag is kept: the next pass asks conditionally, reads nothing and fires nothing.
+        TriggerPolls.Outcome unchanged = pass(bench, poll);
+        assertThat(unchanged.subjects()).isZero();
+        GitHubStub.server().verify(1, getRequestedFor(urlPathEqualTo(listing))
+            .withHeader("If-None-Match", equalTo("W/\"fresh-1\"")));
+        assertThat(firings(bench, shop)).hasSize(1);
+    }
+
+    @Test
+    void anIssueWhoseCommentsCouldNotBeReadHoldsTheWindowAndFiresOnceTheyCanBeWhileANewerOneFiresAtOnce()
+            throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        Instant earlier = Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.SECONDS);
+        String later = isoAgo(Duration.ofMinutes(5));
+        // #7, labelled ten minutes ago, has a comment that GitHub cannot list now; #8, labelled five minutes ago, has
+        // none. GitHub lists both as long as the window's bound is before #7's change.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(
+                    GitHubStub.issue(701, 7, "acme/shop", "Totals", "Wrong", List.of(), List.of("ai"),
+                            earlier.toString(), earlier.toString(), 1),
+                    GitHubStub.issue(702, 8, "acme/shop", "Taxes", "Wrong", List.of(), List.of("ai"), later, later,
+                            0)))));
+        String comments = github.stub().path() + "/repos/acme/shop/issues/7/comments";
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments))
+            .willReturn(aResponse().withStatus(503).withBody("{\"message\":\"Unavailable\"}")));
+
+        TriggerPolls.Outcome failed = pass(bench, poll);
+        assertThat(failed.error()).contains("acme/shop#7");
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#8");
+        // The window's bound stays at or before #7's change, so the next pass lists it again.
+        assertThat(instant(pollRow(bench, poll).get("since"))).isBeforeOrEqualTo(earlier);
+
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.comment(9001, "carol", "Since Monday.",
+                    earlier.toString())))));
+        TriggerPolls.Outcome recovered = pass(bench, poll);
+        assertThat(recovered.error()).isNull();
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#8",
+                "LABEL_ADDED:STARTED:acme/shop#7");
+        assertThat(pass(bench, poll).fired()).isZero();
+        assertThat(firings(bench, shop)).hasSize(2);
+    }
+
+    static Instant instant(Object value) {
+        return value instanceof Timestamp timestamp ? timestamp.toInstant() : ((OffsetDateTime) value).toInstant();
     }
 
     @Test
