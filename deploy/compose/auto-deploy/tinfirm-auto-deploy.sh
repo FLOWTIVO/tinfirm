@@ -461,10 +461,24 @@ COMPOSE=(docker compose -p "$AUTO_DEPLOY_PROJECT" --project-directory "$AUTO_DEP
   -f "$AUTO_DEPLOY_COMPOSE_DIR/compose.yaml" --env-file "$ENV_FILE")
 OVERLAYS_NAMED=0
 
-env_value() { # key -> its value in .env, quotes removed
+# .env as Compose reads it (compose-go's dotenv): a key may have blanks before it, `export `
+# before it, blanks around its `=`, or `:` in place of `=`, and the last line that sets a key
+# wins. A line of the key alone takes it from Compose's own environment.
+env_lines() { # key -> the numbers of the lines that set it
+  awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ { print NR }
+  ' "$ENV_FILE"
+}
+
+env_value() { # key -> its value in .env as Compose reads it, quotes removed
   local v
-  v="$(awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$ENV_FILE")"
-  v="${v%$'\r'}"
+  v="$(awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/ {
+      v = substr(line, length(k) + 1); sub(/^[ \t]*[=:][ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)
+    }
+    END { print v }' "$ENV_FILE")"
   v="${v#\"}" v="${v%\"}"
   v="${v#\'}" v="${v%\'}"
   printf '%s' "$v"
@@ -505,8 +519,15 @@ set_env_value() { # key value: in .env, atomically, mode 600; the other lines st
   if dry_run; then log "[dry-run] would set $key=$value in .env (now: ${current:-unset})"; return 0; fi
   tmp="$(mktemp "$AUTO_DEPLOY_COMPOSE_DIR/.env.XXXXXX")"
   TMPFILES+=("$tmp")
+  # Every line that sets the key, in any form Compose reads, becomes one key=value line, so
+  # that no other line of it is the one Compose reads.
   awk -v k="$key" -v v="$value" '
-    index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next }
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ {
+      if (!done) print k "=" v
+      done = 1
+      next
+    }
     { print }
     END { if (!done) print k "=" v }
   ' "$ENV_FILE" > "$tmp"
@@ -519,9 +540,9 @@ random_hex() { # bytes -> that many random bytes as hex
   od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'
 }
 
-add_env_secret() { # key value: appended to .env only when the key is missing; never logged
+add_env_secret() { # key value: appended to .env only when no line sets the key; never logged
   local key="$1" value="$2" tmp
-  if grep -q "^$key=" "$ENV_FILE"; then return 0; fi
+  if [ -n "$(env_lines "$key")" ]; then return 0; fi
   if dry_run; then log "[dry-run] would add a generated $key to .env"; return 0; fi
   tmp="$(mktemp "$AUTO_DEPLOY_COMPOSE_DIR/.env.XXXXXX")"
   TMPFILES+=("$tmp")
@@ -546,7 +567,7 @@ litellm_secrets() {
 # a second one named "My Company".
 company_name() {
   local old
-  if grep -q '^TINFIRM_COMPANY_NAME=' "$ENV_FILE"; then return 0; fi
+  if [ -n "$(env_lines TINFIRM_COMPANY_NAME)" ]; then return 0; fi
   old="$(env_value TINFIRM_BOOTSTRAP_COMPANY_NAME)"
   [ -n "$old" ] || return 0
   set_env_value TINFIRM_COMPANY_NAME "$old"
