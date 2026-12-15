@@ -1773,6 +1773,9 @@ async fn finalize_repositories(
                 "a commit contains a credential value; no repository was pushed",
             );
             outcome.cancelled = false;
+            // Nothing of a run that leaked leaves the host: its session bundle is refused too, as
+            // the recovery's finalize refuses it (ADR-0097).
+            outcome.leak = true;
         }
         if !finalized.errors.is_empty() {
             let message = git_failure_message(&finalized.errors, repos.len());

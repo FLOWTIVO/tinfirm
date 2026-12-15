@@ -4277,6 +4277,40 @@ async fn a_run_that_leaked_a_credential_stores_no_session_bundle() {
     .await;
 }
 
+/// A credential in a commit, with the agent's output and its home otherwise clean, refuses the
+/// session bundle as the agent's own leak does: nothing of the run leaves the host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_credential_in_a_commit_stores_no_session_bundle() {
+    if !logins_reach_the_sandbox() {
+        // The agent commits the run's login, which a VM per run never gets.
+        return;
+    }
+    with_timeout(120, async {
+        let repo = TestRepo::new();
+        let mut server = FakeServer::start().await;
+        let host = start_host(&server.url, HostSetup::v2()).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let spec = AssignSpec::v2("leak-commit", Some(&repo.url));
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        t.assert_no_secrets();
+        let finished = t.finished();
+        assert_eq!(finished["failureClass"], "CREDENTIAL_LEAK", "{}", t.text());
+        assert_eq!(
+            finished["failureMessage"],
+            "a commit contains a credential value; no repository was pushed"
+        );
+        assert_eq!(finished["git"][0]["pushed"], false);
+        assert_eq!(finished["sessionBundle"], "REFUSED", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        assert!(repo.branch_head("agent/TEST-1").is_none());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
 // ----- revoked git tokens (ADR-0116) -----------------------------------------------------
 
 /// The server's message of the revocation tests.
