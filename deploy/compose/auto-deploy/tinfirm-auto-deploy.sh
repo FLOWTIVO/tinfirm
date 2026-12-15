@@ -700,8 +700,11 @@ backup() { # deployed revision
   BACKUP_RESULT="$file ($(du -h "$file" | cut -f1))"
   # LiteLLM's database holds the provider keys it stores; litellm-db makes it on the first `up`
   # that has it, so a stack from before LiteLLM has none yet.
-  found="$(docker exec "$AUTO_DEPLOY_POSTGRES_CONTAINER" psql -U postgres -d postgres -Atq \
-    -c "SELECT 1 FROM pg_database WHERE datname = '$AUTO_DEPLOY_LITELLM_DATABASE'")" ||
+  # The name as a psql variable, quoted by psql (:'name'), which only reads it from its input,
+  # never from -c.
+  found="$(printf '%s\n' "SELECT 1 FROM pg_database WHERE datname = :'name';" |
+    docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" psql -U postgres -d postgres -Atq \
+      -v ON_ERROR_STOP=1 -v "name=$AUTO_DEPLOY_LITELLM_DATABASE")" ||
     die "cannot ask the database whether $AUTO_DEPLOY_LITELLM_DATABASE exists; not deploying without a backup"
   if [ "$found" = 1 ]; then
     litellm="$AUTO_DEPLOY_BACKUP_DIR/litellm-auto-${file#"$AUTO_DEPLOY_BACKUP_DIR"/tinfirm-auto-}"
