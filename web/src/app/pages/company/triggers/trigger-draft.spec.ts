@@ -379,6 +379,21 @@ describe('the trigger editor’s draft', () => {
     expect(parseList(' a, b ,, A ,c, a', true)).toEqual(['a', 'b', 'A', 'c']);
   });
 
+  it('clears a trigger’s own firing limit to the company’s default, and keeps it otherwise', () => {
+    const saved = draftOf(aTrigger({ maxFiringsPerHour: 120 }), anAgentSettings());
+    expect(saved.maxFiringsPerHour).toBe('120');
+    // An unrelated edit keeps the limit.
+    const renamed = updateRequest({ ...saved, name: 'Prepare issues' });
+    expect(renamed).toMatchObject({ maxFiringsPerHour: 120, clearMaxFiringsPerHour: false });
+    // Emptied, the server takes the company's default: the change says so, and is a change.
+    const cleared = { ...saved, maxFiringsPerHour: '' };
+    expect(updateRequest(cleared)).toMatchObject({
+      maxFiringsPerHour: null,
+      clearMaxFiringsPerHour: true,
+    });
+    expect(changeOf(saved, cleared).definition).toBe(true);
+  });
+
   it('keeps a webhook’s events and condition values that differ in case only, as it saved them', () => {
     const saved = aWebhookTrigger({
       events: [

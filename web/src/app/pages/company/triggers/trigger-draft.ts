@@ -389,6 +389,8 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
     clearTeam: draft.teamGroupId === null,
     results: body.results,
     maxFiringsPerHour: body.maxFiringsPerHour,
+    // Empty is the company's default, which the server takes; left out, it would keep the old one.
+    clearMaxFiringsPerHour: !draft.maxFiringsPerHour.trim(),
     acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
   };
 }

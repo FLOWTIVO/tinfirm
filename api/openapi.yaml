@@ -13257,6 +13257,10 @@ components:
           allOf: [{ $ref: '#/components/schemas/TriggerResults' }]
           nullable: true
         maxFiringsPerHour: { type: integer, format: int32, nullable: true, minimum: 1 }
+        clearMaxFiringsPerHour:
+          type: boolean
+          default: false
+          description: "The company's default firings an hour as it is now, in place of the trigger's own; maxFiringsPerHour is then ignored"
         acknowledgeOpenEvents: { type: boolean, default: false }
     TriggerAccountsRequest:
       type: object
