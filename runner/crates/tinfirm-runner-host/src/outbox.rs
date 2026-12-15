@@ -322,15 +322,15 @@ impl Outbox {
 
     /// When the earliest hold of a run with items still to write ends ([`Outbox::retry_event`]):
     /// until then [`Outbox::take_next`] answers none of its items, and a writer with nothing
-    /// else to write waits for this time or a wake, never in a loop.
+    /// else to write waits for this time or a wake, never in a loop. A hold that ended since
+    /// `take_next` last looked is in the past, so the writer looks again at once: its next
+    /// `take_next` clears it.
     pub fn next_release(&self) -> Option<Instant> {
-        let now = Instant::now();
         self.lock()
             .runs
             .iter()
             .filter(|q| q.next_unsent < q.items.len())
             .filter_map(|q| q.held_until)
-            .filter(|until| *until > now)
             .min()
     }
 
