@@ -623,12 +623,20 @@ jobs:
           API: ${{ github.api_url }}/repos/${{ github.repository }}/releases
         run: |
           set -euo pipefail
-          # Idempotent: re-running a release whose images succeeded must not 422 here.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+          # Idempotent: re-running a release whose images succeeded must not 422 here. A Release
+          # this workflow made targets its run's commit; one of v$VERSION that targets another
+          # (an earlier run's, whose tag was made again) is not this run's: nothing is published
+          # to it, and the assets job never runs.
+          existing="$(mktemp)"
+          code=$(curl -sS -o "$existing" -w '%{http_code}' \
             -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "$API/tags/v$VERSION")
           if [ "$code" = 200 ]; then
-            echo "::notice::Release v$VERSION already exists"
+            if ! grep -q "\"target_commitish\": *\"$SHA\"" "$existing"; then
+              echo "::error::Release v$VERSION already exists for another commit than this run's $SHA: nothing is published to it."
+              exit 1
+            fi
+            echo "::notice::Release v$VERSION already exists for $SHA"
             echo "published=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
