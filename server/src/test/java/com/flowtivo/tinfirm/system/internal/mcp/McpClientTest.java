@@ -30,7 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The caps of an MCP server's catalogue (the security review of 2026-10-27, M9): at most 1 MiB per {@code tools/list}
  * page, 500 tools, 64 KiB per {@code inputSchema} and 2 MiB in all; beyond them the read fails with the reason, and
- * names repeated ignoring case are skipped in constant time each.
+ * names repeated ignoring case are skipped in constant time each. A list read in part fails too: a cursor left after
+ * the last page, or one repeated, so that a refresh never removes the tools it did not read.
  */
 class McpClientTest {
 
@@ -154,5 +155,56 @@ class McpClientTest {
 
         assertThat(result.failure()).isNotNull();
         assertThat(result.failureMessage()).isEqualTo("The server's tools are larger than 2 MiB in all");
+    }
+
+    /** The tools on pages of {@code size}, each page naming the next by its number. */
+    private static void pages(McpStub.Instance server, int count, int size) {
+        List<Map<String, Object>> all = tools("tool_", count);
+        for (int p = 0; p * size < count; p++) {
+            boolean last = (p + 1) * size >= count;
+            page(server, p == 0 ? null : "p" + p, all.subList(p * size, Math.min(count, (p + 1) * size)),
+                    last ? null : "p" + (p + 1));
+        }
+    }
+
+    @Test
+    void aCatalogueReadToItsEndIsReadOnAnyPageSizeWithinTheBound() {
+        McpStub.Instance server = McpStub.newInstance().serves(List.of());
+        pages(server, 100, 10);
+
+        CallResult<McpClient.Listed> result = list(server);
+
+        assertThat(result.failure()).as("%s", result.failureMessage()).isNull();
+        assertThat(result.value().tools()).hasSize(100);
+    }
+
+    @Test
+    void aCursorLeftAfterTheLastPageReadFailsTheReadRatherThanCutTheCatalogue() {
+        // 110 tools the server once listed 20 a page, now 10 a page: eleven pages, one beyond the bound.
+        McpStub.Instance server = McpStub.newInstance().serves(List.of());
+        pages(server, 110, 10);
+
+        CallResult<McpClient.Listed> result = list(server);
+
+        assertThat(result.failure()).isNotNull();
+        assertThat(result.failure().kind()).isEqualTo(CallResult.Kind.INVALID);
+        assertThat(result.failureMessage()).isEqualTo("The server lists its tools on more than 10 pages; Tinfirm "
+                + "reads at most 10 of one server");
+
+        McpStub.Instance twenty = McpStub.newInstance().serves(List.of());
+        pages(twenty, 110, 20);
+        assertThat(list(twenty).value().tools()).hasSize(110);
+    }
+
+    @Test
+    void aRepeatedCursorFailsTheRead() {
+        McpStub.Instance server = McpStub.newInstance().serves(List.of());
+        page(server, null, tools("first_", 2), "again");
+        page(server, "again", tools("next_", 2), "again");
+
+        CallResult<McpClient.Listed> result = list(server);
+
+        assertThat(result.failure()).isNotNull();
+        assertThat(result.failureMessage()).isEqualTo("The server's list of tools has no end: it repeated a cursor");
     }
 }
