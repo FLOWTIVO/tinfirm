@@ -204,8 +204,10 @@ pub trait Keeper: Send + Sync {
     fn take(&self, shape: &Shape) -> Option<IdleVm>;
     /// A claim starts a VM, which `counts` holds already: the VMs that this keeper holds and
     /// that must go first, so that the host has no more VMs than it may. The pool deletes them
-    /// before it creates the run's.
-    fn make_room(&self, counts: &Counts<'_>) -> Vec<IdleVm>;
+    /// before it creates the run's. `None` when the VMs that runs hold and those starting
+    /// (this one included) fill the host's room without any of the keeper's: then the claim
+    /// starts no VM yet, and asks again when a VM comes up, fails or goes.
+    fn make_room(&self, counts: &Counts<'_>) -> Option<Vec<IdleVm>>;
     /// A VM came up that no run waits for: `None` once this keeper holds it, else the VM
     /// back, which the pool deletes.
     fn offer(&self, vm: IdleVm, counts: &Counts<'_>) -> Option<IdleVm>;
@@ -293,6 +295,9 @@ pub struct Pool {
     vms: Arc<Vms>,
     keeper: Option<Arc<dyn Keeper>>,
     state: Mutex<State>,
+    /// Woken when a VM comes up, fails or goes, or a run takes one: a claim that waits for room
+    /// to start its VM asks again.
+    room: tokio::sync::Notify,
 }
 
 impl std::fmt::Debug for Pool {
@@ -311,6 +316,7 @@ impl Pool {
             vms,
             keeper,
             state: Mutex::new(State::default()),
+            room: tokio::sync::Notify::new(),
         })
     }
 
@@ -320,9 +326,31 @@ impl Pool {
     }
 
     fn changed(&self) {
+        self.room.notify_waiters();
         if let Some(keeper) = &self.keeper {
             keeper.changed();
         }
+    }
+
+    /// Under the pool's lock: whether a claim of `shape` starts a VM now, counted as starting.
+    /// It does when more runs wait for the shape than VMs of it are starting, and the host has
+    /// room for one more VM: the keeper's VMs that must go for it are put in `room`. Without
+    /// room (the VMs that runs hold and those starting, of any shape, fill it) it starts none.
+    fn reserve(&self, state: &mut State, shape: &Shape, room: &mut Vec<IdleVm>) -> bool {
+        if state.stopped || state.waiting_for(shape) <= state.starting_of(shape) {
+            return false;
+        }
+        state.starting.push(shape.clone());
+        if let Some(keeper) = &self.keeper {
+            match keeper.make_room(&Counts { state }) {
+                Some(freed) => *room = freed,
+                None => {
+                    state.started(shape);
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// A VM of `shape` for a run: one that the keeper holds, or else the next one of its shape
@@ -347,8 +375,10 @@ impl Pool {
     ///   waiter: with no answer of its own when the VM's create ends, the claim fails with
     ///   "no sandbox VM came up within N s".
     ///
-    /// A claim that started no VM (it waits for one that another claim or the keeper started)
-    /// fails at `deadline`. Dropped (its run was cancelled), a claim leaves its VM's create
+    /// A claim that started no VM (it waits for one that another claim or the keeper started,
+    /// or for room: the VMs that runs hold and those starting, of any shape, fill the host's
+    /// pool size) starts its own once a VM comes up, fails or goes and it may, and fails at
+    /// `deadline` if it started none by then. Dropped (its run was cancelled), a claim leaves its VM's create
     /// running on its own, and the VM goes to the next waiter of its shape, or to the keeper,
     /// or is deleted.
     pub async fn claim(
@@ -378,15 +408,29 @@ impl Pool {
                 shape: shape.clone(),
                 answer: tx,
             });
-            let start = state.waiting_for(&shape) > state.starting_of(&shape);
-            if start {
-                state.starting.push(shape.clone());
-                if let Some(keeper) = &self.keeper {
-                    room = keeper.make_room(&Counts { state: &state });
-                }
-            }
+            let start = self.reserve(&mut state, &shape, &mut room);
             (rx, start)
         };
+        let mut answer = answer;
+        // Until it has its VM, or starts one: a claim that waits for room (the VMs of the host,
+        // some of them still starting, fill its pool size) asks again whenever a VM comes up,
+        // fails or goes, and one whose shape has enough VMs starting waits for them.
+        let mut start = start;
+        while !start {
+            let changed = self.room.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            start = self.reserve(&mut lock(&self.state), &shape, &mut room);
+            if start {
+                break;
+            }
+            tokio::select! {
+                biased;
+                got = &mut answer => return answered(got.ok(), asked),
+                _ = &mut changed => {}
+                _ = tokio::time::sleep_until(deadline) => break,
+            }
+        }
         // The VM this claim started: dropped with the claim, the task goes on detached.
         let started = start.then(|| {
             let (pool, host) = (self.clone(), host.clone());
@@ -399,7 +443,6 @@ impl Pool {
                 pool.create(host, shape).await;
             })
         });
-        let mut answer = answer;
         if let Ok(got) = tokio::time::timeout_at(deadline, &mut answer).await {
             return answered(got.ok(), asked);
         }
@@ -435,7 +478,15 @@ impl Pool {
                     seconds = started.elapsed().as_secs(),
                     "sandbox VM up"
                 );
-                self.arrived(vm, started.elapsed());
+                if let Some(doomed) = self.arrived(vm, started.elapsed()) {
+                    // Counted as starting until it is gone, so that no claim starts a VM in its
+                    // room before then.
+                    tracing::info!(vm = %doomed.id(), "sandbox VM not needed; deleting it");
+                    let shape = doomed.shape.clone();
+                    doomed.delete().await;
+                    lock(&self.state).started(&shape);
+                    self.changed();
+                }
             }
             Err(e) => self.failed(&shape, format!("{e:#}"), crate::vm::room_coming(&e)),
         }
@@ -568,8 +619,10 @@ impl Pool {
     }
 
     /// A VM came up, `took` after its create: the first run that waits for its shape takes
-    /// it; else the keeper may hold it, and otherwise it goes.
-    fn arrived(self: &Arc<Pool>, vm: IdleVm, took: Duration) {
+    /// it; else the keeper may hold it, and otherwise it goes: the VM is answered, still counted
+    /// as starting, for the caller to delete.
+    #[must_use]
+    fn arrived(self: &Arc<Pool>, vm: IdleVm, took: Duration) -> Option<IdleVm> {
         let mut vm = vm;
         let doomed = {
             let mut state = lock(&self.state);
@@ -577,7 +630,7 @@ impl Pool {
             if let Some(keeper) = &self.keeper {
                 keeper.came_up(took);
             }
-            loop {
+            let doomed = loop {
                 if state.stopped {
                     break Some(vm);
                 }
@@ -608,12 +661,16 @@ impl Pool {
                     }
                     Err(Err(_)) => unreachable!("the pool sends only VMs"),
                 }
+            };
+            if let Some(doomed) = &doomed {
+                state.starting.push(doomed.shape.clone());
             }
+            doomed
         };
-        if let Some(doomed) = doomed {
-            tracing::info!(vm = %doomed.id(), "sandbox VM not needed; deleting it");
+        if doomed.is_none() {
+            self.changed();
         }
-        self.changed();
+        doomed
     }
 
     /// A VM of `shape` could not be created: a run that waits for that shape and that no other
