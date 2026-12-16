@@ -301,6 +301,10 @@ async function startServer(webRoot: string | null): Promise<void> {
     TINFIRM_RUN_DISPATCH_INTERVAL: 'PT1S',
     TINFIRM_MODEL_RECONCILE_INTERVAL: 'PT1H',
     TINFIRM_MODEL_RECONCILE_INITIAL_DELAY: 'PT1H',
+    // The worker's visit that provisions each company's Setup assistant (ADR-0127) would add an agent to the lists
+    // at a moment no spec chooses; a run gets none.
+    TINFIRM_ASSISTANT_RECONCILE_INTERVAL: 'PT1H',
+    TINFIRM_ASSISTANT_RECONCILE_INITIAL_DELAY: 'PT1H',
     // Slack is the stub's (slack-stub.ts): the chat systems' fixed endpoints, for tests only (§15.16).
     TINFIRM_CHAT_ENDPOINTS_SLACKAPI: `${urls.stubs}/slack/api`,
     TINFIRM_CHAT_ENDPOINTS_SLACKFILES: `${urls.stubs}/slack/files`,
