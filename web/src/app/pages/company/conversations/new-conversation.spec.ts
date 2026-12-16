@@ -311,12 +311,42 @@ describe('NewConversation', () => {
     expect(el.querySelector('[data-testid=repositories-from-settings]')?.textContent).toContain(
       'default repositories',
     );
+    // Nothing ticked is no choice here: the start takes the defaults, not "no repository".
+    expect(el.querySelector('[data-testid=no-repository]')).toBeNull();
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
     expect(start.disabled).toBe(false);
     start.click();
     await settle();
     const req = http.expectOne(`${API}/conversations`);
     expect(req.request.body).toEqual({ agentId: IDS.agent, message: 'Prepare SHOP-241, please.' });
+    req.flush(aConversation(), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
+  it('says “No repository” without the settings only once the reader leaves every box unticked', async () => {
+    await open({ holdReadiness: true });
+    http
+      .expectOne(`${API}/agents/${IDS.agent}/readiness`)
+      .flush(problem(500), { status: 500, statusText: 'Server Error' });
+    type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
+    await settle();
+    const box = el.querySelector<HTMLInputElement>('[data-repository] input')!;
+    box.click();
+    await settle();
+    box.click();
+    await settle();
+    expect(el.querySelector('[data-testid=repositories-from-settings]')).toBeNull();
+    expect(el.querySelector('[data-testid=no-repository]')?.textContent).toContain(
+      'No repository',
+    );
+    el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.click();
+    await settle();
+    const req = http.expectOne(`${API}/conversations`);
+    expect(req.request.body).toEqual({
+      agentId: IDS.agent,
+      message: 'Prepare SHOP-241, please.',
+      repositoryIds: [],
+    });
     req.flush(aConversation(), { status: 201, statusText: 'Created' });
     await settle();
   });
