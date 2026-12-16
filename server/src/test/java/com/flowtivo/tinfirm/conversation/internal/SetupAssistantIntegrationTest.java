@@ -163,21 +163,24 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         setup(bench);
         assertThat(bench.owner().get(path).json().get("name").asString()).isEqualTo("Setup assistant");
 
-        // A draft that waits is listed after more than 100 decided ones, newer than it.
+        // A draft that waits is listed after more than 100 decided ones, newer than it, and so is the applied draft
+        // it depends on, older than them all.
         Conversation conversation = conversation(bench, setupId, bench.personPrincipalId());
         Instant start = Instant.now().minusSeconds(3_600);
+        UUID needed = UUID.randomUUID();
         UUID waiting = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(bench.companyId())) {
-            for (int i = 0; i <= 101; i++) {
-                boolean proposed = i == 0;
+            for (int i = 0; i <= 102; i++) {
+                String state = i == 0 ? "APPLIED" : i == 1 ? "PROPOSED" : "DISCARDED";
                 sql.accepted("""
                         INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id,
-                                                 kind, operation, title, body, state, created_at, decided_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', ?, '{}'::jsonb, ?, ?, ?)""",
-                        proposed ? waiting : UUID.randomUUID(), bench.companyId(), conversation.id(),
+                                                 kind, operation, title, body, depends_on, state, object_id,
+                                                 created_at, decided_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', ?, '{}'::jsonb, ?::uuid[], ?, ?, ?, ?)""",
+                        i == 0 ? needed : i == 1 ? waiting : UUID.randomUUID(), bench.companyId(), conversation.id(),
                         bench.personPrincipalId(), conversation.runId(), UUID.randomUUID(), "Draft " + i,
-                        proposed ? "PROPOSED" : "DISCARDED", Timestamp.from(start.plusSeconds(i)),
-                        proposed ? null : Timestamp.from(start.plusSeconds(i)));
+                        i == 1 ? "{" + needed + "}" : "{}", state, i == 0 ? setupId : null,
+                        Timestamp.from(start.plusSeconds(i)), i == 1 ? null : Timestamp.from(start.plusSeconds(i)));
             }
             sql.commit();
         }
@@ -186,10 +189,12 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         }
         JsonNode items = bench.person().get(bench.path("/conversations/" + conversation.id() + "/drafts")).json()
             .get("items");
-        assertThat(items).hasSize(101);
-        assertThat(items.get(0).get("id").asString()).isEqualTo(waiting.toString());
-        assertThat(items.get(1).get("title").asString()).isEqualTo("Draft 2");
-        assertThat(items.get(100).get("title").asString()).isEqualTo("Draft 101");
+        assertThat(items).hasSize(102);
+        assertThat(items.get(0).get("id").asString()).isEqualTo(needed.toString());
+        assertThat(items.get(0).get("objectId").asString()).isEqualTo(setupId.toString());
+        assertThat(items.get(1).get("id").asString()).isEqualTo(waiting.toString());
+        assertThat(items.get(2).get("title").asString()).isEqualTo("Draft 3");
+        assertThat(items.get(101).get("title").asString()).isEqualTo("Draft 102");
     }
 
     @Test

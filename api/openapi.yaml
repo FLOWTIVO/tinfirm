@@ -5342,8 +5342,9 @@ paths:
       operationId: listConversationDrafts
       summary: The drafts the Setup assistant proposed in the conversation (its person)
       description: |
-        Oldest first: every proposed draft, and the newest 100 applied or discarded. A conversation the caller is not
-        the person of is 404, as is one with another agent than the Setup assistant, which has no drafts.
+        Oldest first: every proposed draft, every draft a proposed one depends on, and the newest 100 applied or
+        discarded. A conversation the caller is not the person of is 404, as is one with another agent than the Setup
+        assistant, which has no drafts.
       responses:
         '200':
           description: The drafts

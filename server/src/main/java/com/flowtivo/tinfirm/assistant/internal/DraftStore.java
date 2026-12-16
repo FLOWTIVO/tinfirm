@@ -100,8 +100,9 @@ class DraftStore {
 
     /**
      * The conversation's drafts, oldest first: every proposed one (the assistant proposes no more than
-     * {@value #MAX_PER_CONVERSATION}) and the newest {@value #MAX_PER_CONVERSATION} applied or discarded, so that a
-     * long conversation's history never hides a draft that waits for the person.
+     * {@value #MAX_PER_CONVERSATION}), every draft a proposed one depends on, and the newest
+     * {@value #MAX_PER_CONVERSATION} applied or discarded, so that a long conversation's history never hides a draft
+     * that waits for the person, nor what it needs to be applied.
      */
     List<Row> ofConversation(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM (SELECT *, row_number() OVER (PARTITION BY state = 'PROPOSED' "
@@ -109,6 +110,9 @@ class DraftStore {
                 ORDER BY created_at DESC, id DESC) AS newest
                   FROM setup_draft WHERE company_id = ? AND conversation_id = ?) d
                  WHERE state = 'PROPOSED' OR newest <= ?
+                    OR EXISTS (SELECT 1 FROM setup_draft p
+                                WHERE p.company_id = d.company_id AND p.conversation_id = d.conversation_id
+                                  AND p.state = 'PROPOSED' AND d.id = ANY (p.depends_on))
                  ORDER BY created_at, id""")
             .params(companyId, conversationId, MAX_PER_CONVERSATION)
             .query(DraftStore::row)
