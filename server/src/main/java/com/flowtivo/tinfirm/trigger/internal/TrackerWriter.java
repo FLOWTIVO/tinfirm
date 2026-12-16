@@ -55,6 +55,9 @@ class TrackerWriter implements PlaceWriter {
     /** A comment found by its text is one written at most this long before its row was queued (clocks differ). */
     private static final Duration SKEW = Duration.ofMinutes(2);
 
+    /** A subject's comment count when the read does not give one. */
+    private static final int UNKNOWN_TOTAL = Integer.MAX_VALUE;
+
     private final SystemTools tools;
 
     private final SystemWrites writes;
@@ -215,17 +218,19 @@ class TrackerWriter implements PlaceWriter {
      * none is there is taken only from a conclusive read: the issue's every comment, or its newest ones reaching back
      * to before the row was queued. A read that holds fewer (its comments could not be listed, a tracker answered
      * the issue without them, or more were written since than a read holds) is {@link Unknown}: the row stays
-     * pending and the next attempt looks again, never writing a second comment.
+     * pending and the next attempt looks again, never writing a second comment. A read that does not say how many
+     * comments the issue has holds every one only if its comments reach back.
      */
-    private static Optional<Outcome.Delivered> comment(Row row, SystemKind kind, JsonNode subject) {
+    static Optional<Outcome.Delivered> comment(Row row, SystemKind kind, JsonNode subject) {
         if (row.body() == null) {
             return Optional.empty();
         }
         JsonNode comments = subject.get("comments");
         JsonNode totalNode = subject.get("commentTotal");
-        int total = totalNode != null && totalNode.isNumber() ? totalNode.asInt() : 0;
+        int total = totalNode != null && totalNode.isNumber() && totalNode.asInt() >= 0 ? totalNode.asInt()
+                : UNKNOWN_TOTAL;
         if (comments == null || !comments.isArray()) {
-            if (total > 0) {
+            if (total != 0) {
                 throw new Unknown("the subject's comments could not be read");
             }
             return Optional.empty();
@@ -245,7 +250,7 @@ class TrackerWriter implements PlaceWriter {
         }
         if (comments.size() < total && !reachesBack(comments, row.createdAt())) {
             throw new Unknown("the subject's comments since the row was queued could not all be read ("
-                    + comments.size() + " of " + total + ")");
+                    + comments.size() + " of " + (total == UNKNOWN_TOTAL ? "an unknown number" : total) + ")");
         }
         return Optional.empty();
     }
