@@ -63,14 +63,15 @@ class AssistantAdmission implements ConversationAdmission {
             throw ApiException.conflict(ProblemCode.ASSISTANT_OFF, "The company's admins switched the Setup "
                     + "assistant off");
         }
+        // One turn at a time: the lock holds a parallel admission until this one's turn is stored, or rolled back, and
+        // only then does it read the spend and the turns, so that it never acts on what it read before it waited.
+        store.lockMember(principalId);
         BigDecimal spent = settings.spentToday(companyId, principalId, agentId);
         if (spent.compareTo(row.dailyCapUsd()) >= 0) {
             throw ApiException.conflict(ProblemCode.ASSISTANT_CAP_REACHED, "You reached today's cap of the Setup "
                     + "assistant, " + row.dailyCapUsd().toPlainString() + " USD; it resets at midnight UTC",
                     Map.of("details", Map.of("capUsd", row.dailyCapUsd(), "spentUsd", spent)));
         }
-        // One turn at a time: the lock holds a parallel admission until this one's turn is stored, or rolled back.
-        store.lockMember(principalId);
         conversations.turnActiveElsewhere(companyId, agentId, principalId, conversationId).ifPresent(other -> {
             throw ApiException.conflict(ProblemCode.ASSISTANT_BUSY, "Your other conversation with the Setup assistant "
                     + "is still working: it works on one at a time for you. Wait for it to finish, or cancel it.",
