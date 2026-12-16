@@ -506,8 +506,11 @@ export class SetupDrafts {
     );
   });
 
-  /** What applying a draft made while recording it failed: Apply then only records it, never makes it twice. */
-  private readonly made = new Map<string, string>();
+  /**
+   * What applying a draft made while recording it failed, kept in the browser's storage so that a reload or
+   * another tab still knows it: Apply then only records it, never makes it twice.
+   */
+  private readonly made = madeObjects();
 
   protected readonly loadMessage = computed(() => problemMessage(this.drafts.error()));
 
@@ -682,6 +685,31 @@ export class SetupDrafts {
       return next;
     });
   }
+}
+
+/** The browser's storage of what an Apply made before its record failed, by draft; nothing where it is refused. */
+const MADE_KEY = 'tinfirm.setupDraftMade.';
+
+export function madeObjects() {
+  const storage = (): Storage | null => {
+    try {
+      return globalThis.localStorage ?? null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    get: (draftId: string): string | undefined =>
+      storage()?.getItem(MADE_KEY + draftId) ?? undefined,
+    set: (draftId: string, objectId: string): void => {
+      try {
+        storage()?.setItem(MADE_KEY + draftId, objectId);
+      } catch {
+        // A full or refused storage keeps it for this page only: the message still says what was made.
+      }
+    },
+    delete: (draftId: string): void => storage()?.removeItem(MADE_KEY + draftId),
+  };
 }
 
 /** The message of an error this card made itself, not a request's. */

@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { Draft } from '../../../api/generated/models';
 import { fakeNotify, problem, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { bodyToSend, fieldText, lostDependencies, SetupDrafts } from './setup-drafts';
+import { bodyToSend, fieldText, lostDependencies, madeObjects, SetupDrafts } from './setup-drafts';
 
 const BASE = '/api/companies/c1';
 
@@ -108,6 +108,7 @@ describe('SetupDrafts', () => {
     await fixture.whenStable();
   };
 
+  beforeEach(() => localStorage.clear());
   afterEach(() => http.verify());
 
   it('shows nothing without drafts', async () => {
@@ -304,6 +305,8 @@ describe('SetupDrafts', () => {
     expect(words(card('d1').querySelector('[data-testid=draft-error]')!)).toContain(
       'It was made, but the draft could not be marked applied',
     );
+    // Kept beyond this page: a reload or another tab only records it too.
+    expect(madeObjects().get('d1')).toBe('a9');
 
     await click(card('d1').querySelector('[data-testid=draft-apply]'));
     http.expectNone({ method: 'POST', url: `${BASE}/agents` });
@@ -313,6 +316,20 @@ describe('SetupDrafts', () => {
     await settle();
     await reloaded([aDraft({ state: 'APPLIED', objectId: 'a9' })]);
     expect(card('d1').getAttribute('data-state')).toBe('APPLIED');
+    expect(madeObjects().get('d1')).toBeUndefined();
+  });
+
+  it('only records a draft that an earlier page made before its record failed', async () => {
+    madeObjects().set('d1', 'a7');
+    await open([aDraft()]);
+    await click(card('d1').querySelector('[data-testid=draft-apply]'));
+    http.expectNone({ method: 'POST', url: `${BASE}/agents` });
+    const mark = http.expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` });
+    expect(mark.request.body).toEqual({ objectId: 'a7' });
+    mark.flush(aDraft({ state: 'APPLIED', objectId: 'a7' }));
+    await settle();
+    await reloaded([aDraft({ state: 'APPLIED', objectId: 'a7' })]);
+    expect(madeObjects().get('d1')).toBeUndefined();
   });
 
   it('holds a draft whose prerequisite was discarded, and leaves it out of Apply all', async () => {
