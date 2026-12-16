@@ -156,7 +156,8 @@ export function parseCap(text: string): number | null {
             <app-setting-row rowId="assistant-model" label="Model" for="assistant-model">
               <span help
                 >Among the models the company key allows. None: each member’s own settings of the
-                assistant choose, as for any agent.</span
+                assistant choose, as for any agent, so a member who pays with their budget picks one
+                before their first message.</span
               >
               <hlm-native-select
                 class="w-full sm:max-w-sm"
