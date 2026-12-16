@@ -34,7 +34,8 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code notifications/initialized}, the calls, and a best-effort {@code DELETE} with the {@code Mcp-Session-Id}
  * the server gave, which is sent with every request after {@code initialize}, as is {@code MCP-Protocol-Version}.</li>
  * <li>{@code tools/list} is read page by page ({@code nextCursor}), at most {@value #MAX_PAGES} pages of at most 1 MiB
- * each. A tool whose name is not {@link #TOOL_NAME}, or that repeats an earlier name ignoring case, is skipped and
+ * each. A list whose cursor goes on past the last page read, or repeats an earlier cursor, fails the read: the tools
+ * of an incomplete list are never taken for the catalogue, whose refresh would remove the rest. A tool whose name is not {@link #TOOL_NAME}, or that repeats an earlier name ignoring case, is skipped and
  * counted. A catalogue of more than {@value #MAX_TOOLS} tools, a tool whose {@code inputSchema} is larger than 64 KiB,
  * or tools larger than 2 MiB in all (names, texts and schemas as JSON) fail the read with the reason, so that a
  * server cannot spend the server's CPU and memory, or every run's tool list, on its catalogue (the security review of
@@ -129,7 +130,12 @@ public class McpClient {
             int skipped = 0;
             long catalogueBytes = 0;
             String cursor = null;
-            for (int page = 0; page < MAX_PAGES; page++) {
+            Set<String> cursors = new HashSet<>();
+            for (int page = 0;; page++) {
+                if (page == MAX_PAGES) {
+                    return CallResult.failed(CallResult.Kind.INVALID, "The server lists its tools on more than "
+                            + MAX_PAGES + " pages; Tinfirm reads at most " + MAX_PAGES + " of one server");
+                }
                 ObjectNode params = JSON.createObjectNode();
                 if (cursor != null) {
                     params.put("cursor", cursor);
@@ -169,6 +175,10 @@ public class McpClient {
                 String next = Json.text(result.value(), "nextCursor");
                 if (next == null || next.isBlank()) {
                     break;
+                }
+                if (!cursors.add(next)) {
+                    return CallResult.failed(CallResult.Kind.INVALID,
+                            "The server's list of tools has no end: it repeated a cursor");
                 }
                 cursor = next;
             }
