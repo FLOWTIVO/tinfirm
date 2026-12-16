@@ -83,7 +83,7 @@ Under **Setup assistant**:
 
 - **Offer it to members** switches it on or off, at once. Off, nobody can start or continue a conversation with it, and it is hidden; its conversations stay readable.
 - **Daily cap per member** is what each member's conversations with it may cost a day, counted from midnight UTC: 2.00 USD at first, from 0 to 1000. Once a member's turns with it today cost that much, it takes no message from them until midnight UTC. A turn under way is never cut, so a member can go a little past the cap. A cap of 0 offers it to nobody. Only finished turns count.
-- **Model** picks the model every member's turns with it use, among those the company key allows. With **None: each member's choice**, each member's own settings of it choose, as for any agent.
+- **Model** picks the model every member's turns with it use, among those the company key allows. With **None: each member's choice**, each member's own settings of it choose, as for any agent: a member who pays with their budget must then pick a model before their first message. Choose one here so that members can start at once.
 
 Each member pays for their own turns with it, from their own budget or subscription, as for any agent; the cap only limits it. The page links its agent page, where you see what it is told.
 

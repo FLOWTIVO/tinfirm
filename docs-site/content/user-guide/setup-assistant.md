@@ -11,6 +11,8 @@ Open **Setup assistant** in the sidebar's **Work** section. It starts a new conv
 - *Why does my Jira trigger not fire?*
 - *Connect my GitHub account.*
 
+When it says to choose a model first, your company's admins chose none for it: pick one in your settings of it, as for any agent ([My settings for an agent](my-settings.md)), or ask them to choose one.
+
 You find it under **Agents** too, marked **Built in**, and **Talk to** starts a conversation with it there. Every member can talk to it without anyone sharing it. A Viewer cannot.
 
 ## What it can do
