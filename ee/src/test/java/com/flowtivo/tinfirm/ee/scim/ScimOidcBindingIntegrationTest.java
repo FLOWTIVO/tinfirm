@@ -83,6 +83,26 @@ class ScimOidcBindingIntegrationTest extends OidcIntegrationTest {
     }
 
     @Test
+    void aSubjectThatDiffersOnlyInCaseFromAProvisionedExternalIdIsNotBound() {
+        ScimTest.Scim scim = scim();
+        String email = email("casefold");
+        String provisioned = "sub-" + UUID.randomUUID();
+        String id = scim.create(ScimTest.user(email, provisioned, "member"));
+
+        // An opaque subject is case-exact, as SCIM's externalId is: another subject, refused without
+        // auto-provisioning, and the provisioned user stays unbound.
+        ApiResponse other = login(new ApiClient(PORT), SCIM_BY_ID,
+                identity(provisioned.toUpperCase(java.util.Locale.ROOT), email("intruder"), List.of("staff")));
+        assertThat(other.header("Location")).as("%s", other).contains("/login?error=");
+        assertThat(boundSubject(id)).isNull();
+
+        ApiClient browser = new ApiClient(PORT);
+        assertThat(login(browser, SCIM_BY_ID, identity(provisioned, email, List.of("staff"))).header("Location"))
+            .isEqualTo("http://localhost:" + PORT + "/");
+        assertThat(browser.get("/api/me").json().get("id").asString()).isEqualTo(id);
+    }
+
+    @Test
     void aProviderThatMatchesByEmailBindsTheScimUserOfThatEmail() {
         ScimTest.Scim scim = scim();
         String email = email("byemail");

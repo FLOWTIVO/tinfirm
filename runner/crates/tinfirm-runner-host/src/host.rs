@@ -367,6 +367,19 @@ struct RunEntry {
     handle: Option<JoinHandle<()>>,
 }
 
+/// Asks a run to stop, for every sender alike: abort wins over cancel, and nothing downgrades an
+/// abort. The check and the change are one step of the channel's own lock.
+fn send_stop(stop: &watch::Sender<Option<StopRequest>>, request: StopRequest) {
+    stop.send_if_modified(|current| {
+        if *current == Some(StopRequest::Abort) || *current == Some(request) {
+            false
+        } else {
+            *current = Some(request);
+            true
+        }
+    });
+}
+
 /// A platform request that waits for its ack: a `run.repository_request`, `run.task_create`
 /// or `run.ask` (v1), or a `run.request` (v2).
 struct PendingRequest {
@@ -2416,11 +2429,7 @@ impl Shared {
 
     fn request_stop(&self, run_id: Uuid, request: StopRequest) {
         if let Some(entry) = lock(&self.runs).get(&run_id) {
-            let current = *entry.stop.borrow();
-            // Abort wins over cancel; nothing downgrades an abort.
-            if current != Some(StopRequest::Abort) {
-                let _ = entry.stop.send(Some(request));
-            }
+            send_stop(&entry.stop, request);
         }
     }
 
@@ -2430,7 +2439,7 @@ impl Shared {
             let mut runs = lock(&self.runs);
             runs.values_mut()
                 .filter_map(|e| {
-                    let _ = e.stop.send(Some(StopRequest::Abort));
+                    send_stop(&e.stop, StopRequest::Abort);
                     e.handle.take()
                 })
                 .collect()
@@ -2447,7 +2456,9 @@ impl Shared {
             let mut runs = lock(&self.runs);
             runs.values_mut()
                 .filter_map(|e| {
-                    let _ = e.stop.send(Some(StopRequest::Cancel));
+                    // A run aborted already (a stale epoch) stays aborted: cancelled, it would
+                    // push and report work the server gave to another execution.
+                    send_stop(&e.stop, StopRequest::Cancel);
                     e.handle.take()
                 })
                 .collect()
@@ -3245,6 +3256,25 @@ pub async fn serve(host: Host, shutdown: CancellationToken) -> Result<()> {
 mod tests {
     use super::*;
     use tinfirm_protocol::WorkspaceSpec;
+
+    #[test]
+    fn no_sender_downgrades_an_abort_to_a_cancel() {
+        let (tx, mut rx) = watch::channel(None);
+        send_stop(&tx, StopRequest::Cancel);
+        assert_eq!(*rx.borrow_and_update(), Some(StopRequest::Cancel));
+        send_stop(&tx, StopRequest::Abort);
+        assert_eq!(*rx.borrow_and_update(), Some(StopRequest::Abort));
+        // The shutdown's cancel of every run, after the abort of a stale epoch.
+        send_stop(&tx, StopRequest::Cancel);
+        assert_eq!(*rx.borrow(), Some(StopRequest::Abort));
+        assert!(!rx.has_changed().unwrap());
+        // A run with no receiver yet keeps the request for its start.
+        let (tx, rx) = watch::channel(None);
+        drop(rx);
+        send_stop(&tx, StopRequest::Abort);
+        send_stop(&tx, StopRequest::Cancel);
+        assert_eq!(*tx.borrow(), Some(StopRequest::Abort));
+    }
 
     fn ws(url: &str, branch: &str, default: &str) -> WorkspaceSpec {
         WorkspaceSpec {

@@ -37,9 +37,11 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.api.model.ChatSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.NetworkList;
 import com.flowtivo.tinfirm.shared.api.model.SystemAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemLastTest;
+import com.flowtivo.tinfirm.shared.api.model.SystemNetwork;
 import com.flowtivo.tinfirm.shared.api.model.SystemSettings;
 import com.flowtivo.tinfirm.shared.api.model.SystemTestResult;
 import com.flowtivo.tinfirm.shared.api.model.SystemUpdateRequest;
@@ -102,6 +104,9 @@ class SystemService {
 
     /** A tracker's settings' poll interval in seconds (the package 4 contract, §5.4; {@link SystemPollsImpl}). */
     static final String POLL_INTERVAL = "pollIntervalSeconds";
+
+    /** A company MCP server's settings' network, the operator's it is reached through (ADR-0122; V092). */
+    static final String NETWORK = "network";
 
     /** The secret name of a company system's client secret, which the vault lists as managed. */
     static final String CLIENT_SECRET_NAME = "SYSTEM_OAUTH_CLIENT_SECRET";
@@ -174,14 +179,18 @@ class SystemService {
     /** The operator's internal hosts, which a system's view names ({@code internalHost}). */
     private final OutboundProperties outbound;
 
+    /** The operator's networks a company MCP server may be reached through (ADR-0122). */
+    private final Networks networks;
+
     SystemService(SystemStore store, SystemAccess access, SystemClients clients, CompanyAccessGuard guard,
             Principals principals, SecretWriter secrets, SystemAccounts accounts, AuditLog auditLog,
             ApplicationEventPublisher events, SystemMapper mapper, PlatformTransactionManager transactionManager,
             TimeSource time, ChatSystemsImpl chatSystems, ChatEndpoints chatEndpoints, TinfirmProperties tinfirm,
             ObjectProvider<ChatSystemTests> chatTests, WebhookSystemsImpl webhookSystems,
             ObjectProvider<WebhookLimits> webhookLimits, OutboundProperties outbound,
-            ObjectProvider<GitHubAppService> gitHubApps) {
+            ObjectProvider<GitHubAppService> gitHubApps, Networks networks) {
         this.gitHubApps = gitHubApps;
+        this.networks = networks;
         this.outbound = outbound;
         this.webhookSystems = webhookSystems;
         this.webhookLimits = webhookLimits;
@@ -284,8 +293,12 @@ class SystemService {
         }
         refuseHandle(input.getHandle());
         String name = requireName(input.getName());
-        String baseUrl = requireBaseUrl(kind, personal, input.getBaseUrl());
+        String network = networks.require(companyId, kind, personal, input.getNetwork());
+        String baseUrl = requireBaseUrl(kind, personal, network, input.getBaseUrl());
         ObjectNode settings = (ObjectNode) Json.tree(Map.of());
+        if (network != null) {
+            settings.put(NETWORK, network);
+        }
         String authHeader = authHeader(kind, input.getAuthHeader());
         if (authHeader != null) {
             settings.put("authHeader", authHeader);
@@ -317,7 +330,7 @@ class SystemService {
             .detail("kind", kind.name())
             .detail("name", name)
             .detail("handle", handle);
-        for (String field : List.of("transport", "tenantId", "appId", "scheme")) {
+        for (String field : List.of(NETWORK, "transport", "tenantId", "appId", "scheme")) {
             String value = Json.text(settings, field);
             if (value != null) {
                 audit.detail(field, value);
@@ -354,25 +367,30 @@ class SystemService {
      * that address: another change may have set it to need accounts, or moved it, meanwhile, and then the server is
      * reached again before this one is stored; and that it is not paused, since an admin may have paused it while it
      * was reached. A server moved to a new endpoint then sets its app up again, as a new one does ({@link #setUpApp}).
+     * A server reached through another network (ADR-0122), or through none any more, moves as one at a new base URL
+     * does: the endpoint is the base URL and the network together.
      */
     public ExternalSystem update(UUID companyId, UUID systemId, SystemUpdateRequest input) {
-        @Nullable String reached = null;
+        @Nullable Address reached = null;
         boolean mustReach = false;
         while (true) {
-            if (reached == null && (Boolean.FALSE.equals(input.getAccountsRequired()) || input.getBaseUrl() != null)) {
+            if (reached == null && (Boolean.FALSE.equals(input.getAccountsRequired()) || input.getBaseUrl() != null
+                    || input.getNetwork() != null)) {
                 Managed managed = managed(companyId, systemId);
                 SystemStore.SystemRow system = managed.system();
-                String target = endpoint(system, input.getBaseUrl());
+                String network = network(system, input.getNetwork());
+                String target = endpoint(system, input.getBaseUrl(), network);
                 if (system.kind() == SystemKind.MCP && target != null
                         && !accountsRequired(system, input.getAccountsRequired())
-                        && (system.accountsRequired() || !target.equals(system.baseUrl()) || mustReach)) {
+                        && (system.accountsRequired() || !target.equals(system.baseUrl())
+                                || !Objects.equals(network, system.network()) || mustReach)) {
                     // A paused system is called for nothing, its check included (the package 6 contract, §5.4).
                     requireNotPaused(system);
-                    requireAnswersWithoutCredential(system, target);
-                    reached = target;
+                    requireAnswersWithoutCredential(system, target, network);
+                    reached = new Address(target, network);
                 }
             }
-            @Nullable String checked = reached;
+            @Nullable Address checked = reached;
             Changed changed;
             try {
                 changed = inTransaction(() -> change(companyId, systemId, input, checked));
@@ -389,6 +407,14 @@ class SystemService {
         }
     }
 
+    /** Where an MCP server is reached: its base URL, and the network it goes through, null for none (ADR-0122). */
+    private record Address(String baseUrl, @Nullable String network) {
+
+        boolean is(@Nullable String otherBaseUrl, @Nullable String otherNetwork) {
+            return baseUrl.equals(otherBaseUrl) && Objects.equals(network, otherNetwork);
+        }
+    }
+
     /** A change stored: who made it, the system as they see it, and its row when it moved to a new endpoint. */
     private record Changed(SystemAccess.Caller caller, ExternalSystem view, SystemStore.@Nullable SystemRow moved) {
     }
@@ -396,17 +422,36 @@ class SystemService {
     /**
      * The endpoint the system has after the change: the one asked for, checked as at registration, else its own. Only
      * an MCP server's changes (ADR-0079): every other kind's base URL is fixed, a token being sent only where it was
-     * connected, and the trackers' and code hosts' accounts name the site they were made on.
+     * connected, and the trackers' and code hosts' accounts name the site they were made on. A server reached through
+     * another network has its base URL checked again as that network reaches it (ADR-0122): a network's gateway may
+     * take plain http, a direct request not.
+     *
+     * @param network the network the server is reached through after the change ({@link #network})
      */
-    private @Nullable String endpoint(SystemStore.SystemRow system, @Nullable String requested) {
-        if (requested == null) {
+    private @Nullable String endpoint(SystemStore.SystemRow system, @Nullable String requested,
+            @Nullable String network) {
+        if (requested == null && Objects.equals(network, system.network())) {
             return system.baseUrl();
         }
         if (system.kind() != SystemKind.MCP) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + system.kind().label()
                     + " system's base URL never changes: register a new one at the other address");
         }
-        return requireBaseUrl(SystemKind.MCP, system.personal(), requested);
+        return requireBaseUrl(SystemKind.MCP, system.personal(), network,
+                requested != null ? requested : system.baseUrl());
+    }
+
+    /**
+     * The network the server is reached through after the change (ADR-0122): its own when none is asked for, or the
+     * one it has; none for a blank one; else one the deployment declares for the company ({@link Networks#require}).
+     * A network the deployment no longer declares stays as it is until the change names another: the server sends
+     * nothing meanwhile.
+     */
+    private @Nullable String network(SystemStore.SystemRow system, @Nullable String requested) {
+        if (requested == null || requested.strip().equals(system.network())) {
+            return system.network();
+        }
+        return networks.require(system.companyId(), system.kind(), system.personal(), requested);
     }
 
     /** A change that would set a server to need no account without having reached it: reach it first. */
@@ -422,8 +467,9 @@ class SystemService {
      * {@code 400 CREDENTIAL_REQUIRED} with its answer. A server that answers {@code initialize} and asks for a token
      * on {@code tools/list} is refused too: its tools are what runs call.
      */
-    private void requireAnswersWithoutCredential(SystemStore.SystemRow system, String endpoint) {
-        CallResult<McpClient.Listed> listed = clients.mcp(system)
+    private void requireAnswersWithoutCredential(SystemStore.SystemRow system, String endpoint,
+            @Nullable String network) {
+        CallResult<McpClient.Listed> listed = clients.mcp(system, network)
             .listTools(new McpClient.Target(endpoint, null, null));
         if (listed.failure() == null) {
             return;
@@ -440,18 +486,22 @@ class SystemService {
      * on the server with it, and the app found at the old address; the catalogue, its confirmed effects, the agents'
      * tools and the triggers stay, and a refresh with a new credential compares the tools there with them.
      *
-     * @param reached the endpoint the server was reached at without a credential before this transaction; null when
-     *                it was not
+     * @param reached the endpoint and network the server was reached at without a credential before this
+     *                transaction; null when it was not
      */
-    private Changed change(UUID companyId, UUID systemId, SystemUpdateRequest input, @Nullable String reached) {
+    private Changed change(UUID companyId, UUID systemId, SystemUpdateRequest input, @Nullable Address reached) {
         SystemAccess.Caller caller = access.caller(companyId);
         SystemStore.SystemRow current = access.managed(caller, systemId);
         refuseHandle(input.getHandle());
         boolean accountsRequired = accountsRequired(current, input.getAccountsRequired());
-        String baseUrl = endpoint(current, input.getBaseUrl());
-        boolean moved = !Objects.equals(baseUrl, current.baseUrl());
+        String network = network(current, input.getNetwork());
+        String baseUrl = endpoint(current, input.getBaseUrl(), network);
+        boolean relocated = !Objects.equals(baseUrl, current.baseUrl());
+        boolean rerouted = !Objects.equals(network, current.network());
+        // Another network is another endpoint (ADR-0122): no token reaches the server through it.
+        boolean moved = relocated || rerouted;
         if (!accountsRequired && (current.accountsRequired() || moved)) {
-            if (reached == null || !reached.equals(baseUrl)) {
+            if (reached == null || !reached.is(baseUrl, network)) {
                 throw new NotReached();
             }
             // Paused while it was reached: refused as before the call (the package 6 contract, §5.4).
@@ -482,12 +532,21 @@ class SystemService {
         if (pollInterval != null) {
             settings.put(POLL_INTERVAL, pollInterval);
         }
+        if (network != null) {
+            settings.put(NETWORK, network);
+        }
+        else {
+            settings.remove(NETWORK);
+        }
         List<String> changed = new ArrayList<>();
         if (!name.equals(current.name())) {
             changed.add("name");
         }
-        if (moved) {
+        if (relocated) {
             changed.add("baseUrl");
+        }
+        if (rerouted) {
+            changed.add(NETWORK);
         }
         if (!java.util.Objects.equals(Json.text(settings, "authHeader"), current.authHeader())) {
             changed.add("authHeader");
@@ -540,6 +599,9 @@ class SystemService {
                 .detail("previousBaseUrl", Objects.requireNonNull(current.baseUrl()))
                 .detail("accountsRemoved", accountsRemoved)
                 .detail("appRemoved", current.oauthClientId() != null);
+        }
+        if (rerouted) {
+            changedAudit.detail(NETWORK, network).detail("previousNetwork", current.network());
         }
         if (changed.contains("transport")) {
             changedAudit.detail("transport", Json.text(settings, "transport"));
@@ -711,7 +773,7 @@ class SystemService {
      * @throws ApiException {@code OAUTH_NOT_AVAILABLE}: the server offers no OAuth, or Tinfirm could not register
      */
     private McpApp mcpApp(SystemStore.SystemRow system, @Nullable String clientId) {
-        OAuthDiscovery.Outcome outcome = clients.discovery(system.personal())
+        OAuthDiscovery.Outcome outcome = clients.discovery(system)
             .discover(Objects.requireNonNull(system.baseUrl()));
         OAuthDiscovery.Discovered discovered = outcome.discovered();
         if (discovered == null) {
@@ -1024,7 +1086,7 @@ class SystemService {
      * endpoint after the row was read is not sent to the old one), else {@code 409 SYSTEM_MOVED} with nothing sent.
      */
     static void requireStill(SystemStore.SystemRow system, SystemAccounts.OwnCredential credential) {
-        if (!credential.endpoint().is(system.kind(), system.baseUrl())) {
+        if (!credential.endpoint().is(system.kind(), system.baseUrl(), system.network())) {
             throw ApiException.conflict(ProblemCode.SYSTEM_MOVED, "The endpoint of " + system.name() + " changed "
                     + "while its credential was revealed: nothing was sent; try again");
         }
@@ -1164,6 +1226,16 @@ class SystemService {
         return new SystemSettings(store.personalSystemsOn(companyId));
     }
 
+    /** The networks the deployment declares for the company's MCP servers (ADR-0122), for whoever manages them. */
+    @Transactional(readOnly = true)
+    public NetworkList networks(UUID companyId) {
+        guard.require(companyId, CompanyPermission.MANAGE_SYSTEMS);
+        return new NetworkList(networks.of(companyId).stream()
+            .map(network -> new com.flowtivo.tinfirm.shared.api.model.Network(network.key(), network.name(),
+                    network.allowHttp()))
+            .toList());
+    }
+
     @Transactional
     public SystemSettings replaceSettings(UUID companyId, SystemSettings input) {
         guard.require(companyId, CompanyPermission.MANAGE_SYSTEMS);
@@ -1240,7 +1312,12 @@ class SystemService {
         return slug.length() > length ? slug.substring(0, length).replaceAll("_+$", "") : slug;
     }
 
-    private @Nullable String requireBaseUrl(SystemKind kind, boolean personal, @Nullable String requested) {
+    /**
+     * The base URL a registration or a change names, checked as the server will be reached: directly, or through the
+     * network (ADR-0122), whose gateway resolves the host and may take plain http.
+     */
+    private @Nullable String requireBaseUrl(SystemKind kind, boolean personal, @Nullable String network,
+            @Nullable String requested) {
         if (kind == SystemKind.SLACK || kind == SystemKind.TEAMS) {
             if (requested != null && !requested.isBlank()) {
                 throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + kind + " system's base URL is "
@@ -1262,7 +1339,7 @@ class SystemService {
         while (url.endsWith("/")) {
             url = url.substring(0, url.length() - 1);
         }
-        String problem = clients.http(personal).urlProblem(url);
+        String problem = clients.http(personal, network).urlProblem(url);
         if (problem != null) {
             throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "baseUrl is not usable: " + problem);
         }
@@ -1482,13 +1559,28 @@ class SystemService {
                 system.baseUrl(), system.personal(), system.status(), system.lastError(), system.paused(), oauth, app,
                 callbackUrl, system.authHeader(), chat, system.createdAt(), system.updatedAt(),
                 system.accountsRequired(), system.kind().receivesData(),
-                !system.personal() && outbound.internalHost(system.baseUrl())))
+                !system.personal() && system.network() == null && outbound.internalHost(system.baseUrl())))
+            .network(network(system))
             .webhook(webhook)
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()
                     ? gitHubApps.getObject().has(system.companyId(), system.id()) : null)
             .pollIntervalSeconds(system.kind().tracker()
                     ? (int) SystemPollsImpl.interval(system.settings()).toSeconds() : null)
             .lastTest(lastTest(system, manages, testers));
+    }
+
+    /**
+     * The network the server is reached through (ADR-0122), by its name while the deployment declares it for the
+     * company; null for none.
+     */
+    private @Nullable SystemNetwork network(SystemStore.SystemRow system) {
+        String key = system.network();
+        if (key == null) {
+            return null;
+        }
+        Optional<Networks.Network> declared = system.personal() ? Optional.empty()
+                : networks.find(system.companyId(), key);
+        return new SystemNetwork(key, declared.isPresent()).name(declared.map(Networks.Network::name).orElse(null));
     }
 
     /**

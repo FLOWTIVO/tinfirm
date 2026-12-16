@@ -433,13 +433,18 @@ class RunStore {
             .list();
     }
 
-    /** The company's RUNNING runs and those assigned to a host, oldest first: what its stop cancels (§5.4). */
-    List<RunRow> runningOfCompany(UUID companyId) {
+    /**
+     * What the company's stop cancels (§5.4), oldest first, read in one statement: the company's RUNNING runs, its
+     * QUEUED runs assigned to a host, and its runs lost by lease expiry after {@code lostSince}, which their hosts may
+     * still bring back ({@link RunResumption}).
+     */
+    List<RunRow> stoppableOfCompany(UUID companyId, Instant lostSince) {
         return jdbc.sql("SELECT " + COLUMNS + """
                  FROM run
-                WHERE company_id = ? AND (status = 'RUNNING' OR status = 'QUEUED' AND dispatched_at IS NOT NULL)
+                WHERE company_id = ? AND (status = 'RUNNING' OR status = 'QUEUED' AND dispatched_at IS NOT NULL
+                                          OR status = 'LOST' AND lost_cause = 'LEASE_EXPIRED' AND finished_at > ?)
                 ORDER BY created_at, id""")
-            .param(companyId)
+            .params(companyId, ts(lostSince))
             .query(RunStore::run)
             .list();
     }

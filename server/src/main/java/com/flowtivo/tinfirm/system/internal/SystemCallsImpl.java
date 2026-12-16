@@ -203,7 +203,7 @@ class SystemCallsImpl implements SystemCalls {
             return gone();
         }
         SystemStore.SystemRow row = found.get();
-        CallResult.Failure moved = EndpointPin.moved(row, system.kind(), system.baseUrl());
+        CallResult.Failure moved = EndpointPin.moved(row, system.kind(), system.baseUrl(), system.network());
         return moved != null ? CallResult.failed(moved) : CallResult.ok(row);
     }
 

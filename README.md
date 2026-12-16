@@ -4,14 +4,16 @@
 
 Tinfirm runs a company's AI agents on the company's own servers. People talk to an agent in Tinfirm, from their own AI client, or in Slack and Microsoft Teams. Triggers start an agent from Jira, GitHub, GitLab, a chat channel, a schedule or a webhook. Each run does a bounded job in a sandbox, and every decision that needs a person comes to one inbox and to the issue where the company already looks.
 
-<img src="docs/images/readme-film.gif" alt="A cut from the film about the platform. The line: agents do the work, you make the decisions. Then the inbox under the heading Only what needs a human: a person approves the Developer's pull request on acme/shop and answers the Business analyst's question, and both rows fold into what was decided. Last, three places to decide: in the inbox, on the issue, in Slack or Teams" width="800">
+<a href="https://youtu.be/KLM_6O0i7sU"><img src="docs/images/readme-film.gif" alt="A cut from the film about the platform. The line: agents do the work, you make the decisions. Then the inbox under the heading Only what needs a human: a person approves the Developer's pull request on acme/shop and answers the Business analyst's question, and both rows fold into what was decided. Last, three places to decide: in the inbox, on the issue, in Slack or Teams" width="800"></a>
+
+[Watch the whole film on YouTube](https://youtu.be/KLM_6O0i7sU): 100 seconds on what the platform does.
 
 - **No credential in the sandbox.** An agent holds no credentials. A conversation acts with the accounts of the person who started it, and a trigger with the accounts its author chose. The server makes the calls to a tracker, a code host or an MCP server, and proxies on the runner host serve git and the model: no system credential, git token or model key enters the sandbox.
 - **A person decides what matters.** Each tool of an agent is allowed or needs an approval, and a tool that writes needs one until someone allows it. Questions and approvals wait in one inbox, and the hash-chained audit log records what happened.
 - **Your servers, your models.** Docker Compose or Kubernetes, with runner hosts on your own machines and sandboxes in Docker or Kata Containers. The model providers you add to the bundled LiteLLM, with a key and a budget for each person. The runtimes Claude Code, Codex, pi and OpenCode.
 - **Every department.** Code and other work are the same to the platform: a developer agent that implements labelled issues, an analyst agent that prepares tickets, a tester agent that writes scenarios, a finance agent that reports every month.
 
-[Website](https://tinfirm.com) · [Documentation](https://docs.tinfirm.com) · [Concepts](https://docs.tinfirm.com/concepts/) · [Architecture](https://docs.tinfirm.com/operator-guide/architecture/) · [Editions and prices](https://docs.tinfirm.com/admin-guide/editions/) · [Changelog](CHANGELOG.md)
+[Website](https://tinfirm.com) · [Documentation](https://docs.tinfirm.com) · [Concepts](https://docs.tinfirm.com/concepts/) · [Architecture](https://docs.tinfirm.com/operator-guide/architecture/) · [Editions and prices](https://docs.tinfirm.com/admin-guide/editions/) · [Discussions](https://github.com/FLOWTIVO/tinfirm/discussions) · [Changelog](CHANGELOG.md)
 
 ## How it works
 

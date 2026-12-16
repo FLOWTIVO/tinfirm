@@ -15,6 +15,13 @@ public interface CompanyDirectory {
     Optional<CompanySummary> find(UUID companyId);
 
     /**
+     * The key the deployment declares the company by ({@code TINFIRM_COMPANIES_<KEY>_*}, ADR-0075); empty for a
+     * company without one, or one the caller's context does not see. A company's key never changes once it has one, so
+     * a caller may keep it (the system module's networks, ADR-0122).
+     */
+    Optional<String> keyOf(UUID companyId);
+
+    /**
      * The user's current role in the company, or empty when the user is not a member. Readable in the company's
      * tenant context, e.g. to judge what an agent may do with its owner's rights (ADR-0035).
      */

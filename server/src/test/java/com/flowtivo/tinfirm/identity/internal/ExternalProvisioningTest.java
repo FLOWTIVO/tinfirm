@@ -153,6 +153,17 @@ class ExternalProvisioningTest {
         verify(users, never()).saveAndFlush(any());
     }
 
+    @Test
+    void anEntraObjectIdIsMatchedAsItCameAndInBothCasesOfItsCanonicalForm() {
+        String mixed = "1B4e28BA-2fA1-11d2-883F-0016D3cCa427";
+        assertThat(ExternalProvisioning.uuidForms(mixed).toList()).containsExactly(mixed,
+                "1b4e28ba-2fa1-11d2-883f-0016d3cca427", "1B4E28BA-2FA1-11D2-883F-0016D3CCA427");
+        assertThat(ExternalProvisioning.uuidForms("1b4e28ba-2fa1-11d2-883f-0016d3cca427").toList())
+            .containsExactly("1b4e28ba-2fa1-11d2-883f-0016d3cca427", "1B4E28BA-2FA1-11D2-883F-0016D3CCA427");
+        // Not a UUID: as it came only, never case-folded.
+        assertThat(ExternalProvisioning.uuidForms("Sub-Opaque").toList()).containsExactly("Sub-Opaque");
+    }
+
     /** The default for every registration without settings: {@code email_verified=true} on the {@code email} claim. */
     @Nested
     class RequireVerifiedClaim {

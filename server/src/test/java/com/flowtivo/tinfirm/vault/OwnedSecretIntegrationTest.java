@@ -117,4 +117,40 @@ class OwnedSecretIntegrationTest extends IntegrationTest {
             .allSatisfy(event -> assertThat(event.get("details").has("userId")).isFalse());
         assertThat(events.toString()).doesNotContain("test-owned-value", "test-company-value");
     }
+
+    @Test
+    void aCompanyKeepsMoreThanNinetyNineSecretsOfOneManagedNameAndConcurrentCreationsTakeDistinctNames()
+            throws Exception {
+        TestCompany company = companyWithRoles();
+        UUID memberId = company.userId("MEMBER");
+        Set<UUID> ids = new java.util.HashSet<>();
+        for (int i = 0; i < 105; i++) {
+            ids.add(transactions.inCompany(company.id(), () -> secretWriter.createOwned(company.id(), memberId,
+                    "MEMBER_ACCOUNT", "A member's own account", "test-owned-value")));
+        }
+        List<java.util.concurrent.Future<UUID>> concurrent = new java.util.ArrayList<>();
+        try (java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors
+            .newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 8; i++) {
+                concurrent.add(pool.submit(() -> transactions.inCompany(company.id(),
+                        () -> secretWriter.createOwned(company.id(), memberId, "MEMBER_ACCOUNT",
+                                "A member's own account", "test-owned-value"))));
+            }
+            for (java.util.concurrent.Future<UUID> created : concurrent) {
+                ids.add(created.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+
+        assertThat(ids).hasSize(113);
+        try (com.flowtivo.tinfirm.support.TenantSql sql = com.flowtivo.tinfirm.support.TenantSql.in(company.id())) {
+            List<Object> names = sql.column("SELECT name FROM secret WHERE company_id = ? AND name LIKE"
+                    + " 'MEMBER\\_ACCOUNT%'", company.id());
+            assertThat(names).hasSize(113).doesNotHaveDuplicates()
+                .contains("MEMBER_ACCOUNT", "MEMBER_ACCOUNT_2", "MEMBER_ACCOUNT_99");
+            // Past the numbered names, each carries its secret's id.
+            assertThat(names).filteredOn(name -> String.valueOf(name).length() > "MEMBER_ACCOUNT_99".length())
+                .hasSize(14)
+                .allSatisfy(name -> assertThat(String.valueOf(name)).matches("MEMBER_ACCOUNT_[0-9a-f]{32}"));
+        }
+    }
 }

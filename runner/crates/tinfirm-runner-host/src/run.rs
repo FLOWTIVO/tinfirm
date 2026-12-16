@@ -520,7 +520,7 @@ pub async fn execute(
     // Tokens that expire are renewed while the run works (ADR-0116); the renewal stops when
     // this function returns.
     let _renewal = crate::git_refresh::spawn(shared, tokens);
-    let mut repos = match clone_repositories(&mut run, &dirs).await {
+    let mut repos = match clone_repositories(&mut run, &dirs, deadline).await {
         ControlFlow::Continue(repos) => repos,
         ControlFlow::Break(end) => return end,
     };
@@ -867,14 +867,29 @@ fn redact_the_runs_secrets(shared: &Arc<Shared>, assign: &RunAssign, mut secrets
 async fn clone_repositories<'a>(
     run: &mut Run<'a>,
     dirs: &RunDirs,
+    deadline: Instant,
 ) -> ControlFlow<Option<RunFinished>, Vec<Repo<'a>>> {
     let (shared, assign) = (run.shared, run.assign);
     let mut repos: Vec<Repo> = Vec::new();
     if !assign.workspaces.is_empty() {
         run.sink.status(Phase::Cloning, None);
+        // The run's wall clock counts from its start: a remote that stops answering cannot hold
+        // the run, its slot and the mirror's lock past it. Dropping the clone kills its git
+        // (`kill_on_drop`) and releases the mirror's lock, or its place in the lock's queue.
         let cloned = tokio::select! {
             result = clone_all(shared, &mut run.sink, assign, run.tokens, &dirs.workspace, &mut repos) => Some(result),
             _ = wait_for_stop(&mut run.stop_rx) => None,
+            _ = tokio::time::sleep_until(deadline.into()) => Some(Err((
+                if shared.speaks_v2() {
+                    FailureClass::TimeLimit
+                } else {
+                    FailureClass::GuardStopped
+                },
+                format!(
+                    "the run reached its time limit ({}) while its repositories were cloned",
+                    duration_words(wall_clock_limit(shared, assign))
+                ),
+            ))),
         };
         if let Some(Err((class, message))) = &cloned {
             run.failure.set(*class, message.clone());
@@ -1773,6 +1788,9 @@ async fn finalize_repositories(
                 "a commit contains a credential value; no repository was pushed",
             );
             outcome.cancelled = false;
+            // Nothing of a run that leaked leaves the host: its session bundle is refused too, as
+            // the recovery's finalize refuses it (ADR-0097).
+            outcome.leak = true;
         }
         if !finalized.errors.is_empty() {
             let message = git_failure_message(&finalized.errors, repos.len());
@@ -4428,15 +4446,10 @@ async fn run_agent(
                 );
             }
             _ = tokio::time::sleep_until(wall_clock), if turn.stop.is_none() => {
-                let limit = shared
-                    .opts
-                    .max_wall_clock_cap
-                    .map(|cap| cap.as_secs().min(assign.limits.max_wall_clock_seconds))
-                    .unwrap_or(assign.limits.max_wall_clock_seconds);
                 turn.request_stop(
                     StopCause::TimeLimit(format!(
                         "the run reached its time limit ({})",
-                        duration_words(limit)
+                        duration_words(wall_clock_limit(shared, assign))
                     )),
                     sink,
                 );
@@ -4718,6 +4731,15 @@ struct Finalized {
     outgoing_leak: bool,
     /// Repositories that failed, each with the reason (`name (/workspace/dir): reason`).
     errors: Vec<String>,
+}
+
+/// The run's wall-clock limit in seconds: the assignment's, at most the host's cap.
+fn wall_clock_limit(shared: &Shared, assign: &RunAssign) -> u64 {
+    shared
+        .opts
+        .max_wall_clock_cap
+        .map(|cap| cap.as_secs().min(assign.limits.max_wall_clock_seconds))
+        .unwrap_or(assign.limits.max_wall_clock_seconds)
 }
 
 /// A run's time limit in words for its `failureMessage`: whole minutes as `60 min`, else seconds.
@@ -6192,7 +6214,8 @@ mod tests {
             _home_lease: home_lease,
             new_home: true,
         };
-        let cloned = clone_repositories(&mut run, &dirs).await;
+        let cloned =
+            clone_repositories(&mut run, &dirs, Instant::now() + Duration::from_secs(60)).await;
         assert!(matches!(cloned, ControlFlow::Break(None)));
         assert!(workspace.join("newer.txt").exists());
     }

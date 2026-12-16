@@ -24,8 +24,8 @@ use bollard::models::{
     ContainerCreateBody, HostConfig, HostConfigCgroupnsModeEnum, ResourcesUlimits,
 };
 use bollard::query_parameters::{
-    AttachContainerOptionsBuilder, CreateContainerOptionsBuilder, LogsOptionsBuilder,
-    StartContainerOptions, StopContainerOptionsBuilder, WaitContainerOptions,
+    AttachContainerOptionsBuilder, CreateContainerOptionsBuilder, InspectImageOptions,
+    LogsOptionsBuilder, StartContainerOptions, StopContainerOptionsBuilder, WaitContainerOptions,
 };
 use futures::StreamExt;
 use tinfirm_bridge::control::{Hidden, ProbeCheck, Start};
@@ -964,7 +964,7 @@ fn hide(env: Vec<(String, String)>) -> Vec<(String, Hidden)> {
 /// The image's command, the adapter: the bridge starts it, in place of the container.
 async fn image_command(docker: &Docker, image: &str) -> Result<Vec<String>> {
     let inspect = docker
-        .inspect_image(image)
+        .inspect_image(image, None::<InspectImageOptions>)
         .await
         .with_context(|| format!("cannot inspect the image {image}"))?;
     let cmd = inspect.config.and_then(|c| c.cmd).unwrap_or_default();

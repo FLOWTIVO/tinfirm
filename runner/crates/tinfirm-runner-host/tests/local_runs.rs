@@ -493,6 +493,60 @@ async fn a_v2_host_reports_the_wall_clock_as_a_time_limit() {
     .await;
 }
 
+/// A remote that takes the connection and never answers holds the clone, which the run's wall
+/// clock ends: the run fails `TIME_LIMIT` at its limit, and its slot is free for the next run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clone_that_stalls_ends_at_the_runs_time_limit() {
+    with_timeout(120, async {
+        // Accepts every connection and keeps it open without a byte in answer.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stalled = format!("http://{}/stalled.git", listener.local_addr().unwrap());
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        tokio::spawn({
+            let held = held.clone();
+            async move {
+                while let Ok((socket, _)) = listener.accept().await {
+                    held.lock().unwrap().push(socket);
+                }
+            }
+        });
+        let mut server = FakeServer::start().await;
+        let mut setup = HostSetup::v2();
+        setup.max_concurrent_runs = 1;
+        setup.wall_clock_cap = Some(Duration::from_secs(3));
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let spec = AssignSpec::v2("happy", Some(&stalled));
+        let started = std::time::Instant::now();
+        conn.send(spec.to_json());
+        let t = conn.until_finished(spec.run_id).await;
+        let took = started.elapsed();
+        let finished = t.finished();
+        assert_eq!(finished["outcome"], "FAILED", "{}", t.text());
+        assert_eq!(finished["failureClass"], "TIME_LIMIT");
+        assert_eq!(
+            finished["failureMessage"],
+            "the run reached its time limit (3 s) while its repositories were cloned"
+        );
+        assert!(took < Duration::from_secs(30), "the run took {took:?}");
+        assert!(
+            !held.lock().unwrap().is_empty(),
+            "git never reached the remote"
+        );
+
+        // The one slot is free again: the next run clones and succeeds.
+        let repo = TestRepo::new();
+        let next = AssignSpec::v2("happy", Some(&repo.url));
+        conn.send(next.to_json());
+        let t = conn.until_finished(next.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn run_cancel_pushes_wip_and_reports_cancelled() {
     with_timeout(120, async {
@@ -4271,6 +4325,40 @@ async fn a_run_that_leaked_a_credential_stores_no_session_bundle() {
         assert_eq!(t.finished()["sessionBundle"], "REFUSED");
         assert!(session_bundle_upload(&server).is_none());
         t.assert_no_secrets();
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+    })
+    .await;
+}
+
+/// A credential in a commit, with the agent's output and its home otherwise clean, refuses the
+/// session bundle as the agent's own leak does: nothing of the run leaves the host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_credential_in_a_commit_stores_no_session_bundle() {
+    if !logins_reach_the_sandbox() {
+        // The agent commits the run's login, which a VM per run never gets.
+        return;
+    }
+    with_timeout(120, async {
+        let repo = TestRepo::new();
+        let mut server = FakeServer::start().await;
+        let host = start_host(&server.url, HostSetup::v2()).await;
+        let mut conn = server.accept().await;
+        conn.handshake(5).await;
+        let spec = AssignSpec::v2("leak-commit", Some(&repo.url));
+        conn.send(with_session_bundle(&spec, None));
+        let t = conn.until_finished(spec.run_id).await;
+        t.assert_no_secrets();
+        let finished = t.finished();
+        assert_eq!(finished["failureClass"], "CREDENTIAL_LEAK", "{}", t.text());
+        assert_eq!(
+            finished["failureMessage"],
+            "a commit contains a credential value; no repository was pushed"
+        );
+        assert_eq!(finished["git"][0]["pushed"], false);
+        assert_eq!(finished["sessionBundle"], "REFUSED", "{}", t.text());
+        assert!(session_bundle_upload(&server).is_none());
+        assert!(repo.branch_head("agent/TEST-1").is_none());
         host.shutdown.cancel();
         host.handle.await.unwrap().unwrap();
     })

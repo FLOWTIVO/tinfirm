@@ -1,8 +1,10 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +20,7 @@ import com.flowtivo.tinfirm.run.QueueReasonCode;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.RunTokens;
 import com.flowtivo.tinfirm.runner.RunnerActivity;
+import com.flowtivo.tinfirm.runner.RunnerProperties;
 import com.flowtivo.tinfirm.shared.api.model.Run;
 
 /**
@@ -35,10 +38,14 @@ class RunActivityPorts implements RunnerActivity, RunModelTokens, RunReads {
 
     private final RunPresenter presenter;
 
-    RunActivityPorts(RunStore runs, RunRepositoryStore repositories, RunPresenter presenter) {
+    private final RunnerProperties runnerProperties;
+
+    RunActivityPorts(RunStore runs, RunRepositoryStore repositories, RunPresenter presenter,
+            RunnerProperties runnerProperties) {
         this.runs = runs;
         this.repositories = repositories;
         this.presenter = presenter;
+        this.runnerProperties = runnerProperties;
     }
 
     @Override
@@ -122,6 +129,16 @@ class RunActivityPorts implements RunnerActivity, RunModelTokens, RunReads {
     @Transactional(readOnly = true)
     public Optional<RunTokens> tokens(UUID companyId, UUID runId) {
         return runs.tokens(runId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Instant> resumableUntil(UUID companyId, UUID runId) {
+        // RunResumption's window: from the loss, while the cause is LEASE_EXPIRED (a company's stop changes it).
+        return runs.find(runId)
+            .filter(run -> run.status() == RunStatus.LOST && run.lostCause() == LostCause.LEASE_EXPIRED
+                    && run.finishedAt() != null)
+            .map(run -> Objects.requireNonNull(run.finishedAt()).plus(runnerProperties.lostResumeWindow()));
     }
 
     @Override

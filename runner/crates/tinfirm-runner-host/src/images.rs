@@ -21,7 +21,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use bollard::Docker;
-use bollard::query_parameters::BuildImageOptionsBuilder;
+use bollard::query_parameters::{BuildImageOptionsBuilder, InspectImageOptions};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use tinfirm_protocol::Runtime;
@@ -701,7 +701,10 @@ pub struct ImageStatus {
 }
 
 pub async fn inspect(docker: &Docker, image: &str) -> Result<Option<ImageStatus>> {
-    match docker.inspect_image(image).await {
+    match docker
+        .inspect_image(image, None::<InspectImageOptions>)
+        .await
+    {
         Ok(info) => {
             let labels = info.config.and_then(|c| c.labels).unwrap_or_default();
             Ok(Some(ImageStatus {

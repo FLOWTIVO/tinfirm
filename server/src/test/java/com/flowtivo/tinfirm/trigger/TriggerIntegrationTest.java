@@ -334,6 +334,18 @@ class TriggerIntegrationTest extends IntegrationTest {
         assertThat(create(bench.alice(), bench, schedule(bench, unique("Calm"), bench.alicePrincipal(), null))
             .get("maxFiringsPerHour").asInt()).isEqualTo(10);
         assertThat(auditEvents(bench.owner(), bench.company(), "company_settings.changed")).hasSize(3);
+
+        // A change that names no limit keeps the trigger's own; one that clears it takes the company's default, and
+        // any limit it names beside is ignored.
+        ApiResponse renamed = bench.alice().patch(bench.path("/triggers/" + id), Map.of("name", unique("Busier")));
+        assertThat(renamed.status()).as("%s", renamed).isEqualTo(200);
+        assertThat(renamed.json().get("maxFiringsPerHour").asInt()).isEqualTo(50);
+        ApiResponse cleared = bench.alice().patch(bench.path("/triggers/" + id),
+                Map.of("maxFiringsPerHour", 1000, "clearMaxFiringsPerHour", true));
+        assertThat(cleared.status()).as("%s", cleared).isEqualTo(200);
+        assertThat(cleared.json().get("maxFiringsPerHour").asInt()).isEqualTo(10);
+        assertThat(bench.alice().get(bench.path("/triggers/" + id)).json().get("maxFiringsPerHour").asInt())
+            .isEqualTo(10);
     }
 
     @Test
