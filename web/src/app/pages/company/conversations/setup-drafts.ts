@@ -156,12 +156,22 @@ export function bodyToSend(draft: Draft, drafts: readonly Draft[]): Record<strin
   return body;
 }
 
+/** The titles of the drafts a draft needs that were discarded or are gone (by id when gone). */
+export function lostDependencies(draft: Draft, drafts: readonly Draft[]): string[] {
+  return draft.dependsOn
+    .map((id) => ({ id, found: drafts.find((d) => d.id === id) }))
+    .filter(({ found }) => !found || found.state === 'DISCARDED')
+    .map(({ id, found }) => found?.title ?? id);
+}
+
 interface DraftView {
   readonly draft: Draft;
   readonly label: string;
   readonly fields: readonly { key: string; label: string; text: string }[];
   /** The proposed drafts it waits for, by title. */
   readonly waitsFor: readonly string[];
+  /** The drafts it needs that were discarded or are gone: it can no longer be applied. */
+  readonly lost: readonly string[];
   readonly link: readonly string[] | null;
 }
 
@@ -278,7 +288,12 @@ interface DraftView {
             }
 
             @if (v.draft.state === 'PROPOSED') {
-              @if (v.waitsFor.length > 0) {
+              @if (v.lost.length > 0) {
+                <p class="text-destructive text-xs text-pretty" data-testid="draft-lost">
+                  It needs {{ quoted(v.lost) }}, which was discarded, so it cannot be applied. Ask
+                  the assistant for a new draft.
+                </p>
+              } @else if (v.waitsFor.length > 0) {
                 <p class="text-muted-foreground text-xs" data-testid="draft-waits">
                   Apply {{ quoted(v.waitsFor) }} first.
                 </p>
@@ -318,7 +333,7 @@ interface DraftView {
                     size="sm"
                     type="button"
                     data-testid="draft-apply"
-                    [disabled]="busy() !== null || v.waitsFor.length > 0"
+                    [disabled]="busy() !== null || v.waitsFor.length > 0 || v.lost.length > 0"
                     (click)="apply(v.draft, acknowledging() === v.draft.id)"
                   >
                     @if (busy() === v.draft.id) {
@@ -461,14 +476,27 @@ export class SetupDrafts {
         .map((id) => drafts.find((d) => d.id === id))
         .filter((d): d is Draft => !!d && d.state === 'PROPOSED')
         .map((d) => d.title),
+      lost: lostDependencies(draft, drafts),
       link: linkTo(companyId, draft),
     }));
   });
 
-  /** The proposed drafts Apply all applies: every one but an account, which the person connects. */
-  protected readonly applicable = computed(() =>
-    this.items().filter((d) => d.state === 'PROPOSED' && d.kind !== 'CONNECT_ACCOUNT'),
-  );
+  /**
+   * The proposed drafts Apply all applies, in order: every one but an account, which the person
+   * connects, and one that needs a discarded draft.
+   */
+  protected readonly applicable = computed(() => {
+    const drafts = this.items();
+    return drafts.filter(
+      (d) =>
+        d.state === 'PROPOSED' &&
+        d.kind !== 'CONNECT_ACCOUNT' &&
+        lostDependencies(d, drafts).length === 0,
+    );
+  });
+
+  /** What applying a draft made while recording it failed: Apply then only records it, never makes it twice. */
+  private readonly made = new Map<string, string>();
 
   protected readonly loadMessage = computed(() => problemMessage(this.drafts.error()));
 
@@ -561,16 +589,19 @@ export class SetupDrafts {
   private async applyOne(draft: Draft, acknowledge: boolean): Promise<void> {
     const companyId = this.companyId();
     this.setError(draft.id, null);
-    let body: Record<string, unknown>;
+    let objectId = this.made.get(draft.id) ?? '';
+    let body: Record<string, unknown> = {};
     try {
-      body = bodyToSend(draft, this.items());
+      if (!objectId) body = bodyToSend(draft, this.items());
     } catch (error) {
       this.setError(draft.id, (error as Error).message);
       throw error;
     }
-    let objectId: string;
     try {
-      switch (draft.kind) {
+      switch (objectId ? 'MADE' : draft.kind) {
+        case 'MADE':
+          // Made by an earlier Apply whose record failed: only the record is sent again.
+          break;
         case 'AGENT':
           objectId = (
             await this.api.invoke(createAgent, {
@@ -610,12 +641,14 @@ export class SetupDrafts {
       throw error;
     }
     this.acknowledging.set(null);
+    this.made.set(draft.id, objectId);
     try {
       const marked = await this.api.invoke(markDraftApplied, {
         companyId,
         draftId: draft.id,
         body: { objectId },
       });
+      this.made.delete(draft.id);
       // At once, so that a draft that names this one (Apply all) finds what it made.
       this.drafts.value.update((list) =>
         list ? { items: list.items.map((d) => (d.id === marked.id ? marked : d)) } : list,
@@ -624,7 +657,7 @@ export class SetupDrafts {
       // What it made stands: only the draft's record failed. Saying so keeps the person from applying twice.
       this.setError(
         draft.id,
-        `It was made, but the draft could not be marked applied: ${problemMessage(error)} Do not apply it again.`,
+        `It was made, but the draft could not be marked applied: ${problemMessage(error)} Apply again records it without making it twice.`,
       );
       throw error;
     }

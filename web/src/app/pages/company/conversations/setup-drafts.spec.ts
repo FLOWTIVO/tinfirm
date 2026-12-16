@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { Draft } from '../../../api/generated/models';
 import { fakeNotify, problem, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { bodyToSend, fieldText, SetupDrafts } from './setup-drafts';
+import { bodyToSend, fieldText, lostDependencies, SetupDrafts } from './setup-drafts';
 
 const BASE = '/api/companies/c1';
 
@@ -289,6 +289,52 @@ describe('SetupDrafts', () => {
     await reloaded([aDraft({ state: 'DISCARDED' })]);
     expect(card('d1').getAttribute('data-state')).toBe('DISCARDED');
     expect(card('d1').querySelector('[data-testid=draft-apply]')).toBeNull();
+  });
+
+  it('records a made draft again without making it twice when its record failed', async () => {
+    await open([aDraft()]);
+    await click(card('d1').querySelector('[data-testid=draft-apply]'));
+    http.expectOne({ method: 'POST', url: `${BASE}/agents` }).flush({ id: 'a9' });
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` })
+      .flush(problem(503), { status: 503, statusText: 'Unavailable' });
+    await settle();
+    await reloaded([aDraft()]);
+    expect(words(card('d1').querySelector('[data-testid=draft-error]')!)).toContain(
+      'It was made, but the draft could not be marked applied',
+    );
+
+    await click(card('d1').querySelector('[data-testid=draft-apply]'));
+    http.expectNone({ method: 'POST', url: `${BASE}/agents` });
+    const mark = http.expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` });
+    expect(mark.request.body).toEqual({ objectId: 'a9' });
+    mark.flush(aDraft({ state: 'APPLIED', objectId: 'a9' }));
+    await settle();
+    await reloaded([aDraft({ state: 'APPLIED', objectId: 'a9' })]);
+    expect(card('d1').getAttribute('data-state')).toBe('APPLIED');
+  });
+
+  it('holds a draft whose prerequisite was discarded, and leaves it out of Apply all', async () => {
+    const discarded = aDraft({ state: 'DISCARDED' });
+    const server = aDraft({
+      id: 'd4',
+      kind: 'PERSONAL_SERVER',
+      operation: 'createSystem',
+      title: 'Your wiki',
+      body: { name: 'Wiki', baseUrl: 'https://wiki.example.com/mcp' },
+    });
+    await open([discarded, TRIGGER, server]);
+    expect(words(card('d2').querySelector('[data-testid=draft-lost]')!)).toBe(
+      'It needs “A release notes writer”, which was discarded, so it cannot be applied. Ask the assistant for a new draft.',
+    );
+    expect(card('d2').querySelector('[data-testid=draft-waits]')).toBeNull();
+    expect(card('d2').querySelector<HTMLButtonElement>('[data-testid=draft-apply]')!.disabled).toBe(
+      true,
+    );
+    expect(lostDependencies(TRIGGER, [TRIGGER])).toEqual(['d1']);
+    // Only the server is left to apply: no Apply all for one.
+    expect(el.querySelector('[data-testid=apply-all]')).toBeNull();
   });
 
   it('names the systems, repositories and groups a draft names by id, as the person sees them', async () => {
