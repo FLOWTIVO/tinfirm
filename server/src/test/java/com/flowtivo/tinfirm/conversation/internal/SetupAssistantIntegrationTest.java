@@ -12,6 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +39,11 @@ class SetupAssistantIntegrationTest extends ConversationBench {
 
     /** A GitHub token's shape, which the credential scan knows (test value). */
     private static final String TOKEN = "ghp_" + "a".repeat(36);
+
+    /** The page {@code find} reads (AssistantTools.FIND_PAGE), and a conversation's most proposed drafts. */
+    private static final int FIND_PAGE = 200;
+
+    private static final int MAX_PROPOSED = 100;
 
     private static final List<String> TOOLS = List.of("overview", "find", "inspect", "readiness", "docs", "draft",
             "discard");
@@ -213,6 +222,59 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         assertThat(items.get(1).get("id").asString()).isEqualTo(waiting.toString());
         assertThat(items.get(2).get("title").asString()).isEqualTo("Draft 3");
         assertThat(items.get(101).get("title").asString()).isEqualTo("Draft 102");
+    }
+
+    @Test
+    void itsSearchReadsPastAPageAndParallelDraftsNeverPassTheCap() throws Exception {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        Conversation conversation = conversation(bench, setupId, bench.personPrincipalId());
+
+        // More agents than one page holds: the one sorted after them all is still found.
+        for (int i = 0; i < FIND_PAGE; i++) {
+            assertThat(bench.person().post(bench.path("/agents"), Map.of("name", String.format("Filler %03d", i),
+                    "runtimes", List.of("CLAUDE_CODE"))).status()).isEqualTo(201);
+        }
+        String last = "Zebra " + UUID.randomUUID().toString().substring(0, 8);
+        ApiResponse made = bench.person().post(bench.path("/agents"), Map.of("name", last, "runtimes",
+                List.of("CLAUDE_CODE")));
+        assertThat(made.status()).as("%s", made).isEqualTo(201);
+        assertThat(resultText(call(conversation, "find", Map.of("kind", "agent", "query", last.toLowerCase()))))
+            .contains(made.json().get("id").asString());
+
+        // With 99 drafts proposed, six proposed at once: one is taken, five are refused.
+        try (TenantSql sql = TenantSql.in(bench.companyId())) {
+            for (int i = 0; i < MAX_PROPOSED - 1; i++) {
+                sql.accepted("""
+                        INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id,
+                                                 kind, operation, title, body, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', 'Waiting', '{}'::jsonb, now())""",
+                        UUID.randomUUID(), bench.companyId(), conversation.id(), bench.personPrincipalId(),
+                        conversation.runId(), UUID.randomUUID());
+            }
+            sql.commit();
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        try {
+            List<Future<RunnerMessages.RunRequestAck>> calls = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                Map<String, Object> draft = Map.of("kind", "AGENT", "title", "Parallel " + i, "body", Map.of("name",
+                        unique("Parallel"), "runtimes", List.of("CLAUDE_CODE")));
+                calls.add(pool.submit(() -> call(conversation, "draft", draft)));
+            }
+            List<String> outcomes = new ArrayList<>();
+            for (Future<RunnerMessages.RunRequestAck> answer : calls) {
+                outcomes.add(outcome(answer.get(60, TimeUnit.SECONDS)));
+            }
+            assertThat(outcomes).containsOnly("DONE", "INVALID_REQUEST");
+            assertThat(outcomes).filteredOn("DONE"::equals).hasSize(1);
+        }
+        finally {
+            pool.shutdownNow();
+        }
+        assertThat(rows(bench.companyId(),
+                "SELECT id FROM setup_draft WHERE conversation_id = ? AND state = 'PROPOSED'", conversation.id()))
+            .hasSize(MAX_PROPOSED);
     }
 
     @Test

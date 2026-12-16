@@ -36,6 +36,9 @@ import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.api.model.AgentPage;
+import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.TriggerPage;
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.tenant.TenantContext;
@@ -89,6 +92,11 @@ class AssistantTools implements ServerTools {
 
     /** The most items a list of {@code overview} or {@code find} shows. */
     static final int LIST = 50;
+
+    /** The page size {@code find} reads, and the most pages it reads: up to 5,000 objects of a kind. */
+    static final int FIND_PAGE = 200;
+
+    static final int FIND_PAGES = 25;
 
     /** The longest answer, in characters: a tool's result is kept short for the model's context. */
     static final int MAX_ANSWER = 60_000;
@@ -356,27 +364,54 @@ class AssistantTools implements ServerTools {
 
     private String find(Caller caller, JsonNode arguments) {
         String kind = required(arguments, "kind");
+        if (!Set.of("agent", "trigger", "system").contains(kind)) {
+            throw new Refusal(INVALID_REQUEST, "kind is agent, trigger or system.");
+        }
         String query = required(arguments, "query").toLowerCase(Locale.ROOT).strip();
         UUID companyId = caller.companyId();
-        ArrayNode items = switch (kind) {
-            case "agent" -> slim(json.valueToTree(agents.list(companyId, null, 200, null).getItems()), "id", "name",
-                    "handle", "description", "builtIn", "status", "usableByMe", "editableByMe");
-            case "trigger" -> slim(json.valueToTree(triggers.list(companyId,
-                    new TriggerReads.Filter(null, null, null, null, null, null), 200, null).getItems()), "id",
-                    "name", "sentence", "agentName", "systemName", "status", "authorName");
-            case "system" -> slim(json.valueToTree(systems.list(companyId, 200, null).getItems()), "id", "name",
-                    "handle", "kind", "personal", "status");
-            default -> throw new Refusal(INVALID_REQUEST, "kind is agent, trigger or system.");
-        };
         ArrayNode found = json.createArrayNode();
-        for (JsonNode item : items) {
-            String name = item.path("name").asString("").toLowerCase(Locale.ROOT);
-            String handle = item.path("handle").asString("").toLowerCase(Locale.ROOT);
-            if ((name.contains(query) || handle.contains(query)) && found.size() < LIST) {
-                found.add(item);
+        // Page by page, as the person sees them, until enough match or FIND_PAGES pages were read.
+        String cursor = null;
+        for (int page = 0; page < FIND_PAGES && found.size() < LIST; page++) {
+            Slice slice = findPage(companyId, kind, cursor);
+            for (JsonNode item : slice.items()) {
+                String name = item.path("name").asString("").toLowerCase(Locale.ROOT);
+                String handle = item.path("handle").asString("").toLowerCase(Locale.ROOT);
+                if ((name.contains(query) || handle.contains(query)) && found.size() < LIST) {
+                    found.add(item);
+                }
+            }
+            cursor = slice.next();
+            if (cursor == null) {
+                break;
             }
         }
         return found.isEmpty() ? "Nothing the person sees matches " + query + "." : text(found);
+    }
+
+    /** One page of the objects of a kind that {@code find} searches, slimmed, and the next page's cursor. */
+    private record Slice(ArrayNode items, @Nullable String next) {
+    }
+
+    private Slice findPage(UUID companyId, String kind, @Nullable String cursor) {
+        return switch (kind) {
+            case "agent" -> {
+                AgentPage page = agents.list(companyId, null, FIND_PAGE, cursor);
+                yield new Slice(slim(json.valueToTree(page.getItems()), "id", "name", "handle", "description",
+                        "builtIn", "status", "usableByMe", "editableByMe"), page.getNextCursor());
+            }
+            case "trigger" -> {
+                TriggerPage page = triggers.list(companyId, new TriggerReads.Filter(null, null, null, null, null,
+                        null), FIND_PAGE, cursor);
+                yield new Slice(slim(json.valueToTree(page.getItems()), "id", "name", "sentence", "agentName",
+                        "systemName", "status", "authorName"), page.getNextCursor());
+            }
+            default -> {
+                ExternalSystemPage page = systems.list(companyId, FIND_PAGE, cursor);
+                yield new Slice(slim(json.valueToTree(page.getItems()), "id", "name", "handle", "kind", "personal",
+                        "status"), page.getNextCursor());
+            }
+        };
     }
 
     private String inspect(Caller caller, JsonNode arguments) {
@@ -485,8 +520,15 @@ class AssistantTools implements ServerTools {
         if (!running) {
             throw new Refusal(RUN_NOT_ACTIVE, "The run is not active.");
         }
-        DraftService.Proposed proposed = drafts.propose(conversation, run.runId(), requestId,
-                new DraftService.Proposal(kind, title, note, checked.body(), checked.dependsOn()));
+        DraftService.Proposed proposed;
+        try {
+            proposed = drafts.propose(conversation, run.runId(), requestId,
+                    new DraftService.Proposal(kind, title, note, checked.body(), checked.dependsOn()));
+        }
+        catch (DraftService.Full full) {
+            throw new Refusal(INVALID_REQUEST, "The conversation holds " + DraftStore.MAX_PER_CONVERSATION
+                    + " open drafts: wait until the person applies or discards some.");
+        }
         return done(run, requestId, proposed(proposed.draft()));
     }
 

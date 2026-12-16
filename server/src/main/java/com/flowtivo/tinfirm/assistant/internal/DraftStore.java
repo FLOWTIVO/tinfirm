@@ -119,6 +119,14 @@ class DraftStore {
             .list();
     }
 
+    /** Holds the conversation's proposals until the transaction ends: one proposal counts and inserts at a time. */
+    void lockProposals(UUID conversationId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
+            .params("setup_draft:" + conversationId)
+            .query((rs, row) -> 1)
+            .list();
+    }
+
     /** How many of the conversation's drafts are proposed. */
     int proposed(UUID companyId, UUID conversationId) {
         return jdbc.sql("""

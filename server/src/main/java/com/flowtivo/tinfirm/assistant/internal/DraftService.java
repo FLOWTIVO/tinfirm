@@ -132,15 +132,30 @@ class DraftService {
     record Proposed(DraftStore.Row draft, boolean stored) {
     }
 
+    /** The conversation holds {@value DraftStore#MAX_PER_CONVERSATION} proposed drafts: it takes no more. */
+    static final class Full extends RuntimeException {
+
+        Full() {
+            super(null, null, false, false);
+        }
+    }
+
     /**
      * Stores the proposal of the run's request, in a transaction as the conversation's person; a request sent again
      * answers the draft its first one stored. Audited as {@code draft.created}, never with its title, note or body.
+     *
+     * @throws Full when the conversation holds the most proposed drafts already
      */
     @Transactional
     public Proposed propose(ConversationInfo conversation, UUID runId, UUID requestId, Proposal proposal) {
         Optional<DraftStore.Row> known = store.ofRequest(runId, requestId);
         if (known.isPresent()) {
             return new Proposed(known.get(), false);
+        }
+        // One proposal of the conversation at a time counts and inserts, so that calls in parallel never pass the cap.
+        store.lockProposals(conversation.id());
+        if (store.proposed(conversation.companyId(), conversation.id()) >= DraftStore.MAX_PER_CONVERSATION) {
+            throw new Full();
         }
         DraftStore.Row row = new DraftStore.Row(Ids.newId(), conversation.companyId(), conversation.id(),
                 conversation.actingPrincipalId(), runId, requestId, proposal.kind(), proposal.title(), proposal.note(),
