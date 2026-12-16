@@ -350,10 +350,7 @@ class TriggerPolls {
         PollStore.PollRow poll = claim.poll();
         Instant startedAt = claim.startedAt();
         Instant cutoff = startedAt.minus(properties.settle());
-        Instant armed = claim.triggers().stream().map(TriggerInfo::armedAt).min(Instant::compareTo)
-            .orElse(startedAt);
-        PollWindow window = poll.since() != null ? new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor())
-                : PollWindow.first(armed, properties.overlap());
+        PollWindow window = window(poll, claim.triggers(), startedAt);
         boolean unscoped = claim.triggers().stream().anyMatch(trigger -> trigger.scope() == null);
         Set<String> scopes = new LinkedHashSet<>();
         if (!unscoped) {
@@ -605,8 +602,20 @@ class TriggerPolls {
     }
 
     /**
+     * Where a pass of the poll reads from: its saved window, or for its first pass from when the earliest of its
+     * triggers was armed, minus the overlap (the pass's start when none is).
+     */
+    private PollWindow window(PollStore.PollRow poll, List<TriggerInfo> serving, Instant startedAt) {
+        if (poll.since() != null) {
+            return new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor());
+        }
+        Instant armed = serving.stream().map(TriggerInfo::armedAt).min(Instant::compareTo).orElse(startedAt);
+        return PollWindow.first(armed, properties.overlap());
+    }
+
+    /**
      * A pass that failed: backs off 1, 2, 4… minutes up to 30; after an hour of failures the triggers wait
-     * {@code SYSTEM_UNREACHABLE}. The window holds.
+     * {@code SYSTEM_UNREACHABLE}. The window holds; a first pass's is the one it would have read ({@link #window}).
      */
     private void failed(PollStore.PollRow poll, Instant startedAt, String message,
             @Nullable List<TriggerInfo> serving) {
@@ -615,8 +624,13 @@ class TriggerPolls {
         Duration backoff = Duration.ofMinutes(1L << Math.min(failures - 1, 5));
         backoff = backoff.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : backoff;
         Instant failingSince = poll.failingSince() != null ? poll.failingSince() : startedAt;
-        PollWindow window = poll.since() != null ? new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor())
-                : PollWindow.first(startedAt, properties.overlap());
+        // A first pass that failed keeps the window it would have read: from when its triggers were armed, not from
+        // when it ran, so that the next pass still reads what changed in between.
+        PollWindow window = window(poll, serving != null ? serving
+                : triggers.onSourceAccount(poll.companyId(), poll.systemId(), poll.accountId())
+                    .stream()
+                    .filter(TriggerInfo::active)
+                    .toList(), startedAt);
         store.finish(poll.id(), window, poll.etags(), startedAt, now.plus(backoff), failures, now.plus(backoff),
                 failingSince, message, null, now);
         if (serving != null && !failingSince.isAfter(now.minus(properties.unreachableAfter()))) {

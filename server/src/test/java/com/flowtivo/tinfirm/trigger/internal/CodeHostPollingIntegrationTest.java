@@ -12,6 +12,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.GitHubStub;
 import com.flowtivo.tinfirm.support.GitLabStub;
+import com.flowtivo.tinfirm.support.TenantSql;
 
 /**
  * Polling GitHub and GitLab for triggers (the package 4 contract, §5.4 to §5.6, §11 point 8): GitHub's conditional
@@ -228,6 +230,33 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
         pass(bench, poll);
         assertThat(firings(bench, shop)).containsExactly("MENTIONED:STARTED:acme/shop#9");
         GitHubStub.server().verify(getRequestedFor(urlPathEqualTo(comments)).withQueryParam("page", equalTo("2")));
+    }
+
+    @Test
+    void aFirstPassWhoseListingFailedKeepsTheWindowFromWhenItsTriggerWasArmed() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        // Armed ten minutes ago, and never polled: the poll has no window yet.
+        Instant armed = Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MILLIS);
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            sql.update("UPDATE trigger SET armed_at = ? WHERE id = ?", OffsetDateTime.ofInstant(armed,
+                    ZoneOffset.UTC), shop);
+            sql.update("UPDATE trigger_poll SET since = NULL, offset_keys = '{}', cursor = NULL WHERE id = ?", poll);
+            sql.commit();
+        }
+        GitHubStub.server().stubFor(get(urlPathEqualTo(github.stub().path() + "/repos/acme/shop/issues"))
+            .willReturn(aResponse().withStatus(503).withBody("{\"message\":\"Unavailable\"}")));
+
+        TriggerPolls.Outcome failed = pass(bench, poll);
+        assertThat(failed.error()).isNotNull();
+        // The bound the next pass reads from is where this one would have: an issue changed five minutes ago, after
+        // the arming, is still in it.
+        assertThat(instant(pollRow(bench, poll).get("since"))).isBeforeOrEqualTo(armed)
+            .isBefore(Instant.now().minus(Duration.ofMinutes(5)));
     }
 
     static Instant instant(Object value) {
