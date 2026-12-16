@@ -231,6 +231,20 @@ class ConversationStore {
             .optional();
     }
 
+    /** {@link com.flowtivo.tinfirm.conversation.Conversations#turnActiveElsewhere}: the oldest such conversation. */
+    Optional<UUID> turnActiveElsewhere(UUID companyId, UUID agentId, UUID personPrincipalId,
+            @Nullable UUID except) {
+        return jdbc.sql("""
+                SELECT id FROM conversation
+                 WHERE company_id = ? AND agent_id = ? AND person_principal_id = ? AND state = 'OPEN'
+                   AND active_run_id IS NOT NULL AND id IS DISTINCT FROM ?
+                 ORDER BY created_at, id
+                 LIMIT 1""")
+            .params(companyId, agentId, personPrincipalId, except)
+            .query(UUID.class)
+            .optional();
+    }
+
     /**
      * Serialises a member's starts through AI clients until the transaction ends, on every replica (the package 6
      * contract, open point 14): a transaction-scoped advisory lock on the member's principal, taken before any row

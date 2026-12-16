@@ -463,6 +463,12 @@ public enum ProblemCode {
      */
     ASSISTANT_CAP_REACHED,
     /**
+     * 409: another of the member's conversations with the Setup assistant has a turn queued or running (ADR-0127): it
+     * works one turn at a time for each member, so that the daily cap, which counts finished turns, is passed by one
+     * turn at most. {@code details.conversationId}.
+     */
+    ASSISTANT_BUSY,
+    /**
      * 422: the message to the Setup assistant holds the value of a vault secret or looks like a credential (ADR-0127),
      * which it never needs: {@code credentialMatches}, never the value. Nothing was stored; a secret goes in Tinfirm's
      * own forms.

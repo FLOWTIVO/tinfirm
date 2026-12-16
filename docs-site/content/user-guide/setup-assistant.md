@@ -63,7 +63,7 @@ Never type a secret into the conversation. A message that holds what looks like 
 
 ## What it costs
 
-You pay for your turns with the assistant, from your own budget or subscription, as with any agent: [My settings for an agent](my-settings.md). Your company's admins set a **daily cap** on what each member's conversations with it may cost, 2 USD at first, counted from midnight UTC. Once your finished turns with it today reach the cap, it takes no new message from you until midnight UTC: *You reached today's limit for the Setup assistant.* A turn that is running always finishes.
+You pay for your turns with the assistant, from your own budget or subscription, as with any agent: [My settings for an agent](my-settings.md). Your company's admins set a **daily cap** on what each member's conversations with it may cost, 2 USD at first, counted from midnight UTC. Once your finished turns with it today reach the cap, it takes no new message from you until midnight UTC: *You reached today's limit for the Setup assistant.* A turn that is running always finishes. It also works on one conversation at a time for you: while one of your conversations with it is working, you can start or continue another only once it finishes, or after you cancel it (*Your other conversation with the Setup assistant is still working.*)
 
 Your company's admins may also choose the model it uses, or switch it off; then **Setup assistant** says it is not available: [Company settings](../admin-guide/settings.md#setup-assistant).
 

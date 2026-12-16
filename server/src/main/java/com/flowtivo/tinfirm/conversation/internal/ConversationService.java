@@ -287,8 +287,10 @@ class ConversationService {
 
     /** G4: no conversation starts while the company's runs are stopped ({@code 409 COMPANY_STOPPED}). */
     /** The other modules' checks of a person's message ({@link ConversationAdmission}, ADR-0127). */
-    private void admit(UUID companyId, UUID agentId, UUID principalId, String message) {
-        admissions.orderedStream().forEach(admission -> admission.admit(companyId, agentId, principalId, message));
+    private void admit(UUID companyId, UUID agentId, UUID principalId, @Nullable UUID conversationId,
+            String message) {
+        admissions.orderedStream()
+            .forEach(admission -> admission.admit(companyId, agentId, principalId, conversationId, message));
     }
 
     private void requireRunsNotStopped(UUID companyId) {
@@ -329,7 +331,7 @@ class ConversationService {
         if (message.isEmpty() || message.length() > MAX_MESSAGE) {
             throw ApiException.validation("message must have 1 to " + MAX_MESSAGE + " characters");
         }
-        admit(companyId, agent.id(), person, message);
+        admit(companyId, agent.id(), person, null, message);
         ConversationInfo.Subject subject = subject(companyId, input.subject());
 
         EffectiveSettings effective = settings.firstUse(companyId, agent.id(), person);
@@ -749,7 +751,7 @@ class ConversationService {
                             : "This conversation's place is its issue: comment there, or answer the agent's open "
                                     + "questions here");
         }
-        admit(companyId, conversation.agentId(), author, text);
+        admit(companyId, conversation.agentId(), author, conversation.id(), text);
         UUID messageId = messages.person(companyId, conversationId, author, text, answersOpenQuestions);
         int answered = answersOpenQuestions ? questionAnswers.getIfAvailable(() -> QuestionAnswers.NONE)
             .answerAll(conversation, messageId, text, author) : 0;
@@ -815,6 +817,10 @@ class ConversationService {
         if (conversation.turnStatus() != ConversationInfo.TurnStatus.FAILED
                 && conversation.turnStatus() != ConversationInfo.TurnStatus.CANCELLED) {
             throw ApiException.conflict(ProblemCode.NOTHING_TO_RETRY, "Only a failed or cancelled turn is retried");
+        }
+        if (conversation.personPrincipalId() != null) {
+            // A retry is a new turn as a message is, paid by the same person (ADR-0127: the assistant's cap).
+            admit(companyId, conversation.agentId(), conversation.personPrincipalId(), conversation.id(), "");
         }
         turnService.request(companyId, conversationId, TurnReason.RETRY);
         keys.made(claim, SubmissionKeys.CONVERSATION, conversationId);

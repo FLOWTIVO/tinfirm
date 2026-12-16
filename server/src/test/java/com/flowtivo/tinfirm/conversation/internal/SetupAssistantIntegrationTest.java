@@ -260,6 +260,73 @@ class SetupAssistantIntegrationTest extends ConversationBench {
     }
 
     @Test
+    void itWorksOneTurnAtATimeForEachMember() throws Exception {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        Conversation busy = conversation(bench, setupId, bench.personPrincipalId());
+        update(bench.companyId(), "UPDATE conversation SET active_run_id = ? WHERE id = ?", busy.runId(), busy.id());
+        Conversation idle = conversation(bench, setupId, bench.personPrincipalId());
+        endTurn(idle);
+        update(bench.companyId(), "UPDATE conversation SET turn_status = 'FAILED' WHERE id = ?", idle.id());
+
+        // While one of the member's conversations with it has a turn running, another neither starts, nor takes a
+        // message, nor is retried, so that parallel turns cannot pass the cap, which counts finished turns.
+        ApiResponse started = bench.person().post(bench.path("/conversations"), Map.of("agentId", setupId.toString(),
+                "message", "Help me connect GitHub."));
+        assertThat(started.problemCode()).as("%s", started).isEqualTo("ASSISTANT_BUSY");
+        assertThat(started.json().get("details").get("conversationId").asString()).isEqualTo(busy.id().toString());
+        assertThat(rows(bench.companyId(), "SELECT id FROM conversation WHERE agent_id = ?", setupId)).hasSize(2);
+        String idlePath = bench.path("/conversations/" + idle.id());
+        ApiResponse message = bench.person().post(idlePath + "/messages", Map.of("body", "And Jira?"));
+        assertThat(message.problemCode()).as("%s", message).isEqualTo("ASSISTANT_BUSY");
+        ApiResponse retried = bench.person().post(idlePath + "/retry", Map.of());
+        assertThat(retried.problemCode()).as("%s", retried).isEqualTo("ASSISTANT_BUSY");
+        assertThat(rows(bench.companyId(), "SELECT id FROM run WHERE conversation_id = ?", idle.id())).hasSize(1);
+
+        // The busy conversation itself takes a message, for its turn or the next; another member is not held.
+        ApiResponse steered = bench.person().post(bench.path("/conversations/" + busy.id()) + "/messages",
+                Map.of("body", "Also Slack."));
+        assertThat(steered.status()).as("%s", steered).isEqualTo(201);
+        ApiResponse others = bench.owner().post(bench.path("/conversations"), Map.of("agentId", setupId.toString(),
+                "message", "Help me connect GitHub."));
+        assertThat(others.problemCode()).as("%s", others).isNotEqualTo("ASSISTANT_BUSY");
+
+        // Its turn ended, messages to several of the member's idle conversations at once start one turn.
+        endTurn(busy);
+        update(bench.companyId(), "UPDATE conversation SET active_run_id = NULL WHERE id = ?", busy.id());
+        List<UUID> idles = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            Conversation another = conversation(bench, setupId, bench.personPrincipalId());
+            endTurn(another);
+            idles.add(another.id());
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(idles.size());
+        try {
+            List<Future<ApiResponse>> sent = new ArrayList<>();
+            for (UUID id : idles) {
+                sent.add(pool.submit(() -> bench.person().post(bench.path("/conversations/" + id + "/messages"),
+                        Map.of("body", "What can you do?"))));
+            }
+            List<Integer> statuses = new ArrayList<>();
+            List<String> codes = new ArrayList<>();
+            for (Future<ApiResponse> answer : sent) {
+                ApiResponse response = answer.get(60, TimeUnit.SECONDS);
+                statuses.add(response.status());
+                codes.add(response.problemCode());
+            }
+            assertThat(statuses).as("%s", codes).containsOnlyOnce(201).hasSize(idles.size());
+            assertThat(codes).filteredOn("ASSISTANT_BUSY"::equals).hasSize(idles.size() - 1);
+        }
+        finally {
+            pool.shutdownNow();
+        }
+        assertThat(rows(bench.companyId(), """
+                SELECT id FROM conversation
+                 WHERE agent_id = ? AND person_principal_id = ? AND active_run_id IS NOT NULL""", setupId,
+                bench.personPrincipalId())).hasSize(1);
+    }
+
+    @Test
     void itsSearchReadsPastAPageAndParallelDraftsNeverPassTheCap() throws Exception {
         Bench bench = bench();
         UUID setupId = setup(bench);

@@ -5791,7 +5791,8 @@ paths:
         (with `details.reason`: what can never run, `NO_HOST_OF_LEVEL` when no runner host that may run it reports the
         level of isolation chosen for the agent, ADR-0113). A spent budget or an offline host does not refuse the start: the first turn waits.
         With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF, 409 ASSISTANT_CAP_REACHED (`details.capUsd`,
-        `details.spentUsd`) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
+        `details.spentUsd`), 409 ASSISTANT_BUSY (`details.conversationId`: another of the person's conversations
+        with it has a turn queued or running) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -5904,7 +5905,8 @@ paths:
         the agent has a question open; 409 AGENT_NOT_USABLE when the conversation's person may no longer use its
         agent (its share was removed, or they left its group), whose queued turns wait until it is shared again.
         With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF, 409 ASSISTANT_CAP_REACHED (`details.capUsd`,
-        `details.spentUsd`) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
+        `details.spentUsd`), 409 ASSISTANT_BUSY (`details.conversationId`: another of the person's conversations
+        with it has a turn queued or running) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -5959,7 +5961,8 @@ paths:
       description: |
         When the last turn `FAILED` or was `CANCELLED` and nothing is active; bindings and model access are checked
         again. Problems: 409 CONVERSATION_ENDED, TURN_ACTIVE, NOTHING_TO_RETRY; 409 AGENT_NOT_USABLE when the
-        conversation's person may no longer use its agent.
+        conversation's person may no longer use its agent. With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF,
+        ASSISTANT_CAP_REACHED and ASSISTANT_BUSY, as for a message.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:

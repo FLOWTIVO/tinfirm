@@ -26,6 +26,19 @@ class AssistantSettingsStore {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Holds the member's admissions to the Setup assistant until the transaction ends, on every replica: a
+     * transaction-scoped advisory lock on the principal, so that two of their messages, starts or retries never both
+     * find no other turn active. Taken after the conversation's own lock, if any; nothing waits on it but another
+     * admission of the same member.
+     */
+    void lockMember(UUID principalId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
+            .param("assistant_turn:" + principalId)
+            .query((rs, row) -> 1)
+            .list();
+    }
+
     Row find(UUID companyId) {
         Optional<Row> row = jdbc.sql("""
                 SELECT enabled, model, daily_cap_usd FROM assistant_settings WHERE company_id = ?""")

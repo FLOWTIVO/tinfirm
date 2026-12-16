@@ -184,6 +184,7 @@ export type ProblemCode =
   // The Setup assistant (ADR-0127)
   | 'ASSISTANT_OFF'
   | 'ASSISTANT_CAP_REACHED'
+  | 'ASSISTANT_BUSY'
   | 'CREDENTIAL_IN_MESSAGE'
   | 'DRAFT_NOT_OPEN';
 
@@ -411,6 +412,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   ASSISTANT_OFF: 'Your company’s admins switched the Setup assistant off.',
   ASSISTANT_CAP_REACHED:
     'You reached today’s limit for the Setup assistant. It resets at midnight UTC; an admin can raise it.',
+  ASSISTANT_BUSY:
+    'Your other conversation with the Setup assistant is still working. It works on one at a time for you: wait for it to finish, or cancel it.',
   CREDENTIAL_IN_MESSAGE:
     'Your message looks like it holds a password, token or key, so it was not sent. The Setup assistant never needs one: type secrets only in Tinfirm’s own forms.',
   DRAFT_NOT_OPEN: 'This draft was applied or discarded already.',
