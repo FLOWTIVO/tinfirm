@@ -253,9 +253,8 @@ networks: []
   #     # The gateway's Deployment, Service and NetworkPolicy name. Empty: <release>-egress-<key>
   #     # (over 63 characters, shortened with a hash). Charts of main before 2026-12-15 cut the
   #     # release's name to 22 characters: set the old name here to upgrade without a second
-  #     # VPN client (docs/operations/networks.md). Such a name ends in -egress- and the key (or
-  #     # the key's start, cut at 63 characters); the chart takes no other, which could be
-  #     # another object's.
+  #     # VPN client (docs/operations/networks.md). The chart takes no other name:
+  #     # <fullname cut to 22 characters>-egress-<key>, cut to 63.
   #     name: ""
   #   # The VPN client: a container spec without `name`, as your VPN documents it (image,
   #   # args, env with secretKeyRef, securityContext with NET_ADMIN for a kernel-mode client,

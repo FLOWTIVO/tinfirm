@@ -777,8 +777,9 @@ each field as configured, an absent one absent (operator: Equal), as spec.rs's p
 The operator's networks (ADR-0122): each key once, in the form of a company's, with a name; its
 companies declared in `companies`; and, for a gateway the chart renders (no `proxy`), at least one
 `gateway.allow` entry, a VPN client and a name no other network's gateway has. A `gateway.name`
-ends in `-egress-` and the network's key (or the key's start, where 63 characters cut it), as
-every name a chart gave the gateway does, so that it cannot be another object's name.
+is the name charts of main before dfb7a90 gave the gateway in this release (the full name cut to
+22 characters, then `-egress-<key>`, cut to 63), and no other, so that it cannot be another
+object's name.
 */}}
 {{- define "tinfirm.networks.validate" -}}
 {{- $companies := list }}
@@ -813,9 +814,9 @@ every name a chart gave the gateway does, so that it cannot be another object's 
 {{- fail (printf "networks[%s].vpn.name is set: the chart names the container `vpn`" .key) }}
 {{- end }}
 {{- with (.gateway | default dict).name }}
-{{- $after := regexReplaceAll "^.*-egress-" (toString .) "" }}
-{{- if or (not (contains "-egress-" (toString .))) (not $after) (not (hasPrefix $after $key)) }}
-{{- fail (printf "networks[%s].gateway.name %q is not a name a chart gave this network's gateway: it ends in -egress- and the network's key, or the key's start where 63 characters cut it" $key (toString .)) }}
+{{- $earlier := printf "%s-egress-%s" (include "tinfirm.fullname" $ | trunc 22 | trimSuffix "-") $key | trunc 63 | trimSuffix "-" }}
+{{- if ne (toString .) $earlier }}
+{{- fail (printf "networks[%s].gateway.name is %q: it can only be %q, the name charts of main before dfb7a90 gave this network's gateway in this release, or empty" $key (toString .) $earlier) }}
 {{- end }}
 {{- end }}
 {{- $gateway := include "tinfirm.network.fullname" (dict "root" $ "network" .) }}

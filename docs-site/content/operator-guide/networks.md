@@ -75,7 +75,7 @@ Verify the gateway's image as you verify the server's ([Verify your images](veri
 
 - a network without a `name`;
 - a gateway without `gateway.allow`, or without `vpn`;
-- two gateways of one name (`gateway.name`), or a `gateway.name` that does not end in `-egress-` and the network's key (or the key's start, where 63 characters cut it): another could be the name of another object;
+- two gateways of one name (`gateway.name`), or a `gateway.name` other than the name that builds of the chart from `main` of 2026-12-11 to 2026-12-15 gave the gateway (the release's full name cut to 22 characters, then `-egress-<key>`), to keep for an upgrade: another could be the name of another object;
 - `companies` that are not keys in `companies`.
 
 `vpn` is a container spec without `name`, written as your VPN's documentation shows it. `volumes` are the pod's volumes. Keep the VPN's keys in Secrets you create: the chart never creates one.

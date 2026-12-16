@@ -75,7 +75,7 @@ The chart refuses to render:
 
 - a network without a `name`;
 - a gateway without `gateway.allow`, or without `vpn`;
-- two gateways of one name (`gateway.name`), or a `gateway.name` that does not end in `-egress-` and the network's key (or the key's start, where 63 characters cut it), as every name an earlier chart gave does: another could be the name of another object;
+- two gateways of one name (`gateway.name`), or a `gateway.name` other than the name those earlier charts gave the gateway in this release (below): another could be the name of another object;
 - `companies` that are not keys in `companies`.
 
 **A gateway's name across an upgrade.** The first charts with gateways (main from 82254b4 of 2026-12-11 to dfb7a90 of 2026-12-15; no release has them) cut the release's full name to 22 characters before `-egress-<key>`, so two releases, or two networks with long keys, could get one gateway. Later charts keep the whole name, so a release whose full name is longer than 22 characters gets a gateway of a new name: `tinfirm-production-central` with the network `office` goes from `tinfirm-production-cen-egress-office` to `tinfirm-production-central-egress-office`. Helm then creates the new Deployment and deletes the old one in the same upgrade, and `Recreate` works within one Deployment only: for a while both pods run their VPN client with the same identity, which most VPNs do not allow. Before such an upgrade, either:
