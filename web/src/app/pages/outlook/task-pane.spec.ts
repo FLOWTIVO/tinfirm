@@ -479,6 +479,123 @@ describe('the Outlook add-in’s task pane', () => {
     expect(String(started!['message'])).toContain('Attachments left out: invoice.pdf (not sent)\n');
   });
 
+  it('starts with the words and attachment choice of the click, while the email is read', async () => {
+    localStorage.setItem(`tinfirm.outlook.${COMPANY}`, '{"refreshToken":"refresh-1"}');
+    let started: Record<string, unknown> | null = null;
+    const files = vi.fn(holdAll);
+    fakeTinfirm(
+      {
+        list_agents: () => ({
+          items: [anAgentSummary({ id: 'a-dev', name: 'Developer', usableByMe: true })],
+        }),
+        start_conversation: (args) => {
+          started = args;
+          return aConversation({ id: 'conv-1', agentName: 'Developer', turnStatus: 'RUNNING' });
+        },
+      },
+      undefined,
+      files,
+    );
+    const outlook = fakeOutlook();
+    withAttachment(outlook);
+    let readBody: () => void = () => undefined;
+    outlook.item.body = {
+      getAsync: (_type: string, callback: (r: { status: string; value: string }) => void) =>
+        (readBody = () => callback({ status: 'succeeded', value: 'It answers 500.' })),
+    } as unknown as typeof outlook.item.body;
+    const page = await render(outlook);
+    const box = await appears<HTMLInputElement>(page, '[data-testid="send-attachments"] input');
+    box.click();
+    const words = page.querySelector<HTMLTextAreaElement>('#pane-ask')!;
+    words.value = 'Which customer is this?';
+    words.dispatchEvent(new Event('input'));
+    await settle();
+    words.closest('form')!.dispatchEvent(new Event('submit'));
+    await settle();
+
+    // While Outlook reads the email, the person writes other words and sends its attachment.
+    words.value = 'And who promised what?';
+    words.dispatchEvent(new Event('input'));
+    box.click();
+    await settle();
+    readBody();
+    await appears(page, '[data-testid="conversation"]');
+
+    expect(files).not.toHaveBeenCalled();
+    expect(started).not.toHaveProperty('fileIds');
+    expect(String(started!['message'])).toContain('Which customer is this?');
+    expect(String(started!['message'])).not.toContain('who promised');
+    expect(String(started!['message'])).toContain('invoice.pdf (not sent)');
+    // The words written since the click were not sent: they stay for the next start.
+    (page.querySelector('[data-testid="start-over"]') as HTMLButtonElement).click();
+    expect((await appears<HTMLTextAreaElement>(page, '#pane-ask')).value).toBe(
+      'And who promised what?',
+    );
+  });
+
+  it('starts about the email of the click when a pinned pane moves on while its files are held', async () => {
+    localStorage.setItem(`tinfirm.outlook.${COMPANY}`, '{"refreshToken":"refresh-1"}');
+    let started: Record<string, unknown> | null = null;
+    let hold: () => void = () => undefined;
+    const files = vi.fn(
+      (file: File) => new Promise<Response>((resolve) => (hold = () => resolve(holdAll(file)))),
+    );
+    fakeTinfirm(
+      {
+        list_agents: () => ({
+          items: [anAgentSummary({ id: 'a-dev', name: 'Developer', usableByMe: true })],
+        }),
+        start_conversation: (args) => {
+          started = args;
+          return aConversation({ id: 'conv-1', agentName: 'Developer', turnStatus: 'RUNNING' });
+        },
+      },
+      undefined,
+      files,
+    );
+    const outlook = fakeOutlook();
+    withAttachment(outlook);
+    const page = await render(outlook);
+    const asked = await appears<HTMLTextAreaElement>(page, '#pane-ask');
+    asked.value = 'What went wrong?';
+    asked.dispatchEvent(new Event('input'));
+    await settle();
+    asked.closest('form')!.dispatchEvent(new Event('submit'));
+    await settleUntil(() => files.mock.calls.length === 1, 'the attachment held');
+
+    // The person selects another email and writes their words for it while the file is held.
+    outlook.select({
+      itemId: 'item-2',
+      subject: 'Invoice question',
+      body: {
+        getAsync: (_type: string, callback: (r: { status: string; value: string }) => void) =>
+          callback({ status: 'succeeded', value: 'Where is my refund?' }),
+      } as unknown as typeof outlook.item.body,
+    });
+    await settleUntil(
+      () => !!page.querySelector('[data-testid="email-subject"]')?.textContent?.includes('Invoice'),
+      'the second email',
+    );
+    const words = page.querySelector<HTMLTextAreaElement>('#pane-ask')!;
+    words.value = 'Refund it.';
+    words.dispatchEvent(new Event('input'));
+    await settle();
+    hold();
+    await settleUntil(() => started !== null, 'the start');
+    await settle();
+
+    const message = String(started!['message']);
+    expect(message).toContain('What went wrong?');
+    expect(message).toContain('Subject: Checkout fails');
+    expect(message).toContain('It answers 500.');
+    expect(message).not.toContain('Refund it.');
+    expect(message).not.toContain('Invoice question');
+    expect(started!['fileIds']).toEqual(['f-invoice.pdf']);
+    // The second email's pane keeps its own words, and shows no conversation of the first.
+    expect(page.querySelector('[data-testid="conversation"]')).toBeNull();
+    expect(page.querySelector<HTMLTextAreaElement>('#pane-ask')!.value).toBe('Refund it.');
+  });
+
   it('remembers a conversation in the mailbox, and shows it in another Outlook after the email moved', async () => {
     localStorage.setItem(`tinfirm.outlook.${COMPANY}`, '{"refreshToken":"refresh-1"}');
     const roaming = fakeRoaming();
