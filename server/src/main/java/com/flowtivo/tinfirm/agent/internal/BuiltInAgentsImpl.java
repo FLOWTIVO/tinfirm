@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -116,8 +117,28 @@ class BuiltInAgentsImpl implements BuiltInAgents {
         return existing.isPresent() ? update(existing.get()) : create(companyId);
     }
 
+    /**
+     * The name it takes: {@code Setup assistant}, else {@code Tinfirm Setup assistant}, else that with the first number
+     * from 2 that no other live agent of the company has (names are unique per company, {@code agent_name_uq}).
+     */
+    private String freeName(UUID companyId, @Nullable UUID exceptId) {
+        if (!store.nameTaken(companyId, NAME, exceptId)) {
+            return NAME;
+        }
+        String name = FALLBACK_NAME;
+        for (int n = 2; store.nameTaken(companyId, name, exceptId); n++) {
+            name = FALLBACK_NAME + " " + n;
+        }
+        return name;
+    }
+
+    /** Whether the name is one {@link #freeName} gives. */
+    private static boolean ours(String name) {
+        return name.equals(NAME) || name.equals(FALLBACK_NAME) || name.startsWith(FALLBACK_NAME + " ");
+    }
+
     private UUID create(UUID companyId) {
-        String name = store.nameTaken(companyId, NAME, null) ? FALLBACK_NAME : NAME;
+        String name = freeName(companyId, null);
         String handle = Handles.unique(SETUP, store.handlesLike(companyId, SETUP, null));
         Instant now = time.now();
         AgentStore.AgentRow row = new AgentStore.AgentRow(Ids.newId(), companyId, name, handle, DESCRIPTION,
@@ -133,9 +154,9 @@ class BuiltInAgentsImpl implements BuiltInAgents {
     private UUID update(AgentStore.AgentRow row) {
         List<String> changed = new ArrayList<>();
         String name = row.name();
-        if (!name.equals(NAME) && !name.equals(FALLBACK_NAME)
-                || name.equals(FALLBACK_NAME) && !store.nameTaken(row.companyId(), NAME, row.id())) {
-            name = store.nameTaken(row.companyId(), NAME, row.id()) ? FALLBACK_NAME : NAME;
+        // A fallback name goes back to Setup assistant once that is free; another name is never kept.
+        if (!ours(name) || !name.equals(NAME) && !store.nameTaken(row.companyId(), NAME, row.id())) {
+            name = freeName(row.companyId(), row.id());
         }
         if (!name.equals(row.name())) {
             changed.add("name");

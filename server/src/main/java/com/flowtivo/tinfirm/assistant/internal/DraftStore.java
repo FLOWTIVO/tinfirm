@@ -53,7 +53,7 @@ class DraftStore {
     private static final String COLUMNS = "id, company_id, conversation_id, principal_id, run_id, request_id, kind, "
             + "title, note, body::text AS body, depends_on, state, object_id, created_at, decided_at, decided_by";
 
-    /** At most this many drafts a conversation lists, and holds while proposed. */
+    /** At most this many drafts a conversation holds while proposed, and lists of those decided. */
     static final int MAX_PER_CONVERSATION = 100;
 
     private final JdbcClient jdbc;
@@ -98,11 +98,18 @@ class DraftStore {
             .optional();
     }
 
-    /** The conversation's drafts, oldest first, at most {@value #MAX_PER_CONVERSATION}. */
+    /**
+     * The conversation's drafts, oldest first: every proposed one (the assistant proposes no more than
+     * {@value #MAX_PER_CONVERSATION}) and the newest {@value #MAX_PER_CONVERSATION} applied or discarded, so that a
+     * long conversation's history never hides a draft that waits for the person.
+     */
     List<Row> ofConversation(UUID companyId, UUID conversationId) {
-        return jdbc.sql("SELECT " + COLUMNS + """
-                 FROM setup_draft WHERE company_id = ? AND conversation_id = ?
-                ORDER BY created_at, id LIMIT ?""")
+        return jdbc.sql("SELECT " + COLUMNS + " FROM (SELECT *, row_number() OVER (PARTITION BY state = 'PROPOSED' "
+                + """
+                ORDER BY created_at DESC, id DESC) AS newest
+                  FROM setup_draft WHERE company_id = ? AND conversation_id = ?) d
+                 WHERE state = 'PROPOSED' OR newest <= ?
+                 ORDER BY created_at, id""")
             .params(companyId, conversationId, MAX_PER_CONVERSATION)
             .query(DraftStore::row)
             .list();

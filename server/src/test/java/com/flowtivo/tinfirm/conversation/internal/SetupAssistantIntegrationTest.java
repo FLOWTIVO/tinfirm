@@ -142,6 +142,57 @@ class SetupAssistantIntegrationTest extends ConversationBench {
     }
 
     @Test
+    void itTakesAFreeNameAndItsListNeverHidesADraftThatWaits() {
+        Bench bench = bench();
+        // Members' agents hold both of its names: it takes the next with a number, and its own once that is free.
+        for (String name : List.of("Setup assistant", "Tinfirm Setup assistant")) {
+            ApiResponse made = bench.person().post(bench.path("/agents"), Map.of("name", name, "runtimes",
+                    List.of("CLAUDE_CODE")));
+            assertThat(made.status()).as("%s", made).isEqualTo(201);
+        }
+        UUID setupId = setup(bench);
+        String path = bench.path("/agents/" + setupId);
+        assertThat(bench.owner().get(path).json().get("name").asString()).isEqualTo("Tinfirm Setup assistant 2");
+        JsonNode mine = bench.person().get(bench.path("/agents?usable=true")).json().get("items");
+        for (JsonNode agent : mine) {
+            if (agent.get("name").asString().equals("Setup assistant")) {
+                assertThat(bench.person().delete(bench.path("/agents/" + agent.get("id").asString())).status())
+                    .isEqualTo(204);
+            }
+        }
+        setup(bench);
+        assertThat(bench.owner().get(path).json().get("name").asString()).isEqualTo("Setup assistant");
+
+        // A draft that waits is listed after more than 100 decided ones, newer than it.
+        Conversation conversation = conversation(bench, setupId, bench.personPrincipalId());
+        Instant start = Instant.now().minusSeconds(3_600);
+        UUID waiting = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(bench.companyId())) {
+            for (int i = 0; i <= 101; i++) {
+                boolean proposed = i == 0;
+                sql.accepted("""
+                        INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id,
+                                                 kind, operation, title, body, state, created_at, decided_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', ?, '{}'::jsonb, ?, ?, ?)""",
+                        proposed ? waiting : UUID.randomUUID(), bench.companyId(), conversation.id(),
+                        bench.personPrincipalId(), conversation.runId(), UUID.randomUUID(), "Draft " + i,
+                        proposed ? "PROPOSED" : "DISCARDED", Timestamp.from(start.plusSeconds(i)),
+                        proposed ? null : Timestamp.from(start.plusSeconds(i)));
+            }
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+        JsonNode items = bench.person().get(bench.path("/conversations/" + conversation.id() + "/drafts")).json()
+            .get("items");
+        assertThat(items).hasSize(101);
+        assertThat(items.get(0).get("id").asString()).isEqualTo(waiting.toString());
+        assertThat(items.get(1).get("title").asString()).isEqualTo("Draft 2");
+        assertThat(items.get(100).get("title").asString()).isEqualTo("Draft 101");
+    }
+
+    @Test
     void itsSettingsSwitchItAndCapAMembersDayAndAMessageNeverCarriesACredential() {
         Bench bench = bench();
         UUID setupId = setup(bench);
