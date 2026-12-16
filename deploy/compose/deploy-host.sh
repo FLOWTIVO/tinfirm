@@ -9,8 +9,9 @@
 # First run on a host: generates <remote>/deploy/compose/.env with random secrets (mode 600).
 # Later runs keep that .env (the file as it was also in .env.previous), switch
 # TINFIRM_SERVER_IMAGE to the new image, and add LiteLLM's secrets if Compose reads none; a
-# run that would change a secret Compose reads puts .env back and stops before the restart. Expose only the server's http-port: LiteLLM stays
-# on the host's loopback, and runner hosts reach only the server (docs/operations/litellm.md).
+# run that would change a secret Compose reads, or that fails while it changes .env, puts .env
+# back and stops before the restart. Expose only the server's http-port: LiteLLM stays on the
+# host's loopback, and runner hosts reach only the server (docs/operations/litellm.md).
 # Requires on the host: Docker Engine + Compose v2, passwordless sudo for docker.
 # To deploy every commit on main from then on, without this script: auto-deploy/ and
 # docs/operations/auto-deploy.md. Pause its timer before a manual deploy with this script.
@@ -99,7 +100,18 @@ value() { # key -> its value as Compose reads it, quotes removed
 # value is printed. The check that counts, where the parsing above may miss a form Compose
 # takes.
 probe="$(mktemp)"
-trap 'rm -f "$probe"' EXIT
+# Set while this deploy changes a .env it found: a failure in that time, a check of Compose's
+# reading too, puts .env back as it was.
+env_editing=
+on_exit() {
+  local status=$?
+  rm -f "$probe"
+  if [ "$status" != 0 ] && [ -n "$env_editing" ]; then
+    cp -p .env.previous .env
+    echo ".env is back as it was, and nothing was restarted" >&2
+  fi
+}
+trap on_exit EXIT
 compose_reads() { # key
   local out
   printf 'name: env-probe\nservices:\n  probe:\n    image: probe\n    environment:\n      IS_SET: "${%s+set}"\n      VALUE: "${%s-}"\n' "$1" "$1" > "$probe"
@@ -161,6 +173,7 @@ else
   # from it of the keys that must not change.
   cp -p .env .env.previous
   chmod 600 .env.previous
+  env_editing=1
   for key in "${KEPT[@]}"; do before[$key]="$(compose_reads "$key")" || exit 1; done
   set_image TINFIRM_SERVER_IMAGE "$TAG"
 fi
@@ -193,12 +206,12 @@ if [ "${#before[@]}" -gt 0 ]; then
     [ "${before[$key]}" != unset ] || continue
     now="$(compose_reads "$key")" || exit 1
     if [ "$now" != "${before[$key]}" ]; then
-      cp -p .env.previous .env
-      echo "this deploy would change $key as Compose reads it from .env; .env is back as it was, and nothing was restarted" >&2
+      echo "this deploy would change $key as Compose reads it from .env" >&2
       exit 1
     fi
   done
 fi
+env_editing=
 # The host's overlays: TINFIRM_COMPOSE_OVERLAYS in .env, file names beside compose.yaml with
 # blanks between them (compose.tls.yaml, compose.entra.yaml). They are named in every `up`:
 # --remove-orphans would otherwise remove their services, the TLS overlay's Caddy among them.

@@ -115,6 +115,7 @@ WORK=""            # temporary directory of this run
 DEPLOYING=""       # the revision being deployed; a failure from then on counts against it
 STEP=""            # the deploy step, for the failure message
 STACK_TOUCHED=0    # compose up ran; on failure, show the containers and the server log
+ENV_EDITING=0      # this deploy is changing .env; on failure, .env goes back as it was
 NEED_RUNNER=0
 RUNNER_NEW=0
 RUNNER_VERSION=""
@@ -586,22 +587,23 @@ env_snapshot() {
   if ! dry_run; then
     cp -p "$ENV_FILE" "$ENV_FILE.previous"
     chmod 600 "$ENV_FILE.previous"
+    ENV_EDITING=1
   fi
   for key in "${ENV_KEPT[@]}"; do ENV_BEFORE[$key]="$(compose_reads "$key")" || exit 1; done
 }
 
-# After: a kept key that Compose read before reads the same, or .env goes back as it was and
-# the deploy stops before the stack is touched.
+# After: a kept key that Compose read before reads the same, or the deploy stops before the
+# stack is touched. Until this passes, any failure puts .env back as it was (on_exit).
 env_unchanged() {
   local key now
   for key in "${ENV_KEPT[@]}"; do
     [ "${ENV_BEFORE[$key]:-unset}" != unset ] || continue
     now="$(compose_reads "$key")" || exit 1
     if [ "$now" != "${ENV_BEFORE[$key]}" ]; then
-      dry_run || cp -p "$ENV_FILE.previous" "$ENV_FILE"
-      die "this deploy would change $key as Compose reads it from $ENV_FILE; the file is back as it was ($ENV_FILE.previous holds it too)"
+      die "this deploy would change $key as Compose reads it from $ENV_FILE"
     fi
   done
+  ENV_EDITING=0
 }
 
 add_env_secret() { # key value: appended to .env only when no line sets the key and Compose
@@ -903,6 +905,10 @@ self_update_notice() {
 on_exit() {
   local status=$? n
   set +e
+  if [ "$status" -ne 0 ] && ((ENV_EDITING)); then
+    cp -p "$ENV_FILE.previous" "$ENV_FILE"
+    err "$ENV_FILE is back as it was ($ENV_FILE.previous holds it too)."
+  fi
   if [ "$status" -ne 0 ] && [ -n "$DEPLOYING" ] && ! dry_run; then
     if ((STACK_TOUCHED)); then
       log "--- containers:"
