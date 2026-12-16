@@ -341,17 +341,60 @@ class MemoryStore {
             heldConversations.toArray(UUID[]::new), heldConversations.toArray(UUID[]::new) };
     }
 
-    long eraseLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
+    /**
+     * The notes learned in the conversations, a merged note's sources' included, locked for their erasure: first their
+     * memories' settings rows, in the order of their ids (the lock every write of a memory takes first, a
+     * compaction's included), then the notes, read only after. A memory that took such a note while the first were
+     * locked is locked too, before the notes are read; a note that a memory takes after that is not this erasure's.
+     */
+    AgentMemory.LearnedIn lockLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
         if (conversationIds.isEmpty()) {
-            return 0;
+            return AgentMemory.LearnedIn.NONE;
         }
         UUID[] ids = conversationIds.toArray(UUID[]::new);
-        return jdbc.sql("DELETE FROM agent_memory_note WHERE company_id = ? AND " + LEARNED_IN)
-            .params(companyId, ids, ids)
+        Set<UUID> locked = new TreeSet<>();
+        while (true) {
+            Set<UUID> more = new TreeSet<>(jdbc
+                .sql("SELECT DISTINCT settings_id FROM agent_memory_note WHERE company_id = ? AND " + LEARNED_IN)
+                .params(companyId, ids, ids)
+                .query(UUID.class)
+                .list());
+            more.removeAll(locked);
+            if (more.isEmpty()) {
+                break;
+            }
+            jdbc.sql("SELECT id FROM agent_settings WHERE company_id = ? AND id = ANY(?) ORDER BY id FOR UPDATE")
+                .params(companyId, more.toArray(UUID[]::new))
+                .query(UUID.class)
+                .list();
+            locked.addAll(more);
+        }
+        if (locked.isEmpty()) {
+            return AgentMemory.LearnedIn.NONE;
+        }
+        Set<UUID> notes = new TreeSet<>();
+        Set<UUID> sources = new TreeSet<>();
+        jdbc.sql("SELECT id, conversation_id, learned_in FROM agent_memory_note WHERE company_id = ?"
+                + " AND settings_id = ANY(?) AND " + LEARNED_IN + " ORDER BY id FOR UPDATE")
+            .params(companyId, locked.toArray(UUID[]::new), ids, ids)
+            .query(rs -> {
+                notes.add(rs.getObject("id", UUID.class));
+                sources(rs, sources);
+            });
+        return new AgentMemory.LearnedIn(notes, sources);
+    }
+
+    /** Deletes these notes, and no other: those an erasure locked and checked. */
+    long deleteNotes(UUID companyId, Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return jdbc.sql("DELETE FROM agent_memory_note WHERE company_id = ? AND id = ANY(?)")
+            .params(companyId, ids.toArray(UUID[]::new))
             .update();
     }
 
-    /** How many notes {@link #eraseLearnedIn} would delete. */
+    /** How many notes {@link #lockLearnedIn} would take now. */
     long countLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
         if (conversationIds.isEmpty()) {
             return 0;
@@ -363,31 +406,35 @@ class MemoryStore {
             .single();
     }
 
-    /** Every conversation the notes {@link #eraseLearnedIn} would delete were learned in; those notes locked. */
-    Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds, boolean lock) {
+    /** Every conversation the notes {@link #lockLearnedIn} would take now were learned in; locks nothing. */
+    Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
         if (conversationIds.isEmpty()) {
             return Set.of();
         }
         UUID[] ids = conversationIds.toArray(UUID[]::new);
         Set<UUID> sources = new TreeSet<>();
-        jdbc.sql("SELECT conversation_id, learned_in FROM agent_memory_note WHERE company_id = ? AND " + LEARNED_IN
-                + " ORDER BY id" + (lock ? " FOR UPDATE" : ""))
+        jdbc.sql("SELECT conversation_id, learned_in FROM agent_memory_note WHERE company_id = ? AND " + LEARNED_IN)
             .params(companyId, ids, ids)
             .query(rs -> {
-                UUID own = rs.getObject("conversation_id", UUID.class);
-                if (own != null) {
-                    sources.add(own);
-                }
-                java.sql.Array learned = rs.getArray("learned_in");
-                if (learned != null) {
-                    for (Object id : (Object[]) learned.getArray()) {
-                        if (id != null) {
-                            sources.add((UUID) id);
-                        }
-                    }
-                }
+                sources(rs, sources);
             });
         return sources;
+    }
+
+    /** A note's row's own conversation and those it was learned in, added to {@code sources}. */
+    private static void sources(ResultSet rs, Set<UUID> sources) throws SQLException {
+        UUID own = rs.getObject("conversation_id", UUID.class);
+        if (own != null) {
+            sources.add(own);
+        }
+        java.sql.Array learned = rs.getArray("learned_in");
+        if (learned != null) {
+            for (Object id : (Object[]) learned.getArray()) {
+                if (id != null) {
+                    sources.add((UUID) id);
+                }
+            }
+        }
     }
 
     /** A note learned in one of the conversations, or merged from one that was: the erasure's and its count's. */
