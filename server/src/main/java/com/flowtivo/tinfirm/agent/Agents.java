@@ -24,7 +24,7 @@ public interface Agents {
     /**
      * The live agents the member uses (their own, those shared with their groups and those shared with them;
      * {@code MANAGE_AGENTS} adds none), by name, at most {@code limit} (package 5: the agent picker of a direct
-     * message).
+     * message). A built-in agent is not among them: it works in the app only (ADR-0127).
      */
     java.util.List<AgentInfo> usedBy(UUID companyId, UUID userId, int limit);
 

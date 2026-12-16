@@ -193,9 +193,20 @@ class AssistantTools implements ServerTools {
 
     // ---- ServerTools ------------------------------------------------------------------------------------------------
 
+    /**
+     * A person's conversation started in the app and held in its thread, where its drafts are applied (ADR-0127):
+     * the only one the tools are offered in and answer. A trigger's, a client's (the MCP endpoint, an add-in) and a
+     * chat's direct message's are not, should one exist with the assistant: their start refuses it.
+     */
+    private static boolean inApp(ConversationInfo conversation) {
+        return !conversation.triggered() && conversation.personPrincipalId() != null
+                && conversation.origin() == ConversationInfo.Origin.APP
+                && conversation.place() == ConversationInfo.Place.TINFIRM_THREAD;
+    }
+
     @Override
     public List<RunnerMessages.ToolSpec> specs(ConversationInfo conversation, EffectiveSettings settings) {
-        if (conversation.triggered() || !BuiltInAgents.SETUP.equals(settings.agent().agent().builtinKey())) {
+        if (!inApp(conversation) || !BuiltInAgents.SETUP.equals(settings.agent().agent().builtinKey())) {
             return List.of();
         }
         RunnerMessages.ToolReplay safe = RunnerMessages.ToolReplay.SAFE;
@@ -289,7 +300,7 @@ class AssistantTools implements ServerTools {
             .map(AgentInfo::builtinKey)
             .filter(BuiltInAgents.SETUP::equals)
             .isPresent();
-        if (!assistant || conversation.triggered() || conversation.personPrincipalId() == null) {
+        if (!assistant || !inApp(conversation)) {
             throw new Refusal(UNKNOWN_TOOL, "There is no tool of this name in this conversation. The tools you can "
                     + "call are those your tool list shows.");
         }

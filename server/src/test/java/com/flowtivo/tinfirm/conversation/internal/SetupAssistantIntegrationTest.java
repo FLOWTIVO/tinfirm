@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -20,7 +21,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.flowtivo.tinfirm.agent.AgentInfo;
+import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.BuiltInAgents;
+import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.PersonalConversations;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
@@ -50,6 +55,12 @@ class SetupAssistantIntegrationTest extends ConversationBench {
 
     @Autowired
     BuiltInAgents builtIns;
+
+    @Autowired
+    Agents agents;
+
+    @Autowired
+    PersonalConversations personal;
 
     private UUID setup(Bench bench) {
         UUID id = transactions.inCompany(bench.companyId(), () -> builtIns.ensure(bench.companyId()));
@@ -160,6 +171,30 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         ApiResponse trigger = bench.person().post(bench.path("/triggers"), schedule(setupId.toString(),
                 bench.personPrincipalId()));
         assertThat(trigger.problemCode()).as("%s", trigger).isEqualTo("AGENT_NOT_USABLE");
+
+        // It works in the app only: a client's start (the MCP endpoint, an add-in) and a chat's direct message are
+        // refused, the direct message's picker does not offer it, and a conversation from elsewhere has no tools.
+        for (ConversationInfo.Origin origin : List.of(ConversationInfo.Origin.CLIENT,
+                ConversationInfo.Origin.DIRECT_MESSAGE)) {
+            ConversationInfo.Place place = origin == ConversationInfo.Origin.CLIENT
+                    ? ConversationInfo.Place.TINFIRM_THREAD : ConversationInfo.Place.CHAT_THREAD;
+            assertThatThrownBy(() -> transactions.inCompany(bench.companyId(), () -> personal.start(
+                    bench.companyId(), bench.personPrincipalId(), setupId,
+                    new PersonalConversations.FirstMessage("Help me set up a trigger.", null, null), place, origin,
+                    null)))
+                .as("%s", origin)
+                .isInstanceOfSatisfying(PersonalConversations.StartRefused.class,
+                        refused -> assertThat(refused.code()).isEqualTo("AGENT_NOT_USABLE"));
+        }
+        assertThat(rows(bench.companyId(), "SELECT id FROM conversation WHERE agent_id = ?", setupId)).isEmpty();
+        assertThat(transactions.inCompany(bench.companyId(), () -> agents.usedBy(bench.companyId(),
+                bench.company().userId("MEMBER"), 50)))
+            .extracting(AgentInfo::id)
+            .contains(bench.agentId())
+            .doesNotContain(setupId);
+        Conversation client = conversation(bench, setupId, bench.personPrincipalId(), "CLIENT");
+        assertThat(names(listed(client))).doesNotContainAnyElementsOf(TOOLS);
+        assertThat(outcome(call(client, "overview", Map.of()))).isEqualTo("UNKNOWN_TOOL");
 
         // Its tools are listed in a conversation with it only, before the memory tools' place and the systems'.
         assertThat(names(listed(conversation(bench, setupId, bench.personPrincipalId())))).containsExactlyElementsOf(

@@ -99,8 +99,9 @@ class AgentsImpl implements Agents, Settings {
         if (caller.isEmpty() || caller.get().principalId() == null) {
             return java.util.List.of();
         }
+        // No built-in agent: it works in the app only (ADR-0127), and a direct message's start refuses it.
         return store.page(companyId, AgentStore.Scope.USABLE, caller.get().principalId(), caller.get().groupIds(),
-                caller.get().works(), callers.switchedOff(companyId), null, null, Math.max(1, limit))
+                false, callers.switchedOff(companyId), null, null, Math.max(1, limit))
             .stream()
             .map(AgentStore.AgentRow::info)
             .toList();

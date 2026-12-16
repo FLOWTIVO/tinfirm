@@ -318,6 +318,13 @@ class ConversationService {
             throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, "You may not use the agent " + agent.name()
                     + ": it is shared with groups you are not in");
         }
+        // A built-in agent works in the app's own thread only (ADR-0127): its drafts are applied there, and a client
+        // or a chat's direct message is a place nobody decided for it.
+        if (agent.builtIn() && (input.origin() != ConversationInfo.Origin.APP
+                || input.place() != ConversationInfo.Place.TINFIRM_THREAD)) {
+            throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, agent.name() + " works in Tinfirm's app only: "
+                    + "start the conversation with it there");
+        }
         String message = input.message();
         if (message.isEmpty() || message.length() > MAX_MESSAGE) {
             throw ApiException.validation("message must have 1 to " + MAX_MESSAGE + " characters");

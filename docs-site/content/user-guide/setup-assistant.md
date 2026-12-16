@@ -59,6 +59,7 @@ Never type a secret into the conversation. A message that holds what looks like 
 - It does not draft what only an Owner or Admin may do, such as a company system, a credential, model access or a member's budget. It tells you to ask them.
 - It does not remember you: each conversation with it starts fresh, and it has no memory notes.
 - No trigger starts it, and nobody edits it, your company's admins included.
+- It works in Tinfirm itself only: an AI client connected to Tinfirm, the Outlook and Gmail add-ins and a chat's direct message cannot start a conversation with it.
 
 ## What it costs
 
