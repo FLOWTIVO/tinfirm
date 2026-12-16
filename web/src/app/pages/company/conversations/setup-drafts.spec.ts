@@ -333,6 +333,14 @@ describe('SetupDrafts', () => {
       true,
     );
     expect(lostDependencies(TRIGGER, [TRIGGER])).toEqual(['d1']);
+    expect(() => bodyToSend(TRIGGER, [discarded, TRIGGER])).toThrow(
+      'It needs “A release notes writer”, which was discarded, so it cannot be applied.',
+    );
+    // An account to connect, which Apply all leaves to the person, holds what needs it too.
+    const needsAccount = { ...server, dependsOn: ['d3'] };
+    expect(() => bodyToSend(needsAccount, [ACCOUNT, needsAccount])).toThrow(
+      'Apply “Connect your Jira” first.',
+    );
     // Only the server is left to apply: no Apply all for one.
     expect(el.querySelector('[data-testid=apply-all]')).toBeNull();
   });

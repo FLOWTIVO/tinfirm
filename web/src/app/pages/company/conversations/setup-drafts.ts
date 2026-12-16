@@ -142,6 +142,17 @@ export function fieldText(value: unknown, names: DraftNames = NO_NAMES): string 
  * that draft made, at its first version; throws the reason when that draft is not applied yet.
  */
 export function bodyToSend(draft: Draft, drafts: readonly Draft[]): Record<string, unknown> {
+  // Every draft it needs is applied first, an account to connect included, which Apply all leaves to the person.
+  const lost = lostDependencies(draft, drafts);
+  if (lost.length > 0) {
+    throw new Error(
+      `It needs “${lost.join('” and “')}”, which was discarded, so it cannot be applied.`,
+    );
+  }
+  for (const id of draft.dependsOn) {
+    const needed = drafts.find((d) => d.id === id);
+    if (needed && needed.state !== 'APPLIED') throw new Error(`Apply “${needed.title}” first.`);
+  }
   const body: Record<string, unknown> = { ...draft.body };
   const agentId = body['agentId'];
   if (draft.kind === 'TRIGGER' && typeof agentId === 'string' && agentId.startsWith(DRAFT_PREFIX)) {
