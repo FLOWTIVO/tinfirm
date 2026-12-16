@@ -11024,7 +11024,8 @@ components:
       type: string
       enum: [READY, 'OFF', NO_AGENT]
       description: |
-        READY: offered. OFF: an admin switched it off. NO_AGENT: Tinfirm has not made its agent yet (within minutes
+        READY: switched on and made, so offered while `dailyCapUsd` is above 0 (a cap of 0 offers it to nobody,
+        in any state). OFF: an admin switched it off. NO_AGENT: Tinfirm has not made its agent yet (within minutes
         of a start)
     AssistantSettingsRequest:
       type: object
