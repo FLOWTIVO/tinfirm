@@ -442,9 +442,12 @@ impl Heartbeat {
     }
 }
 
-/// Writes what waits in the outbox, in order, until it is empty or [`WRITE_BATCH_BYTES`] or
-/// [`WRITE_BATCH_TIME`] are used up. A heartbeat that falls due meanwhile goes out between
-/// two frames. Returns whether frames still wait.
+/// Writes what waits in the outbox, in order, until nothing more may be written now or
+/// [`WRITE_BATCH_BYTES`] or [`WRITE_BATCH_TIME`] are used up. A heartbeat that falls due
+/// meanwhile goes out between two frames. Returns whether the batch ended on its budget with
+/// frames still waiting: those may be written at once. Frames that a rate holds
+/// ([`crate::outbox::Outbox::retry_event`]) wait, and do not count: the caller waits for the
+/// outbox's wake or the hold's end ([`crate::outbox::Outbox::next_release`]).
 async fn write_batch<S>(
     socket: &mut WebSocketStream<S>,
     host: &Host,
@@ -456,11 +459,13 @@ where
     let started = tokio::time::Instant::now();
     let mut written = 0;
     let mut unflushed = 0;
+    let mut full = false;
     loop {
         if heartbeat.is_due() {
             heartbeat.send(socket, host).await?;
         }
         if written >= WRITE_BATCH_BYTES || started.elapsed() >= WRITE_BATCH_TIME {
+            full = true;
             break;
         }
         // Taken one at a time: what is not written yet stays in the outbox.
@@ -484,7 +489,7 @@ where
             .await
             .map_err(|e| lost(format!("flush failed: {e:#}")))?;
     }
-    Ok(!host.outbox.is_drained())
+    Ok(full && !host.outbox.is_drained())
 }
 
 /// Whether the server answers the host's close with its own within [`CLOSE_ANSWER_TIMEOUT`],
@@ -667,6 +672,17 @@ where
             }
             return Ok(Ended::Drained);
         }
+        // Nothing may be written now, but a rate's hold ends at this time: write then, as the
+        // outbox's wake would ask.
+        let release = if pending {
+            None
+        } else {
+            host.outbox.next_release()
+        };
+        let release_at = release.map_or_else(
+            || tokio::time::Instant::now() + PING_INTERVAL,
+            tokio::time::Instant::from_std,
+        );
         tokio::select! {
             biased;
             frame = socket.next() => {
@@ -732,6 +748,7 @@ where
             // More of the outbox waits: write the next batch.
             _ = std::future::ready(()), if pending => {}
             _ = host.outbox.notified(), if !pending => {}
+            _ = tokio::time::sleep_until(release_at), if release.is_some() => {}
             _ = tokio::time::sleep(Duration::from_millis(500)), if draining => {}
         }
     }
@@ -979,6 +996,106 @@ mod tests {
             "{} heartbeats while the backlog took {took:?}; longest gap {gap:?}",
             beats.len() - 2
         );
+    }
+
+    fn text_event(run_id: Uuid, seq: u64) -> RunEvent {
+        RunEvent {
+            run_id,
+            epoch: 1,
+            seq,
+            at: Utc::now(),
+            event: EventPayload::AgentMessage(TextPayload {
+                text: format!("event {seq}"),
+            }),
+        }
+    }
+
+    /// The server refuses an event for its rates: the run's frames wait for the hold, and the
+    /// writer waits with them rather than ask the outbox again and again; another run's new
+    /// frame goes out at once, and the held event once the hold ends.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_held_run_leaves_the_writer_waiting_and_another_runs_frames_pass() {
+        const HOLD: Duration = Duration::from_secs(3);
+        let dir = tempfile::tempdir().unwrap();
+        let host = test_host(dir.path(), local_executor());
+        let held = Uuid::new_v4();
+        host.register_test_run(held, 1, "claude-test");
+        host.outbox.open_run(RunAccepted {
+            run_id: held,
+            epoch: 1,
+        });
+        host.outbox.push_event(text_event(held, 1));
+        let (host_end, server_end) = tokio::io::duplex(64 * 1024);
+        let mut server = Server::start(&host, (host_end, server_end)).await;
+        server.welcome().await;
+        let mut first = None;
+        while first.is_none() {
+            let (_, frame) = server.next().await;
+            if frame["type"] == "run.event" {
+                first = Some(frame);
+            }
+        }
+        assert_eq!(first.unwrap()["seq"], 1);
+        server
+            .send(json!({
+                "type": "error",
+                "code": tinfirm_protocol::TOO_MANY_REQUESTS,
+                "message": "Too many events of this run",
+                "runId": held,
+                "epoch": 1,
+                "seq": 1,
+                "retryAfterMs": HOLD.as_millis() as u64
+            }))
+            .await;
+        let refused = Instant::now();
+        host.outbox.push_event(text_event(held, 2));
+
+        // While the run is held, the writer asks the outbox only when something wakes it.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = host.outbox.takes.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let asked = host.outbox.takes.load(Ordering::Relaxed) - before;
+        assert!(
+            asked < 50,
+            "the writer asked the outbox {asked} times in a second while nothing could be written"
+        );
+
+        // Another run's frames are not held.
+        let other = Uuid::new_v4();
+        host.register_test_run(other, 1, "claude-test");
+        host.outbox.open_run(RunAccepted {
+            run_id: other,
+            epoch: 1,
+        });
+        host.outbox.push_event(text_event(other, 1));
+        let mut seen = Vec::new();
+        while seen.len() < 4 {
+            let (at, frame) = server.next().await;
+            if frame["type"] == "run.event" || frame["type"] == "run.accepted" {
+                seen.push((
+                    at,
+                    frame["type"].as_str().unwrap().to_string(),
+                    frame["runId"].as_str().unwrap().to_string(),
+                    frame["seq"].as_u64(),
+                ));
+            }
+        }
+        let other_id = other.to_string();
+        let held_id = held.to_string();
+        assert_eq!(seen[0].1, "run.accepted");
+        assert_eq!(seen[0].2, other_id);
+        assert_eq!(
+            (seen[1].2.as_str(), seen[1].3),
+            (other_id.as_str(), Some(1))
+        );
+        assert!(
+            seen[1].0 < refused + HOLD,
+            "the other run waited for the hold"
+        );
+        // The held run's events, in their order, once the hold has ended.
+        assert_eq!((seen[2].2.as_str(), seen[2].3), (held_id.as_str(), Some(1)));
+        assert_eq!((seen[3].2.as_str(), seen[3].3), (held_id.as_str(), Some(2)));
+        assert!(seen[2].0 >= refused + HOLD - Duration::from_millis(100));
     }
 
     /// A Docker Engine API that knows no image and no container, and answers every request

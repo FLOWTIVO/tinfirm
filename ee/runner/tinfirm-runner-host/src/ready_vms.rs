@@ -456,19 +456,24 @@ impl Keeper for ReadyVms {
         Some(state.ready.swap_remove(i))
     }
 
-    fn make_room(&self, counts: &Counts<'_>) -> Vec<IdleVm> {
+    fn make_room(&self, counts: &Counts<'_>) -> Option<Vec<IdleVm>> {
         // A VM of another shape than the ready ones: they make room, so that the host never
-        // has more VMs than its pool size.
+        // has more VMs than its pool size. VMs that are starting, of any shape, count as the
+        // VMs they will be: when they fill the pool size with the busy ones, no ready VM can
+        // make room, and the run's VM waits until one comes up, fails or goes.
         let mut state = lock(&self.state);
+        let size = state.pool_size.max(1) as usize;
+        if counts.starting() + counts.busy() > size {
+            return None;
+        }
         state.ready.sort_by_key(|r| r.up_at());
         let mut room = Vec::new();
         while !state.ready.is_empty()
-            && state.ready.len() + counts.starting() + counts.busy()
-                > state.pool_size.max(1) as usize
+            && state.ready.len() + counts.starting() + counts.busy() > size
         {
             room.push(state.ready.remove(0));
         }
-        room
+        Some(room)
     }
 
     fn offer(&self, vm: IdleVm, _counts: &Counts<'_>) -> Option<IdleVm> {
