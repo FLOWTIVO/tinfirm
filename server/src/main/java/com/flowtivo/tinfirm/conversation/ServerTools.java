@@ -27,8 +27,9 @@ public interface ServerTools {
     boolean handles(String name);
 
     /**
-     * A call of one of the module's tools, outside any transaction: its answer. The arguments are a JSON object.
-     * Idempotent by the run and request id: a request sent again answers as the first did.
+     * A call of one of the module's tools, outside any transaction: its answer. The arguments are a JSON object. A
+     * request sent again (by its run and request id) does nothing twice: a write answers what its first request did,
+     * and a read may read again, as the memory tools' {@code recall} does (ADR-0063).
      */
     RunnerMessages.RunRequestAck call(ActiveRun run, UUID requestId, String name, JsonNode arguments);
 }
