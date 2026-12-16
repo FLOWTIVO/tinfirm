@@ -2,8 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-08
-- Decided by: the owner, on review of this ADR (not decided yet; [For the owner to confirm](#for-the-owner-to-confirm) lists what the feature's brief left open)
-- Edition: Pro and Enterprise (`RUN_REVIEW`), as the audit's filters and export are ([ADR-0077](0077-licence-editions-and-seats.md), decision 4); to confirm, with Enterprise only as the alternative
+- Decided by: the owner, on review of this ADR (not decided yet, but for the edition, which the owner confirmed on 2026-12-16; [For the owner to confirm](#for-the-owner-to-confirm) lists what the feature's brief left open)
+- Edition: Pro and Enterprise (`RUN_REVIEW`), as the audit's filters and export are ([ADR-0077](0077-licence-editions-and-seats.md), decision 4); confirmed by the owner on 2026-12-16, with Enterprise only as the alternative considered
 - Sources: the [threat model](../threat-model.md), rows 7.9, 7.14 and 8.24 and risk R13; [ADR-0010](0010-hash-chained-audit-log.md) and [ADR-0111](0111-audit-chain-heads-anchored-outside-the-database.md) (the chain); [ADR-0039](0039-runner-protocol-v2-server-executed-tools.md) (the server executes every tool, so it records every call); [ADR-0104](0104-tools-as-data-sinks.md) (a READ tool is a destination of data, accepted); [ADR-0077](0077-licence-editions-and-seats.md) (editions, `ee/`); [CONVENTIONS.md](../CONVENTIONS.md) §8, §15.6, §15.7, §15.11, §15.24; the code as of this date: `ToolAudit`, `DecisionOps`, `RunCompletion`, `TurnStarter`, `ConversationService`, `TriggerConversationsImpl`, `AuditToolsImpl`
 - Changes: V095 (`run_finding`, `run_review_job`, `run_review_cursor`, `run_review_due`); `Feature.RUN_REVIEW`; the audit module's port `AuditRunEvents`; the governance module's `RunReviews`, `RunReviewService` and `RunReviewController` in the core and, under `ee/`, the rules, their evaluation, the jobs and the findings; the audit actions `run_finding.opened`, `run_finding.status_changed`, `run_review.job_started` and `run_review.job_cancelled`; the problem code `RUN_REVIEW_JOB_ACTIVE`; the API's `/run-findings` and `/run-review` paths (rules, jobs with their cancel, status); `TINFIRM_RUN_REVIEW_TICK` and `_INITIAL_DELAY`; the web app's Findings page and its e2e test (`w7-governance.spec.ts`); the docs site's Findings page; CONVENTIONS §4, §6, §8, §15.24 and §15.33; PLATFORM §9; the threat model's 7.9, 7.14, 8.24, R13 and the new 9.13
 
@@ -90,7 +90,7 @@ The audit already holds what a review needs, with ids and names only, never argu
 - **A model that reviews each run.** Out of scope by the brief, and it would read content.
 - **Findings as audit events only, with no table.** Rejected: a status, a note and filters need a row.
 - **A record per agent of the systems it wrote on**, kept by the worker. Rejected for a read of the chain as of the run's start: a record kept forward cannot answer for a past run, which a job over past runs needs.
-- **Enterprise only.** The owner's choice (see below). Pro is proposed because the review reads the audit log, whose tools are Pro's.
+- **Enterprise only.** Not chosen: the owner confirmed Pro and Enterprise on 2026-12-16. The review reads the audit log, whose tools are Pro's.
 
 ## For the owner to confirm
 
@@ -102,17 +102,20 @@ Three things about what the rules will and will not do, which only the owner can
 
 The decisions this ADR took where the brief left them open:
 
-1. **The edition:** Pro and Enterprise (`RUN_REVIEW`), or Enterprise only.
-2. **The four rules and their thresholds** (decisions 2 and 3): 5 tools denied by the agent's list or the settings; 5 requested hosts or repositories; 50 calls and 3 times the 95th percentile over at least 20 runs; a first unapproved write in 90 days on a system other than the subject's, after at least 20 runs. And their severities.
-3. **The two candidates not built** (decision 4): the push that changes CI files or manifests needs the changed paths in the runner protocol; the write outside the subject is narrowed to the system.
-4. **The baseline is the agent's, not the trigger's**, read over 90 days; the volume from the agent's last 50,000 calls, so an agent above 2,500 calls a run on average has none and two rules are not evaluated for it.
-5. **The audit chain as the only input** (decision 1), and the worker that follows it from a cursor in place of a hook in the run's end (decision 5).
-6. **No evaluation of the past by itself:** a company's review starts at its chain's head when the feature first runs.
-7. **Who triages:** `VIEW_AUDIT` covers reading, setting a status, and starting and cancelling a job; no new permission.
-8. **The job's bounds:** a period of at most 366 days, one job per company at a time, 10 seconds of each tick, cancelled by an admin, `FAILED` after five passes that could not read.
-9. **One finding per run and rule across versions:** a later version never replaces or adds to an earlier finding.
-10. **Findings are kept without a period**, as the chain is; an erasure clears their notes only, in every conversation it reaches.
-11. **Four new audit actions**, `run_finding.opened` among them: a finding's existence is in the chain, so a deleted row is noticed.
-12. **Nothing in the inbox** and no notification in this version.
-13. **The run's link:** the finding's page links to the run only for a reader who may open its conversation, as it does for the conversation.
-14. **A run given up after three failed evaluations** is counted and shown, not retried for ever; a job over its period checks it again.
+1. **The four rules and their thresholds** (decisions 2 and 3): 5 tools denied by the agent's list or the settings; 5 requested hosts or repositories; 50 calls and 3 times the 95th percentile over at least 20 runs; a first unapproved write in 90 days on a system other than the subject's, after at least 20 runs. And their severities.
+2. **The two candidates not built** (decision 4): the push that changes CI files or manifests needs the changed paths in the runner protocol; the write outside the subject is narrowed to the system.
+3. **The baseline is the agent's, not the trigger's**, read over 90 days; the volume from the agent's last 50,000 calls, so an agent above 2,500 calls a run on average has none and two rules are not evaluated for it.
+4. **The audit chain as the only input** (decision 1), and the worker that follows it from a cursor in place of a hook in the run's end (decision 5).
+5. **No evaluation of the past by itself:** a company's review starts at its chain's head when the feature first runs.
+6. **Who triages:** `VIEW_AUDIT` covers reading, setting a status, and starting and cancelling a job; no new permission.
+7. **The job's bounds:** a period of at most 366 days, one job per company at a time, 10 seconds of each tick, cancelled by an admin, `FAILED` after five passes that could not read.
+8. **One finding per run and rule across versions:** a later version never replaces or adds to an earlier finding.
+9. **Findings are kept without a period**, as the chain is; an erasure clears their notes only, in every conversation it reaches.
+10. **Four new audit actions**, `run_finding.opened` among them: a finding's existence is in the chain, so a deleted row is noticed.
+11. **Nothing in the inbox** and no notification in this version.
+12. **The run's link:** the finding's page links to the run only for a reader who may open its conversation, as it does for the conversation.
+13. **A run given up after three failed evaluations** is counted and shown, not retried for ever; a job over its period checks it again.
+
+Confirmed by the owner:
+
+- **The edition** (decision 11), on 2026-12-16: Pro and Enterprise (`RUN_REVIEW`), not Enterprise only.
