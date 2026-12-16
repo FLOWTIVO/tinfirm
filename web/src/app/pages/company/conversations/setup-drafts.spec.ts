@@ -332,6 +332,35 @@ describe('SetupDrafts', () => {
     expect(madeObjects().get('d1')).toBeUndefined();
   });
 
+  it('keeps what it made in the page when the browser refuses to store it', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    try {
+      await open([aDraft()]);
+      await click(card('d1').querySelector('[data-testid=draft-apply]'));
+      http.expectOne({ method: 'POST', url: `${BASE}/agents` }).flush({ id: 'a9' });
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` })
+        .flush(problem(503), { status: 503, statusText: 'Unavailable' });
+      await settle();
+      await reloaded([aDraft()]);
+      expect(localStorage.getItem('tinfirm.setupDraftMade.d1')).toBeNull();
+
+      await click(card('d1').querySelector('[data-testid=draft-apply]'));
+      http.expectNone({ method: 'POST', url: `${BASE}/agents` });
+      const mark = http.expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` });
+      expect(mark.request.body).toEqual({ objectId: 'a9' });
+      mark.flush(aDraft({ state: 'APPLIED', objectId: 'a9' }));
+      await settle();
+      await reloaded([aDraft({ state: 'APPLIED', objectId: 'a9' })]);
+      expect(card('d1').getAttribute('data-state')).toBe('APPLIED');
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
   it('holds a draft whose prerequisite was discarded, and leaves it out of Apply all', async () => {
     const discarded = aDraft({ state: 'DISCARDED' });
     const server = aDraft({

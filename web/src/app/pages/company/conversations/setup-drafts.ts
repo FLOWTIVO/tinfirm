@@ -687,28 +687,33 @@ export class SetupDrafts {
   }
 }
 
-/** The browser's storage of what an Apply made before its record failed, by draft; nothing where it is refused. */
+/**
+ * What an Apply made before its record failed, by draft: kept in the page, and in the browser's
+ * storage too so that a reload or another tab only records it. A refused storage keeps the page's.
+ */
 const MADE_KEY = 'tinfirm.setupDraftMade.';
 
 export function madeObjects() {
-  const storage = (): Storage | null => {
+  const page = new Map<string, string>();
+  const stored = <T>(use: (storage: Storage) => T): T | undefined => {
     try {
-      return globalThis.localStorage ?? null;
+      const storage = globalThis.localStorage;
+      return storage ? use(storage) : undefined;
     } catch {
-      return null;
+      return undefined;
     }
   };
   return {
     get: (draftId: string): string | undefined =>
-      storage()?.getItem(MADE_KEY + draftId) ?? undefined,
+      page.get(draftId) ?? stored((s) => s.getItem(MADE_KEY + draftId)) ?? undefined,
     set: (draftId: string, objectId: string): void => {
-      try {
-        storage()?.setItem(MADE_KEY + draftId, objectId);
-      } catch {
-        // A full or refused storage keeps it for this page only: the message still says what was made.
-      }
+      page.set(draftId, objectId);
+      stored((s) => s.setItem(MADE_KEY + draftId, objectId));
     },
-    delete: (draftId: string): void => storage()?.removeItem(MADE_KEY + draftId),
+    delete: (draftId: string): void => {
+      page.delete(draftId);
+      stored((s) => s.removeItem(MADE_KEY + draftId));
+    },
   };
 }
 
