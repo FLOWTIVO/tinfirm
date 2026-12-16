@@ -250,6 +250,11 @@ networks: []
   #     # networking, e.g. 127.0.0.1:1080.
   #     upstreamSocks5: ""
   #     resources: {}            # empty: egress.resources
+  #     # The gateway's Deployment, Service and NetworkPolicy name. Empty: <release>-egress-<key>
+  #     # (over 63 characters, shortened with a hash). Charts of main before 2026-12-15 cut the
+  #     # release's name to 22 characters: set the old name here to upgrade without a second
+  #     # VPN client (docs/operations/networks.md).
+  #     name: ""
   #   # The VPN client: a container spec without `name`, as your VPN documents it (image,
   #   # args, env with secretKeyRef, securityContext with NET_ADMIN for a kernel-mode client,
   #   # volumeMounts). docs/operations/networks.md has OpenVPN, NetBird and Tailscale.

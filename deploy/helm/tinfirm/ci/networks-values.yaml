@@ -1,6 +1,7 @@
 # helm lint/template with the operator's networks (ADR-0122): an OpenVPN client in kernel mode, a
-# NetBird client in netstack mode behind its SOCKS5 proxy, for one company only, and a gateway the
-# operator runs elsewhere, for which the chart renders nothing.
+# NetBird client in netstack mode behind its SOCKS5 proxy, for one company only, with the name an
+# earlier chart gave its gateway, and a gateway the operator runs elsewhere, for which the chart
+# renders nothing.
 publicUrl: https://tinfirm.example.com
 companies:
   - key: main
@@ -41,6 +42,7 @@ networks:
       allow: ["100.64.0.0/10"]
       deny: ["10.244.0.0/16", "10.96.0.0/12"]
       upstreamSocks5: 127.0.0.1:1080
+      name: tinfirm-lab-gateway
     vpn:
       image: netbirdio/netbird:0.60.0
       env:

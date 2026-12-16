@@ -776,7 +776,7 @@ each field as configured, an absent one absent (operator: Equal), as spec.rs's p
 {{/*
 The operator's networks (ADR-0122): each key once, in the form of a company's, with a name; its
 companies declared in `companies`; and, for a gateway the chart renders (no `proxy`), at least one
-`gateway.allow` entry and a VPN client.
+`gateway.allow` entry, a VPN client and a name no other network's gateway has.
 */}}
 {{- define "tinfirm.networks.validate" -}}
 {{- $companies := list }}
@@ -784,6 +784,7 @@ companies declared in `companies`; and, for a gateway the chart renders (no `pro
 {{- $companies = append $companies .key }}
 {{- end }}
 {{- $keys := list }}
+{{- $gateways := list }}
 {{- range .Values.networks }}
 {{- if not (regexMatch "^[a-z][a-z0-9]{0,39}$" (toString .key)) }}
 {{- fail (printf "networks: key %q must be 1 to 40 lower-case letters and digits, starting with a letter" (toString .key)) }}
@@ -809,20 +810,28 @@ companies declared in `companies`; and, for a gateway the chart renders (no `pro
 {{- if (.vpn | default dict).name }}
 {{- fail (printf "networks[%s].vpn.name is set: the chart names the container `vpn`" .key) }}
 {{- end }}
+{{- $gateway := include "tinfirm.network.fullname" (dict "root" $ "network" .) }}
+{{- if has $gateway $gateways }}
+{{- fail (printf "networks[%s]: the gateway name %q is another network's too (gateway.name)" .key $gateway) }}
+{{- end }}
+{{- $gateways = append $gateways $gateway }}
 {{- end }}
 {{- end }}
 {{- end }}
 
 {{/*
 A network's gateway: its Deployment's, Service's and NetworkPolicy's name, and its proxy's host.
-`<fullname>-egress-<key>` when that fits a DNS label (63 characters). A longer one keeps its
-first 52 characters and ends in 10 of the SHA-256 of the release's namespace and name and the
-whole name, so that two networks (or two releases) whose names differ only past that point still
-get two gateways.
+`gateway.name` when the operator set one (the name an earlier chart gave, kept for an upgrade:
+docs/operations/networks.md). Else `<fullname>-egress-<key>` when that fits a DNS label (63
+characters). A longer one keeps its first 52 characters and ends in 10 of the SHA-256 of the
+release's namespace and name and the whole name, so that two networks (or two releases) whose
+names differ only past that point still get two gateways.
 */}}
 {{- define "tinfirm.network.fullname" -}}
 {{- $name := printf "%s-egress-%s" (include "tinfirm.fullname" .root) .network.key }}
-{{- if le (len $name) 63 }}
+{{- if (.network.gateway | default dict).name }}
+{{- .network.gateway.name }}
+{{- else if le (len $name) 63 }}
 {{- $name }}
 {{- else }}
 {{- $hash := printf "%s/%s/%s" .root.Release.Namespace .root.Release.Name $name | sha256sum | trunc 10 }}

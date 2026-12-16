@@ -67,7 +67,7 @@ The allowlist is a second limit, not the only one.
 
 `networks` in the chart's values declares the networks. For each network without its own `proxy`, the chart renders:
 
-- a Deployment `<release>-egress-<key>` (over 63 characters, its first 52 and a hash of the whole name, so that every network and release keeps a gateway of its own), with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
+- a Deployment `<release>-egress-<key>` (over 63 characters, its first 52 and a hash of the whole name, so that every network and release keeps a gateway of its own; `gateway.name` names it instead), with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
 - a ClusterIP Service on port 3128;
 - with `networkPolicy.enabled`, a NetworkPolicy that admits only the server's pods to port 3128, and an egress rule in the server's policy to the gateways.
 
@@ -75,7 +75,13 @@ The chart refuses to render:
 
 - a network without a `name`;
 - a gateway without `gateway.allow`, or without `vpn`;
+- two gateways of one name (`gateway.name`);
 - `companies` that are not keys in `companies`.
+
+**A gateway's name across an upgrade.** The first charts with gateways (main from 82254b4 of 2026-12-11 to dfb7a90 of 2026-12-15; no release has them) cut the release's full name to 22 characters before `-egress-<key>`, so two releases, or two networks with long keys, could get one gateway. Later charts keep the whole name, so a release whose full name is longer than 22 characters gets a gateway of a new name: `tinfirm-production-central` with the network `office` goes from `tinfirm-production-cen-egress-office` to `tinfirm-production-central-egress-office`. Helm then creates the new Deployment and deletes the old one in the same upgrade, and `Recreate` works within one Deployment only: for a while both pods run their VPN client with the same identity, which most VPNs do not allow. Before such an upgrade, either:
+
+- keep the old name: set `gateway.name` to it (`kubectl -n <namespace> get deploy -l app.kubernetes.io/component=network-gateway` lists the gateways). Nothing is replaced, and the network's `_PROXY` stays the same; or
+- take the new one: scale the old gateway to 0 (`kubectl -n <namespace> scale deploy/<old name> --replicas=0`) and upgrade. Its servers are unreachable until the new gateway's VPN client is up. With Argo CD, turn off self-heal for the application first, or it scales the old gateway up again.
 
 `vpn` is a container spec without `name`, written as your VPN's documentation shows it. `volumes` are the pod's volumes. Keep the VPN's keys in Secrets you create: the chart never creates one.
 
