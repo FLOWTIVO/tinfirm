@@ -187,11 +187,12 @@ class AgentService {
         if (scope == AgentStore.Scope.USABLE && caller.principalId() == null) {
             return new AgentPage(new ArrayList<>());
         }
+        Set<String> switchedOff = callers.switchedOff(companyId);
         List<AgentStore.AgentRow> rows = request.firstPage()
-                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), null, null,
-                        request.fetchSize())
-                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), request.key(0, 2),
-                        request.uuidKey(1, 2), request.fetchSize());
+                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        null, null, request.fetchSize())
+                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        request.key(0, 2), request.uuidKey(1, 2), request.fetchSize());
         Page<AgentStore.AgentRow> page = Page.of(rows, request, row -> List.of(row.name(), row.id().toString()));
         return new AgentPage(new ArrayList<>(views.summaries(caller, page.items()))).nextCursor(page.nextCursor());
     }

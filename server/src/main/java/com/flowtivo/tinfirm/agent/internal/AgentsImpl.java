@@ -100,7 +100,7 @@ class AgentsImpl implements Agents, Settings {
             return java.util.List.of();
         }
         return store.page(companyId, AgentStore.Scope.USABLE, caller.get().principalId(), caller.get().groupIds(),
-                null, null, Math.max(1, limit))
+                caller.get().works(), callers.switchedOff(companyId), null, null, Math.max(1, limit))
             .stream()
             .map(AgentStore.AgentRow::info)
             .toList();

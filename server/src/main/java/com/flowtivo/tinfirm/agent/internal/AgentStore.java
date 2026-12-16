@@ -183,17 +183,24 @@ class AgentStore {
 
     /**
      * Live agents ordered by (name, id), after the given position: every one ({@link Scope#ALL}), or those the
-     * principal owns, one of the groups is given or the principal is given ({@link Scope#USABLE}).
+     * principal owns, one of the groups is given or the principal is given, and the built-in ones when
+     * {@code builtInsUsable} ({@link Scope#USABLE}); never a built-in agent whose key is {@code switchedOff}.
      */
     List<AgentRow> page(UUID companyId, Scope scope, @Nullable UUID principalId, Collection<UUID> groupIds,
-            @Nullable String afterName, @Nullable UUID afterId, int limit) {
+            boolean builtInsUsable, Set<String> switchedOff, @Nullable String afterName, @Nullable UUID afterId,
+            int limit) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("companyId", companyId);
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS
                 + " FROM agent a WHERE a.company_id = :companyId AND a.deleted_at IS NULL");
+        if (!switchedOff.isEmpty()) {
+            sql.append(" AND (a.builtin_key IS NULL OR a.builtin_key NOT IN (:switchedOff))");
+            params.put("switchedOff", Set.copyOf(switchedOff));
+        }
         if (scope == Scope.USABLE) {
-            // A built-in agent is every member's (ADR-0127).
-            sql.append(" AND (a.builtin_key IS NOT NULL OR a.owner_principal_id = :principalId");
+            // A built-in agent is every working member's (ADR-0127).
+            sql.append(builtInsUsable ? " AND (a.builtin_key IS NOT NULL OR a.owner_principal_id = :principalId"
+                    : " AND (a.owner_principal_id = :principalId");
             params.put("principalId", principalId);
             if (principalId != null) {
                 sql.append(" OR EXISTS (SELECT 1 FROM agent_member_share m WHERE m.agent_id = a.id"

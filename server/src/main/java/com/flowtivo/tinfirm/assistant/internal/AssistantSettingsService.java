@@ -128,6 +128,12 @@ class AssistantSettingsService implements BuiltInModel {
                 : Optional.empty();
     }
 
+    /** Whether members are offered the Setup assistant: switched on. In the caller's transaction. */
+    @Override
+    public boolean offered(UUID companyId, String builtinKey) {
+        return !BuiltInAgents.SETUP.equals(builtinKey) || store.find(companyId).enabled();
+    }
+
     /** The settings in the caller's transaction (the admission's check). */
     AssistantSettingsStore.Row settings(UUID companyId) {
         return store.find(companyId);

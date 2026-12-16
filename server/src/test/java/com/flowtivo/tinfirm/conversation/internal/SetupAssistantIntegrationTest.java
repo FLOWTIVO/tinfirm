@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,13 @@ class SetupAssistantIntegrationTest extends ConversationBench {
     }
 
     /** A schedule trigger's create body of the agent, authored and paid by the payer. */
+    /** The ids of a page's items. */
+    private static List<String> ids(JsonNode page) {
+        List<String> ids = new ArrayList<>();
+        page.get("items").forEach(item -> ids.add(item.get("id").asString()));
+        return ids;
+    }
+
     private static Map<String, Object> schedule(String agentId, UUID payer) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", unique("Report"));
@@ -108,6 +116,16 @@ class SetupAssistantIntegrationTest extends ConversationBench {
             assertThat(agent.get("usableByMe").asBoolean()).isTrue();
             assertThat(agent.get("editableByMe").asBoolean()).isFalse();
         });
+        // A VIEWER does not use it, and their list, of the agents they may use, does not hold it: a VIEWER never
+        // works (ADR-0077).
+        String viewerEmail = uniqueEmail("viewer");
+        createUser(admin(), viewerEmail, false);
+        addMember(admin(), bench.companyId(), viewerEmail, "VIEWER");
+        ApiClient viewer = loginAs(viewerEmail);
+        assertThat(viewer.get(path).json().get("usableByMe").asBoolean()).isFalse();
+        assertThat(ids(viewer.get(bench.path("/agents")).json())).doesNotContain(setupId.toString());
+        assertThat(ids(viewer.get(bench.path("/agents?usable=true")).json())).doesNotContain(setupId.toString());
+
         JsonNode agent = bench.owner().get(path).json();
         assertThat(agent.get("builtIn").asBoolean()).isTrue();
         assertThat(agent.get("memoryAllowed").asBoolean()).isFalse();
@@ -222,9 +240,15 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         assertThat(auditEvents(bench.owner(), bench.company(), "assistant_settings.changed")).hasSize(1);
         Map<String, Object> start = Map.of("agentId", setupId.toString(), "message", "Help me set up a trigger.");
         assertThat(bench.person().post(bench.path("/conversations"), start).problemCode()).isEqualTo("ASSISTANT_OFF");
+        // Off, no list holds it, while it still answers by its id.
+        assertThat(ids(bench.person().get(bench.path("/agents?usable=true")).json())).doesNotContain(
+                setupId.toString());
+        assertThat(ids(bench.owner().get(bench.path("/agents")).json())).doesNotContain(setupId.toString());
+        assertThat(bench.person().get(bench.path("/agents/" + setupId)).status()).isEqualTo(200);
 
         // A cap of 0 offers it to nobody.
         assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 0)).status()).isEqualTo(200);
+        assertThat(ids(bench.person().get(bench.path("/agents?usable=true")).json())).contains(setupId.toString());
         ApiResponse capped = bench.person().post(bench.path("/conversations"), start);
         assertThat(capped.problemCode()).as("%s", capped).isEqualTo("ASSISTANT_CAP_REACHED");
 
