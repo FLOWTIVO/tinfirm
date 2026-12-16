@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -193,6 +194,40 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
                 "LABEL_ADDED:STARTED:acme/shop#7");
         assertThat(pass(bench, poll).fired()).isZero();
         assertThat(firings(bench, shop)).hasSize(2);
+    }
+
+    @Test
+    void aMentionInTheLastOfACommentListGitHubPagesByNextLinksAloneFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("MENTIONED")), "ANY", "acme/shop",
+                null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String at = isoAgo(Duration.ofMinutes(10));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(github.stub().path() + "/repos/acme/shop/issues"))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(901, 9, "acme/shop", "Totals", "Wrong",
+                    List.of(), List.of(), at, 120)))));
+        // 120 comments, the last mentioning alice; the first page names the next one, never the last.
+        List<Map<String, Object>> first = new ArrayList<>();
+        List<Map<String, Object>> second = new ArrayList<>();
+        for (int n = 1; n <= 120; n++) {
+            Map<String, Object> comment = GitHubStub.comment(90_000 + n, "carol", n == 120 ? "@alice can you look?"
+                    : "Comment " + n, at);
+            (n <= 100 ? first : second).add(comment);
+        }
+        String comments = github.stub().path() + "/repos/acme/shop/issues/9/comments";
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments)).withQueryParam("page", equalTo("1"))
+            .willReturn(GitHubStub.json(200, first)
+                .withHeader("Link", "<" + github.stub().baseUrl() + "/repos/acme/shop/issues/9/comments?page=2>; "
+                        + "rel=\"next\"")));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, second)));
+
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("MENTIONED:STARTED:acme/shop#9");
+        GitHubStub.server().verify(getRequestedFor(urlPathEqualTo(comments)).withQueryParam("page", equalTo("2")));
     }
 
     static Instant instant(Object value) {
