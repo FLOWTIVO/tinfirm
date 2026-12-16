@@ -18,6 +18,8 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Task | Owner | Admin | Member | Viewer |
 |---|---|---|---|---|
 | Talk to agents, make agents, write triggers | Yes | Yes | Yes | No |
+| Talk to the Setup assistant and apply its drafts in their own conversations | Yes | Yes | Yes | No |
+| Switch the Setup assistant off, choose its model and set its daily cap | Yes | Yes | No | No |
 | Connect your own accounts, add a personal runner host | Yes | Yes | Yes | No |
 | Add your own MCP servers, when the company allows it | Yes | Yes | Yes | No |
 | See and edit every agent and trigger | Yes | Yes | Only their own; agents shared with them, to use; triggers whose team they are in, to see, run and pause | No; reads the conversations and results shared with their groups |

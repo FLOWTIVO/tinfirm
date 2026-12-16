@@ -1,8 +1,8 @@
 # Company settings
 
-This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, how agents' memories are tidied, the secrets in the company's vault, provisioning by SCIM, and the licence.
+This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
 
-Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Memory**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
+Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Memory**, **Setup assistant**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
 
 How the company's people sign in is the deployment's configuration, not a setting: [Declare companies and how their people sign in](../operator-guide/sign-in.md). **Sign-in** shows the identity providers that fill your company, as their own company or through their claim ([One provider for several companies](../operator-guide/sign-in.md#one-provider-for-several-companies)), with the claim's values that give each role here, and holds SCIM provisioning, which the deployment allows.
 
@@ -74,6 +74,20 @@ The company key pays for the tidying, never a person or a trigger. It is the com
 - the company key is blocked, or the gateway refuses it.
 
 Until the model gateway is set up under **Model access**, the list offers no model.
+
+## Setup assistant
+
+Every member can ask the Setup assistant to help them set Tinfirm up: [The Setup assistant](../user-guide/setup-assistant.md). It is an agent that ships with Tinfirm, in every edition, and it is on from the start. It reads only what the member sees, and it changes nothing itself: it drafts each change, and the member applies it as themselves, with their own rights. Nobody edits it, Owners and Admins included, and no trigger starts it; an Admin can pause it on its agent page, as any agent. A Viewer cannot talk to it.
+
+Under **Setup assistant**:
+
+- **Offer it to members** switches it on or off, at once. Off, nobody can start or continue a conversation with it, and it is hidden; its conversations stay readable.
+- **Daily cap per member** is what each member's conversations with it may cost a day, counted from midnight UTC: 2.00 USD at first, from 0 to 1000. Once a member's turns with it today cost that much, it takes no message from them until midnight UTC. A turn under way is never cut, so a member can go a little past the cap. A cap of 0 offers it to nobody. Only finished turns count.
+- **Model** picks the model every member's turns with it use, among those the company key allows. With **None: each member's choice**, each member's own settings of it choose, as for any agent.
+
+Each member pays for their own turns with it, from their own budget or subscription, as for any agent; the cap only limits it. The page links its agent page, where you see what it is told.
+
+The assistant does not draft what only an Owner or Admin may do, such as a company system, a credential or a member's budget: it tells the member to ask you. Every draft the member applies is audited as their own change, and the audit log also records `draft.created`, `draft.applied` and `draft.discarded`, and `assistant_settings.changed` for a change here.
 
 ## Secrets
 
