@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.vault.internal;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -250,20 +251,17 @@ class SecretService {
     }
 
     /**
-     * A new secret under {@code name}, or {@code name_2}, {@code name_3}... when the name is taken; owned by
-     * {@code ownerUserId} when it is set, Tinfirm's own when {@code internal}. Audited as {@code secret.created}, with
-     * {@code userId} for an owned one.
+     * A new secret under {@code name}, or {@code name_2}, {@code name_3}... {@code name_99} when the name is taken, and
+     * past those under the name with the new secret's id ({@link #named}), so that a company has as many secrets of one
+     * managed name as it needs; owned by {@code ownerUserId} when it is set, Tinfirm's own when {@code internal}. The
+     * name's advisory lock serialises the creations of one name, so two never choose the same free one. Audited as
+     * {@code secret.created}, with {@code userId} for an owned one.
      */
     private UUID createNamed(UUID companyId, String name, String description, String value,
             @Nullable UUID createdBy, @Nullable UUID ownerUserId, boolean internal) {
-        String chosen = name;
-        for (int suffix = 2; secrets.existsByCompanyIdAndName(companyId, chosen); suffix++) {
-            if (suffix > 99) {
-                throw duplicateName();
-            }
-            chosen = name + "_" + suffix;
-        }
-        SecretEntity secret = new SecretEntity(Ids.newId(), companyId, chosen, blankToNull(description), createdBy,
+        UUID id = Ids.newId();
+        String chosen = named(companyId, name, id);
+        SecretEntity secret = new SecretEntity(id, companyId, chosen, blankToNull(description), createdBy,
                 ownerUserId, internal, time.now());
         secrets.saveAndFlush(secret);
         storeVersion(secret, 1, value);
@@ -342,6 +340,31 @@ class SecretService {
 
     private static @Nullable String blankToNull(@Nullable String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    /** The most numbered names of one managed name: past them, a new secret's name carries its id. */
+    private static final int MAX_NUMBERED = 99;
+
+    /**
+     * The free name for a new secret of the managed {@code name}, under the name's lock: the name, else the first free
+     * of {@code name_2} to {@code name_99}, else {@code name} cut to fit and its id's 32 hex digits, which no other
+     * secret holds (the vault's names are at most 64 letters, digits and underscores).
+     */
+    private String named(UUID companyId, String name, UUID id) {
+        secrets.lockName(companyId + "/" + name);
+        Set<String> taken = new HashSet<>(secrets.namesLike(companyId, name,
+                name.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "!_%"));
+        if (!taken.contains(name)) {
+            return name;
+        }
+        for (int suffix = 2; suffix <= MAX_NUMBERED; suffix++) {
+            if (!taken.contains(name + "_" + suffix)) {
+                return name + "_" + suffix;
+            }
+        }
+        String hex = id.toString().replace("-", "");
+        String base = name.length() > 64 - 1 - hex.length() ? name.substring(0, 64 - 1 - hex.length()) : name;
+        return base + "_" + hex;
     }
 
     private static ApiException duplicateName() {

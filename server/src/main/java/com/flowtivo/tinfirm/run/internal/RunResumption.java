@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
+import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.run.RunEvents;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.ConnectedHost;
@@ -28,6 +29,9 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * <li>the run is LOST with the cause {@link LostCause#LEASE_EXPIRED};</li>
  * <li>the host is the run's host and reports the run's epoch;</li>
  * <li>it was marked LOST less than {@code TINFIRM_RUNNER_LOST_RESUME_WINDOW} ago;</li>
+ * <li>the company's runs are not stopped ({@link CompanySwitches#runsStopped}, the package 6 contract, §5.4): the stop
+ * also marks the runs it finds lost this way {@link LostCause#COMPANY_STOPPED}, and this check refuses one lost after
+ * it, a run the stop cancelled whose host went away before it confirmed the cancel;</li>
  * <li>it is the conversation's latest run, and the conversation takes the turn back
  * ({@link com.flowtivo.tinfirm.run.TurnEnded#turnResumed}), both decided under the conversation's lock (CONVENTIONS
  * §10): a turn the person starts at that moment ({@code Turns.start} locks the conversation too) is either the latest
@@ -62,9 +66,12 @@ class RunResumption {
 
     private final RunnerProperties properties;
 
+    private final CompanySwitches companySwitches;
+
     RunResumption(RunStore runs, RunLocks locks, RunRepositoryStore repositories, RunCommandStore commands,
             RunPorts ports, RunEventHub hub, ApplicationEventPublisher publisher, AuditLog auditLog,
-            RunnerProperties properties) {
+            RunnerProperties properties, CompanySwitches companySwitches) {
+        this.companySwitches = companySwitches;
         this.runs = runs;
         this.locks = locks;
         this.repositories = repositories;
@@ -90,6 +97,11 @@ class RunResumption {
         if (run.status() != RunStatus.LOST || run.lostCause() != LostCause.LEASE_EXPIRED
                 || !host.runnerHostId().equals(run.runnerHostId()) || run.epoch() != epoch
                 || run.finishedAt() == null || !now.isBefore(run.finishedAt().plus(properties.lostResumeWindow()))) {
+            return false;
+        }
+        if (companySwitches.runsStopped(run.companyId()).isPresent()) {
+            log.info("Run {} of conversation {} is not resumed: the company's runs are stopped", run.id(),
+                    run.conversationKey());
             return false;
         }
         // Under the conversation's lock no turn starts in it: the latest run read here stays the latest until the

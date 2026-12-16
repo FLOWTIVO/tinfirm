@@ -63,6 +63,21 @@ Companies (ADR-0075), each created at the server's start when it does not exist 
   {{ .key }}: {{ .name }}{{ with .owner }}  (OWNER while it has none: {{ . }}){{ end }}
 {{- end }}
 {{- end }}
+{{- with .Values.networks }}
+
+Networks of MCP servers (ADR-0122), offered on the form of a company's MCP server:
+{{- range . }}
+  {{ .key }}: {{ .name }}, through {{ include "tinfirm.network.proxy" (dict "root" $ "network" .) }}{{ with .companies }}  (companies: {{ join ", " . }}){{ end }}{{ if .allowHttp }}  (http allowed){{ end }}
+{{- end }}
+  A gateway's proxy has no authentication: only the server may reach its port 3128.
+  docs/operations/networks.md.
+{{- if and (include "tinfirm.networks.gateways" $) (not $.Values.networkPolicy.enabled) }}
+
+WARNING: networkPolicy.enabled is false, so every pod of the cluster reaches the gateways'
+port 3128, and through it the networks' MCP servers. Enable it, or admit only the server's
+pods to the gateways with policies of your own.
+{{- end }}
+{{- end }}
 {{- $url := include "tinfirm.publicUrl" . }}
 {{- if $url }}
 

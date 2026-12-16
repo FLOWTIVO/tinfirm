@@ -1200,7 +1200,8 @@ class TriggerService {
         if (store.nameTaken(companyId, definition.name(), existing.id())) {
             throw duplicateName(definition.name());
         }
-        if (request.getMaxFiringsPerHour() != null && request.getMaxFiringsPerHour() > limits(companyId)[1]) {
+        if (!Boolean.TRUE.equals(request.getClearMaxFiringsPerHour()) && request.getMaxFiringsPerHour() != null
+                && request.getMaxFiringsPerHour() > limits(companyId)[1]) {
             throw tooHigh(limits(companyId)[1]);
         }
         TriggerInfo changed = shape(companyId, existing, checked, existing.authorPrincipalId(), merged);
@@ -1280,8 +1281,10 @@ class TriggerService {
             .teamGroupId(Boolean.TRUE.equals(request.getClearTeam()) ? null
                     : request.getTeamGroupId() != null ? request.getTeamGroupId() : existing.teamGroupId())
             .results(request.getResults() != null ? request.getResults() : TriggerViews.results(existing.results()))
-            .maxFiringsPerHour(request.getMaxFiringsPerHour() != null ? request.getMaxFiringsPerHour()
-                    : existing.maxFiringsPerHour())
+            .maxFiringsPerHour(Boolean.TRUE.equals(request.getClearMaxFiringsPerHour())
+                    ? Integer.valueOf(limits(existing.companyId())[0])
+                    : request.getMaxFiringsPerHour() != null ? request.getMaxFiringsPerHour()
+                            : existing.maxFiringsPerHour())
             .acknowledgeOpenEvents(request.getAcknowledgeOpenEvents());
         if (existing.source() == TriggerSource.CHANNEL) {
             merged.channels(request.getChannels() != null ? new ArrayList<>(request.getChannels())

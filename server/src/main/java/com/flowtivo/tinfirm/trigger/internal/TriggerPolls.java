@@ -55,10 +55,14 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * what its account sees (T8). An account that cannot be used makes the poll {@code WAITING}, its window held;</li>
  * <li><b>lists</b> the subjects changed since the window, over the union of its triggers' scopes, oldest change first,
  * {@link SystemPolls#PAGE_SIZE} a page, at most {@code tinfirm.trigger.max-per-pass} a pass; GitHub's listings
- * conditional on their ETags. A subject changed within the settle time is left for the next pass; one read again
- * unchanged is skipped;</li>
+ * conditional on their ETags. A page's ETag is kept only once every subject it lists was handled: a page that left a
+ * subject for the settle time, or failed one, is read in full again, so that a {@code 304} never hides a subject that
+ * was not handled. A subject changed within the settle time is left for the next pass; one read again unchanged is
+ * skipped;</li>
  * <li><b>handles each subject</b> that changed in a transaction of its own ({@link SubjectHandling}), with its newest
- * comments and a change request's head commit; a failure is named in {@code last_error};</li>
+ * comments and a change request's head commit; a failure is named in {@code last_error}, and holds the window at the
+ * subject's change, so that the next pass reads it again, until its change is older than
+ * {@code tinfirm.trigger.catch-up}, when reading it again would fire nothing;</li>
  * <li><b>moves the window</b> ({@link PollWindow}) and sets the next pass after the system's interval, doubled while
  * less than a tenth of the rate limit is left.</li>
  * </ol>
@@ -321,6 +325,9 @@ class TriggerPolls {
 
         boolean failed;
 
+        /** The earliest change of a subject the pass read but could not handle, to be read again. */
+        @Nullable Instant held;
+
         final List<String> keys = new ArrayList<>();
 
         @Nullable String cursor;
@@ -329,9 +336,13 @@ class TriggerPolls {
             this.listing = listing;
         }
 
+        void hold(Instant changed) {
+            held = held == null || changed.isBefore(held) ? changed : held;
+        }
+
         PollWindow.Seen seen() {
             return failed && last == null ? PollWindow.Seen.failure()
-                    : new PollWindow.Seen(newest, cut || failed ? last : null, false, keys, cursor);
+                    : new PollWindow.Seen(newest, cut || failed ? last : null, false, keys, cursor, held);
         }
     }
 
@@ -376,6 +387,9 @@ class TriggerPolls {
             SystemPolls.Position position = single ? new SystemPolls.Position(window.offset(), window.cursor())
                     : SystemPolls.Position.START;
             int readHere = 0;
+            // The first page's ETag, kept once the listing was read to its end and its every subject handled.
+            @Nullable String readEtag = null;
+            boolean whole = true;
             pages:
             while (true) {
                 int limit = Math.min(SystemPolls.PAGE_SIZE, budget - readHere);
@@ -427,8 +441,8 @@ class TriggerPolls {
                 if (got.notModified()) {
                     break;
                 }
-                if (got.etag() != null) {
-                    etags.put(etagKey, got.etag());
+                if (position.offset() == 0) {
+                    readEtag = got.etag();
                 }
                 Map<String, SubjectSnapshot> known = transactions.inCompany(companyId, () -> store.snapshots(poll.id(),
                         got.subjects().stream().map(SystemPolls.Subject::id).toList()));
@@ -436,6 +450,7 @@ class TriggerPolls {
                 for (SystemPolls.Subject subject : got.subjects()) {
                     if (subject.updated().isAfter(cutoff)) {
                         settled = true;
+                        whole = false;
                         break;
                     }
                     subjects++;
@@ -463,6 +478,8 @@ class TriggerPolls {
                                     session);
                         }
                         problems.add(subject.key() + ": " + failure.message());
+                        whole = false;
+                        hold(listed, subject, startedAt);
                         continue;
                     }
                     SubjectHandling.Pass at = new SubjectHandling.Pass(pass.companyId(), pass.pollId(),
@@ -479,6 +496,8 @@ class TriggerPolls {
                     catch (RuntimeException ex) {
                         log.warn("Poll {}: handling {} failed", poll.id(), subject.key(), ex);
                         problems.add(subject.key() + ": " + ex.getClass().getSimpleName());
+                        whole = false;
+                        hold(listed, subject, startedAt);
                     }
                 }
                 readHere += got.count();
@@ -495,6 +514,13 @@ class TriggerPolls {
             if (listed != null) {
                 remaining = Math.max(0, remaining - readHere);
                 read.add(listed);
+                // A listing cut at the pass's budget left pages unread: a 304 to its first page must not skip them.
+                if (whole && !listed.cut && !listed.failed && readEtag != null) {
+                    etags.put(listing.id(), readEtag);
+                }
+                else if (!whole || listed.cut || listed.failed) {
+                    etags.remove(listing.id());
+                }
             }
         }
         PollWindow next = PollWindow.next(window, read.stream().map(Listed::seen).toList(), cutoff,
@@ -521,6 +547,17 @@ class TriggerPolls {
             }
         });
         return new Outcome("ACTIVE", subjectCount, handledCount, firedCount, error);
+    }
+
+    /**
+     * A subject the pass could not handle holds the listing's window at its change, so that the next pass reads it
+     * again, while that change is within the catch-up: an older one fires nothing when read again
+     * ({@link TriggerEvaluator}), and holding the window for it would hold the poll back for nothing.
+     */
+    private void hold(Listed listed, SystemPolls.Subject subject, Instant startedAt) {
+        if (subject.updated().isAfter(startedAt.minus(properties.catchUp()))) {
+            listed.hold(subject.updated());
+        }
     }
 
     /**

@@ -12,6 +12,7 @@ import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.GitHubApp;
 import com.flowtivo.tinfirm.shared.api.model.GitHubAppInstallationList;
 import com.flowtivo.tinfirm.shared.api.model.GitHubAppRequest;
+import com.flowtivo.tinfirm.shared.api.model.NetworkList;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
 import com.flowtivo.tinfirm.shared.api.model.SystemAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
@@ -138,6 +139,11 @@ class SystemsController implements SystemsApi {
     public ResponseEntity<SystemTool> updateSystemTool(UUID companyId, UUID systemId, String toolName,
             SystemToolUpdateRequest request) {
         return ResponseEntity.ok(catalogue.updateTool(companyId, systemId, toolName, request));
+    }
+
+    @Override
+    public ResponseEntity<NetworkList> listNetworks(UUID companyId) {
+        return ResponseEntity.ok(systems.networks(companyId));
     }
 
     @Override

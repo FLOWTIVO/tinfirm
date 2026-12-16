@@ -298,6 +298,55 @@ async fn a_run_of_another_runtime_starts_cold_and_the_ready_vm_makes_room() {
     .await;
 }
 
+/// On a one-slot host whose ready VM is still starting, a run of another runtime does not start
+/// a second VM beside it: its VM starts once the ready one is up and has gone to make room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_of_another_runtime_waits_for_room_while_the_ready_vm_starts() {
+    with_timeout(120, async {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("driver.log");
+        let mut server = FakeServer::start().await;
+        let setup = HostSetup {
+            max_concurrent_runs: 1,
+            ..pool_host(vm_options(&log, &[("FAKE_VM_BOOT_MS", "3000")]), quick())
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let pool = pool_of(&host);
+        pool.set_scheduled(1);
+        until("one VM starting", 30, || pool.status().starting == 1).await;
+
+        // The pool's VMs run Claude Code; a Codex run needs a VM of its own image.
+        let mut spec = AssignSpec::new("bridge-env", None);
+        spec.runtime = "CODEX";
+        spec.credential = "openai-test";
+        conn.send(spec.to_json());
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let calls = vm_driver_calls(&log);
+        let creates = calls_of(&calls, "create");
+        assert!(
+            creates[0]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("claude")
+        );
+        assert!(
+            creates[1]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("codex")
+        );
+        // Never two VMs at once on the host of one slot, at any call of the driver.
+        assert_eq!(most_vms_held(&calls), 1, "{calls:#?}");
+    })
+    .await;
+}
+
 /// The most VMs the host held at once, from the driver's calls in their order. The fake driver
 /// names its VMs `vm-1`, `vm-2` and so on as it creates them, and the host holds a VM from its
 /// `create` until it asks for its `delete`.

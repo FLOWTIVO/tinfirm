@@ -158,11 +158,14 @@ class OutboxStore {
 
     /**
      * Claims the row until {@code until} when it is still pending, due, unclaimed and the oldest undelivered row of its
-     * conversation; another replica's claim, or its lock, makes it skip the row.
+     * conversation; another replica's claim, or its lock, makes it skip the row. A claim that expired is one whose
+     * worker ended without recording its attempt (every outcome releases the claim): that attempt may have written, so
+     * the row becomes {@code ambiguous}, and the next attempt looks first ({@code PlaceWriter.written}).
      */
     Optional<Stored> claim(UUID companyId, UUID id, Instant now, Instant until) {
         return jdbc.sql("""
-                UPDATE outbox o SET claimed_until = :until, updated_at = :now
+                UPDATE outbox o SET claimed_until = :until, ambiguous = o.ambiguous OR o.claimed_until IS NOT NULL,
+                                    updated_at = :now
                  WHERE o.id = (SELECT c.id FROM outbox c
                                 WHERE c.id = :id AND c.company_id = :companyId AND c.status = 'PENDING'
                                   AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= :now)

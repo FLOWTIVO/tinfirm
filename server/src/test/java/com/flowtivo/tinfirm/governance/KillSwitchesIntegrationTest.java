@@ -179,6 +179,33 @@ class KillSwitchesIntegrationTest extends IntegrationTest {
         assertThat(suspensionOf(loginAs(b.email("OWNER")), b, user).get("cause").asString()).isEqualTo("ADMIN");
     }
 
+    @Test
+    void liftingAnAdminsSuspensionKeepsAUserDeactivatedMeanwhileSuspended() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        String email = uniqueEmail("paused");
+        UUID user = createUser(admin(), email, false);
+        addMember(owner, company.id(), email, "MEMBER");
+        // The company's admin suspends them first, then the instance deactivates the user, which skips them here.
+        assertThat(owner.post(company.path("/members/" + user + "/suspend"), Map.of("reason", "Leave")).status())
+            .isEqualTo(200);
+        assertThat(admin().patch("/api/admin/users/" + user, Map.of("active", false)).status()).isEqualTo(200);
+        assertThat(suspensionOf(owner, company, user).get("cause").asString()).isEqualTo("ADMIN");
+        int resumedBefore = auditEvents(owner, company, "principal.resumed").size();
+
+        // Lifting the admin's suspension leaves them suspended for the deactivation, and says nobody resumed.
+        assertThat(owner.post(company.path("/members/" + user + "/resume"), Map.of()).status()).isEqualTo(200);
+        JsonNode kept = suspensionOf(owner, company, user);
+        assertThat(kept.get("cause").asString()).isEqualTo("USER_DEACTIVATED");
+        assertThat(auditEvents(owner, company, "principal.resumed")).hasSize(resumedBefore);
+        assertThat(owner.post(company.path("/members/" + user + "/resume"), Map.of()).problemCode())
+            .isEqualTo("PRINCIPAL_SUSPENDED");
+
+        // The user's reactivation lifts it.
+        assertThat(admin().patch("/api/admin/users/" + user, Map.of("active", true)).status()).isEqualTo(200);
+        assertThat(suspensionOrNull(owner, company, user)).isNull();
+    }
+
     // ---- The company's stop ---------------------------------------------------------------------------------------
 
     @Test

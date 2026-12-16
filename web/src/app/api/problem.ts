@@ -40,6 +40,7 @@ export type ProblemCode =
   | 'INVALID_BASE_URL'
   | 'SYSTEM_KIND_INVALID'
   | 'PERSONAL_SYSTEM'
+  | 'NETWORK_INVALID'
   | 'PERSONAL_SYSTEMS_OFF'
   | 'OAUTH_NOT_AVAILABLE'
   | 'SYSTEM_APP_ENDPOINTS_CHANGED'
@@ -220,6 +221,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   INVALID_BASE_URL: 'Tinfirm may not connect to this address.',
   SYSTEM_KIND_INVALID: 'This kind of system cannot be used here yet.',
   PERSONAL_SYSTEM: 'A personal MCP server serves only its owner, so it cannot be used here.',
+  NETWORK_INVALID:
+    'The deployment declares no such network for this company. Choose one it declares, or none.',
   PERSONAL_SYSTEMS_OFF: 'Personal MCP servers are switched off in this company.',
   OAUTH_NOT_AVAILABLE: 'This system offers no sign-in. Connect an account with a token instead.',
   SYSTEM_APP_ENDPOINTS_CHANGED:

@@ -271,6 +271,48 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
     }
 
     @Test
+    void anErasureIsRefusedWhileAHoldCoversAnotherConversationAMergedNoteWasLearnedIn() throws Exception {
+        Memory memory = memory();
+        ApiClient owner = memory.owner();
+        TestCompany company = memory.company();
+        UUID erased = conversation(memory);
+        UUID held = conversation(memory);
+        TestConversations.end(company.id(), erased);
+        TestConversations.end(company.id(), held);
+        Instant now = Instant.now();
+        note(memory, 1, "Tests run with make test.", erased, now);
+        note(memory, 2, "Alice reviews on Fridays.", erased, now);
+        // Note 1 was merged with a note learned in the held conversation, as a compaction merges them.
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.update("UPDATE agent_memory_note SET learned_in = ARRAY[?, ?]::uuid[] WHERE settings_id = ?"
+                    + " AND number = 1", erased, held, memory.settingsId());
+            sql.commit();
+        }
+        String holdId = HoldTest.hold(owner, company, Map.of("conversationId", held.toString(), "reason", "Matter"));
+        String erase = company.path("/principals/" + memory.personPrincipalId() + "/erase");
+        Map<String, Object> body = Map.of("conversationIds", List.of(erased.toString()));
+
+        // The preview names the hold, and the erasure is refused before it deletes anything.
+        ApiResponse preview = owner.post(erase + "/preview", body);
+        assertThat(preview.status()).as("%s", preview).isEqualTo(200);
+        assertThat(preview.json().get("holds")).extracting(hold -> hold.get("id").asString())
+            .containsExactly(holdId);
+        ApiResponse refused = owner.post(erase, body);
+        assertThat(refused.status()).as("%s", refused).isEqualTo(409);
+        assertThat(refused.problemCode()).isEqualTo("ON_HOLD");
+        assertThat(refused.json().get("holdIds")).extracting(JsonNode::asString).containsExactly(holdId);
+        assertThat(notes(memory)).hasSize(2);
+
+        // Once the hold is lifted, both notes learned in the erased conversation go.
+        assertThat(owner.delete(company.path("/holds/" + holdId)).status()).isEqualTo(204);
+        assertThat(owner.post(erase + "/preview", body).json().get("holds")).isEmpty();
+        ApiResponse done = owner.post(erase, body);
+        assertThat(done.status()).as("%s", done).isEqualTo(200);
+        assertThat(done.json().get("erased").get("other").get("memoryNotes").asLong()).isEqualTo(2);
+        assertThat(notes(memory)).isEmpty();
+    }
+
+    @Test
     void aCompactionStopsWhenTheModelDoesNotAnswerAndWhenItsTimeIsUp() throws Exception {
         Memory memory = memory();
         companyKey(memory);

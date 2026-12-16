@@ -21,7 +21,9 @@ import org.jspecify.annotations.Nullable;
  * from the last subject it handled; when that would not move the bound by the precision of the listing's bound (a
  * minute in Jira), it keeps the bound and continues at an offset, so a bulk change never stalls the polling. A pass of
  * several listings moves the bound to the earliest point every listing reached ({@link #next}). A listing that failed
- * holds the bound, so that its changes are read later.
+ * holds the bound, so that its changes are read later; so does a subject the pass read but could not handle: the bound
+ * moves no further than its change minus the overlap, with no offset, so that the next pass reads it again (the pass
+ * holds it only within the catch-up, past which reading it again would fire nothing).
  */
 record PollWindow(Instant since, List<String> offsetKeys, @Nullable String cursor) {
 
@@ -51,16 +53,22 @@ record PollWindow(Instant since, List<String> offsetKeys, @Nullable String curso
      * @param failed      the listing failed before it read anything: the bound holds for it
      * @param keysRead    the keys of the entries it read, in order
      * @param cursorAfter Jira Cloud's cursor after the last entry it read
+     * @param heldAt      the earliest change of a subject it read but could not handle, else null
      */
     record Seen(@Nullable Instant newest, @Nullable Instant cutAt, boolean failed, List<String> keysRead,
-            @Nullable String cursorAfter) {
+            @Nullable String cursorAfter, @Nullable Instant heldAt) {
 
         Seen {
             keysRead = List.copyOf(keysRead);
         }
 
+        Seen(@Nullable Instant newest, @Nullable Instant cutAt, boolean failed, List<String> keysRead,
+                @Nullable String cursorAfter) {
+            this(newest, cutAt, failed, keysRead, cursorAfter, null);
+        }
+
         static Seen failure() {
-            return new Seen(null, null, true, List.of(), null);
+            return new Seen(null, null, true, List.of(), null, null);
         }
     }
 
@@ -71,6 +79,27 @@ record PollWindow(Instant since, List<String> offsetKeys, @Nullable String curso
      * @param precision the instant floored to the precision of the listing's bound
      */
     static PollWindow next(PollWindow window, List<Seen> seen, Instant cutoff, Duration overlap,
+            UnaryOperator<Instant> precision) {
+        PollWindow next = moved(window, seen, cutoff, overlap, precision);
+        Instant held = null;
+        for (Seen listing : seen) {
+            if (listing.heldAt() != null && (held == null || listing.heldAt().isBefore(held))) {
+                held = listing.heldAt();
+            }
+        }
+        if (held == null) {
+            return next;
+        }
+        // A subject left unhandled is read again: the bound stops before it, and no offset skips it.
+        Instant before = held.minus(overlap);
+        if (!next.since().isAfter(before) && next.offsetKeys().isEmpty()) {
+            return next;
+        }
+        Instant since = next.since().isAfter(before) ? before : next.since();
+        return new PollWindow(since.isAfter(window.since()) ? since : window.since(), List.of(), null);
+    }
+
+    private static PollWindow moved(PollWindow window, List<Seen> seen, Instant cutoff, Duration overlap,
             UnaryOperator<Instant> precision) {
         Instant since = window.since();
         if (seen.size() == 1) {

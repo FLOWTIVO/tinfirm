@@ -13,6 +13,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -256,5 +257,73 @@ class OutboxJiraIntegrationTest extends OutboxTestSupport {
         }
         assertThat(sourceWritten(bench)).extracting(event -> event.get("details").get("outcome").asString())
             .containsExactlyInAnyOrder("DELIVERED", "DELIVERED", "DELIVERED", "DROPPED");
+    }
+
+    @Test
+    void aRowWhoseClaimExpiredIsLookedUpBeforeItIsWrittenAgainAndNotWrittenWhileTheLookupFails() throws Exception {
+        Jira jira = jira("Analyst");
+        Bench bench = jira.bench();
+        UUID triggerId = trigger(bench.alice(), bench, jira.system(), "SHOP", jira.account(), bench.alicePrincipal(),
+                bench.team(), results(true, false, List.of(), List.of()));
+        // The first attempt is refused before Jira wrote anything (429): the row is pending, not ambiguous.
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+            .willReturn(aResponse().withStatus(429).withHeader("Retry-After", "1")));
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/remotelink")))
+            .willReturn(JiraStub.json(201, Map.of("id", 78))));
+
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
+                    + "/browse/" + KEY).conversation().id();
+            Turn turn = take(runner);
+            runner.send(completed(turn, "The issue is ready.", List.of()));
+            List<Map<String, Object>> failed = awaitOutbox(bench.id(), conversationId, now -> now.size() == 2
+                    && ((Number) now.getFirst().get("attempts")).intValue() == 1);
+            assertThat(failed.getFirst().get("ambiguous")).isEqualTo(false);
+            String written = JSON.readTree(JiraStub.server().findAll(postRequestedFor(urlEqualTo(
+                    jira.issue("/comment")))).getFirst().getBodyAsString()).get("body").asString();
+
+            // A worker claims the row again, writes the comment, and ends before it records anything: its claim
+            // expires with the row still pending. The comment would now be accepted a second time.
+            JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+                .willReturn(JiraStub.json(201, Map.of("id", "777"))));
+            expireClaim(bench.id(), conversationId);
+
+            // The next attempt must look first; while the issue cannot be read, it writes nothing and stays ambiguous.
+            JiraStub.server().stubFor(get(urlPathEqualTo(jira.issue("")))
+                .willReturn(aResponse().withStatus(503).withBody("{\"errorMessages\":[\"Down\"]}")));
+            delivery.deliverDue();
+            List<Map<String, Object>> unknown = awaitOutbox(bench.id(), conversationId,
+                    now -> ((Number) now.getFirst().get("attempts")).intValue() == 2);
+            assertThat(unknown.getFirst().get("status")).isEqualTo("PENDING");
+            assertThat(unknown.getFirst().get("ambiguous")).isEqualTo(true);
+            assertThat(String.valueOf(unknown.getFirst().get("last_error"))).contains("could not be read");
+            JiraStub.server().verify(1, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+
+            // Once the issue reads, the comment the ended worker wrote is taken, not written again.
+            String created = OffsetDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern(
+                    "uuuu-MM-dd'T'HH:mm:ss.SSSxx"));
+            JiraStub.server().stubFor(get(urlPathEqualTo(jira.issue("")))
+                .willReturn(JiraStub.json(200, JiraStub.issue("10001", KEY, "Checkout fails", "", "alice", List.of(),
+                        "To Do", created, List.of(JiraStub.comment("601", "alice", written, created))))));
+            dueNow(bench.id(), conversationId);
+            delivery.deliverDue();
+            List<Map<String, Object>> delivered = awaitOutbox(bench.id(), conversationId, now -> allDelivered(now,
+                    2));
+            assertThat(delivered.getFirst().get("external_id")).isEqualTo("601");
+            JiraStub.server().verify(1, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+            runner.assertFramesValid();
+        }
+    }
+
+    /** The conversation's first pending row is due, and claimed by a worker whose claim has expired. */
+    static void expireClaim(UUID companyId, UUID conversationId) throws SQLException {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            assertThat(sql.update("""
+                    UPDATE outbox SET next_attempt_at = now() - interval '1 second',
+                                      claimed_until = now() - interval '1 second'
+                     WHERE id = (SELECT id FROM outbox WHERE conversation_id = ? AND status = 'PENDING'
+                                  ORDER BY seq LIMIT 1)""", conversationId)).isEqualTo(1);
+            sql.commit();
+        }
     }
 }

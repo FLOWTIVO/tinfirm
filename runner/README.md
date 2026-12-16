@@ -31,6 +31,7 @@ one of the two protocols per connection ([Protocol versions](#protocol-versions)
 | `crates/tinfirm-bridge` | The [sandbox bridge](#sandbox-bridge): one pinned TLS stream per run between this host and its sandbox |
 | `crates/tinfirm-runner-host` | The `tinfirm-runner-host` binary (and the library the tests drive) |
 | `crates/tinfirm-node-agent` | The `tinfirm-node-agent` binary of a [sandbox node](#sandbox-nodes): an unprivileged listener and a root helper that make and delete jailed Firecracker VMs ([its README](crates/tinfirm-node-agent/README.md)). It links no other crate of the workspace |
+| `crates/tinfirm-egress` | The `tinfirm-egress` binary: the HTTP proxy of a network of MCP servers, beside a VPN client, that the server reaches those servers through ([its README](crates/tinfirm-egress/README.md), [ADR-0122](../docs/adr/0122-networks-of-mcp-servers.md)). It links no other crate of the workspace |
 | `images/` | Dockerfiles of the runner images, embedded into the binary, and the recipe of the sandbox VMs' image (`images/vm`) |
 
 All of it is MIT. The binary also compiles in the paid code of elastic runners, from
@@ -2756,9 +2757,12 @@ new session (`resumeOutcome` `NO_SESSION`).
    `TINFIRM_RUN_MAX_WALL_CLOCK`) the host stops the run (`session/cancel`) with `TIME_LIMIT`
    under protocol v2 (`GUARD_STOPPED` under v1) and the message `the run reached its time
    limit (60 min)`; its work is pushed as for any stop and its session kept, so the server
-   lets a retry go on from where it stopped. Guards stop the run (`session/cancel`, then
-   `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the same tool call 5 times in
-   a row, or when the agent sends no ACP message at all for
+   lets a retry go on from where it stopped. The limit counts from the run's start: a clone
+   that is still waiting for its remote then (or for its mirror's lock) is ended, its git
+   killed and the lock released, and the run fails the same way with `the run reached its
+   time limit (60 min) while its repositories were cloned`. Guards stop the run
+   (`session/cancel`, then `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the
+   same tool call 5 times in a row, or when the agent sends no ACP message at all for
    `TINFIRM_RUNNER_INACTIVITY_TIMEOUT` seconds (default 1200; a long tool call that still
    reports progress keeps the run alive). A model refusal
    (`stopReason: refusal`) finishes `FAILED` / `MODEL_REFUSED` and never pauses the

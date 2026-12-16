@@ -669,6 +669,48 @@ describe('TriggerEditor', () => {
       });
     });
 
+    it('saves again what a failed save left different from the trigger, a step written before too', async () => {
+      await openChange();
+      typeInto($('#trigger-name'), 'Prepare issues');
+      await answer();
+      const payer = $<HTMLSelectElement>('#trigger-payer')!;
+      payer.value = IDS.alice;
+      payer.dispatchEvent(new Event('change'));
+      await answer();
+      const writes = (sent: TestRequest[]) =>
+        sent
+          .filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')
+          .map((r) => `${r.request.method} ${r.request.url} ${r.request.body.name ?? ''}`.trim());
+      const refused = new Refuse(400, 'MODEL_ACCESS_NOT_ENTITLED');
+
+      // The rule is written, the table refused.
+      save().click();
+      let sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger({ name: 'Prepare issues' }),
+        [`PUT ${TRIGGER}/accounts`]: refused,
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER} Prepare issues`, `PUT ${TRIGGER}/accounts`]);
+
+      // Saved again as it is, only the table goes: the rule is the trigger's already.
+      save().click();
+      sent = await answer({ [`PUT ${TRIGGER}/accounts`]: refused });
+      expect(writes(sent)).toEqual([`PUT ${TRIGGER}/accounts`]);
+
+      // The name set back to the one the page loaded is a change of the trigger now.
+      typeInto($('#trigger-name'), 'Prepare assigned issues');
+      await answer();
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger(),
+        [`PUT ${TRIGGER}/accounts`]: aTrigger(),
+      });
+      expect(writes(sent)).toEqual([
+        `PATCH ${TRIGGER} Prepare assigned issues`,
+        `PUT ${TRIGGER}/accounts`,
+      ]);
+    });
+
     it('needs no new “I understand” for a trigger its author acknowledged before', async () => {
       await openChange(
         aTrigger({ openEventsAcknowledgedAt: '2026-10-05T08:00:00Z' }),

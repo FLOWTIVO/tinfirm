@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.run;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +51,13 @@ public interface RunReads {
 
     /** What the run's sandbox reported of its use, and its model (package 6, §3.1); empty for an unknown run. */
     Optional<RunTokens> tokens(UUID companyId, UUID runId);
+
+    /**
+     * Until when the run may still run again: a run lost by lease expiry is resumed when its host shows, within
+     * {@code TINFIRM_RUNNER_LOST_RESUME_WINDOW} of its loss, that it still runs it ({@link RunEvents.RunResumed}), and
+     * then ends again. Empty for any other run, whose end is final (package 6, §3.1: its spend settles once).
+     */
+    Optional<Instant> resumableUntil(UUID companyId, UUID runId);
 
     /** How many of the company's QUEUED runs paid by the principal wait for the reason (package 6, §5.3). */
     int countQueued(UUID companyId, UUID payerPrincipalId, QueueReasonCode reason);

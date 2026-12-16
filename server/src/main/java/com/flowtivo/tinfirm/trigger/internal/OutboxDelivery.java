@@ -79,8 +79,10 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * {@code READ} now (the credential lent read-only to the trigger's service account, as it is at this attempt, rows
  * queued before a narrowing included) writes nothing (I9: no write through a trigger's {@code READ} lending): the row
  * is dropped with a posted notice that names the credential and the service account, as a gone binding's is;</li>
- * <li>when its last attempt may have reached the system, asks the place's writer whether it wrote after all
- * ({@link PlaceWriter#written}); else writes it ({@link PlaceWriter#write}), the writer the place's
+ * <li>when its last attempt may have reached the system ({@code ambiguous}: a timeout, a record that failed, or a
+ * claim that expired, whose worker ended before it recorded anything), asks the place's writer whether it wrote after
+ * all ({@link PlaceWriter#written}), and when the writer cannot read that now, writes nothing and tries again later;
+ * else writes it ({@link PlaceWriter#write}), the writer the place's
  * ({@link PlaceWriter}, a registry by place for package 5's writers);</li>
  * <li><b>records</b> the outcome in a transaction of its own, in the lock order (CONVENTIONS §10, {@link TriggerLocks}):
  * a delivered row's every poll's snapshot of its subject first, then the conversation, then the row, then the audit
@@ -368,6 +370,11 @@ class OutboxDelivery implements DisposableBean {
             Optional<PlaceWriter.Outcome.Delivered> before = row.ambiguous() ? claimed.writer().written(write)
                     : Optional.empty();
             outcome = before.isPresent() ? before.get() : claimed.writer().write(write);
+        }
+        catch (PlaceWriter.Unknown ex) {
+            // Whether the last attempt wrote it is still unknown: nothing is written, and the next attempt looks again.
+            outcome = new PlaceWriter.Outcome.Failed("whether an earlier attempt wrote it could not be read: "
+                    + ex.getMessage(), true, true, null);
         }
         catch (RuntimeException ex) {
             // The exception's class only: a message could quote a header, a header could hold the token.

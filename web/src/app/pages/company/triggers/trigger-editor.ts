@@ -1750,9 +1750,22 @@ export class TriggerEditor {
         void this.router.navigate(['/c', companyId, 'triggers', trigger.id]);
         return;
       }
+      // Each step that is written moves the baseline: when a later one fails, a save again
+      // compares the draft with what the trigger now holds, not with what the page loaded.
       const change = this.change();
       if (change?.definition) {
         await this.api.invoke(updateTrigger, { companyId, triggerId, body: updateRequest(draft) });
+        this.baseline.update((b) =>
+          b
+            ? {
+                ...draft,
+                choice: b.choice,
+                accounts: b.accounts,
+                payerPrincipalId: b.payerPrincipalId,
+                settings: b.settings,
+              }
+            : b,
+        );
       }
       if (change?.accounts) {
         await this.api.invoke(replaceTriggerAccounts, {
@@ -1764,6 +1777,16 @@ export class TriggerEditor {
             acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
           },
         });
+        this.baseline.update((b) =>
+          b
+            ? {
+                ...b,
+                choice: draft.choice,
+                accounts: draft.accounts,
+                payerPrincipalId: draft.payerPrincipalId,
+              }
+            : b,
+        );
       }
       if (change?.settings && draft.settings) {
         await this.api.invoke(saveTriggerSettings, {
@@ -1771,6 +1794,7 @@ export class TriggerEditor {
           triggerId,
           body: settingsRequest(draft.settings),
         });
+        this.baseline.update((b) => (b ? { ...b, settings: draft.settings } : b));
       }
       this.notify.success(
         'Trigger saved',

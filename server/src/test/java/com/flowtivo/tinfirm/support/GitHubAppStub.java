@@ -55,7 +55,8 @@ public final class GitHubAppStub {
     /** A new App with a key of its own, its API base unique to the test. */
     public static GitHubAppStub create(long appId) {
         try {
-            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            // GitHub issues an App's private key as RSA of 2048 bits, which the server accepts.
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA"); // nosemgrep: java.lang.security.audit.crypto.weak-rsa.use-of-weak-rsa-key
             generator.initialize(2048);
             GitHubAppStub stub = new GitHubAppStub("/ghe-" + UUID.randomUUID().toString().substring(0, 8) + "/api/v3",
                     appId, generator.generateKeyPair());

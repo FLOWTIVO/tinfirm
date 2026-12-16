@@ -656,14 +656,22 @@ impl Driver {
                 Err(_) => Err(anyhow!("the driver takes no input")),
             }
         };
+        let exited = || format!("the VM driver exited before it answered `{method}`");
         if let Err(e) = written {
             lock(&process.calls.pending).remove(&id);
             process.calls.gone.cancel();
+            // A driver that exited before it read the call, not after: the same failure,
+            // whichever of the two came first.
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe)
+            {
+                return Err(e).context(exited());
+            }
             return Err(e).with_context(|| format!("cannot send `{method}` to the VM driver"));
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(answer)) => answer.with_context(|| format!("the VM driver's `{method}`")),
-            Ok(Err(_)) => bail!("the VM driver exited before it answered `{method}`"),
+            Ok(Err(_)) => bail!(exited()),
             Err(_) => {
                 lock(&process.calls.pending).remove(&id);
                 bail!(
@@ -2854,6 +2862,38 @@ done
             .await
             .unwrap();
         assert_eq!(again, json!({"ok": "again"}));
+    }
+
+    #[tokio::test]
+    async fn a_driver_that_exits_before_it_reads_a_call_fails_it_as_exited() {
+        // Closes its input before it answers the first call, and exits; a child keeps its
+        // output open, so the next call is written to a pipe that no one reads, every time.
+        let driver = sh_driver(
+            r#"read -r line
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+exec 0<&-
+sleep 5 &
+printf '{"jsonrpc":"2.0","id":%s,"result":{"ok":"first"}}\n' "$id""#,
+        );
+        let first = driver
+            .call("first", json!({}), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(first, json!({"ok": "first"}));
+        let error = driver
+            .call("hello", json!({}), Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("the VM driver exited before it answered `hello`"),
+            "{error:#}"
+        );
+        // The next call starts it again.
+        let again = driver
+            .call("again", json!({}), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(again, json!({"ok": "first"}));
     }
 
     #[tokio::test]

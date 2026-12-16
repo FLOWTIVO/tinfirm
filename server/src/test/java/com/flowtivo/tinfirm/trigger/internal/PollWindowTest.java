@@ -11,7 +11,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Where a poll's next pass starts (the package 4 contract, §5.4): the overlap, never backwards, never past the settle
- * time's cutoff, the offset of a bulk change, several listings, a failed listing holding it.
+ * time's cutoff, the offset of a bulk change, several listings, a failed listing holding it, a subject left unhandled
+ * holding it before its change.
  */
 class PollWindowTest {
 
@@ -79,6 +80,28 @@ class PollWindowTest {
         assertThat(PollWindow.next(window, List.of(new PollWindow.Seen(SINCE.plusSeconds(60),
                 SINCE.plusSeconds(60), false, List.of("o/r#1"), null), complete(SINCE.plusSeconds(900))), CUTOFF,
                 OVERLAP, PollWindowTest::second)).isEqualTo(new PollWindow(SINCE.plusSeconds(60), List.of(), null));
+    }
+
+    @Test
+    void aSubjectLeftUnhandledHoldsTheBoundBeforeItsChangeWithoutAnOffset() {
+        PollWindow window = new PollWindow(SINCE, List.of(), null);
+        // A changed at +10 min failed; B at +15 min was handled: the bound stops before A, not at B minus the overlap.
+        PollWindow.Seen seen = new PollWindow.Seen(SINCE.plusSeconds(900), null, false, List.of("o/r#1", "o/r#2"),
+                null, SINCE.plusSeconds(600));
+        assertThat(PollWindow.next(window, List.of(seen), CUTOFF, OVERLAP, PollWindowTest::second))
+            .isEqualTo(new PollWindow(SINCE.plusSeconds(480), List.of(), null));
+        // Several listings: the earliest subject left unhandled holds every one.
+        assertThat(PollWindow.next(window, List.of(complete(SINCE.plusSeconds(1200)), seen), CUTOFF, OVERLAP,
+                PollWindowTest::second)).isEqualTo(new PollWindow(SINCE.plusSeconds(480), List.of(), null));
+        // Never back, and no offset that would skip it at the bound.
+        PollWindow.Seen early = new PollWindow.Seen(SINCE.plusSeconds(60), SINCE.plusSeconds(60), false,
+                List.of("o/r#1"), null, SINCE.plusSeconds(30));
+        assertThat(PollWindow.next(window, List.of(early), CUTOFF, OVERLAP, PollWindowTest::minute))
+            .isEqualTo(new PollWindow(SINCE, List.of(), null));
+        // Nothing held: the bound moves as before.
+        assertThat(PollWindow.next(window, List.of(new PollWindow.Seen(SINCE.plusSeconds(900), null, false,
+                List.of(), null, null)), CUTOFF, OVERLAP, PollWindowTest::second))
+            .isEqualTo(new PollWindow(SINCE.plusSeconds(780), List.of(), null));
     }
 
     private static Instant minute(Instant instant) {

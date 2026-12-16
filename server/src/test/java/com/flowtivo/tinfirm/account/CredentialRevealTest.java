@@ -156,6 +156,38 @@ class CredentialRevealTest extends IntegrationTest {
     }
 
     @Test
+    void aRefreshThatEndsAfterTheAccountWasConnectedAgainAnswersTheNewGrantNeverTheEarlierOnes() throws Exception {
+        TestCompany company = companyWithRoles();
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        ApiClient member = loginAs(company.email("MEMBER"));
+        JiraStub.Instance jira = JiraStub.newInstance();
+        UUID systemId = createSystem(admin, company, "Jira", "JIRA_DC", jira.baseUrl(), false);
+        OAuthStubs.jiraClient(admin, company.path("/systems/" + systemId));
+        String accountPath = company.path("/me/accounts/" + systemId);
+        OAuthStubs.connectJira(member, accountPath, jira, "test-access-old-a", "test-refresh-old-a", 30, "ada");
+        UUID principal = memberPrincipal(company, company.userId("MEMBER"));
+        UUID accountId = transactions.inCompany(company.id(),
+                () -> accounts.of(company.id(), systemId, principal).orElseThrow().id());
+
+        // The refresh answers late; meanwhile the person connects the account again, with a grant of its own.
+        OAuthStubs.jiraRotates(jira, "test-refresh-old-a", "test-access-old-b", "test-refresh-old-b", 3600, 2000);
+        Optional<Accounts.RevealedCredential> revealed;
+        try (ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Optional<Accounts.RevealedCredential>> one = calls
+                .submit(() -> reveal(company, accountId, principal, "test-call:connected-again"));
+            await().atMost(Duration.ofSeconds(10)).until(() -> OAuthStubs.jiraRotationSpent(jira));
+            OAuthStubs.connectJira(member, accountPath, jira, "test-access-new-a", "test-refresh-new-a", 3600, "ada");
+            revealed = one.get(20, TimeUnit.SECONDS);
+        }
+
+        // The earlier grant's fresh token is let go: the account as it is now answers.
+        assertThat(revealed).hasValueSatisfying(
+                credential -> assertThat(credential.credential().token()).isEqualTo("test-access-new-a"));
+        assertThat(reveal(company, accountId, principal, "test-call:after")).hasValueSatisfying(
+                credential -> assertThat(credential.credential().token()).isEqualTo("test-access-new-a"));
+    }
+
+    @Test
     void aRefreshThatSucceedsAfterTheAccountTurnedReconnectMakesItUsableAgain() throws Exception {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));

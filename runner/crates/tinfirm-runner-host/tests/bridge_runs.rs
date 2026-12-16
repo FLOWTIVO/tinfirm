@@ -3302,6 +3302,56 @@ async fn an_abort_after_the_session_bundle_makes_and_keeps_no_report() {
     .await;
 }
 
+/// The host's shutdown cancels every run, but an execution aborted before it (a stale epoch)
+/// stays aborted: it pushes nothing and reports nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shutdown_after_an_abort_does_not_let_the_aborted_execution_push() {
+    with_timeout(240, async {
+        let repo = TestRepo::new();
+        let mut server = FakeServer::start().await;
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_pausing_at(
+            dir.path(),
+            &server,
+            tinfirm_runner_host::run::EndStep::Decided,
+        )
+        .await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let (spec, frame) = end_run("end-window", &repo.url, "");
+        conn.send(frame);
+        until_paused(dir.path()).await;
+        call_stale(&conn, spec.run_id, 1);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        host.shutdown.cancel();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        std::fs::remove_file(dir.path().join("halted")).unwrap();
+        let id = spec.run_id.to_string();
+        let _ = tokio::time::timeout(Duration::from_secs(30), async {
+            while conn.next().await.is_some() {}
+        })
+        .await;
+        host.handle.await.unwrap().unwrap();
+        assert!(
+            repo.branch_head("agent/TEST-1").is_none(),
+            "an aborted execution pushes nothing"
+        );
+        assert!(
+            !conn
+                .frames
+                .iter()
+                .any(|f| f["type"] == "run.finished" && f["runId"] == id),
+            "an aborted run reports nothing"
+        );
+        assert!(
+            kept_reports(dir.path()).is_empty(),
+            "{:?}",
+            kept_reports(dir.path())
+        );
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_aborted_execution_in_its_end_leaves_the_newer_executions_workspace_alone() {
     with_timeout(240, async {
