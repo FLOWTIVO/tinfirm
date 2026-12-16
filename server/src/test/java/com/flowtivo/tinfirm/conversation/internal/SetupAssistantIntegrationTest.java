@@ -246,14 +246,16 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         assertThat(ids(bench.owner().get(bench.path("/agents")).json())).doesNotContain(setupId.toString());
         assertThat(bench.person().get(bench.path("/agents/" + setupId)).status()).isEqualTo(200);
 
-        // A cap of 0 offers it to nobody.
+        // A cap of 0 offers it to nobody, and no list holds it either.
         assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 0)).status()).isEqualTo(200);
-        assertThat(ids(bench.person().get(bench.path("/agents?usable=true")).json())).contains(setupId.toString());
+        assertThat(ids(bench.person().get(bench.path("/agents?usable=true")).json())).doesNotContain(
+                setupId.toString());
         ApiResponse capped = bench.person().post(bench.path("/conversations"), start);
         assertThat(capped.problemCode()).as("%s", capped).isEqualTo("ASSISTANT_CAP_REACHED");
 
         // A message with what looks like a credential is refused, and names the format, never the value.
         assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 2)).status()).isEqualTo(200);
+        assertThat(ids(bench.person().get(bench.path("/agents?usable=true")).json())).contains(setupId.toString());
         ApiResponse leaked = bench.person().post(bench.path("/conversations"), Map.of("agentId", setupId.toString(),
                 "message", "My token is " + TOKEN));
         assertThat(leaked.problemCode()).as("%s", leaked).isEqualTo("CREDENTIAL_IN_MESSAGE");
