@@ -159,6 +159,10 @@ describe('SetupDrafts', () => {
     expect(
       bodyToSend(TRIGGER, [aDraft({ state: 'APPLIED', objectId: 'a9' }), TRIGGER]),
     ).toMatchObject({ agentId: 'a9', agentVersion: 1 });
+    const laterVersion = { ...TRIGGER, body: { ...TRIGGER.body, agentVersion: 3 } };
+    expect(
+      bodyToSend(laterVersion, [aDraft({ state: 'APPLIED', objectId: 'a9' }), laterVersion]),
+    ).toMatchObject({ agentId: 'a9', agentVersion: 1 });
     expect(() => bodyToSend(TRIGGER, [aDraft(), TRIGGER])).toThrow(
       'Apply “A release notes writer” first.',
     );

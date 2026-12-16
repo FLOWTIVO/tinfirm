@@ -162,7 +162,8 @@ export function bodyToSend(draft: Draft, drafts: readonly Draft[]): Record<strin
       throw new Error(`Apply “${agentDraft?.title ?? 'the agent'}” first.`);
     }
     body['agentId'] = agentDraft.objectId;
-    body['agentVersion'] ??= 1;
+    // The agent it made is at version 1, whatever the draft says.
+    body['agentVersion'] = 1;
   }
   return body;
 }
