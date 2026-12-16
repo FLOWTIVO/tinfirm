@@ -17,6 +17,7 @@ import {
   lucideSettings,
   lucideUserRoundKey,
   lucideUsers,
+  lucideWandSparkles,
   lucideZap,
 } from '@ng-icons/lucide';
 import { type CompanyAccess, managesCompany, mayWork } from '../core/permissions';
@@ -43,7 +44,7 @@ const everyone = () => true;
 
 /**
  * The company's navigation (plan §3). A member sees the six items of the work, the library of
- * skills (ADR-0064) beside the agents; OWNER, ADMIN and an instance admin also see the company's
+ * skills (ADR-0064) beside the agents, and the Setup assistant (ADR-0127) last; OWNER, ADMIN and an instance admin also see the company's
  * setup. An instance admin who is not a member has no accounts, budget or hosts of their own, so
  * no Accounts; nor has a Viewer, who never works (ADR-0077).
  */
@@ -69,6 +70,13 @@ export const COMPANY_NAV: readonly NavItem[] = [
     path: 'accounts',
     label: 'Accounts',
     icon: 'lucideUserRoundKey',
+    group: 'work',
+    visible: mayWork,
+  },
+  {
+    path: 'assistant',
+    label: 'Setup assistant',
+    icon: 'lucideWandSparkles',
     group: 'work',
     visible: mayWork,
   },
@@ -184,5 +192,6 @@ export const NAV_ICONS = {
   lucideSettings,
   lucideUserRoundKey,
   lucideUsers,
+  lucideWandSparkles,
   lucideZap,
 };

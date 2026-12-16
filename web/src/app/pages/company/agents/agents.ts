@@ -10,6 +10,7 @@ import {
   lucidePlus,
   lucideShieldPlus,
   lucideSlidersHorizontal,
+  lucideWandSparkles,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
@@ -69,6 +70,7 @@ const SHOWN: readonly SegmentedOption[] = [
       lucidePlus,
       lucideShieldPlus,
       lucideSlidersHorizontal,
+      lucideWandSparkles,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -120,8 +122,8 @@ const SHOWN: readonly SegmentedOption[] = [
                 Create one of your own, or ask the owner of an agent to share it with you or your
                 group.
               } @else {
-                An agent is a role with instructions, the systems and tools it may use, and
-                the people it is shared with.
+                An agent is a role with instructions, the systems and tools it may use, and the
+                people it is shared with.
               }
             </p>
           </div>
@@ -163,6 +165,16 @@ const SHOWN: readonly SegmentedOption[] = [
                     <span class="text-muted-foreground font-mono text-xs"
                       >&#64;{{ agent.handle }}</span
                     >
+                    @if (agent.builtIn) {
+                      <span
+                        class="bg-card inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold"
+                        data-testid="agent-built-in"
+                        title="Ships with Tinfirm: every member uses it, and nobody edits it"
+                      >
+                        <ng-icon name="lucideWandSparkles" size="12" aria-hidden="true" />
+                        Built in
+                      </span>
+                    }
                     @if (agent.status === 'PAUSED') {
                       <span
                         class="bg-muted text-muted-foreground inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold"

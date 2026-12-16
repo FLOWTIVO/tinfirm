@@ -167,11 +167,12 @@ const NOT_EDITABLE = {
                 <p class="text-muted-foreground text-xs" data-testid="agent-meta">
                   Version <span class="font-mono">{{ a.version }}</span>
                   @if (a.acceptedVersion && a.acceptedVersion !== a.version) {
-                    (you use <span class="font-mono">{{ a.acceptedVersion }}</span
-                    >)
+                    (you use <span class="font-mono">{{ a.acceptedVersion }}</span>)
                   }
                   · {{ runtimes() }}
-                  @if (a.ownerName) {
+                  @if (a.builtIn) {
+                    · <span data-testid="agent-built-in">ships with Tinfirm; nobody edits it</span>
+                  } @else if (a.ownerName) {
                     · owned by {{ a.ownerName }}
                   } @else {
                     · owned by the company’s admins

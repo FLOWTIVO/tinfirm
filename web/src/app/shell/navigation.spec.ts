@@ -8,15 +8,25 @@ const labels = (access: CompanyAccess) =>
   companyNav(access).map((section) => [section.label, section.items.map((i) => i.label)]);
 
 describe('the company navigation (plan §3)', () => {
-  it('shows a member the six items of the work, the skills beside the agents', () => {
+  it('shows a member the seven items of the work, the skills beside the agents and the Setup assistant last', () => {
     expect(labels(as('MEMBER'))).toEqual([
-      ['Work', ['Inbox', 'Conversations', 'Agents', 'Skills', 'Triggers', 'Accounts']],
+      [
+        'Work',
+        ['Inbox', 'Conversations', 'Agents', 'Skills', 'Triggers', 'Accounts', 'Setup assistant'],
+      ],
     ]);
+  });
+
+  it('gives a Viewer no Setup assistant: a Viewer never works (ADR-0077)', () => {
+    expect(labels(as('VIEWER'))[0][1]).not.toContain('Setup assistant');
   });
 
   it.each(['OWNER', 'ADMIN'] as const)('adds the company’s setup for %s', (role) => {
     expect(labels(as(role))).toEqual([
-      ['Work', ['Inbox', 'Conversations', 'Agents', 'Skills', 'Triggers', 'Accounts']],
+      [
+        'Work',
+        ['Inbox', 'Conversations', 'Agents', 'Skills', 'Triggers', 'Accounts', 'Setup assistant'],
+      ],
       [
         'Company',
         [

@@ -23,12 +23,14 @@ import {
   lucideGauge,
   lucideKeyRound,
   lucideUsers,
+  lucideWandSparkles,
 } from '@ng-icons/lucide';
 import { filter, map } from 'rxjs';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { EDITION_LABELS, seatsLine } from '../../../shared/licence-labels';
 import { PageHeader } from '../../../shared/page-header';
+import { assistantDetail } from './assistant-settings';
 import { SettingsData } from './settings-data';
 
 const EXACT: IsActiveMatchOptions = {
@@ -38,12 +40,13 @@ const EXACT: IsActiveMatchOptions = {
   matrixParams: 'ignored',
 };
 
-type SectionId = 'general' | 'limits' | 'memory' | 'secrets' | 'sign-in' | 'licence';
+type SectionId = 'general' | 'limits' | 'memory' | 'assistant' | 'secrets' | 'sign-in' | 'licence';
 
 const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: string }[] = [
   { id: 'general', path: '', label: 'General', icon: 'lucideBuilding2' },
   { id: 'limits', path: 'limits', label: 'Chats and webhooks', icon: 'lucideGauge' },
   { id: 'memory', path: 'memory', label: 'Memory', icon: 'lucideBrain' },
+  { id: 'assistant', path: 'assistant', label: 'Setup assistant', icon: 'lucideWandSparkles' },
   { id: 'secrets', path: 'secrets', label: 'Secrets', icon: 'lucideKeyRound' },
   { id: 'sign-in', path: 'sign-in', label: 'Sign-in', icon: 'lucideUsers' },
   { id: 'licence', path: 'licence', label: 'Licence', icon: 'lucideBadgeCheck' },
@@ -52,7 +55,8 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
 /**
  * The company's settings (plan §5), one section a page: General (the name, the ID, members' own
  * MCP servers), Chats and webhooks (the limits on what arrives), Memory (the model that tidies
- * agents' memories, ADR-0065), Secrets (the vault), Sign-in (SCIM provisioning, ADR-0087) and the
+ * agents' memories, ADR-0065), Setup assistant (whether members have it, its model and their daily
+ * cap, ADR-0127), Secrets (the vault), Sign-in (SCIM provisioning, ADR-0087) and the
  * instance's Licence, read-only (ADR-0077). Which providers people sign in with is the deployment's
  * configuration (ADR-0075), not a setting. The index at the left names each section with its
  * state; on a phone it is a row of pills above the section.
@@ -69,6 +73,7 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
       lucideGauge,
       lucideKeyRound,
       lucideUsers,
+      lucideWandSparkles,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -76,7 +81,7 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
     <div class="flex flex-col gap-6">
       <app-page-header
         title="Settings"
-        description="How the company is named, what may arrive from outside, how agents’ memories are tidied, the secrets in its vault, how its identity provider provisions people, and the licence it runs under."
+        description="How the company is named, what may arrive from outside, how agents’ memories are tidied, the Setup assistant, the secrets in its vault, how its identity provider provisions people, and the licence it runs under."
       />
 
       <div class="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -146,6 +151,7 @@ export class SettingsLayout {
     general: 'Name, ID, members’ MCP servers',
     limits: 'How much may arrive',
     memory: this.memoryDetail(),
+    assistant: this.data.assistant.hasValue() ? assistantDetail(this.data.assistant.value()) : '',
     secrets: this.secretsDetail(),
     'sign-in': 'SCIM provisioning',
     licence: this.licenceDetail(),
@@ -158,7 +164,8 @@ export class SettingsLayout {
     return SECTIONS.filter(
       (s) =>
         (s.id !== 'secrets' || this.data.canListSecrets()) &&
-        (s.id !== 'memory' || this.data.canManageMemory()),
+        (s.id !== 'memory' || this.data.canManageMemory()) &&
+        (s.id !== 'assistant' || this.data.canManageMemory()),
     ).map((s) => {
       const link = this.router.createUrlTree(
         ['/c', companyId, 'settings', ...(s.path ? [s.path] : [])],

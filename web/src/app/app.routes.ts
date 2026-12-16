@@ -22,6 +22,13 @@ export const companyRoutes: Routes = [
       import('./pages/company/conversations/conversations').then((m) => m.Conversations),
   },
   {
+    path: 'assistant',
+    title: 'Setup assistant',
+    canActivate: [companyWorkerGuard],
+    loadComponent: () =>
+      import('./pages/company/assistant/assistant-entry').then((m) => m.AssistantEntry),
+  },
+  {
     path: 'conversations/new',
     title: 'New conversation',
     canActivate: [companyWorkerGuard],
@@ -225,6 +232,14 @@ export const companyRoutes: Routes = [
         title: 'Memory settings',
         loadComponent: () =>
           import('./pages/company/settings/memory-settings').then((m) => m.MemorySettingsSection),
+      },
+      {
+        path: 'assistant',
+        title: 'Setup assistant settings',
+        loadComponent: () =>
+          import('./pages/company/settings/assistant-settings').then(
+            (m) => m.AssistantSettingsSection,
+          ),
       },
       {
         path: 'secrets',

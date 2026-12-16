@@ -51,6 +51,9 @@ describe('MemorySettingsSection', () => {
     await settle();
     for (const req of http.match((r) => r.url === `${BASE}/secrets`)) req.flush({ items: [] });
     http.expectOne(`${BASE}/memory-settings`).flush(memory);
+    for (const req of http.match((r) => r.url === `${BASE}/assistant`)) {
+      req.flush({ enabled: true, dailyCapUsd: 2, spentTodayUsd: 0, state: 'READY' });
+    }
     http.expectOne(`${BASE}/model-access/company-key`).flush(options.key ?? companyKey());
     const served = http.expectOne(`${BASE}/model-settings/models`);
     if (options.served === 'unconfigured') {
