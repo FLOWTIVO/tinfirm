@@ -2,8 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-12-08
-- Decided by: the owner (to decide in the review of this ADR's pull request; the points under "For the owner to confirm" are the ones the request left open)
-- Edition: the core, in every edition (to confirm, point 1)
+- Decided by: the owner (to decide in the review of this ADR's pull request; the points under "For the owner to confirm" are the ones the request left open; the edition is confirmed, see "Confirmed by the owner")
+- Edition: the core, in every edition (confirmed by the owner on 2026-12-16)
 - Sources: the owner's request for the first version of "earned autonomy" (shadow, then approval for each write, then acting alone); [ADR-0036](0036-questions-end-a-run-quietly.md), [ADR-0039](0039-runner-protocol-v2-server-executed-tools.md), [ADR-0043](0043-trigger-rules.md), [ADR-0058](0058-authority-from-the-audience.md), [ADR-0103](0103-shared-agent-changes-need-acceptance.md), [ADR-0104](0104-tools-as-data-sinks.md), [ADR-0105](0105-the-reveal-is-the-gate.md); [PLATFORM.md](../PLATFORM.md) §7, §8, §10; [CONVENTIONS.md](../CONVENTIONS.md) §15.7, §15.15; the [threat model](../threat-model.md), 7.9, 8.14, 8.31; the code as of this date: `ConversationBindings.use`, `ToolCalls`, `ToolRunner`, `ApprovedCalls`, `ParkedCalls`, `OutboxQueue`, `OutboxDelivery`, `WorkspaceService`, `OutputTurnEnd`, `ChangeRequestPolicy`, `ChangeRequestOpener`, `SubjectHandling`, `ErasureService`
 - Changes: V096 (`trigger.shadow`, `conversation.shadow`, `conversation_proposal`, `conversation_observation`, the cause `SHADOW` of `run_repository.read_only_cause`); `ConversationBindings.read` and `Hold.SHADOW`; `ToolRunner.Ran.Proposed`; `Proposals`; the audit actions `trigger.shadow_entered`, `trigger.shadow_left`, `proposal.recorded`, `proposal.marked`; the API's `Trigger.shadow`, `Trigger.proposals`, `Conversation.shadow`, `InboxConversation.shadow`, `Decision.conversationShadow`, `enterTriggerShadow`, `leaveTriggerShadow`, `listConversationProposals`, `markConversationProposal`; the web app's trigger editor, trigger page, conversation page and lists; CONVENTIONS §15.34; PLATFORM §7.1, §8.1, §10; the threat model, 8.49, R68 and §6.7
 
@@ -44,12 +44,17 @@
 - Observations are stored for the open conversations of a trigger that is in shadow mode at that poll. A conversation that started in shadow mode and whose trigger has left it still gets people's comments, as every trigger's conversation does, and no further observations.
 - The levels after shadow (an approval for each write, acting alone), a proposal by Tinfirm to promote an agent, automatic demotion, levels per tool, automatic comparison and shadow mode for personal conversations are not part of this decision.
 
+## Confirmed by the owner
+
+- **Edition:** the core, in every edition, with no licence gate. Confirmed by the owner on 2026-12-16 ("The split is correct", of the split between the core and the paid editions that puts shadow mode in the core).
+
 ## For the owner to confirm
+
+The points keep the numbers they had while the edition was point 1.
 
 - **What a shadow agent is told about its questions.** Nothing more than a live agent: its prompt does not say where a question is posted, live or shadow, and this version does not change the prompt. Its question is asked in Tinfirm, of the trigger's author and team; the comment that would have asked it on the issue is a proposal, and a comment on the issue does not answer it (decision 5). To confirm: that the prompt stays the live one, and that an issue's comment never answers a shadow conversation's question, one asked before the switch included.
 - **A `READ` tool still runs with the trigger's real accounts**, so its arguments reach the live system (ADR-0104; the first consequence above, threat model R68). Shadow mode bounds what an agent changes, not what it reads or where its reads go. To confirm: that this is acceptable for the first version.
 
-1. **Edition:** the core, in every edition.
 2. **Leaving shadow mode** needs no acceptance beyond the author's own switch, and only the author may leave it; an admin reassigns the trigger or asks the author (decision 10).
 3. **A conversation is shadow for its whole life.** Entering shadow mode marks the trigger's open conversations at once, and holds every other conversation's write when it comes, which marks that conversation; leaving it changes no conversation that is marked (decision 1). After leaving, a conversation that ended before the switch and was never held writes its late rows again.
 4. **Channel triggers cannot be shadow** in this version (decision 11).
