@@ -346,11 +346,18 @@ class MemoryStore {
      * memories' settings rows, in the order of their ids (the lock every write of a memory takes first, a
      * compaction's included), then the notes, read only after. A memory that took such a note while the first were
      * locked is locked too, before the notes are read; a note that a memory takes after that is not this erasure's.
+     * Such a late memory can come before the ones locked in the order of ids, so the company's erasures take their
+     * memories one at a time (an advisory lock until the commit): two of them never wait on each other's memories,
+     * and a memory's write or compaction locks only its own.
      */
     AgentMemory.LearnedIn lockLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
         if (conversationIds.isEmpty()) {
             return AgentMemory.LearnedIn.NONE;
         }
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
+            .params("memory_erasure:" + companyId)
+            .query((rs, row) -> 1)
+            .list();
         UUID[] ids = conversationIds.toArray(UUID[]::new);
         Set<UUID> locked = new TreeSet<>();
         while (true) {

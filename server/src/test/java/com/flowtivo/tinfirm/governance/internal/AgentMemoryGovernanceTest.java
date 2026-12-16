@@ -359,6 +359,34 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
         assertThat(String.valueOf(notes.getFirst().get("learned"))).contains(erased.toString());
     }
 
+    @Test
+    void theCompanysErasuresTakeTheirMemoriesOneAtATime() throws Exception {
+        Memory memory = memory();
+        ApiClient owner = memory.owner();
+        TestCompany company = memory.company();
+        UUID erased = conversation(memory);
+        TestConversations.end(company.id(), erased);
+        note(memory, 1, "Tests run with make test.", erased, Instant.now().minus(Duration.ofDays(1)));
+        String erase = company.path("/principals/" + memory.personPrincipalId() + "/erase");
+        Map<String, Object> body = Map.of("conversationIds", List.of(erased.toString()));
+
+        // Another erasure of the company holds its memories: one that locks a memory found late, before the ones it
+        // holds in the order of ids, could otherwise wait on this one while this one waits on it.
+        CompletableFuture<ApiResponse> erasure;
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.rows("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) l",
+                    "memory_erasure:" + company.id());
+            erasure = CompletableFuture.supplyAsync(() -> owner.post(erase, body));
+            await().atMost(ModelGateways.WAIT).until(() -> waitingOnMe(sql) == 1);
+            assertThat(erasure).isNotDone();
+            sql.commit();
+        }
+        ApiResponse done = erasure.get(30, TimeUnit.SECONDS);
+        assertThat(done.status()).as("%s", done).isEqualTo(200);
+        assertThat(done.json().get("erased").get("other").get("memoryNotes").asLong()).isEqualTo(1);
+        assertThat(notes(memory)).isEmpty();
+    }
+
     /** The other sessions that wait on this one's locks, or on a session that waits on them. */
     private static long waitingOnMe(TenantSql sql) throws SQLException {
         return sql.count("""
