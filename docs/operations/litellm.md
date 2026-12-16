@@ -57,7 +57,7 @@ Tinfirm touches only the keys whose alias starts with `tinfirm-{companyId}-`.
 
 The Compose stack's LiteLLM is in the public guides' [The bundled gateway](../../docs-site/content/operator-guide/model-gateway.md#the-bundled-gateway) and [Let runs reach the relay](../../docs-site/content/operator-guide/model-gateway.md#let-runs-reach-the-relay); its `.env` values in [The Compose file's variables](../../docs-site/content/reference/configuration.md#the-compose-files-variables). For hosts deployed with `deploy-host.sh` or tinfirm-auto-deploy, and for development:
 
-- `deploy/compose/deploy-host.sh` generates `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY` and `LITELLM_DB_PASSWORD` for a new host and adds them to an existing `.env` that lacks them. [tinfirm-auto-deploy](auto-deploy.md) adds missing secrets too. Never generate a new salt key for a `.env` that has one.
+- `deploy/compose/deploy-host.sh` generates `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY` and `LITELLM_DB_PASSWORD` for a new host and adds them to an existing `.env` that lacks them. [tinfirm-auto-deploy](auto-deploy.md) adds missing secrets too. Both ask Compose itself whether it reads a key from `.env` before they add it, keep the file as it was beside it as `.env.previous` (mode 600), and stop before the stack restarts, with `.env` put back, when Compose would read another salt key, master key, database password or company name after their change. Never generate a new salt key for a `.env` that has one.
 - `tinfirm-auto-deploy` dumps the `tinfirm` database only: dump `litellm` with it, from the same point in time where you can.
 
 ### 4.2 Providers and models
