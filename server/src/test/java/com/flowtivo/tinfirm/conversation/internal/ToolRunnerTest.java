@@ -78,7 +78,7 @@ class ToolRunnerTest {
         CallCredential.Endpoint atA = new CallCredential.Endpoint(SystemKind.MCP, "https://a.test/mcp");
         when(bindings.use(COMPANY, BINDING, "run-tool:1")).thenReturn(new ConversationBindings.BindingUse.Token(bound,
                 account, GrantInfo.Access.WRITE, new Accounts.RevealedCredential(new SystemCalls.Credential(
-                        "tool-token-0001", false), null, atA)));
+                        "tool-token-0001", false), null, atA, null)));
 
         ToolRunner.Ran ran = runner.run(call, "run-tool:1");
 

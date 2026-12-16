@@ -418,12 +418,17 @@ class BindingService implements ConversationBindings {
         if (scope != null && usable.account().kind() == AccountInfo.Kind.APP) {
             return appTokens(companyId, bindingId, usable, checked.personPrincipalId(), purpose, scope);
         }
-        Optional<Accounts.RevealedCredential> credential = accounts.reveal(companyId, usable.account().id(),
-                checked.personPrincipalId(), purpose);
+        Optional<Accounts.RevealedCredential> credential = accounts
+            .reveal(companyId, usable.account().id(), checked.personPrincipalId(), purpose)
+            // Only a credential of the identity the check found: the account may have been connected again as another
+            // identity on the system between the check and the reveal (a reconnect keeps its id), and that one's token
+            // is never answered for this binding (I6). The same identity connected again answers its new grant.
+            .filter(revealed -> Objects.equals(revealed.externalId(), usable.account().externalId()));
         if (credential.isEmpty()) {
-            // Checked again: the account went, or its refresh was refused, after the check, and the binding waits for
-            // its reconnect or is gone; or it still holds, and the reveal failed for a passing reason (the token
-            // endpoint down or busy), which a later try may not meet.
+            // Checked again: the account went, its refresh was refused, or it was connected again as another identity
+            // after the check, and the binding waits for its reconnect or is gone (IDENTITY_CHANGED); or it still
+            // holds, and the reveal failed for a passing reason (the token endpoint down or busy), which a later try
+            // may not meet.
             BindingCheck again = transactions.inCompany(companyId, () -> {
                 lockConversationOf(companyId, bindingId);
                 BindingStore.BindingRow row = store.lock(companyId, bindingId).orElseThrow();
@@ -455,6 +460,11 @@ class BindingService implements ConversationBindings {
         for (java.util.Map.Entry<GrantInfo.Access, List<GitRepository>> group : byAccess.entrySet()) {
             Accounts.RunGitToken minted = accounts.mintForRun(companyId, usable.account().id(), actingPrincipalId,
                     purpose, group.getValue().stream().map(GitRepository::url).toList(), group.getKey());
+            if (minted instanceof Accounts.RunGitToken.Minted token
+                    && !Objects.equals(token.externalId(), usable.account().externalId())) {
+                // Connected again as another installation after the check: never its token for this binding (I6).
+                minted = new Accounts.RunGitToken.Refused("The credential is another installation now");
+            }
             switch (minted) {
                 case Accounts.RunGitToken.Minted token -> group.getValue()
                     .forEach(repository -> tokens.put(repository.repositoryId(), token));

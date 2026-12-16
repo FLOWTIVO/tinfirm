@@ -148,8 +148,12 @@ public interface Accounts {
     /** What {@link #mintForRun} answers. */
     sealed interface RunGitToken {
 
-        /** The token, valid until {@code expiresAt}. Never log it. */
-        record Minted(String token, java.time.Instant expiresAt) implements RunGitToken {
+        /**
+         * The token, valid until {@code expiresAt}, of the installation the credential held when it was read
+         * ({@code externalId}, as {@link RevealedCredential#externalId}: a caller that checked the credential's
+         * identity compares it). Never log it.
+         */
+        record Minted(String token, java.time.Instant expiresAt, @Nullable String externalId) implements RunGitToken {
 
             @Override
             public String toString() {
@@ -181,9 +185,14 @@ public interface Accounts {
      * @param endpoint   the system's kind and base URL when the credential was revealed, read before the account in
      *                   the reveal's transaction: the call sends the token only to a system that still has them
      *                   (ADR-0079, {@code CallCredential.endpoint})
+     * @param externalId the identity on the system the credential acts as: the account's {@code externalId} in the
+     *                   very read that gave the credential (the account read again after a refresh, when it was
+     *                   connected again meanwhile). A caller that checked the account's identity before the reveal
+     *                   compares it, since a reconnect keeps the account's id and may change its identity; null when
+     *                   the account holds none
      */
     record RevealedCredential(SystemCalls.Credential credential, @Nullable String apiBaseUrl,
-            CallCredential.Endpoint endpoint) {
+            CallCredential.Endpoint endpoint, @Nullable String externalId) {
 
         /** The credential as a tool call, a poll or a write takes it: pinned to the endpoint it was revealed for. */
         public CallCredential callCredential() {
