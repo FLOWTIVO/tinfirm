@@ -16,6 +16,12 @@ public interface Agents {
     Optional<AgentInfo> find(UUID companyId, UUID agentId);
 
     /**
+     * The company's live built-in agent of the key ({@link AgentInfo#builtinKey}, ADR-0127: {@code setup}, the Setup
+     * assistant); empty until Tinfirm made it.
+     */
+    Optional<AgentInfo> builtIn(UUID companyId, String key);
+
+    /**
      * The live agents the member uses (their own, those shared with their groups and those shared with them;
      * {@code MANAGE_AGENTS} adds none), by name, at most {@code limit} (package 5: the agent picker of a direct
      * message).

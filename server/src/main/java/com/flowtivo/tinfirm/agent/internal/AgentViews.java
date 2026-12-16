@@ -116,7 +116,7 @@ class AgentViews {
             .collect(Collectors.toSet()));
         // Updates of skills are the editors' to take (ADR-0064): counted for the agents the caller edits.
         List<UUID> edited = rows.stream()
-            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(),
+            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
                     shares.getOrDefault(row.id(), AgentStore.Shares.NONE)).edits())
             .map(AgentStore.AgentRow::id)
             .toList();
@@ -124,13 +124,14 @@ class AgentViews {
         List<AgentSummary> summaries = new ArrayList<>();
         for (AgentStore.AgentRow row : rows) {
             AgentStore.Shares shared = shares.getOrDefault(row.id(), AgentStore.Shares.NONE);
-            AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), shared);
+            AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), shared);
             int acceptedVersion = accepted.getOrDefault(row.id(), row.version());
             boolean pending = access.uses() && acceptedVersion < row.version()
                     && versions.effective(row, acceptedVersion).wideningPending();
             summaries.add(new AgentSummary(row.id(), row.name(), row.handle(), runtimes(row), status(row),
                     row.version(), access.uses(), access.edits(), pending, updates.getOrDefault(row.id(), 0),
                     ts(row.createdAt()), ts(row.updatedAt()))
+                .builtIn(row.builtIn() ? Boolean.TRUE : null)
                 .description(row.description())
                 .ownerPrincipalId(row.ownerPrincipalId())
                 .ownerName(row.ownerPrincipalId() != null ? owners.get(row.ownerPrincipalId()) : null)
@@ -148,7 +149,7 @@ class AgentViews {
     Agent agent(AgentCallers.Caller caller, AgentStore.AgentRow row) {
         UUID companyId = row.companyId();
         AgentStore.Shares shared = store.shares(companyId, row.id());
-        AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), shared);
+        AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), shared);
         AgentDefinition definition = store.definition(companyId, row.id());
         Map<UUID, SystemInfo> systemInfos = systems.findAll(companyId,
                 definition.systems().stream().map(AgentDefinition.SystemEntry::systemId).toList());
@@ -212,6 +213,7 @@ class AgentViews {
                 skills.views(companyId, row.id()), runtimes(row), status(row),
                 row.version(), access.uses(), access.edits(), false, systemViews, repositories, new ArrayList<>(hosts),
                 new ArrayList<>(shares), new ArrayList<>(memberShares), ts(row.createdAt()), ts(row.updatedAt()))
+            .builtIn(row.builtIn() ? Boolean.TRUE : null)
             .description(row.description())
             .turnTimeLimitMinutes(row.turnTimeLimitMinutes())
             .defaultTurnTimeLimitMinutes(defaultTurnTimeLimitMinutes)

@@ -1,0 +1,41 @@
+package com.flowtivo.tinfirm.assistant.internal;
+
+import java.util.UUID;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.flowtivo.tinfirm.shared.api.DraftsApi;
+import com.flowtivo.tinfirm.shared.api.model.Draft;
+import com.flowtivo.tinfirm.shared.api.model.DraftAppliedRequest;
+import com.flowtivo.tinfirm.shared.api.model.DraftList;
+
+@RestController
+class DraftsController implements DraftsApi {
+
+    private final DraftService drafts;
+
+    DraftsController(DraftService drafts) {
+        this.drafts = drafts;
+    }
+
+    @Override
+    public ResponseEntity<DraftList> listConversationDrafts(UUID companyId, UUID conversationId) {
+        return ResponseEntity.ok(drafts.list(companyId, conversationId));
+    }
+
+    @Override
+    public ResponseEntity<Draft> getDraft(UUID companyId, UUID draftId) {
+        return ResponseEntity.ok(drafts.get(companyId, draftId));
+    }
+
+    @Override
+    public ResponseEntity<Draft> markDraftApplied(UUID companyId, UUID draftId, DraftAppliedRequest request) {
+        return ResponseEntity.ok(drafts.applied(companyId, draftId, request.getObjectId()));
+    }
+
+    @Override
+    public ResponseEntity<Draft> discardDraft(UUID companyId, UUID draftId) {
+        return ResponseEntity.ok(drafts.discard(companyId, draftId));
+    }
+}

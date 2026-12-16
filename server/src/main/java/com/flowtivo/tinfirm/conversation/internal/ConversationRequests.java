@@ -2,8 +2,10 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.conversation.ServerTools;
 import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.run.RunRequests;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
@@ -17,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@link PlatformRequests}) in the transaction that checked the run. Each is idempotent by its request id: a tool
  * call through the call journal ({@link ToolJournal}, package R), on any replica and after a restart. The memory tools
  * ({@link MemoryTools}, ADR-0063) are answered apart, their writes journaled in the same call journal, and a system's
- * notes come with its first answer in the run ({@link SystemNotes}).
+ * notes come with its first answer in the run ({@link SystemNotes}). Another module's tools ({@link ServerTools},
+ * ADR-0127) are answered by that module, as the memory tools are here.
  */
 @Component
 class ConversationRequests implements RunRequests {
@@ -34,8 +37,11 @@ class ConversationRequests implements RunRequests {
 
     private final GitTokenRefresh gitTokens;
 
+    private final ObjectProvider<ServerTools> serverTools;
+
     ConversationRequests(ToolCalls tools, PlatformRequests platform, MemoryTools memory, SystemNotes notes,
-            GitTokenRefresh gitTokens) {
+            GitTokenRefresh gitTokens, ObjectProvider<ServerTools> serverTools) {
+        this.serverTools = serverTools;
         this.gitTokens = gitTokens;
         this.tools = tools;
         this.platform = platform;
@@ -60,6 +66,17 @@ class ConversationRequests implements RunRequests {
                         "The arguments of " + ToolRules.quoted(name) + " are a JSON object.");
             }
             return memory.call(run, requestId, name, arguments != null && arguments.isObject() ? arguments
+                    : JSON.createObjectNode());
+        }
+        ServerTools server = name != null ? serverTools.orderedStream().filter(module -> module.handles(name)).findFirst()
+            .orElse(null) : null;
+        if (server != null) {
+            JsonNode arguments = payload.get("arguments");
+            if (arguments != null && !arguments.isNull() && !arguments.isObject()) {
+                return RunnerMessages.RunRequestAck.rejected(run.runId(), requestId, ToolCalls.INVALID_REQUEST,
+                        "The arguments of " + ToolRules.quoted(name) + " are a JSON object.");
+            }
+            return server.call(run, requestId, name, arguments != null && arguments.isObject() ? arguments
                     : JSON.createObjectNode());
         }
         RunnerMessages.RunRequestAck answer = tools.call(run, requestId, payload);

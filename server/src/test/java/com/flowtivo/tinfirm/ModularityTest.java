@@ -34,13 +34,15 @@ class ModularityTest {
 
     /**
      * The package 6 contract, §2.3: {@code governance} stands on the content modules through their public types, and
-     * nothing below it depends on it (only {@code mcp} may, for its tools).
+     * nothing below it depends on it (only {@code mcp} may, for its tools, and {@code assistant}, which nothing depends
+     * on either, for the Setup assistant's daily cap, ADR-0127).
      */
     @Test
     void nothingButTheMcpModuleDependsOnGovernance() {
         MODULES.stream()
             .filter(module -> !module.getIdentifier().toString().equals("governance"))
             .filter(module -> !module.getIdentifier().toString().equals("mcp"))
+            .filter(module -> !module.getIdentifier().toString().equals("assistant"))
             .forEach(module -> assertThat(module.getDirectDependencies(MODULES).containsModuleNamed("governance"))
                 .as("%s depends on governance", module.getIdentifier())
                 .isFalse());
@@ -80,7 +82,7 @@ class ModularityTest {
         assertThat(MODULES.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
             .containsExactlyInAnyOrder("shared", "identity", "company", "audit", "vault", "bootstrap", "runner",
                     "mcp", "principal", "system", "account", "model", "agent", "run", "conversation", "governance",
-                    "trigger", "chat", "skill", "diagnostics", "ee");
+                    "trigger", "chat", "skill", "diagnostics", "assistant", "ee");
     }
 
     /**

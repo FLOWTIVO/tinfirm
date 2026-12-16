@@ -672,7 +672,7 @@ class TriggerService {
             author = new TriggerEditor.Author(member.id(), Objects.requireNonNull(member.userId()));
             agent = agents.find(companyId, agentId).filter(AgentInfo::live)
                 .orElseThrow(() -> ApiException.notFound("Agent not found"));
-            if (!agents.access(companyId, agent.id(), author.userId()).uses()) {
+            if (!agents.access(companyId, agent.id(), author.userId()).uses() || agent.builtIn()) {
                 throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, member.name() + " may not use the agent "
                         + agent.name());
             }
@@ -992,6 +992,11 @@ class TriggerService {
         }
         if (!access.uses()) {
             throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, "You may not use the agent " + agent.name());
+        }
+        if (agent.builtIn()) {
+            // The Setup assistant talks with a person (ADR-0127): no trigger starts it.
+            throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, agent.name() + " ships with Tinfirm to help "
+                    + "people set it up; no trigger starts it");
         }
         return agent;
     }

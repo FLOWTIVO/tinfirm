@@ -295,6 +295,18 @@ tags:
     description: |
       The company's settings of agents' memory (ADR-0063, ADR-0065): the model that tidies memories, on the company's
       own key. OWNER and ADMIN read and change them (`MANAGE_MODEL_ACCESS`).
+  - name: Assistant
+    description: |
+      The Setup assistant (ADR-0127): one built-in agent per company that every member talks to in a personal
+      conversation, which reads the company's setup as its member sees it and proposes drafts the member applies. Every
+      member reads its state; OWNER and ADMIN switch it on or off, choose its model and set its daily cap per member
+      (`MANAGE_MODEL_ACCESS`).
+  - name: Drafts
+    description: |
+      Drafts (ADR-0127): changes the Setup assistant proposes in a conversation, each the body of the request the app's
+      editor would send. Only the conversation's person reads them; the app applies one by sending that request
+      through the usual operation, as the person, and then records it here. Nothing here changes an agent, a trigger,
+      a system or an account.
   - name: Decisions
     description: |
       Decisions (the package 3 contract, §3.12, §5.8; the package 4 contract, §5.8; the package 5 contract, §5.8): the
@@ -5277,6 +5289,134 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/assistant:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Assistant]
+      operationId: getAssistant
+      summary: The Setup assistant's state, for every member
+      description: |
+        Whether the company offers the Setup assistant, its agent (made and kept by Tinfirm), the model and the daily
+        cap admins chose, and what the caller spent on it today (UTC). `state` says why it is not offered: `OFF` (an
+        admin switched it off) or `NO_AGENT` (Tinfirm has not made its agent yet: it does within minutes of the
+        server's start, and within ten minutes of a new company).
+      responses:
+        '200':
+          description: The assistant's state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Assistant]
+      operationId: putAssistant
+      summary: Switch the Setup assistant on or off, choose its model and its daily cap (OWNER and ADMIN)
+      description: |
+        `model` a model the company's own key allows (400 MODEL_NOT_ALLOWED), as the gateway names it, which every
+        member's turns with the assistant use; null: each member's own settings of it choose, as for any agent.
+        `dailyCapUsd` what each member may spend on it per day (UTC), 0 to 1000; 0 offers it to nobody. Audited as
+        `assistant_settings.changed` with what changed; a request that changes nothing is not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssistantSettingsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/conversations/{conversationId}/drafts:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Drafts]
+      operationId: listConversationDrafts
+      summary: The drafts the Setup assistant proposed in the conversation (its person)
+      description: |
+        Oldest first, at most 100. A conversation the caller is not the person of is 404, as is one with another agent
+        than the Setup assistant, which has no drafts.
+      responses:
+        '200':
+          description: The drafts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/drafts/{draftId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/DraftId'
+    get:
+      tags: [Drafts]
+      operationId: getDraft
+      summary: One draft (its conversation's person)
+      responses:
+        '200':
+          description: The draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/drafts/{draftId}/applied:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      tags: [Drafts]
+      operationId: markDraftApplied
+      summary: Record that the person applied the draft (its conversation's person)
+      description: |
+        After the app sent the draft's request through its usual operation (`createAgent`, `createTrigger`,
+        `createSystem`) and it succeeded, or after the person connected the account a `CONNECT_ACCOUNT` draft names:
+        `objectId` the agent, trigger, system or account it made. The assistant's next turn reads the outcome. Audited
+        as `draft.applied`. 409 DRAFT_NOT_OPEN for a draft already applied or discarded; the same `objectId` again
+        answers the draft as it is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftAppliedRequest' }
+      responses:
+        '200':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/companies/{companyId}/drafts/{draftId}/discard:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      tags: [Drafts]
+      operationId: discardDraft
+      summary: Discard a draft (its conversation's person)
+      description: |
+        The draft stays for the conversation's history, `DISCARDED`. Audited as `draft.discarded`. 409 DRAFT_NOT_OPEN
+        for an applied draft; a discarded one answers as it is.
+      responses:
+        '200':
+          description: Discarded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/companies/{companyId}/runner-hosts:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -5649,6 +5789,8 @@ paths:
         TOO_MANY_REPOSITORIES (more than 20 without a choice), MODEL_ACCESS_UNAVAILABLE and NO_HOST_FOR_CONVERSATION
         (with `details.reason`: what can never run, `NO_HOST_OF_LEVEL` when no runner host that may run it reports the
         level of isolation chosen for the agent, ADR-0113). A spent budget or an offline host does not refuse the start: the first turn waits.
+        With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF, 409 ASSISTANT_CAP_REACHED (`details.capUsd`,
+        `details.spentUsd`) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -5760,6 +5902,8 @@ paths:
         place is a tracker issue or a chat thread, which takes a message here only with `answersOpenQuestions` while
         the agent has a question open; 409 AGENT_NOT_USABLE when the conversation's person may no longer use its
         agent (its share was removed, or they left its group), whose queued turns wait until it is shared again.
+        With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF, 409 ASSISTANT_CAP_REACHED (`details.capUsd`,
+        `details.spentUsd`) and 422 CREDENTIAL_IN_MESSAGE (`credentialMatches`); nothing is stored.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -7242,6 +7386,11 @@ components:
       schema: { type: string, minLength: 1, maxLength: 200, pattern: '^[A-Za-z0-9_.:-]+$' }
     ConversationId:
       name: conversationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DraftId:
+      name: draftId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -9439,6 +9588,11 @@ components:
       required: [id, name, handle, runtimes, status, version, usableByMe, editableByMe, wideningPending, skillUpdates,
                  createdAt, updatedAt]
       properties:
+        builtIn:
+          type: boolean
+          description: |
+            The Setup assistant (ADR-0127), which ships with Tinfirm: every member uses it and nobody edits it; OWNER and
+            ADMIN pause it. Absent for every other agent
         id: { type: string, format: uuid }
         name: { type: string, example: Business analyst }
         handle: { type: string, example: business-analyst, description: 'Mentioned as @handle' }
@@ -9615,6 +9769,11 @@ components:
       required: [id, name, handle, instructions, runtimes, status, version, usableByMe, editableByMe, wideningPending,
                  systems, repositories, hosts, shares, memberShares, skills, createdAt, updatedAt]
       properties:
+        builtIn:
+          type: boolean
+          description: |
+            The Setup assistant (ADR-0127), which ships with Tinfirm: every member uses it and nobody edits it; OWNER and
+            ADMIN pause it. Absent for every other agent
         id: { type: string, format: uuid }
         name: { type: string }
         handle: { type: string }
@@ -10831,6 +10990,112 @@ components:
           maxLength: 200
           pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
           description: A model the company's own key allows, as the gateway names it; a small one suffices; null for none
+    AssistantSettings:
+      type: object
+      description: The Setup assistant's state (ADR-0127)
+      required: [enabled, dailyCapUsd, spentTodayUsd, state]
+      properties:
+        enabled: { type: boolean, description: Whether admins offer it; true by default }
+        model:
+          type: string
+          nullable: true
+          description: |
+            The model every member's turns with it use, which admins chose among those the company's own key allows;
+            null: each member's own settings of it choose, as for any agent
+        dailyCapUsd:
+          type: number
+          format: double
+          description: What each member may spend on it per day (UTC), in USD
+        spentTodayUsd:
+          type: number
+          format: double
+          description: What the caller's settled runs with it cost today (UTC), in USD
+        agentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Its agent, which conversations start with; null until Tinfirm made it
+        state: { $ref: '#/components/schemas/AssistantState' }
+    AssistantState:
+      type: string
+      enum: [READY, 'OFF', NO_AGENT]
+      description: |
+        READY: offered. OFF: an admin switched it off. NO_AGENT: Tinfirm has not made its agent yet (within minutes
+        of a start)
+    AssistantSettingsRequest:
+      type: object
+      required: [enabled, dailyCapUsd]
+      properties:
+        enabled: { type: boolean }
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: A model the company's own key allows, as the gateway names it; null for none
+        dailyCapUsd:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1000
+          description: What each member may spend on it per day (UTC), in USD
+    DraftKind:
+      type: string
+      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT]
+      description: |
+        AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name a draft of the same
+        conversation as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
+        `{systemId}`, an account the person connects on the Accounts page
+    DraftState:
+      type: string
+      enum: [PROPOSED, APPLIED, DISCARDED]
+    Draft:
+      type: object
+      description: |
+        A change the Setup assistant proposed (ADR-0127). The body holds no secret: tokens and sign-ins go through the
+        Accounts page and the systems' forms
+      required: [id, conversationId, kind, operation, title, body, dependsOn, state, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        conversationId: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/DraftKind' }
+        operation:
+          type: string
+          description: The operation that applies it (`createAgent`, `createTrigger`, `createSystem`, `connectAccount`)
+        title: { type: string, maxLength: 200, description: "The assistant's short name for it" }
+        note:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: "The assistant's words on why: its own, not a person's"
+        body:
+          type: object
+          additionalProperties: true
+          description: The request's body, as the operation takes it
+        dependsOn:
+          type: array
+          items: { type: string, format: uuid }
+          description: Drafts of the conversation to apply first, which the body names as `draft:<id>`
+        state: { $ref: '#/components/schemas/DraftState' }
+        objectId:
+          type: string
+          format: uuid
+          nullable: true
+          description: What applying it made (an agent, trigger, system or account); null until applied
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time, nullable: true }
+    DraftList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Draft' }
+    DraftAppliedRequest:
+      type: object
+      required: [objectId]
+      properties:
+        objectId: { type: string, format: uuid, description: What applying the draft made }
     ModelSettings:
       type: object
       description: |

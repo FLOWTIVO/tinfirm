@@ -434,6 +434,26 @@
             </configuration>
           </execution>
           <execution>
+            <!-- The documentation the Setup assistant searches (ADR-0127): the docs site's pages, as the server's
+                 own version has them, under assistant-docs/. -->
+            <id>add-assistant-docs</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>add-resource</goal>
+            </goals>
+            <configuration>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../docs-site/content</directory>
+                  <targetPath>assistant-docs</targetPath>
+                  <includes>
+                    <include>**/*.md</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+          <execution>
             <id>add-ee-test-resources</id>
             <phase>generate-test-resources</phase>
             <goals>

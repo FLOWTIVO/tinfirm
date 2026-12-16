@@ -76,6 +76,8 @@ COPY server/src/ src/
 COPY libs/jira/src/main/ /src/libs/jira/src/main/
 # ee/, the commercial part (ADR-0077), whose sources the server's build compiles in: in every image.
 COPY ee/src/main/ /src/ee/src/main/
+# The documentation's pages, which the server bundles for the Setup assistant's search (ADR-0127).
+COPY docs-site/content/ /src/docs-site/content/
 # The server serves the SPA from classpath:/static/.
 COPY --from=web /src/web/dist/tinfirm-web/browser/ src/main/resources/static/
 # sharing=locked: two builds on one daemon must not write the Maven repository at the same

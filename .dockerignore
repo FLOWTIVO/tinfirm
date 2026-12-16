@@ -1,12 +1,13 @@
 # The build context is the repository root, but the image build reads only these five
-# directories and the root LICENSE. Whitelisting keeps the context small and keeps secrets
-# (.env files, keys) and local build output out of it by construction.
+# directories, the documentation's pages and the root LICENSE. Whitelisting keeps the context
+# small and keeps secrets (.env files, keys) and local build output out of it by construction.
 *
 !api
 !web
 !server
 !libs
 !ee
+!docs-site/content
 !LICENSE
 
 # Minus local dependencies, build output and generated code; the Dockerfile rebuilds them.

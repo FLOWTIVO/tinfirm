@@ -1,0 +1,317 @@
+package com.flowtivo.tinfirm.conversation.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import com.flowtivo.tinfirm.agent.BuiltInAgents;
+import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.support.ApiClient;
+import com.flowtivo.tinfirm.support.ApiResponse;
+import com.flowtivo.tinfirm.support.TenantSql;
+import com.flowtivo.tinfirm.support.TestSettings;
+
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The Setup assistant (ADR-0127): the built-in agent every company has, which every member uses and nobody edits; its
+ * settings, the check of a member's message to it, its tools in a conversation (as its person, idempotent), its drafts
+ * read, applied and discarded by the conversation's person only. TEST FIXTURE ONLY: the tokens are
+ * test values.
+ */
+class SetupAssistantIntegrationTest extends ConversationBench {
+
+    /** A GitHub token's shape, which the credential scan knows (test value). */
+    private static final String TOKEN = "ghp_" + "a".repeat(36);
+
+    private static final List<String> TOOLS = List.of("overview", "find", "inspect", "readiness", "docs", "draft",
+            "discard");
+
+    @Autowired
+    BuiltInAgents builtIns;
+
+    private UUID setup(Bench bench) {
+        UUID id = transactions.inCompany(bench.companyId(), () -> builtIns.ensure(bench.companyId()));
+        assertThat(transactions.inCompany(bench.companyId(), () -> builtIns.ensure(bench.companyId()))).isEqualTo(id);
+        return id;
+    }
+
+    private static List<String> names(List<RunnerMessages.ToolSpec> tools) {
+        return tools.stream().map(RunnerMessages.ToolSpec::name).toList();
+    }
+
+    private static UUID draftId(RunnerMessages.RunRequestAck ack) {
+        String text = resultText(ack);
+        assertThat(text).as(text).startsWith("Proposed as draft ");
+        return UUID.fromString(text.substring("Proposed as draft ".length(), "Proposed as draft ".length() + 36));
+    }
+
+    /** A schedule trigger's create body of the agent, authored and paid by the payer. */
+    private static Map<String, Object> schedule(String agentId, UUID payer) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", unique("Report"));
+        body.put("source", "SCHEDULE");
+        body.put("schedule", Map.of("cron", "0 9 1 * *", "zone", "Europe/Prague"));
+        body.put("agentId", agentId);
+        body.put("agentVersion", 1);
+        body.put("instruction", "Write the monthly report.");
+        body.put("accounts", List.of());
+        body.put("payerPrincipalId", payer.toString());
+        body.put("settings", Map.of("model", TestSettings.MODEL));
+        return body;
+    }
+
+    /** A settled spend row of the conversation's run, ended now, paid by its payer. */
+    private static void spent(Conversation conversation, String cost) {
+        Instant now = Instant.now();
+        try (TenantSql sql = TenantSql.in(conversation.bench().companyId())) {
+            sql.accepted("""
+                    INSERT INTO run_spend (company_id, run_id, model, conversation_id, agent_id, trigger_id,
+                                           payer_principal_id, acting_principal_id, personal, day, ended_at, requests,
+                                           input_tokens, output_tokens, cost_usd, source, recorded_at)
+                    VALUES (?, ?, 'test-model', ?, ?, NULL, ?, ?, true, ?, ?, 1, 100, 10, ?, 'GATEWAY', now())""",
+                    conversation.bench().companyId(), conversation.runId(), conversation.id(),
+                    conversation.run().agentId(), conversation.run().payerPrincipalId(),
+                    conversation.run().actingPrincipalId(), now.atOffset(ZoneOffset.UTC).toLocalDate(),
+                    Timestamp.from(now), new BigDecimal(cost));
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    @Test
+    void everyMemberUsesTheSetupAssistantAndNobodyEditsIt() {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        String path = bench.path("/agents/" + setupId);
+
+        // Seen and used by every member, edited by nobody, OWNER included.
+        JsonNode listed = bench.person().get(bench.path("/agents?usable=true")).json();
+        assertThat(listed.get("items")).anySatisfy(agent -> {
+            assertThat(agent.get("id").asString()).isEqualTo(setupId.toString());
+            assertThat(agent.get("builtIn").asBoolean()).isTrue();
+            assertThat(agent.get("name").asString()).isEqualTo("Setup assistant");
+            assertThat(agent.get("handle").asString()).isEqualTo("setup");
+            assertThat(agent.get("usableByMe").asBoolean()).isTrue();
+            assertThat(agent.get("editableByMe").asBoolean()).isFalse();
+        });
+        JsonNode agent = bench.owner().get(path).json();
+        assertThat(agent.get("builtIn").asBoolean()).isTrue();
+        assertThat(agent.get("memoryAllowed").asBoolean()).isFalse();
+        assertThat(agent.get("systems")).isEmpty();
+        assertThat(bench.owner().patch(path, Map.of("instructions", "Do more.")).problemCode())
+            .isEqualTo("AGENT_NOT_EDITABLE");
+        assertThat(bench.owner().delete(path).problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+        assertThat(bench.owner().put(path + "/shares", Map.of("groupIds", List.of(), "principalIds", List.of()))
+            .problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+
+        // Its admins pause and resume it; a member does not.
+        assertThat(bench.person().post(path + "/pause", Map.of()).problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+        ApiResponse paused = bench.admin().post(path + "/pause", Map.of());
+        assertThat(paused.status()).as("%s", paused).isEqualTo(200);
+        assertThat(bench.admin().post(path + "/resume", Map.of()).status()).isEqualTo(200);
+
+        // Nothing widens it: no MCP server of a person's own.
+        ApiResponse own = bench.person().put(path + "/settings/me", Map.of("ownServers",
+                List.of(Map.of("systemId", UUID.randomUUID().toString(), "tools", List.of()))));
+        assertThat(own.problemCode()).as("%s", own).isEqualTo("SETTINGS_WIDEN");
+
+        // No trigger starts it.
+        ApiResponse trigger = bench.person().post(bench.path("/triggers"), schedule(setupId.toString(),
+                bench.personPrincipalId()));
+        assertThat(trigger.problemCode()).as("%s", trigger).isEqualTo("AGENT_NOT_USABLE");
+
+        // Its tools are listed in a conversation with it only, before the memory tools' place and the systems'.
+        assertThat(names(listed(conversation(bench, setupId, bench.personPrincipalId())))).containsExactlyElementsOf(
+                TOOLS);
+        assertThat(names(listed(conversation(bench)))).doesNotContainAnyElementsOf(TOOLS);
+        assertThat(outcome(call(conversation(bench), "overview", Map.of()))).isEqualTo("UNKNOWN_TOOL");
+    }
+
+    @Test
+    void itsSettingsSwitchItAndCapAMembersDayAndAMessageNeverCarriesACredential() {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        String path = bench.path("/assistant");
+
+        JsonNode state = bench.person().get(path).json();
+        assertThat(state.get("enabled").asBoolean()).isTrue();
+        assertThat(state.get("state").asString()).isEqualTo("READY");
+        assertThat(state.get("agentId").asString()).isEqualTo(setupId.toString());
+        assertThat(state.get("dailyCapUsd").asDouble()).isEqualTo(2.0);
+        assertThat(state.get("spentTodayUsd").asDouble()).isZero();
+        assertThat(bench.person().put(path, Map.of("enabled", false, "dailyCapUsd", 2)).status()).isEqualTo(403);
+
+        // Switched off: no conversation starts with it.
+        ApiResponse off = bench.owner().put(path, Map.of("enabled", false, "dailyCapUsd", 5));
+        assertThat(off.status()).as("%s", off).isEqualTo(200);
+        assertThat(off.json().get("state").asString()).isEqualTo("OFF");
+        assertThat(auditEvents(bench.owner(), bench.company(), "assistant_settings.changed")).singleElement()
+            .satisfies(event -> assertThat(event.get("details").get("changed").toString()).contains("enabled",
+                    "dailyCapUsd"));
+        assertThat(bench.owner().put(path, Map.of("enabled", false, "dailyCapUsd", 5)).status()).isEqualTo(200);
+        assertThat(auditEvents(bench.owner(), bench.company(), "assistant_settings.changed")).hasSize(1);
+        Map<String, Object> start = Map.of("agentId", setupId.toString(), "message", "Help me set up a trigger.");
+        assertThat(bench.person().post(bench.path("/conversations"), start).problemCode()).isEqualTo("ASSISTANT_OFF");
+
+        // A cap of 0 offers it to nobody.
+        assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 0)).status()).isEqualTo(200);
+        ApiResponse capped = bench.person().post(bench.path("/conversations"), start);
+        assertThat(capped.problemCode()).as("%s", capped).isEqualTo("ASSISTANT_CAP_REACHED");
+
+        // A message with what looks like a credential is refused, and names the format, never the value.
+        assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 2)).status()).isEqualTo(200);
+        ApiResponse leaked = bench.person().post(bench.path("/conversations"), Map.of("agentId", setupId.toString(),
+                "message", "My token is " + TOKEN));
+        assertThat(leaked.problemCode()).as("%s", leaked).isEqualTo("CREDENTIAL_IN_MESSAGE");
+        assertThat(leaked.body()).contains("GitHub token").doesNotContain(TOKEN);
+        assertThat(rows(bench.companyId(), "SELECT id FROM conversation WHERE agent_id = ?", setupId)).isEmpty();
+
+        // Another agent's message passes the assistant's check.
+        ApiResponse other = bench.person().post(bench.path("/conversations"), Map.of("agentId",
+                bench.agentId().toString(), "message", "Hello"));
+        assertThat(other.problemCode()).isNotIn("ASSISTANT_OFF", "ASSISTANT_CAP_REACHED", "CREDENTIAL_IN_MESSAGE");
+
+        // The member's settled spend with it today reaches the cap: no further message; a higher cap lets it on.
+        Conversation earlier = conversation(bench, setupId, bench.personPrincipalId());
+        spent(earlier, "2.10");
+        assertThat(bench.person().get(path).json().get("spentTodayUsd").asDouble()).isEqualTo(2.10);
+        assertThat(bench.owner().get(path).json().get("spentTodayUsd").asDouble()).isZero();
+        ApiResponse reached = bench.person().post(bench.path("/conversations"), start);
+        assertThat(reached.problemCode()).as("%s", reached).isEqualTo("ASSISTANT_CAP_REACHED");
+        assertThat(reached.json().get("details").get("spentUsd").asDouble()).isEqualTo(2.10);
+        assertThat(reached.json().get("details").get("capUsd").asDouble()).isEqualTo(2.0);
+        assertThat(bench.owner().put(path, Map.of("enabled", true, "dailyCapUsd", 3)).status()).isEqualTo(200);
+        assertThat(bench.person().post(bench.path("/conversations"), start).problemCode())
+            .isNotEqualTo("ASSISTANT_CAP_REACHED");
+    }
+
+    @Test
+    void itsToolsReadAsThePersonAndDraftWhatThePersonAppliesOrDiscards() {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        Conversation conversation = conversation(bench, setupId, bench.personPrincipalId());
+
+        // What the person has, as they see it.
+        String overview = resultText(call(conversation, "overview", Map.of()));
+        assertThat(overview).contains(bench.personPrincipalId().toString(), bench.agentName(), "Setup assistant");
+        assertThat(resultText(call(conversation, "find", Map.of("kind", "agent", "query",
+                bench.agentName().substring(0, 6))))).contains(bench.agentId().toString());
+        assertThat(resultText(call(conversation, "inspect", Map.of("kind", "system", "id",
+                bench.jiraId().toString())))).contains("\"tools\"");
+        assertThat(resultText(call(conversation, "readiness", Map.of("agentId", bench.agentId().toString()))))
+            .isNotBlank();
+        assertThat(resultText(call(conversation, "inspect", Map.of("kind", "agent", "id",
+                UUID.randomUUID().toString())))).isNotBlank();
+        assertThat(resultText(call(conversation, "docs", Map.of("query", "trigger schedule"))))
+            .contains("https://docs.tinfirm.com/");
+
+        // A draft of an agent: stored once per request, audited without its body.
+        UUID request = UUID.randomUUID();
+        Map<String, Object> agentDraft = Map.of("kind", "AGENT", "title", "A release notes writer", "note",
+                "Writes the notes from the merged pull requests.", "body", Map.of("name", unique("Notes"),
+                        "runtimes", List.of("CLAUDE_CODE"), "instructions", "Write the release notes."));
+        UUID agentDraftId = draftId(call(conversation, request, "draft", agentDraft));
+        assertThat(draftId(call(conversation, request, "draft", agentDraft))).isEqualTo(agentDraftId);
+        assertThat(rows(bench.companyId(), "SELECT id FROM setup_draft WHERE conversation_id = ?",
+                conversation.id())).hasSize(1);
+        assertThat(auditEvents(bench.owner(), bench.company(), "draft.created")).singleElement().satisfies(event -> {
+            assertThat(event.get("actor").get("type").asString()).isEqualTo("AGENT");
+            assertThat(event.get("details").get("operation").asString()).isEqualTo("createAgent");
+            assertThat(event.get("details").toString()).doesNotContain("release notes").doesNotContain("A release");
+        });
+
+        // A body the API would not read, or with a credential, proposes nothing.
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "AGENT", "title", "Wrong", "body",
+                Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE"), "colour", "blue"))))).isEqualTo(
+                        "INVALID_REQUEST");
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "AGENT", "title", "Wrong", "body",
+                Map.of("name", "X"))))).isEqualTo("INVALID_REQUEST");
+        RunnerMessages.RunRequestAck secret = call(conversation, "draft", Map.of("kind", "AGENT", "title", "Leaky",
+                "body", Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE"), "instructions", "Use " + TOKEN)));
+        assertThat(outcome(secret)).isEqualTo("INVALID_REQUEST");
+        assertThat(secret.toString()).doesNotContain(TOKEN);
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "PERSONAL_SERVER", "title", "Company's",
+                "body", Map.of("name", "X", "kind", "MCP", "baseUrl", "https://mcp.example.com/mcp"))))).isEqualTo(
+                        "INVALID_REQUEST");
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "CONNECT_ACCOUNT", "title", "Jira",
+                "body", Map.of("systemId", bench.jiraId().toString(), "token", "x"))))).isEqualTo("INVALID_REQUEST");
+        assertThat(rows(bench.companyId(), "SELECT id FROM setup_draft WHERE conversation_id = ?",
+                conversation.id())).hasSize(1);
+
+        // A draft of the person's account on Jira, after the agent's.
+        UUID accountDraftId = draftId(call(conversation, "draft", Map.of("kind", "CONNECT_ACCOUNT", "title",
+                "Connect your Jira", "body", Map.of("systemId", bench.jiraId().toString()), "dependsOn",
+                List.of(agentDraftId.toString()))));
+
+        // A trigger of the agent drafted before it: its agentId names that draft, which it then depends on.
+        UUID triggerDraftId = draftId(call(conversation, "draft", Map.of("kind", "TRIGGER", "title",
+                "A monthly report", "body", schedule("draft:" + agentDraftId, bench.personPrincipalId()))));
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "TRIGGER", "title", "Not an agent's", "body",
+                schedule("draft:" + accountDraftId, bench.personPrincipalId()))))).isEqualTo("INVALID_REQUEST");
+        Map<String, Object> acknowledged = schedule("draft:" + agentDraftId, bench.personPrincipalId());
+        acknowledged.put("acknowledgeOpenEvents", true);
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "TRIGGER", "title", "Acknowledged",
+                "body", acknowledged)))).isEqualTo("INVALID_REQUEST");
+        assertThat(outcome(call(conversation, "discard", Map.of("draftId", triggerDraftId.toString()))))
+            .isEqualTo("DONE");
+
+        // The person reads them; nobody else does, OWNER included.
+        String drafts = bench.path("/conversations/" + conversation.id() + "/drafts");
+        JsonNode mine = bench.person().get(drafts).json();
+        assertThat(mine.get("items")).hasSize(3);
+        assertThat(mine.get("items").get(2).get("body").get("agentId").asString()).isEqualTo("draft:" + agentDraftId);
+        assertThat(mine.get("items").get(2).get("dependsOn").toString()).contains(agentDraftId.toString());
+        assertThat(mine.get("items").get(2).get("state").asString()).isEqualTo("DISCARDED");
+        assertThat(mine.get("items").get(0).get("operation").asString()).isEqualTo("createAgent");
+        assertThat(mine.get("items").get(0).get("body").get("instructions").asString())
+            .isEqualTo("Write the release notes.");
+        assertThat(mine.get("items").get(1).get("dependsOn").get(0).asString()).isEqualTo(agentDraftId.toString());
+        assertThat(bench.owner().get(drafts).status()).isEqualTo(404);
+        assertThat(bench.owner().get(bench.path("/drafts/" + agentDraftId)).status()).isEqualTo(404);
+        assertThat(bench.person().get(bench.path("/conversations/" + conversation(bench).id() + "/drafts")).status())
+            .isEqualTo(404);
+
+        // The person applies the agent's draft through the API, then records it; the assistant reads the outcome.
+        ApiResponse made = bench.person().post(bench.path("/agents"), mine.get("items").get(0).get("body"));
+        assertThat(made.status()).as("%s", made).isEqualTo(201);
+        UUID madeId = UUID.fromString(made.json().get("id").asString());
+        String applied = bench.path("/drafts/" + agentDraftId + "/applied");
+        assertThat(bench.owner().post(applied, Map.of("objectId", madeId.toString())).status()).isEqualTo(404);
+        ApiResponse recorded = bench.person().post(applied, Map.of("objectId", madeId.toString()));
+        assertThat(recorded.status()).as("%s", recorded).isEqualTo(200);
+        assertThat(recorded.json().get("state").asString()).isEqualTo("APPLIED");
+        assertThat(bench.person().post(applied, Map.of("objectId", madeId.toString())).status()).isEqualTo(200);
+        assertThat(bench.person().post(applied, Map.of("objectId", UUID.randomUUID().toString())).problemCode())
+            .isEqualTo("DRAFT_NOT_OPEN");
+        assertThat(bench.person().post(bench.path("/drafts/" + agentDraftId + "/discard"), Map.of()).problemCode())
+            .isEqualTo("DRAFT_NOT_OPEN");
+        assertThat(resultText(call(conversation, "overview", Map.of()))).contains(madeId.toString());
+        assertThat(resultText(call(conversation, "discard", Map.of("draftId", agentDraftId.toString()))))
+            .contains("applied");
+
+        // The assistant withdraws the other; the person's discard answers it as it is.
+        assertThat(resultText(call(conversation, "discard", Map.of("draftId", accountDraftId.toString()))))
+            .contains("discarded");
+        ApiResponse discarded = bench.person().post(bench.path("/drafts/" + accountDraftId + "/discard"), Map.of());
+        assertThat(discarded.json().get("state").asString()).isEqualTo("DISCARDED");
+        assertThat(auditEvents(bench.owner(), bench.company(), "draft.applied")).singleElement()
+            .satisfies(event -> assertThat(event.get("details").get("objectId").asString())
+                .isEqualTo(madeId.toString()));
+        assertThat(auditEvents(bench.owner(), bench.company(), "draft.discarded")).hasSize(2)
+            .allSatisfy(event -> assertThat(event.get("details").get("by").asString()).isEqualTo("ASSISTANT"));
+    }
+}

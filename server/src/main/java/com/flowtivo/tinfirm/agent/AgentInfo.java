@@ -22,14 +22,25 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  * @param deletedAt            set for a deleted agent, which stays for its conversations' history
  * @param isolationLevel       the level of isolation chosen for its runs (ADR-0113, decision 4); null for automatic,
  *                             the strongest level the hosts that count for a run report
+ * @param builtinKey           {@code setup} for the company's Setup assistant (ADR-0127); null for an agent a member
+ *                             defined
  */
 public record AgentInfo(UUID id, UUID companyId, String name, String handle, @Nullable String description,
         String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
         boolean memoryAllowed, AgentStatus status, @Nullable UUID ownerPrincipalId, int version, @Nullable Instant deletedAt,
-        @Nullable IsolationLevel isolationLevel) {
+        @Nullable IsolationLevel isolationLevel, @Nullable String builtinKey) {
 
     public AgentInfo {
         runtimes = List.copyOf(runtimes);
+    }
+
+    /** An agent a member defined: no built-in one (ADR-0127). */
+    public AgentInfo(UUID id, UUID companyId, String name, String handle, @Nullable String description,
+            String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
+            boolean memoryAllowed, AgentStatus status, @Nullable UUID ownerPrincipalId, int version,
+            @Nullable Instant deletedAt, @Nullable IsolationLevel isolationLevel) {
+        this(id, companyId, name, handle, description, instructions, runtimes, turnTimeLimitMinutes, memoryAllowed,
+                status, ownerPrincipalId, version, deletedAt, isolationLevel, null);
     }
 
     /** An agent whose isolation is automatic. */
@@ -55,6 +66,14 @@ public record AgentInfo(UUID id, UUID companyId, String name, String handle, @Nu
             int version, @Nullable Instant deletedAt) {
         this(id, companyId, name, handle, description, instructions, runtimes, null, true, status, ownerPrincipalId,
                 version, deletedAt);
+    }
+
+    /**
+     * Whether the agent ships with Tinfirm (ADR-0127): the company's Setup assistant, which every member uses and
+     * nobody edits.
+     */
+    public boolean builtIn() {
+        return builtinKey != null;
     }
 
     /** Whether the agent is not deleted. */

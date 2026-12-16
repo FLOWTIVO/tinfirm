@@ -84,9 +84,14 @@ class AgentCallers {
     /**
      * {@code Agents.access(caller, agent)}: its owner sees, uses and edits it; a member of a group it is shared with,
      * and a member it is shared with on their own, see and use it; OWNER and ADMIN see and edit every agent, and use
-     * one only as its owner or through a share.
+     * one only as its owner or through a share. A built-in agent (ADR-0127) is seen by everyone in the company, used by
+     * every member and edited by nobody: OWNER and ADMIN only pause and resume it.
      */
-    static AgentAccess access(Caller caller, @Nullable UUID ownerPrincipalId, AgentStore.Shares shares) {
+    static AgentAccess access(Caller caller, @Nullable UUID ownerPrincipalId, boolean builtIn,
+            AgentStore.Shares shares) {
+        if (builtIn) {
+            return new AgentAccess(true, caller.principalId() != null, false);
+        }
         boolean owner = caller.principalId() != null && caller.principalId().equals(ownerPrincipalId);
         boolean shared = caller.principalId() != null && (shares.principalIds().contains(caller.principalId())
                 || !Collections.disjoint(caller.groupIds(), shares.groupIds()));

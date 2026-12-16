@@ -43,6 +43,7 @@ import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
 import com.flowtivo.tinfirm.conversation.ConversationCommands.Submitted;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
+import com.flowtivo.tinfirm.conversation.ConversationAdmission;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.model.Hosts;
@@ -142,6 +143,8 @@ class ConversationService {
 
     private final ObjectProvider<QuestionAnswers> questionAnswers;
 
+    private final ObjectProvider<ConversationAdmission> admissions;
+
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
@@ -170,7 +173,8 @@ class ConversationService {
             ObjectProvider<QuestionAnswers> questionAnswers, AuditLog auditLog, ApplicationEventPublisher events,
             TimeSource time, AttachmentService attachments, OwnerReads ownerReads, PlaceStore places,
             CompanySwitches companySwitches, SubmissionKeys keys, ConversationHolds holds,
-            GitRevocations gitRevocations) {
+            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions) {
+        this.admissions = admissions;
         this.gitRevocations = gitRevocations;
         this.holds = holds;
         this.companySwitches = companySwitches;
@@ -282,6 +286,11 @@ class ConversationService {
     }
 
     /** G4: no conversation starts while the company's runs are stopped ({@code 409 COMPANY_STOPPED}). */
+    /** The other modules' checks of a person's message ({@link ConversationAdmission}, ADR-0127). */
+    private void admit(UUID companyId, UUID agentId, UUID principalId, String message) {
+        admissions.orderedStream().forEach(admission -> admission.admit(companyId, agentId, principalId, message));
+    }
+
     private void requireRunsNotStopped(UUID companyId) {
         if (companySwitches.runsStopped(companyId).isPresent()) {
             throw ApiException.conflict(ProblemCode.COMPANY_STOPPED, "The company's runs are stopped by an admin: no "
@@ -313,6 +322,7 @@ class ConversationService {
         if (message.isEmpty() || message.length() > MAX_MESSAGE) {
             throw ApiException.validation("message must have 1 to " + MAX_MESSAGE + " characters");
         }
+        admit(companyId, agent.id(), person, message);
         ConversationInfo.Subject subject = subject(companyId, input.subject());
 
         EffectiveSettings effective = settings.firstUse(companyId, agent.id(), person);
@@ -732,6 +742,7 @@ class ConversationService {
                             : "This conversation's place is its issue: comment there, or answer the agent's open "
                                     + "questions here");
         }
+        admit(companyId, conversation.agentId(), author, text);
         UUID messageId = messages.person(companyId, conversationId, author, text, answersOpenQuestions);
         int answered = answersOpenQuestions ? questionAnswers.getIfAvailable(() -> QuestionAnswers.NONE)
             .answerAll(conversation, messageId, text, author) : 0;

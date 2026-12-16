@@ -41,7 +41,7 @@ class AgentStore {
 
     private static final String COLUMNS = "id, company_id, name, handle, description, instructions, runtimes,"
             + " turn_time_limit_minutes, memory_allowed, owner_principal_id, status, paused_at, paused_by, version,"
-            + " deleted_at, created_at, updated_at, created_by, isolation_level";
+            + " deleted_at, created_at, updated_at, created_by, isolation_level, builtin_key";
 
     private final JdbcClient jdbc;
 
@@ -60,15 +60,33 @@ class AgentStore {
             String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
             boolean memoryAllowed, @Nullable UUID ownerPrincipalId, AgentStatus status,
             @Nullable Instant pausedAt, @Nullable UUID pausedBy, int version, @Nullable Instant deletedAt,
-            Instant createdAt, Instant updatedAt, @Nullable UUID createdBy, @Nullable IsolationLevel isolationLevel) {
+            Instant createdAt, Instant updatedAt, @Nullable UUID createdBy, @Nullable IsolationLevel isolationLevel,
+            @Nullable String builtinKey) {
 
         AgentRow {
             runtimes = List.copyOf(runtimes);
         }
 
+        /** An agent a member defines. */
+        AgentRow(UUID id, UUID companyId, String name, String handle, @Nullable String description,
+                String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
+                boolean memoryAllowed, @Nullable UUID ownerPrincipalId, AgentStatus status, @Nullable Instant pausedAt,
+                @Nullable UUID pausedBy, int version, @Nullable Instant deletedAt, Instant createdAt,
+                Instant updatedAt, @Nullable UUID createdBy, @Nullable IsolationLevel isolationLevel) {
+            this(id, companyId, name, handle, description, instructions, runtimes, turnTimeLimitMinutes,
+                    memoryAllowed, ownerPrincipalId, status, pausedAt, pausedBy, version, deletedAt, createdAt,
+                    updatedAt, createdBy, isolationLevel, null);
+        }
+
+        /** The company's Setup assistant, which ships with Tinfirm (ADR-0127). */
+        boolean builtIn() {
+            return builtinKey != null;
+        }
+
         AgentInfo info() {
             return new AgentInfo(id, companyId, name, handle, description, instructions, runtimes,
-                    turnTimeLimitMinutes, memoryAllowed, status, ownerPrincipalId, version, deletedAt, isolationLevel);
+                    turnTimeLimitMinutes, memoryAllowed, status, ownerPrincipalId, version, deletedAt, isolationLevel,
+                    builtinKey);
         }
     }
 
@@ -109,14 +127,28 @@ class AgentStore {
         jdbc.sql("""
                 INSERT INTO agent (id, company_id, name, handle, description, instructions, runtimes,
                                    turn_time_limit_minutes, memory_allowed, owner_principal_id, status, version, created_at,
-                                   updated_at, created_by, isolation_level)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                   updated_at, created_by, isolation_level, builtin_key)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.description(), row.instructions(),
                     names(row.runtimes()), row.turnTimeLimitMinutes(), row.memoryAllowed(), row.ownerPrincipalId(),
                     row.status().name(),
                     row.version(), ts(row.createdAt()), ts(row.updatedAt()), row.createdBy(),
-                    row.isolationLevel() != null ? row.isolationLevel().name() : null)
+                    row.isolationLevel() != null ? row.isolationLevel().name() : null, row.builtinKey())
             .update();
+    }
+
+    /** Every company, before any company context exists (V097's {@code assistant_companies}): the worker's visits. */
+    List<UUID> allCompanies() {
+        return jdbc.sql("SELECT company_id FROM assistant_companies()").query(UUID.class).list();
+    }
+
+    /** The company's live built-in agent of the key (ADR-0127). */
+    Optional<AgentRow> findBuiltIn(UUID companyId, String key) {
+        return jdbc.sql("SELECT " + COLUMNS
+                + " FROM agent WHERE company_id = ? AND builtin_key = ? AND deleted_at IS NULL")
+            .params(companyId, key)
+            .query(AgentStore::row)
+            .optional();
     }
 
     /** The agent, live or deleted. */
@@ -160,7 +192,8 @@ class AgentStore {
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS
                 + " FROM agent a WHERE a.company_id = :companyId AND a.deleted_at IS NULL");
         if (scope == Scope.USABLE) {
-            sql.append(" AND (a.owner_principal_id = :principalId");
+            // A built-in agent is every member's (ADR-0127).
+            sql.append(" AND (a.builtin_key IS NOT NULL OR a.owner_principal_id = :principalId");
             params.put("principalId", principalId);
             if (principalId != null) {
                 sql.append(" OR EXISTS (SELECT 1 FROM agent_member_share m WHERE m.agent_id = a.id"
@@ -652,7 +685,7 @@ class AgentStore {
                 AgentStatus.valueOf(rs.getString("status")), nullableInstant(rs, "paused_at"),
                 rs.getObject("paused_by", UUID.class), rs.getInt("version"), nullableInstant(rs, "deleted_at"),
                 instant(rs, "created_at"), instant(rs, "updated_at"), rs.getObject("created_by", UUID.class),
-                IsolationLevel.ofName(rs.getString("isolation_level")));
+                IsolationLevel.ofName(rs.getString("isolation_level")), rs.getString("builtin_key"));
     }
 
     private static String[] names(List<RuntimeKind> runtimes) {
