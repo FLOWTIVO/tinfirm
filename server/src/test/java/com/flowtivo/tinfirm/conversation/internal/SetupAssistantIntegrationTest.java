@@ -398,6 +398,15 @@ class SetupAssistantIntegrationTest extends ConversationBench {
             assertThat(outcome(refused)).isEqualTo("INVALID_REQUEST");
             assertThat(refused.toString()).doesNotContain(TOKEN);
         }
+        // Nor one that fits 64 KiB as compact JSON but not as the jsonb text it is stored as, which spaces its
+        // separators: refused as too large, never a failed insert.
+        String compact = "{\"name\":\"X\",\"runtimes\":[\"CLAUDE_CODE\"],\"instructions\":\"\"}";
+        Map<String, Object> nearCap = Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE"), "instructions",
+                "a".repeat(65_534 - compact.length()));
+        RunnerMessages.RunRequestAck large = call(conversation, "draft", Map.of("kind", "AGENT", "title", "Large",
+                "body", nearCap));
+        assertThat(outcome(large)).isEqualTo("INVALID_REQUEST");
+        assertThat(large.toString()).contains("larger than 64 KiB");
         // Nor one that names a repository, a group or a member the company does not have.
         for (Map<String, Object> unknown : List.of(
                 Map.<String, Object>of("repositories", List.of(Map.of("repositoryId", UUID.randomUUID().toString(),

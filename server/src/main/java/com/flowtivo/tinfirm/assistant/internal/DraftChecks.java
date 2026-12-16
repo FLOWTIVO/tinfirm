@@ -87,8 +87,10 @@ class DraftChecks {
 
     private final Principals principals;
 
+    private final DraftStore store;
+
     DraftChecks(JsonMapper json, Validator validator, VaultService vault, SystemReads systems, AgentReads agents,
-            Systems catalog, GroupMembership groups, Principals principals) {
+            Systems catalog, GroupMembership groups, Principals principals, DraftStore store) {
         this.strict = json.rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
         this.validator = validator;
         this.vault = vault;
@@ -97,6 +99,7 @@ class DraftChecks {
         this.catalog = catalog;
         this.groups = groups;
         this.principals = principals;
+        this.store = store;
     }
 
     /**
@@ -107,7 +110,9 @@ class DraftChecks {
     Checked check(ConversationInfo conversation, DraftStore.Kind kind, String title, @Nullable String note,
             ObjectNode body, List<UUID> dependsOn, Function<UUID, Optional<DraftStore.Row>> draftOf) {
         String text = strict.writeValueAsString(body);
-        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BODY) {
+        // As stored: the table measures the jsonb text, which spaces its separators, so a compact body may fit and
+        // its stored form not.
+        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BODY || store.storedSize(text) > MAX_BODY) {
             throw new Refused("The body is larger than 64 KiB; propose a smaller change.");
         }
         // Everything the draft stores and shows: its title and note as well as its body.

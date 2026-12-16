@@ -119,6 +119,11 @@ class DraftStore {
             .list();
     }
 
+    /** The size of a body as the table's check measures it: the bytes of its {@code jsonb} text. */
+    int storedSize(String body) {
+        return jdbc.sql("SELECT octet_length(CAST(? AS jsonb)::text)").params(body).query(Integer.class).single();
+    }
+
     /** Holds the conversation's proposals until the transaction ends: one proposal counts and inserts at a time. */
     void lockProposals(UUID conversationId) {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
