@@ -17,8 +17,8 @@ import com.flowtivo.tinfirm.support.TestConversations;
 
 /**
  * The sweep of the Setup assistant's drafts (ADR-0127): a draft goes 30 days after its proposal, whatever became of
- * it, and at once when its conversation's content is purged; a newer one of a conversation that keeps its content
- * stays.
+ * it, unless a newer proposed draft that stays depends on it, and at once when its conversation's content is purged;
+ * a newer one of a conversation that keeps its content stays.
  */
 class DraftSweepTest extends IntegrationTest {
 
@@ -48,6 +48,12 @@ class DraftSweepTest extends IntegrationTest {
         UUID fresh = UUID.randomUUID();
         UUID old = UUID.randomUUID();
         UUID ofPurged = UUID.randomUUID();
+        UUID needed = UUID.randomUUID();
+        UUID waiting = UUID.randomUUID();
+        UUID neededByOld = UUID.randomUUID();
+        UUID oldWaiting = UUID.randomUUID();
+        UUID neededPurged = UUID.randomUUID();
+        UUID waitingPurged = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(company.id())) {
             String insert = """
                     INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
@@ -56,6 +62,24 @@ class DraftSweepTest extends IntegrationTest {
             sql.update(insert, fresh, company.id(), kept, person, UUID.randomUUID(), UUID.randomUUID(), "29 days");
             sql.update(insert, old, company.id(), kept, person, UUID.randomUUID(), UUID.randomUUID(), "31 days");
             sql.update(insert, ofPurged, company.id(), purged, person, UUID.randomUUID(), UUID.randomUUID(), "1 day");
+            // An applied agent that a trigger proposed since needs stays with it; one that a draft as old needs goes.
+            String needs = """
+                    INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
+                                             operation, title, body, state, object_id, decided_at, depends_on,
+                                             created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', 'A draft', '{}', ?, ?, ?, ?::uuid[],
+                            now() - CAST(? AS interval))""";
+            for (Object[] row : List.of(new Object[] { needed, kept, "APPLIED", "{}", "31 days" },
+                    new Object[] { waiting, kept, "PROPOSED", "{" + needed + "}", "2 days" },
+                    new Object[] { neededByOld, kept, "APPLIED", "{}", "40 days" },
+                    new Object[] { oldWaiting, kept, "PROPOSED", "{" + neededByOld + "}", "31 days" },
+                    new Object[] { neededPurged, purged, "APPLIED", "{}", "31 days" },
+                    new Object[] { waitingPurged, purged, "PROPOSED", "{" + neededPurged + "}", "2 days" })) {
+                boolean applied = "APPLIED".equals(row[2]);
+                sql.update(needs, row[0], company.id(), row[1], person, UUID.randomUUID(), UUID.randomUUID(), row[2],
+                        applied ? setupId : null, applied ? java.sql.Timestamp.from(java.time.Instant.now()) : null,
+                        row[3], row[4]);
+            }
             sql.update("""
                     UPDATE conversation SET title = NULL, title_purged_at = now(), content_purged_at = now(), result_summary = NULL,
                                             subject_title = NULL, result_next_steps = NULL,
@@ -65,13 +89,13 @@ class DraftSweepTest extends IntegrationTest {
         }
 
         assertThat(transactions.unscoped(store::companies)).contains(company.id());
-        assertThat(sweep.sweep()).isGreaterThanOrEqualTo(2);
+        assertThat(sweep.sweep()).isGreaterThanOrEqualTo(6);
 
         List<UUID> left = new ArrayList<>();
         try (TenantSql sql = TenantSql.in(company.id())) {
             sql.column("SELECT id FROM setup_draft WHERE company_id = ?", company.id())
                 .forEach(id -> left.add((UUID) id));
         }
-        assertThat(left).containsExactly(fresh);
+        assertThat(left).containsExactlyInAnyOrder(fresh, needed, waiting);
     }
 }

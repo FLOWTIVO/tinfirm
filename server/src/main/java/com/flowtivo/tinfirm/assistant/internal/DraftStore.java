@@ -157,18 +157,23 @@ class DraftStore {
     }
 
     /**
-     * Deletes the company's drafts proposed before {@code before}, and those of conversations whose content was purged
-     * or erased; answers how many.
+     * Deletes the company's drafts proposed before {@code before}, but for one that a proposed draft kept by this
+     * sweep depends on (it goes with that one, or once it is decided), and all those of conversations whose content
+     * was purged or erased; answers how many.
      */
     int sweep(UUID companyId, Instant before) {
         return jdbc.sql("""
                 DELETE FROM setup_draft d
                  WHERE d.company_id = ?
-                   AND (d.created_at < ?
+                   AND ((d.created_at < ?
+                         AND NOT EXISTS (SELECT 1 FROM setup_draft p
+                                          WHERE p.company_id = d.company_id AND p.conversation_id = d.conversation_id
+                                            AND p.state = 'PROPOSED' AND p.created_at >= ?
+                                            AND d.id = ANY (p.depends_on)))
                         OR EXISTS (SELECT 1 FROM conversation c
                                     WHERE c.company_id = d.company_id AND c.id = d.conversation_id
                                       AND (c.content_purged_at IS NOT NULL OR c.erased_at IS NOT NULL)))""")
-            .params(companyId, ts(before))
+            .params(companyId, ts(before), ts(before))
             .update();
     }
 
