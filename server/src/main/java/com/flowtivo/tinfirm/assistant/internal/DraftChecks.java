@@ -136,11 +136,15 @@ class DraftChecks {
                 .orElseThrow(() -> new Refused("agentId names " + agentId.asString() + ", which is no agent drafted "
                         + "in this conversation."));
             depends.add(agentDraft.id());
-            // The app fills both from the agent it made when it applies the draft.
-            copy.put("agentId", UUID.randomUUID().toString());
-            if (!copy.has("agentVersion")) {
-                copy.put("agentVersion", 1);
+            // A drafted agent is made at version 1; the app fills its id from the agent it made when it applies
+            // the draft.
+            JsonNode version = body.get("agentVersion");
+            if (version != null && !version.isNull() && !(version.isIntegralNumber() && version.asLong() == 1)) {
+                throw new Refused("agentVersion of a drafted agent is 1, the version it is made at: give 1 or "
+                        + "leave it out.");
             }
+            copy.put("agentId", UUID.randomUUID().toString());
+            copy.put("agentVersion", 1);
         }
         TriggerCreateRequest request = parse(copy, TriggerCreateRequest.class, "createTrigger");
         if (Boolean.TRUE.equals(request.getAcknowledgeOpenEvents())) {

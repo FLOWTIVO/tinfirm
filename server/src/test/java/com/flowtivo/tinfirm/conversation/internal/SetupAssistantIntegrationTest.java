@@ -318,6 +318,10 @@ class SetupAssistantIntegrationTest extends ConversationBench {
                 "A monthly report", "body", schedule("draft:" + agentDraftId, bench.personPrincipalId()))));
         assertThat(outcome(call(conversation, "draft", Map.of("kind", "TRIGGER", "title", "Not an agent's", "body",
                 schedule("draft:" + accountDraftId, bench.personPrincipalId()))))).isEqualTo("INVALID_REQUEST");
+        Map<String, Object> laterVersion = schedule("draft:" + agentDraftId, bench.personPrincipalId());
+        laterVersion.put("agentVersion", 2);
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "TRIGGER", "title", "Version 2",
+                "body", laterVersion)))).isEqualTo("INVALID_REQUEST");
         Map<String, Object> acknowledged = schedule("draft:" + agentDraftId, bench.personPrincipalId());
         acknowledged.put("acknowledgeOpenEvents", true);
         assertThat(outcome(call(conversation, "draft", Map.of("kind", "TRIGGER", "title", "Acknowledged",
