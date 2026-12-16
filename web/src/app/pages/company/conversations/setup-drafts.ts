@@ -331,7 +331,7 @@ interface DraftView {
                     variant="outline"
                     type="button"
                     data-testid="draft-connected"
-                    [disabled]="busy() !== null"
+                    [disabled]="busy() !== null || v.waitsFor.length > 0 || v.lost.length > 0"
                     (click)="recordConnected(v.draft)"
                   >
                     @if (busy() === v.draft.id) {
@@ -569,9 +569,18 @@ export class SetupDrafts {
     }
   }
 
-  /** The person says they connected the account: recorded when their account there works. */
+  /**
+   * The person says they connected the account: recorded when their account there works, and once
+   * every draft it needs is applied, as Apply records a draft.
+   */
   protected async recordConnected(draft: Draft): Promise<void> {
     if (this.busy() !== null) return;
+    try {
+      bodyToSend(draft, this.items());
+    } catch (error) {
+      this.setError(draft.id, (error as Error).message);
+      return;
+    }
     const companyId = this.companyId();
     const systemId = String(draft.body['systemId'] ?? '');
     this.busy.set(draft.id);

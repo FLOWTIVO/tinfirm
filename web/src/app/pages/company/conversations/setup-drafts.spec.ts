@@ -279,6 +279,24 @@ describe('SetupDrafts', () => {
     await reloaded([{ ...ACCOUNT, state: 'APPLIED', objectId: 'acc1' }]);
   });
 
+  it('records an account only once every draft it needs is applied', async () => {
+    const needsAgent = { ...ACCOUNT, dependsOn: ['d1'] };
+    await open([aDraft(), needsAgent]);
+    expect(words(card('d3').querySelector('[data-testid=draft-waits]')!)).toBe(
+      'Apply “A release notes writer” first.',
+    );
+    const connected = card('d3').querySelector<HTMLButtonElement>('[data-testid=draft-connected]')!;
+    expect(connected.disabled).toBe(true);
+    // Even pressed, it asks for nothing: the agent it needs comes first.
+    connected.disabled = false;
+    await click(connected);
+    http.expectNone(`${BASE}/me/accounts`);
+    http.expectNone({ method: 'POST', url: `${BASE}/drafts/d3/applied` });
+    expect(words(card('d3').querySelector('[data-testid=draft-error]')!)).toBe(
+      'Apply “A release notes writer” first.',
+    );
+  });
+
   it('discards a draft, and shows a refusal of the request on its card', async () => {
     await open([aDraft()]);
     await click(card('d1').querySelector('[data-testid=draft-apply]'));
