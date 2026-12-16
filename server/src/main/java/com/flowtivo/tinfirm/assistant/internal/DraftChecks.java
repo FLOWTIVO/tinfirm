@@ -1,25 +1,36 @@
 package com.flowtivo.tinfirm.assistant.internal;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentReads;
+import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.principal.PrincipalInfo;
+import com.flowtivo.tinfirm.principal.PrincipalStatus;
+import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.api.model.AgentCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemKind;
 import com.flowtivo.tinfirm.shared.api.model.TriggerCreateRequest;
 import com.flowtivo.tinfirm.shared.web.ApiException;
+import com.flowtivo.tinfirm.system.RepositoryInfo;
+import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemReads;
+import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.vault.ScanReport;
 import com.flowtivo.tinfirm.vault.VaultService;
 
@@ -70,12 +81,22 @@ class DraftChecks {
 
     private final AgentReads agents;
 
-    DraftChecks(JsonMapper json, Validator validator, VaultService vault, SystemReads systems, AgentReads agents) {
+    private final Systems catalog;
+
+    private final GroupMembership groups;
+
+    private final Principals principals;
+
+    DraftChecks(JsonMapper json, Validator validator, VaultService vault, SystemReads systems, AgentReads agents,
+            Systems catalog, GroupMembership groups, Principals principals) {
         this.strict = json.rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
         this.validator = validator;
         this.vault = vault;
         this.systems = systems;
         this.agents = agents;
+        this.catalog = catalog;
+        this.groups = groups;
+        this.principals = principals;
     }
 
     /**
@@ -83,17 +104,20 @@ class DraftChecks {
      *
      * @param draftOf the conversation's draft of an id, if any
      */
-    Checked check(ConversationInfo conversation, DraftStore.Kind kind, ObjectNode body, List<UUID> dependsOn,
-            Function<UUID, Optional<DraftStore.Row>> draftOf) {
+    Checked check(ConversationInfo conversation, DraftStore.Kind kind, String title, @Nullable String note,
+            ObjectNode body, List<UUID> dependsOn, Function<UUID, Optional<DraftStore.Row>> draftOf) {
         String text = strict.writeValueAsString(body);
         if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BODY) {
             throw new Refused("The body is larger than 64 KiB; propose a smaller change.");
         }
-        ScanReport scan = vault.scan(conversation.companyId(), text.getBytes(StandardCharsets.UTF_8));
+        // Everything the draft stores and shows: its title and note as well as its body.
+        String stored = title + "\n" + (note != null ? note : "") + "\n" + text;
+        ScanReport scan = vault.scan(conversation.companyId(), stored.getBytes(StandardCharsets.UTF_8));
         if (!scan.vaultSecrets().isEmpty() || !scan.formats().isEmpty()) {
-            throw new Refused("The body holds a secret, or what looks like a credential (" + String.join(", ",
-                    scan.formats().isEmpty() ? List.of("a vault secret's value") : scan.formats()) + "). Never put "
-                    + "one in a draft: the person types it in Tinfirm's own form after applying it.");
+            throw new Refused("The draft holds a secret, or what looks like a credential (" + String.join(", ",
+                    scan.formats().isEmpty() ? List.of("a vault secret's value") : scan.formats()) + "), in its "
+                    + "title, note or body. Never put one in a draft: the person types it in Tinfirm's own form after "
+                    + "applying it.");
         }
         Set<UUID> depends = new LinkedHashSet<>(dependsOn);
         UUID companyId = conversation.companyId();
@@ -121,6 +145,39 @@ class DraftChecks {
         if (request.getSystems() != null) {
             for (AgentSystemInput system : request.getSystems()) {
                 visibleSystem(companyId, system.getSystemId());
+            }
+        }
+        if (request.getRepositories() != null && !request.getRepositories().isEmpty()) {
+            Set<UUID> known = new HashSet<>();
+            for (SystemInfo system : catalog.visibleTo(companyId, null)) {
+                if (system.kind().hasRepositories()) {
+                    for (RepositoryInfo repository : catalog.repositories(companyId, system.id())) {
+                        known.add(repository.id());
+                    }
+                }
+            }
+            for (AgentRepositoryInput repository : request.getRepositories()) {
+                if (!known.contains(repository.getRepositoryId())) {
+                    throw new Refused("The repository " + repository.getRepositoryId() + " is not a repository of "
+                            + "the company's code hosts; find it with inspect on its code host.");
+                }
+            }
+        }
+        if (request.getShareGroupIds() != null && !request.getShareGroupIds().isEmpty()) {
+            Map<UUID, String> known = groups.groupNames(companyId, request.getShareGroupIds());
+            for (UUID groupId : request.getShareGroupIds()) {
+                if (!known.containsKey(groupId)) {
+                    throw new Refused("The group " + groupId + " is not a group of this company.");
+                }
+            }
+        }
+        if (request.getSharePrincipalIds() != null && !request.getSharePrincipalIds().isEmpty()) {
+            Map<UUID, PrincipalInfo> known = principals.findAll(companyId, request.getSharePrincipalIds());
+            for (UUID principalId : request.getSharePrincipalIds()) {
+                PrincipalInfo principal = known.get(principalId);
+                if (principal == null || !principal.member() || principal.status() == PrincipalStatus.LEFT) {
+                    throw new Refused("The principal " + principalId + " is not a member of this company.");
+                }
             }
         }
     }
@@ -182,7 +239,11 @@ class DraftChecks {
             throw new Refused("A CONNECT_ACCOUNT draft's body is {\"systemId\": \"…\"} only: the person connects "
                     + "the account on the Accounts page, and types any secret there.");
         }
-        visibleSystem(companyId, uuid(body.get("systemId").asString(), "systemId"));
+        JsonNode systemId = body.get("systemId");
+        if (systemId == null || !systemId.isString()) {
+            throw new Refused("systemId is the id of the system to connect an account to, as a string.");
+        }
+        visibleSystem(companyId, uuid(systemId.asString(), "systemId"));
     }
 
     private <T> T parse(ObjectNode body, Class<T> type, String operation) {

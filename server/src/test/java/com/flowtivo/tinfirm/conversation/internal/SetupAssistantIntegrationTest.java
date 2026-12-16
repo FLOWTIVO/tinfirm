@@ -300,11 +300,34 @@ class SetupAssistantIntegrationTest extends ConversationBench {
                 "body", Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE"), "instructions", "Use " + TOKEN)));
         assertThat(outcome(secret)).isEqualTo("INVALID_REQUEST");
         assertThat(secret.toString()).doesNotContain(TOKEN);
+        // Nor with one in its title or note, which it stores and shows too.
+        for (Map<String, Object> leaky : List.of(
+                Map.<String, Object>of("kind", "AGENT", "title", "Use " + TOKEN, "body", Map.of("name", "X",
+                        "runtimes", List.of("CLAUDE_CODE"))),
+                Map.<String, Object>of("kind", "AGENT", "title", "Leaky", "note", "Use " + TOKEN, "body",
+                        Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE"))))) {
+            RunnerMessages.RunRequestAck refused = call(conversation, "draft", leaky);
+            assertThat(outcome(refused)).isEqualTo("INVALID_REQUEST");
+            assertThat(refused.toString()).doesNotContain(TOKEN);
+        }
+        // Nor one that names a repository, a group or a member the company does not have.
+        for (Map<String, Object> unknown : List.of(
+                Map.<String, Object>of("repositories", List.of(Map.of("repositoryId", UUID.randomUUID().toString(),
+                        "access", "READ"))),
+                Map.<String, Object>of("shareGroupIds", List.of(UUID.randomUUID().toString())),
+                Map.<String, Object>of("sharePrincipalIds", List.of(UUID.randomUUID().toString())))) {
+            Map<String, Object> body = new LinkedHashMap<>(Map.of("name", "X", "runtimes", List.of("CLAUDE_CODE")));
+            body.putAll(unknown);
+            assertThat(outcome(call(conversation, "draft", Map.of("kind", "AGENT", "title", "Unknown", "body",
+                    body)))).as("%s", unknown).isEqualTo("INVALID_REQUEST");
+        }
         assertThat(outcome(call(conversation, "draft", Map.of("kind", "PERSONAL_SERVER", "title", "Company's",
                 "body", Map.of("name", "X", "kind", "MCP", "baseUrl", "https://mcp.example.com/mcp"))))).isEqualTo(
                         "INVALID_REQUEST");
         assertThat(outcome(call(conversation, "draft", Map.of("kind", "CONNECT_ACCOUNT", "title", "Jira",
                 "body", Map.of("systemId", bench.jiraId().toString(), "token", "x"))))).isEqualTo("INVALID_REQUEST");
+        assertThat(outcome(call(conversation, "draft", Map.of("kind", "CONNECT_ACCOUNT", "title", "Jira",
+                "body", Map.of("systemId", Map.of("id", bench.jiraId().toString())))))).isEqualTo("INVALID_REQUEST");
         assertThat(rows(bench.companyId(), "SELECT id FROM setup_draft WHERE conversation_id = ?",
                 conversation.id())).hasSize(1);
 

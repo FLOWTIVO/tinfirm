@@ -474,7 +474,7 @@ class AssistantTools implements ServerTools {
         try {
             // One read-only transaction as the person: the ids the body names as they see them, the vault's scan.
             checked = Objects.requireNonNull(readOnly.execute(status -> checks.check(conversation, kind,
-                    (ObjectNode) body, dependsOn, id -> drafts.draftOf(conversation, id))));
+                    title, note, (ObjectNode) body, dependsOn, id -> drafts.draftOf(conversation, id))));
         }
         catch (DraftChecks.Refused refused) {
             throw new Refusal(INVALID_REQUEST, refused.getMessage() + " Nothing was proposed.");
