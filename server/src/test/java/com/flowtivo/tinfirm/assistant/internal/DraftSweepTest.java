@@ -17,7 +17,8 @@ import com.flowtivo.tinfirm.support.TestConversations;
 
 /**
  * The sweep of the Setup assistant's drafts (ADR-0127): a draft goes 30 days after its proposal, whatever became of
- * it, unless a newer proposed draft that stays depends on it, and at once when its conversation's content is purged;
+ * it, unless a newer proposed draft that stays needs it (through older proposed ones too), and at once when its
+ * conversation's content is purged;
  * a newer one of a conversation that keeps its content stays.
  */
 class DraftSweepTest extends IntegrationTest {
@@ -54,6 +55,9 @@ class DraftSweepTest extends IntegrationTest {
         UUID oldWaiting = UUID.randomUUID();
         UUID neededPurged = UUID.randomUUID();
         UUID waitingPurged = UUID.randomUUID();
+        UUID chainRoot = UUID.randomUUID();
+        UUID chainMiddle = UUID.randomUUID();
+        UUID chainTop = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(company.id())) {
             String insert = """
                     INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
@@ -74,7 +78,11 @@ class DraftSweepTest extends IntegrationTest {
                     new Object[] { neededByOld, kept, "APPLIED", "{}", "40 days" },
                     new Object[] { oldWaiting, kept, "PROPOSED", "{" + neededByOld + "}", "31 days" },
                     new Object[] { neededPurged, purged, "APPLIED", "{}", "31 days" },
-                    new Object[] { waitingPurged, purged, "PROPOSED", "{" + neededPurged + "}", "2 days" })) {
+                    new Object[] { waitingPurged, purged, "PROPOSED", "{" + neededPurged + "}", "2 days" },
+                    // A chain: what a kept draft needs through an old proposed one stays too.
+                    new Object[] { chainRoot, kept, "APPLIED", "{}", "50 days" },
+                    new Object[] { chainMiddle, kept, "PROPOSED", "{" + chainRoot + "}", "35 days" },
+                    new Object[] { chainTop, kept, "PROPOSED", "{" + chainMiddle + "}", "3 days" })) {
                 boolean applied = "APPLIED".equals(row[2]);
                 sql.update(needs, row[0], company.id(), row[1], person, UUID.randomUUID(), UUID.randomUUID(), row[2],
                         applied ? setupId : null, applied ? java.sql.Timestamp.from(java.time.Instant.now()) : null,
@@ -96,6 +104,6 @@ class DraftSweepTest extends IntegrationTest {
             sql.column("SELECT id FROM setup_draft WHERE company_id = ?", company.id())
                 .forEach(id -> left.add((UUID) id));
         }
-        assertThat(left).containsExactlyInAnyOrder(fresh, needed, waiting);
+        assertThat(left).containsExactlyInAnyOrder(fresh, needed, waiting, chainRoot, chainMiddle, chainTop);
     }
 }

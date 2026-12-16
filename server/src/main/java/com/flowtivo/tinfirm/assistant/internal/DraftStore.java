@@ -157,23 +157,29 @@ class DraftStore {
     }
 
     /**
-     * Deletes the company's drafts proposed before {@code before}, but for one that a proposed draft kept by this
-     * sweep depends on (it goes with that one, or once it is decided), and all those of conversations whose content
-     * was purged or erased; answers how many.
+     * Deletes the company's drafts proposed before {@code before}, but for those that a proposed draft kept by this
+     * sweep needs, directly or through proposed drafts it needs (they go with it, or once it is decided), and all those
+     * of conversations whose content was purged or erased; answers how many.
      */
     int sweep(UUID companyId, Instant before) {
         return jdbc.sql("""
+                WITH RECURSIVE needed (id) AS (
+                    SELECT u.id
+                      FROM setup_draft p CROSS JOIN LATERAL unnest(p.depends_on) AS u (id)
+                     WHERE p.company_id = ? AND p.state = 'PROPOSED' AND p.created_at >= ?
+                    UNION
+                    SELECT u.id
+                      FROM needed n
+                      JOIN setup_draft p ON p.company_id = ? AND p.id = n.id AND p.state = 'PROPOSED'
+                      CROSS JOIN LATERAL unnest(p.depends_on) AS u (id)
+                )
                 DELETE FROM setup_draft d
                  WHERE d.company_id = ?
-                   AND ((d.created_at < ?
-                         AND NOT EXISTS (SELECT 1 FROM setup_draft p
-                                          WHERE p.company_id = d.company_id AND p.conversation_id = d.conversation_id
-                                            AND p.state = 'PROPOSED' AND p.created_at >= ?
-                                            AND d.id = ANY (p.depends_on)))
+                   AND ((d.created_at < ? AND NOT EXISTS (SELECT 1 FROM needed n WHERE n.id = d.id))
                         OR EXISTS (SELECT 1 FROM conversation c
                                     WHERE c.company_id = d.company_id AND c.id = d.conversation_id
                                       AND (c.content_purged_at IS NOT NULL OR c.erased_at IS NOT NULL)))""")
-            .params(companyId, ts(before), ts(before))
+            .params(companyId, ts(before), companyId, companyId, ts(before))
             .update();
     }
 
