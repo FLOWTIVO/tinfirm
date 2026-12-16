@@ -41,7 +41,9 @@ import tools.jackson.databind.node.ObjectNode;
  * <b>Idempotency</b> (T13): a comment on GitHub and GitLab carries the row's marker, an HTML comment the page does not
  * show ({@code <!-- tinfirm-outbox:{id} -->}); Jira's markup has none, so there the text identifies it. Before a
  * repeated attempt of a row whose last one may have reached the system ({@link #written}): a comment is looked for
- * among the issue's newest comments written since the row was queued, by its marker or its text; an attachment by its
+ * among the issue's newest comments written since the row was queued, by its marker or its text, and taken as absent
+ * only when those comments reach back to the row's queueing or are all the issue has (else the row waits and looks
+ * again: a tracker that answered the issue without its comments never makes a second comment); an attachment by its
  * name and size; a transition is taken as done when the issue is in that status already. Labels, the close and a
  * remote link (by its global id) are idempotent on the system.
  */
@@ -208,10 +210,24 @@ class TrackerWriter implements PlaceWriter {
         return document.fileName().replace('/', '_');
     }
 
-    /** The comment the row wrote: by its marker on a code host, else by its text, written since it was queued. */
+    /**
+     * The comment the row wrote: by its marker on a code host, else by its text, written since it was queued. That
+     * none is there is taken only from a conclusive read: the issue's every comment, or its newest ones reaching back
+     * to before the row was queued. A read that holds fewer (its comments could not be listed, a tracker answered
+     * the issue without them, or more were written since than a read holds) is {@link Unknown}: the row stays
+     * pending and the next attempt looks again, never writing a second comment.
+     */
     private static Optional<Outcome.Delivered> comment(Row row, SystemKind kind, JsonNode subject) {
+        if (row.body() == null) {
+            return Optional.empty();
+        }
         JsonNode comments = subject.get("comments");
-        if (comments == null || !comments.isArray() || row.body() == null) {
+        JsonNode totalNode = subject.get("commentTotal");
+        int total = totalNode != null && totalNode.isNumber() ? totalNode.asInt() : 0;
+        if (comments == null || !comments.isArray()) {
+            if (total > 0) {
+                throw new Unknown("the subject's comments could not be read");
+            }
             return Optional.empty();
         }
         boolean marked = kind == SystemKind.GITHUB || kind == SystemKind.GITLAB;
@@ -227,7 +243,30 @@ class TrackerWriter implements PlaceWriter {
                         "COMMENT"));
             }
         }
+        if (comments.size() < total && !reachesBack(comments, row.createdAt())) {
+            throw new Unknown("the subject's comments since the row was queued could not all be read ("
+                    + comments.size() + " of " + total + ")");
+        }
         return Optional.empty();
+    }
+
+    /** Whether one of the comments read was written before the row was queued, less the clocks' skew. */
+    private static boolean reachesBack(JsonNode comments, Instant queued) {
+        for (JsonNode comment : comments) {
+            JsonNode created = comment.get("created");
+            if (created == null || !created.isString()) {
+                continue;
+            }
+            try {
+                if (Instant.parse(created.stringValue()).isBefore(queued.minus(SKEW))) {
+                    return true;
+                }
+            }
+            catch (DateTimeParseException ex) {
+                // Not a time: it says nothing of when.
+            }
+        }
+        return false;
     }
 
     private static boolean since(JsonNode comment, Instant queued) {
