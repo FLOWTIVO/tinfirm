@@ -714,8 +714,10 @@ dump_database() { # database file
   docker exec "$AUTO_DEPLOY_POSTGRES_CONTAINER" \
     pg_dump -U postgres -Fc "$1" > "$partial" || die "pg_dump of $1 failed"
   [ -s "$partial" ] || die "pg_dump of $1 wrote nothing"
-  docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" pg_restore --list < "$partial" > /dev/null ||
-    die "the dump of $1 does not read back (pg_restore --list)"
+  # Read whole, every table's data with it: `pg_restore --list` reads the table of contents
+  # alone, which a dump cut short still has.
+  docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" pg_restore -f /dev/null < "$partial" ||
+    die "the dump of $1 does not read back whole (pg_restore -f /dev/null)"
   chmod 600 "$partial"
   mv -f "$partial" "$2"
 }
