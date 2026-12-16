@@ -300,6 +300,42 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
                 equalTo("W/\"page-1\"")));
     }
 
+    @Test
+    void aListingAnsweredWithoutAnETagDropsTheValidatorItHadSoANewIssueFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(1001, 1, "acme/shop", "Issue 1", "",
+                    List.of(), List.of(), isoAgo(Duration.ofMinutes(40)), 0)))
+                .withHeader("ETag", "W/\"v1\"")));
+        pass(bench, poll);
+
+        // The listing changed, and GitHub answers it without an ETag this time.
+        Map<String, Object> renamed = GitHubStub.issue(1001, 1, "acme/shop", "Issue 1, renamed", "", List.of(),
+                List.of(), isoAgo(Duration.ofMinutes(20)), 0);
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(renamed))));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).isEmpty();
+
+        // #2, labelled, is new. A request that still sent W/"v1" would get a 304 and miss it.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(renamed, GitHubStub.issue(1002, 2, "acme/shop", "Issue 2", "",
+                    List.of(), List.of("ai"), isoAgo(Duration.ofMinutes(5)), 0)))));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withHeader("If-None-Match", equalTo("W/\"v1\""))
+            .willReturn(aResponse().withStatus(304)));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#2");
+        GitHubStub.server().verify(1, getRequestedFor(urlPathEqualTo(listing)).withHeader("If-None-Match",
+                equalTo("W/\"v1\"")));
+    }
+
     static Instant instant(Object value) {
         return value instanceof Timestamp timestamp ? timestamp.toInstant() : ((OffsetDateTime) value).toInstant();
     }

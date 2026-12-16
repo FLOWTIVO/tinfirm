@@ -528,11 +528,12 @@ class TriggerPolls {
                 read.add(listed);
                 // A 304 to a first page says nothing of the pages after it: only a listing read whole in one page
                 // keeps its validator; one cut at the pass's budget, one that failed and one of several pages do not.
+                // A page answered without an ETag drops the one kept: it named what the listing was before.
                 boolean onePage = whole && !listed.cut && !listed.failed && pagesRead == 1;
                 if (onePage && readEtag != null) {
                     etags.put(ETAG_KEY + listing.id(), readEtag);
                 }
-                else if (!onePage && pagesRead > 0 || !whole || listed.cut || listed.failed) {
+                else if (pagesRead > 0 || !whole || listed.cut || listed.failed) {
                     etags.remove(ETAG_KEY + listing.id());
                 }
             }
