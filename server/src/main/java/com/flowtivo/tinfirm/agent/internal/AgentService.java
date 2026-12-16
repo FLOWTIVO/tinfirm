@@ -433,7 +433,7 @@ class AgentService {
     }
 
     /**
-     * Removes one thing the agent can reach (ADR-0122): a narrowing by the writes of the three replacements above, under
+     * Removes one thing the agent can reach (ADR-0128): a narrowing by the writes of the three replacements above, under
      * the agent's lock, so a new version audited as theirs, which reaches everyone at once. It can only remove: 404 for
      * an item the agent does not list.
      */
@@ -755,7 +755,7 @@ class AgentService {
         AgentDefinition after = store.definition(companyId, row.id());
         if (!AccessReviewService.reaches(before) && AccessReviewService.reaches(after)) {
             // An agent that reached nothing has nothing to review: its interval starts with its first access, and
-            // again when an emptied agent gets some (ADR-0122).
+            // again when an emptied agent gets some (ADR-0128).
             store.startAccessReview(companyId, row.id(), time.now());
         }
         Actor actor = CurrentActor.actor();

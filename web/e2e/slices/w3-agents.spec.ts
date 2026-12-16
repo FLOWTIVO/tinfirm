@@ -389,7 +389,7 @@ test.describe('W3: agents', { tag: '@app' }, () => {
     },
   );
   test(
-    'an editor reviews what an agent can reach: usage, a removal and "Mark as reviewed" (ADR-0122)',
+    'an editor reviews what an agent can reach: usage, a removal and "Mark as reviewed" (ADR-0128)',
     { tag: '@phone' },
     async ({ adminPage, api, apiPath, appPath, seed }, testInfo) => {
       const name = `Access review ${testInfo.project.name}`;

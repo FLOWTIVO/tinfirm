@@ -191,7 +191,7 @@ class RunCompletion {
             .detail("commits", commits)
             .detail("resultOutcome", outcome.result() != null ? outcome.result().outcome().name() : null)
             .build());
-        // The agent's access review counts each push from here, never from the chain (ADR-0122). The counts are written
+        // The agent's access review counts each push from here, never from the chain (ADR-0128). The counts are written
         // when this transaction commits, in one order for every transaction (AccessReviewService.count).
         workspace.stream()
             .filter(repository -> Boolean.TRUE.equals(repository.pushed()) && repository.repositoryId() != null

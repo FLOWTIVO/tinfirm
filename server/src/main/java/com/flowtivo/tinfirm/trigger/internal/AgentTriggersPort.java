@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.flowtivo.tinfirm.agent.AgentTriggers;
 
 /**
- * The agent module's {@link AgentTriggers} (ADR-0122): the live triggers that use an agent, for its access review.
+ * The agent module's {@link AgentTriggers} (ADR-0128): the live triggers that use an agent, for its access review.
  * Under row-level security, in the caller's tenant context.
  */
 @Component

@@ -29,7 +29,7 @@ import { SettingRow } from './setting-row';
 const INTERVALS = [30, 60, 90, 180, 365];
 
 /**
- * Access reviews in the settings' General section (ADR-0122), for owners and admins: how often
+ * Access reviews in the settings' General section (ADR-0128), for owners and admins: how often
  * each agent's owner is reminded to review what the agent can reach (`getAccessReviewSettings`,
  * `putAccessReviewSettings`; 90 days by default, saved at once), and the agents whose review is
  * due now, the longest overdue first (`listDueAccessReviews`), each a link to its review.

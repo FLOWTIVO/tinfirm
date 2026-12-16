@@ -21,19 +21,19 @@ import org.junit.jupiter.api.Test;
 import com.flowtivo.tinfirm.support.TestDatabase;
 
 /**
- * V092 over the data of V091 (ADR-0122): the usage of an agent is filled from the events its company's chain holds,
+ * V098 over the data of V093 (ADR-0128): the usage of an agent is filled from the events its company's chain holds,
  * {@code tool.called} per tool and day and {@code run.finished} per pushed repository, as the schema owner, who reads
  * the chains under their row-level security; an event whose agent or repository is gone, or whose details are not what
  * they should be, is left out and stops nothing; and an agent from before the upgrade starts its review's interval at
- * the upgrade, never reviewed. A fresh database of its own, migrated to V091, seeded as the superuser with the foreign
+ * the upgrade, never reviewed. A fresh database of its own, migrated to V093, seeded as the superuser with the foreign
  * keys' triggers off, then migrated on.
  */
 class AccessReviewMigrationTest {
 
     @Test
     void theUsageIsFilledFromTheChainAndAnAgentFromBeforeStartsItsIntervalAtTheUpgrade() throws SQLException {
-        String url = TestDatabase.createDatabase("v092");
-        migrate(url, "91");
+        String url = TestDatabase.createDatabase("v098");
+        migrate(url, "93");
         UUID company = UUID.randomUUID();
         UUID other = UUID.randomUUID();
         UUID agent = UUID.randomUUID();
@@ -79,7 +79,7 @@ class AccessReviewMigrationTest {
         }
 
         Instant before = Instant.now().minusSeconds(5);
-        migrate(url, "92");
+        migrate(url, "98");
 
         try (Connection sql = TestDatabase.connectAsSuperuser(url)) {
             assertThat(rows(sql, """

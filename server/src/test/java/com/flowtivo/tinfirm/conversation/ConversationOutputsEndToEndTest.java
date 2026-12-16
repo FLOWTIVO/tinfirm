@@ -189,7 +189,7 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
                 assertThat(output.get("repositoryId").asString()).isEqualTo(repositoryId);
                 assertThat(output.get("runId").asString()).isEqualTo(runId);
             });
-            // The run's end counted the push for the agent's access review (ADR-0122), at its commit.
+            // The run's end counted the push for the agent's access review (ADR-0128), at its commit.
             assertThat(bench.member().get(bench.path("/agents/" + agent.json().get("id").asString()
                     + "/access-review")).json().get("items")).filteredOn(item -> item.hasNonNull("repositoryId"))
                 .singleElement()

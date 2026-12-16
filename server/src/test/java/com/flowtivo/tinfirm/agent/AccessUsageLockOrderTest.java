@@ -23,7 +23,7 @@ import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.TenantSql;
 
 /**
- * The lock order of an agent's usage rows (ADR-0122, CONVENTIONS §15.30). A row of {@code agent_access_usage} is
+ * The lock order of an agent's usage rows (ADR-0128, CONVENTIONS §15.30). A row of {@code agent_access_usage} is
  * shared by every conversation of its agent and locked until the commit of whoever counts in it. Two transactions that
  * count the same two tools in opposite orders, as two conversations settling their parked calls do, each hold one row
  * and wait for the other when a count is written as it is made: {@code 40P01}, and one transaction, whose calls

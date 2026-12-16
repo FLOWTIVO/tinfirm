@@ -293,7 +293,7 @@ tags:
       and ADMIN read it and set its budget and models alike.
   - name: AccessReviews
     description: |
-      Access reviews for agents (ADR-0122): how much an agent used each thing it can reach, from a small aggregate
+      Access reviews for agents (ADR-0128): how much an agent used each thing it can reach, from a small aggregate
       of what the audit log records (`tool.called`, `run.finished`), the removal of what it does not need, and the
       review that is due every interval of the company's (90 days by default). Whoever may edit the agent (its owner,
       OWNER and ADMIN) reads the review, removes and marks it (a Viewer who owns one only reads: 403
@@ -6412,7 +6412,7 @@ paths:
       operationId: getAgentAccessReview
       summary: What the agent can reach and how much it used each (whoever may edit the agent)
       description: |
-        ADR-0122. One item per system, per tool of it, per repository and per network host, with its usage:
+        ADR-0128. One item per system, per tool of it, per repository and per network host, with its usage:
         `recentUses` in the last `windowDays` (90) and `lastUsedAt` over the whole history kept. A tool's uses are its
         `tool.called` events, and a system's are those of its tools together. A repository's are the runs that pushed
         to it (`run.finished`): its reads are not recorded, so a repository without a push in the window is
@@ -12043,7 +12043,7 @@ components:
              ACCESS_REVIEW]
       description: |
         `ACCESS_REVIEW` (the agent's owner; OWNER and ADMIN for an agent whose owner cannot act: none, a suspended
-        one, a Viewer; ADR-0122): an agent whose access review is due, in `accessReview`, until someone who may edit
+        one, a Viewer; ADR-0128): an agent whose access review is due, in `accessReview`, until someone who may edit
         the agent marks it reviewed; not dismissible.
         `SCIM_LAST_OWNER` (that OWNER; ADR-0087, decision 7): the company's identity provider tried, through SCIM, to
         deactivate or remove the caller, the company's last active OWNER, and was refused; for 30 days, dismissible,
@@ -13957,7 +13957,7 @@ components:
         principalId: { type: string, format: uuid, description: An active member's principal }
     AccessReview:
       type: object
-      description: What an agent can reach, how much it used each, and the state of its review (ADR-0122)
+      description: What an agent can reach, how much it used each, and the state of its review (ADR-0128)
       required: [agentId, version, windowDays, intervalDays, due, items, triggers, hiddenTriggers]
       properties:
         agentId: { type: string, format: uuid }
@@ -14077,7 +14077,7 @@ components:
         intervalDays: { type: integer, format: int32, minimum: 30, maximum: 365, default: 90 }
     InboxAccessReview:
       type: object
-      description: An agent whose access review is due (ADR-0122)
+      description: An agent whose access review is due (ADR-0128)
       required: [agentId, agentName, dueAt]
       properties:
         agentId: { type: string, format: uuid }

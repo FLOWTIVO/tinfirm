@@ -83,7 +83,7 @@ class ConversationToolsIntegrationTest extends ConversationBench {
         assertThat(called.get("details").get("runId").asString()).isEqualTo(conversation.runId().toString());
         assertThat(auditEvents(bench.owner(), bench.company(), "secret.accessed")).extracting(event -> event
             .get("details").get("purpose").asString()).contains("run-tool:" + conversation.runId());
-        // The agent's access review counts the call, in the aggregate (ADR-0122).
+        // The agent's access review counts the call, in the aggregate (ADR-0128).
         assertThat(row(bench.companyId(), "SELECT uses FROM agent_access_usage WHERE kind = 'TOOL' AND system_id = ? "
                 + "AND item = 'get'", bench.jiraId())).containsEntry("uses", 1);
 

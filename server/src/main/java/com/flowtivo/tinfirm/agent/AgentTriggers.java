@@ -6,7 +6,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Port: the triggers that use an agent (ADR-0122), implemented by the trigger module, so that an access review shows
+ * Port: the triggers that use an agent (ADR-0128), implemented by the trigger module, so that an access review shows
  * them before something is removed from the agent. In the caller's transaction and tenant context.
  */
 public interface AgentTriggers {

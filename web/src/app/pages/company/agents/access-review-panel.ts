@@ -188,7 +188,7 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
 }
 
 /**
- * The access review of an agent (ADR-0122), for whoever may edit it: each system, tool, repository
+ * The access review of an agent (ADR-0128), for whoever may edit it: each system, tool, repository
  * and network host with what is known of its use in the last 90 days and when it was last used,
  * the unused tools first and marked; Remove, which asks first and names the triggers that use the
  * agent; and "Mark as reviewed" of the version shown, with when the review is due and who reviewed

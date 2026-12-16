@@ -2,7 +2,7 @@ package com.flowtivo.tinfirm.agent.internal;
 
 import java.util.UUID;
 
-/** One thing to remove from what an agent can reach (ADR-0122): {@link AgentService#removeAccess}. */
+/** One thing to remove from what an agent can reach (ADR-0128): {@link AgentService#removeAccess}. */
 sealed interface AccessRemoval {
 
     record Tool(UUID systemId, String tool) implements AccessRemoval {

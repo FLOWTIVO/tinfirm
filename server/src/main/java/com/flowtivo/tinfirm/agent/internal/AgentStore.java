@@ -116,12 +116,12 @@ class AgentStore {
                     row.status().name(),
                     row.version(), ts(row.createdAt()), ts(row.updatedAt()), row.createdBy(),
                     row.isolationLevel() != null ? row.isolationLevel().name() : null,
-                    // The first access review is due an interval after the creation (ADR-0122).
+                    // The first access review is due an interval after the creation (ADR-0128).
                     ts(row.createdAt()))
             .update();
     }
 
-    /** Starts the interval of the agent's access review at {@code at} (ADR-0122); its last review stays. */
+    /** Starts the interval of the agent's access review at {@code at} (ADR-0128); its last review stays. */
     void startAccessReview(UUID companyId, UUID id, Instant at) {
         jdbc.sql("UPDATE agent SET access_review_from = ? WHERE company_id = ? AND id = ?")
             .params(ts(at), companyId, id)

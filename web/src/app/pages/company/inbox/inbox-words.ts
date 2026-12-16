@@ -518,7 +518,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       };
     }
     case 'ACCESS_REVIEW': {
-      // An agent whose access review is due (ADR-0122): the reader owns it, or it has no owner.
+      // An agent whose access review is due (ADR-0128): the reader owns it, or it has no owner.
       const r = item.accessReview!;
       const last = formatDay(r.lastReviewedAt);
       return {

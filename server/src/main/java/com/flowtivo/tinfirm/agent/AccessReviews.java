@@ -7,7 +7,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The access reviews that are due (ADR-0122, CONVENTIONS §15.30), for the inbox. In the caller's transaction and
+ * The access reviews that are due (ADR-0128, CONVENTIONS §15.30), for the inbox. In the caller's transaction and
  * tenant context.
  */
 public interface AccessReviews {

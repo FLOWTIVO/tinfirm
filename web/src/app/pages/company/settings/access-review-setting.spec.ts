@@ -14,7 +14,7 @@ import { AccessReviewSetting } from './access-review-setting';
 const SETTINGS = '/api/companies/c1/access-review-settings';
 const DUE = '/api/companies/c1/access-reviews';
 
-describe('AccessReviewSetting (ADR-0122)', () => {
+describe('AccessReviewSetting (ADR-0128)', () => {
   let fixture: ComponentFixture<AccessReviewSetting>;
   let http: HttpTestingController;
   let el: HTMLElement;

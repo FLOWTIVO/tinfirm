@@ -52,7 +52,7 @@ describe('GeneralSettings', () => {
       triggerSubscriptions: false,
       version: 1,
     });
-    // And the interval of access reviews, with those that are due (ADR-0122).
+    // And the interval of access reviews, with those that are due (ADR-0128).
     http.expectOne('/api/companies/c1/access-review-settings').flush({ intervalDays: 90 });
     http.expectOne('/api/companies/c1/access-reviews').flush({ items: [], total: 0 });
     // And the Gmail add-on's deployment file (ADR-0083).

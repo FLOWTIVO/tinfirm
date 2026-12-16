@@ -13,7 +13,7 @@ import com.flowtivo.tinfirm.shared.api.model.InboxItem;
 import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
 
 /**
- * The inbox's {@code ACCESS_REVIEW} items (ADR-0122, CONVENTIONS §15.30), computed when the inbox is read: an agent
+ * The inbox's {@code ACCESS_REVIEW} items (ADR-0128, CONVENTIONS §15.30), computed when the inbox is read: an agent
  * whose access review is due, for its owner while they can act, and for OWNER and ADMIN when they cannot: an agent
  * without an owner (its owner left), or whose owner is suspended or a Viewer. The caller is the one to act, so it is
  * not dismissible: it leaves once someone who may edit the agent marks it reviewed.

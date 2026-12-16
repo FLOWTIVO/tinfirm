@@ -86,7 +86,7 @@ describe('accessReviewRows', () => {
   });
 });
 
-describe('AccessReviewPanel (ADR-0122)', () => {
+describe('AccessReviewPanel (ADR-0128)', () => {
   let fixture: ComponentFixture<AccessReviewPanel>;
   let http: HttpTestingController;
   let el: HTMLElement;

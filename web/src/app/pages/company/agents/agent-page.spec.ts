@@ -189,7 +189,7 @@ describe('AgentPage', () => {
     expect(el.querySelector('[data-testid=talk-to]')).toBeNull();
   });
 
-  it('shows the access review to whoever may edit the agent, and to nobody else (ADR-0122)', async () => {
+  it('shows the access review to whoever may edit the agent, and to nobody else (ADR-0128)', async () => {
     await open(anAgent());
     expect(el.querySelector('[data-testid=access-review]')).toBeNull();
     TestBed.resetTestingModule();

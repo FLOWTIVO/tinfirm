@@ -1,4 +1,4 @@
--- Access reviews for agents (ADR-0122, CONVENTIONS §15.30): how much an agent used each thing it can reach, as a
+-- Access reviews for agents (ADR-0128, CONVENTIONS §15.30): how much an agent used each thing it can reach, as a
 -- small aggregate of what the audit log records, and when its access was last reviewed.
 --
 --   agent_access_usage      one row per agent, item and UTC day on which the item was used
@@ -43,7 +43,7 @@ ALTER TABLE agent_access_usage ENABLE ROW LEVEL SECURITY;
 -- 1. The pass over audit_event, into a temporary table. The schema owner reads every company's events under FORCE
 --    (the policy audit_event_owner_lookup of V073), so this takes ACCESS SHARE on audit_event and nothing else: events
 --    are appended meanwhile. An event whose details are not the ids they should be is left out.
-CREATE TEMPORARY TABLE v092_usage ON COMMIT DROP AS
+CREATE TEMPORARY TABLE v098_usage ON COMMIT DROP AS
 SELECT e.company_id, e.actor_id AS agent_id, 'TOOL' AS kind, e.details ->> 'systemId' AS system_id,
        e.details ->> 'tool' AS item, CAST(e.occurred_at AT TIME ZONE 'UTC' AS date) AS used_on, count(*) AS uses,
        max(e.occurred_at) AS last_used_at
@@ -73,12 +73,12 @@ ALTER TABLE system_repository NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO agent_access_usage (company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at)
 SELECT u.company_id, u.agent_id, u.kind, CAST(u.system_id AS uuid), u.item, u.used_on, u.uses, u.last_used_at
-  FROM v092_usage u
+  FROM v098_usage u
   JOIN agent a ON a.id = u.agent_id AND a.company_id = u.company_id
  WHERE u.kind = 'TOOL'
 UNION ALL
 SELECT u.company_id, u.agent_id, u.kind, r.system_id, u.item, u.used_on, u.uses, u.last_used_at
-  FROM v092_usage u
+  FROM v098_usage u
   JOIN agent a ON a.id = u.agent_id AND a.company_id = u.company_id
   JOIN system_repository r ON CAST(r.id AS varchar) = u.item AND r.company_id = u.company_id
  WHERE u.kind = 'REPOSITORY';

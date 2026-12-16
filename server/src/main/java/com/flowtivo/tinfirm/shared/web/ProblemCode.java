@@ -68,7 +68,7 @@ public enum ProblemCode {
     AGENT_NOT_EDITABLE,
     /**
      * 409: the agent has another version than the one the caller's access review showed ({@code POST
-     * /agents/{agentId}/access-review}, ADR-0122): the caller reads the review again and marks what it shows now.
+     * /agents/{agentId}/access-review}, ADR-0128): the caller reads the review again and marks what it shows now.
      */
     AGENT_VERSION_CHANGED,
     /** 409: a run of the agent is queued or running, so it is not deleted (contract §5.1). */

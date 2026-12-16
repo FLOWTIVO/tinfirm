@@ -24,7 +24,7 @@ import com.flowtivo.tinfirm.support.TestTriggers;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Access reviews for agents (ADR-0122, CONVENTIONS §15.30): the usage of each thing an agent can reach, from the
+ * Access reviews for agents (ADR-0128, CONVENTIONS §15.30): the usage of each thing an agent can reach, from the
  * aggregate; the removal of one item as a narrowing; the review that is due, its inbox item, "Mark as reviewed" and
  * the admins' list; who may do which, and another company's agent.
  */

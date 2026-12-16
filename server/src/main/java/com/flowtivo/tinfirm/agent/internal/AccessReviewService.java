@@ -61,7 +61,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
 
 /**
- * Access reviews for agents (ADR-0122, CONVENTIONS §15.30): what an agent can reach with what is known of its use of
+ * Access reviews for agents (ADR-0128, CONVENTIONS §15.30): what an agent can reach with what is known of its use of
  * each, from the aggregate {@code agent_access_usage}, whose rows a transaction writes at its commit in one order; the
  * removal of one item, a narrowing by {@link AgentService}; the review that is due every interval of the company's,
  * "Mark as reviewed" of the version shown, and the admins' list of what is due. Whoever may

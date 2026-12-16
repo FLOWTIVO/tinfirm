@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * SQL access to {@code agent_access_usage}, {@code access_review_settings} and the review columns of {@code agent}
- * (V092, ADR-0122), under row-level security.
+ * (V098, ADR-0128), under row-level security.
  */
 @Repository
 class AccessReviewStore {

@@ -69,7 +69,7 @@ const NOT_EDITABLE = {
  * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
  * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
  * new version to accept (the widening card); and, for whoever may edit it, the access review
- * (ADR-0122), Edit, Pause (with stopping the turns that run) or Resume, and Delete.
+ * (ADR-0128), Edit, Pause (with stopping the turns that run) or Resume, and Delete.
  */
 @Component({
   selector: 'app-agent-page',

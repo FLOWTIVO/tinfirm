@@ -133,7 +133,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
  */
 /**
  * The access review of {@link anAgent}: its two systems, one tool used, one never, one not lately,
- * a repository it only reads, one with writes it never pushed to, and a host (ADR-0122).
+ * a repository it only reads, one with writes it never pushed to, and a host (ADR-0128).
  */
 export function anAccessReview(overrides: Partial<AccessReview> = {}): AccessReview {
   return {
