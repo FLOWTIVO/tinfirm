@@ -23,6 +23,14 @@ REMOTE_DIR="${REMOTE_DIR:-tinfirm}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SSH=(ssh -o BatchMode=yes "$TARGET")
 
+# The files copied are those of deploy/compose that git tracks (below): a source archive, which
+# has no git index, has no such list. Said before anything is built or sent.
+if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+  [ -z "$(git -C "$ROOT/deploy/compose" ls-files -- compose.yaml 2>/dev/null)" ]; then
+  echo "deploy-host.sh copies the files of deploy/compose that git tracks: run it from a git clone of Tinfirm, not from a source archive" >&2
+  exit 1
+fi
+
 arch="$("${SSH[@]}" uname -m)"
 case "$arch" in
   x86_64) platform=linux/amd64 ;;
