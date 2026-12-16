@@ -251,7 +251,7 @@ class AssistantTools implements ServerTools {
                 case READINESS -> done(run, requestId, readiness(caller, arguments));
                 case DOCS -> done(run, requestId, docs(arguments));
                 case DRAFT -> draft(run, requestId, caller, arguments);
-                case DISCARD -> done(run, requestId, discard(caller, arguments));
+                case DISCARD -> done(run, requestId, discard(run, caller, arguments));
                 default -> rejected(run, requestId, UNKNOWN_TOOL, "There is no tool " + name + ".");
             });
         }
@@ -525,16 +525,10 @@ class AssistantTools implements ServerTools {
         catch (DraftChecks.Refused refused) {
             throw new Refusal(INVALID_REQUEST, refused.getMessage() + " Nothing was proposed.");
         }
-        boolean running = transactions.inCompany(companyId, () -> runs.find(companyId, run.runId()))
-            .filter(found -> found.status() == RunStatus.RUNNING && found.epoch() == run.epoch())
-            .isPresent();
-        if (!running) {
-            throw new Refusal(RUN_NOT_ACTIVE, "The run is not active.");
-        }
         DraftService.Proposed proposed;
         try {
-            proposed = drafts.propose(conversation, run.runId(), requestId,
-                    new DraftService.Proposal(kind, title, note, checked.body(), checked.dependsOn()));
+            proposed = whileRunning(run, () -> drafts.propose(conversation, run.runId(), requestId,
+                    new DraftService.Proposal(kind, title, note, checked.body(), checked.dependsOn())));
         }
         catch (DraftService.Full full) {
             throw new Refusal(INVALID_REQUEST, "The conversation holds " + DraftStore.MAX_PER_CONVERSATION
@@ -549,9 +543,9 @@ class AssistantTools implements ServerTools {
                 + "say it is done before they applied it.";
     }
 
-    private String discard(Caller caller, JsonNode arguments) {
+    private String discard(ActiveRun run, Caller caller, JsonNode arguments) {
         UUID draftId = uuid(arguments, "draftId");
-        Optional<DraftStore.Row> row = drafts.withdraw(caller.conversation(), draftId);
+        Optional<DraftStore.Row> row = whileRunning(run, () -> drafts.withdraw(caller.conversation(), draftId));
         if (row.isEmpty()) {
             return "There is no draft " + draftId + " in this conversation.";
         }
@@ -564,6 +558,24 @@ class AssistantTools implements ServerTools {
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
+
+    /**
+     * A write of the run, in one transaction with the check that the run still runs at its epoch, as memory's writes
+     * are ({@code MemoryTools.journaled}): a run cancelled or taken over since the request's gate writes nothing
+     * ({@code RUN_NOT_ACTIVE}). The reads need no such check: they read what the person sees, for a run whose answer
+     * then goes nowhere.
+     */
+    private <T> T whileRunning(ActiveRun run, Supplier<T> write) {
+        return transactions.inCompany(run.companyId(), () -> {
+            boolean running = runs.find(run.companyId(), run.runId())
+                .filter(found -> found.status() == RunStatus.RUNNING && found.epoch() == run.epoch())
+                .isPresent();
+            if (!running) {
+                throw new Refusal(RUN_NOT_ACTIVE, "The run is not active.");
+            }
+            return write.get();
+        });
+    }
 
     /** Each object of the array, or the object itself, with only the fields named. */
     private ArrayNode slim(JsonNode items, String... fields) {

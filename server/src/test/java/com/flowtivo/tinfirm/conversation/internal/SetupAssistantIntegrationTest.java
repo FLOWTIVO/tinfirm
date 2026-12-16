@@ -595,5 +595,14 @@ class SetupAssistantIntegrationTest extends ConversationBench {
                 .isEqualTo(madeId.toString()));
         assertThat(auditEvents(bench.owner(), bench.company(), "draft.discarded")).hasSize(2)
             .allSatisfy(event -> assertThat(event.get("details").get("by").asString()).isEqualTo("ASSISTANT"));
+
+        // A run that ended after its request passed the gate writes nothing: its discard leaves the draft proposed.
+        UUID late = draftId(call(conversation, "draft", Map.of("kind", "AGENT", "title", "Another writer", "body",
+                Map.of("name", unique("Writer"), "runtimes", List.of("CLAUDE_CODE")))));
+        endTurn(conversation);
+        assertThat(outcome(call(conversation, "discard", Map.of("draftId", late.toString()))))
+            .isEqualTo("RUN_NOT_ACTIVE");
+        assertThat(rows(bench.companyId(), "SELECT state FROM setup_draft WHERE id = ?", late)).singleElement()
+            .satisfies(row -> assertThat(row.get("state")).isEqualTo("PROPOSED"));
     }
 }
