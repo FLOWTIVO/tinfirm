@@ -138,8 +138,12 @@ class ExternalProvisioning {
      * token and the userinfo (the package 5 contract, §3.8): only for an issuer
      * {@code https://login.microsoftonline.com/{tid}/v2.0} whose {@code tid} claim is the issuer's tenant. A v1.0
      * issuer ({@code https://sts.windows.net/{tid}/}) names none.
+     *
+     * @param objectId       the object id in lower case: the form Tinfirm stores and compares
+     * @param objectIdAsSent the {@code oid} claim as the ID token held it, which SCIM may hold as its
+     *                       {@code externalId} in that very form ({@link #scimIds})
      */
-    record EntraIdentity(String tenantId, String objectId) {
+    record EntraIdentity(String tenantId, String objectId, String objectIdAsSent) {
 
         private static final java.util.regex.Pattern ISSUER = java.util.regex.Pattern
             .compile("^https://login\\.microsoftonline\\.com/([0-9a-fA-F-]{36})/v2\\.0$");
@@ -160,7 +164,7 @@ class ExternalProvisioning {
                 return null;
             }
             return new EntraIdentity(tenant.toLowerCase(java.util.Locale.ROOT),
-                    object.toLowerCase(java.util.Locale.ROOT));
+                    object.toLowerCase(java.util.Locale.ROOT), object);
         }
     }
 
@@ -508,14 +512,19 @@ class ExternalProvisioning {
      * The {@code externalId}s SCIM may know the sign-in's person by, in the order they are tried. SCIM's
      * {@code externalId} is case-exact (RFC 7643, §3.1), and so are the subjects of OIDC and SAML, which are opaque: the
      * subject is matched as it is, never case-folded, so that a subject that differs from a provisioned one only in its
-     * case never binds to that user. Only an Entra ID object id, a UUID whose case means nothing, is tried in both
-     * cases of its canonical form, as an IdP may send it in either.
+     * case never binds to that user. Only an Entra ID object id, a UUID whose case means nothing, is tried as the ID
+     * token sent it and in both cases of its canonical form, as an IdP may send it in any, and SCIM may hold it as
+     * it came.
      */
     private static Stream<String> scimIds(SignIn login) {
-        String object = login.entra() != null ? login.entra().objectId() : null;
-        return login.externalIds()
-            .stream()
-            .flatMap(id -> id.equals(object) ? uuidForms(id) : Stream.of(id))
+        return scimIds(login.externalIds(), login.entra());
+    }
+
+    /** {@link #scimIds(SignIn)}: the sign-in's {@code externalIds} with its Entra identity, if any. */
+    static Stream<String> scimIds(List<String> externalIds, @Nullable EntraIdentity entra) {
+        return externalIds.stream()
+            .flatMap(id -> entra != null && id.equals(entra.objectId())
+                    ? Stream.concat(uuidForms(entra.objectIdAsSent()), Stream.of(id)) : Stream.of(id))
             .distinct();
     }
 
