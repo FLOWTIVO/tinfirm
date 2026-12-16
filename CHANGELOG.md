@@ -8,6 +8,10 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ## [Unreleased]
 
+### Added
+
+- The Setup assistant ([ADR-0127](docs/adr/0127-the-setup-assistant.md)): every company has a built-in agent, *Setup assistant* (`@setup`), that every member can talk to without a share and that nobody edits. It reads what the member sees in Tinfirm and Tinfirm's documentation, explains, finds out why something does not work, and proposes each change as a draft: a new agent, a trigger, a personal MCP server, or an account to connect. The member applies a draft in the conversation with one click, as themselves, through the same request as the editor's Save, or discards it; the assistant changes nothing itself and never handles a secret (a message that holds one is refused). Each member pays for their own turns with it, within a daily cap that the company's admins set under **Settings → Setup assistant** (2 USD at first, 0 to switch it off for everyone); the admins may also choose its model or switch it off. Migration `V097` (`agent.builtin_key`, `assistant_settings`, `setup_draft`); the server image now bundles the documentation site's pages for the assistant to search.
+
 ### Fixed
 
 - The runner host's Ansible role no longer drains a host right after it starts it. When the play started the service, at a first install or for a host that was stopped or had failed (after a rejected token, for example), its handler reloaded the service seconds later: the host drained with no run and was offline for about 5 seconds, until systemd started it again. The play now reloads only a host that already ran when its binary, its unit or its login changed; `deploy/ansible/README.md`, "What the play does to the service", says what it does to a running host and to a stopped one.
