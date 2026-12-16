@@ -688,13 +688,15 @@ export class SetupDrafts {
 }
 
 /**
- * What an Apply made before its record failed, by draft: kept in the page, and in the browser's
- * storage too so that a reload or another tab only records it. A refused storage keeps the page's.
+ * What an Apply made before its record failed, by draft: kept for the page's whole life, whichever
+ * conversation is open, and in the browser's storage too so that a reload or another tab only
+ * records it. A refused storage keeps the page's.
  */
 const MADE_KEY = 'tinfirm.setupDraftMade.';
+const madeInPage = new Map<string, string>();
 
 export function madeObjects() {
-  const page = new Map<string, string>();
+  const page = madeInPage;
   const stored = <T>(use: (storage: Storage) => T): T | undefined => {
     try {
       const storage = globalThis.localStorage;

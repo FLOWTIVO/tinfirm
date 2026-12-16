@@ -74,6 +74,11 @@ describe('SetupDrafts', () => {
       providers: [provideRouter([]), ...provideTestHttp(), notifier.provider],
     });
     http = TestBed.inject(HttpTestingController);
+    await mount(drafts);
+  }
+
+  /** Shows the card anew, as when the person comes back to the conversation. */
+  async function mount(drafts: Draft[]) {
     fixture = TestBed.createComponent(SetupDrafts);
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('conversationId', 'conv1');
@@ -108,7 +113,10 @@ describe('SetupDrafts', () => {
     await fixture.whenStable();
   };
 
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    for (const id of ['d1', 'd2', 'd3', 'd4']) madeObjects().delete(id);
+  });
   afterEach(() => http.verify());
 
   it('shows nothing without drafts', async () => {
@@ -320,7 +328,7 @@ describe('SetupDrafts', () => {
   });
 
   it('only records a draft that an earlier page made before its record failed', async () => {
-    madeObjects().set('d1', 'a7');
+    localStorage.setItem('tinfirm.setupDraftMade.d1', 'a7');
     await open([aDraft()]);
     await click(card('d1').querySelector('[data-testid=draft-apply]'));
     http.expectNone({ method: 'POST', url: `${BASE}/agents` });
@@ -332,7 +340,7 @@ describe('SetupDrafts', () => {
     expect(madeObjects().get('d1')).toBeUndefined();
   });
 
-  it('keeps what it made in the page when the browser refuses to store it', async () => {
+  it('keeps what it made for the page, back in the conversation too, when storage refuses it', async () => {
     const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('Full', 'QuotaExceededError');
     });
@@ -348,6 +356,9 @@ describe('SetupDrafts', () => {
       await reloaded([aDraft()]);
       expect(localStorage.getItem('tinfirm.setupDraftMade.d1')).toBeNull();
 
+      // The person leaves the conversation and comes back: the page still knows what it made.
+      fixture.destroy();
+      await mount([aDraft()]);
       await click(card('d1').querySelector('[data-testid=draft-apply]'));
       http.expectNone({ method: 'POST', url: `${BASE}/agents` });
       const mark = http.expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` });
