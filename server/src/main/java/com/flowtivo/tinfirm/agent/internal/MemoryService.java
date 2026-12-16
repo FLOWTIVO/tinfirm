@@ -460,6 +460,11 @@ class MemoryService implements AgentMemory {
     }
 
     @Override
+    public Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds, boolean lock) {
+        return store.sourcesOfLearnedIn(companyId, conversationIds, lock);
+    }
+
+    @Override
     public Compaction compact(UUID companyId, Instant now) {
         return compaction.compact(companyId, now);
     }

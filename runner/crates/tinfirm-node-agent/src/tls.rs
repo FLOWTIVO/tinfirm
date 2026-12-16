@@ -19,6 +19,10 @@ use rustls::{
 /// The name in the node's certificate and in the driver's ClientHello. Nothing resolves it.
 pub const SERVER_NAME: &str = "tinfirm-node-agent";
 
+// rustls 0.23.48 deprecates its ring provider: ring has no post-quantum key exchange. The
+// runner keeps ring (ADR-0095) until moving to the aws-lc-rs provider is decided on its own:
+// its C build for the static musl release and its licences (ADR-0082) come with it.
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

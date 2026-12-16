@@ -8,9 +8,10 @@ You verify offline, with FLOWTIVO's public key alone. Nothing calls out to FLOWT
 |---|---|
 | `ghcr.io/flowtivo/tinfirm-server` | The server: the web app, the REST API and the MCP endpoints |
 | `ghcr.io/flowtivo/tinfirm-runner-host` | The runner host, for the Helm chart's runner pod; it holds no agent runtime |
+| `ghcr.io/flowtivo/tinfirm-egress` | The egress gateway of a network of MCP servers, beside a VPN client ([Networks of MCP servers](networks.md)) |
 | `oci://ghcr.io/flowtivo/charts/tinfirm` | The Helm chart, an OCI artifact; signed, without an SBOM |
 
-A release names all three with its version: for v1.0.0, the images `ghcr.io/flowtivo/tinfirm-server:v1.0.0` and `ghcr.io/flowtivo/tinfirm-runner-host:v1.0.0`, and the chart `1.0.0`. Its GitHub Release carries the runner host archives, the node agent archives and the Compose files, under a signed `SHA256SUMS` ([What is not signed](#what-is-not-signed)).
+A release names all four with its version: for v1.0.0, the images `ghcr.io/flowtivo/tinfirm-server:v1.0.0`, `ghcr.io/flowtivo/tinfirm-runner-host:v1.0.0` and `ghcr.io/flowtivo/tinfirm-egress:v1.0.0`, and the chart `1.0.0`. The egress image is released from the version that introduces networks on. Its GitHub Release carries the runner host archives, the node agent archives and the Compose files, under a signed `SHA256SUMS` ([What is not signed](#what-is-not-signed)).
 
 ## What you need
 
@@ -29,6 +30,7 @@ A release names all three with its version: for v1.0.0, the images `ghcr.io/flow
     ```sh
     docker buildx imagetools inspect ghcr.io/flowtivo/tinfirm-server:v1.0.0 --format '{{.Manifest.Digest}}'
     docker buildx imagetools inspect ghcr.io/flowtivo/tinfirm-runner-host:v1.0.0 --format '{{.Manifest.Digest}}'
+    docker buildx imagetools inspect ghcr.io/flowtivo/tinfirm-egress:v1.0.0 --format '{{.Manifest.Digest}}'
     ```
 
 ## Verify the signature
@@ -105,7 +107,7 @@ Copy each image with its signatures and attestations, and verify it again inside
       registry.example.internal/tinfirm/tinfirm-server@sha256:<digest>
     ```
 
-Then point the Helm chart or the Compose file at your registry, by digest. Do the same for `tinfirm-runner-host` with the runner pod. An offline bundle of every image and update, for Enterprise, is planned; until it exists, copy the images this way.
+Then point the Helm chart or the Compose file at your registry, by digest. Do the same for `tinfirm-runner-host` with the runner pod, and for `tinfirm-egress` with each network's gateway. An offline bundle of every image and update, for Enterprise, is planned; until it exists, copy the images this way.
 
 An admission controller that verifies cosign signatures, such as Sigstore's policy-controller or Kyverno, can enforce the check in your cluster: give it `cosign.pub` as the key, and turn off its transparency log and certificate checks.
 

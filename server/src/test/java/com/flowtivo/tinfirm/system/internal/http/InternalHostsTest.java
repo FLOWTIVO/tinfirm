@@ -26,7 +26,7 @@ class InternalHostsTest {
     private static final String INTERNAL = "10.20.30.40";
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(OutboundProperties.class)
+    @EnableConfigurationProperties({ OutboundProperties.class, NetworkProperties.class })
     @Import(OutboundHttp.class)
     static class Outbound {
     }

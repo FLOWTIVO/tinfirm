@@ -75,6 +75,23 @@ class ScimRoleSourceIntegrationTest extends ScimTest {
     }
 
     @Test
+    void scimTakesTheRoleOfAMemberTheAppAddedWhenItSendsTheRoleTheyHaveAlready() {
+        TestCompany company = scimCompany();
+        Scim scim = scim(company);
+        UUID member = company.userId("MEMBER");
+        ApiClient owner = loginAs(company.email("OWNER"));
+
+        // The same role as the app gave: the role stays, and SCIM decides it from now on.
+        ApiResponse same = scim.patch("/Users/" + member, patch(op("replace", EXTENSION + ":role", "member")));
+        assertThat(same.status()).as("%s", same).isEqualTo(200);
+        JsonNode read = member(owner, company, member.toString());
+        assertThat(read.get("role").asString()).isEqualTo("MEMBER");
+        assertThat(read.path("roleManagedBy").isNull() || read.path("roleManagedBy").isMissingNode()).isFalse();
+        assertThat(owner.patch(company.path("/members/" + member), Map.of("role", "VIEWER")).problemCode())
+            .isEqualTo("ROLE_MANAGED");
+    }
+
+    @Test
     void underTheAppScimGivesARoleOnceAndTheAppDecidesAfter() {
         TestCompany company = scimCompany("scimapp");
         Scim scim = scim(company);

@@ -74,9 +74,17 @@ class SystemStore {
             return Json.text(settings, "authHeader");
         }
 
+        /**
+         * The key of the operator's network a company MCP server is reached through (ADR-0122, V092); null for one
+         * reached directly.
+         */
+        @Nullable String network() {
+            return Json.text(settings, "network");
+        }
+
         SystemInfo info() {
             return new SystemInfo(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader(),
-                    oauthClientId != null, pausedAt != null, accountsRequired);
+                    oauthClientId != null, pausedAt != null, accountsRequired, network());
         }
     }
 

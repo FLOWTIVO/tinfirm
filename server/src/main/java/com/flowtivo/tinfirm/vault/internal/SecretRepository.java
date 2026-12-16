@@ -51,6 +51,21 @@ interface SecretRepository extends JpaRepository<SecretEntity, UUID> {
     /** Whether the name is taken, by a secret of the company or one a person owns: names are unique in the company. */
     boolean existsByCompanyIdAndName(UUID companyId, String name);
 
+    /**
+     * The company's secrets' names, owned ones included, that are {@code name} or start with {@code prefixPattern}, a
+     * {@code LIKE} pattern escaped with {@code !}: a managed name and its numbered ones.
+     */
+    @Query("select s.name from SecretEntity s where s.companyId = :companyId "
+            + "and (s.name = :name or s.name like :prefixPattern escape '!')")
+    List<String> namesLike(UUID companyId, String name, String prefixPattern);
+
+    /**
+     * Takes the transaction-scoped advisory lock of a name in the company ({@code key}): two transactions that create a
+     * secret under the same managed name choose its free name one after the other, never the same one.
+     */
+    @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) l", nativeQuery = true)
+    int lockName(String key);
+
     List<SecretEntity> findByCompanyIdAndOwnerUserIdIsNullAndInternalFalseOrderByNameAsc(UUID companyId,
             Limit limit);
 

@@ -186,13 +186,21 @@ class Suspensions implements PrincipalSwitches, MemberStatuses {
     }
 
     /**
-     * Lifts an admin's suspension or the user's deactivation's, unless SCIM's suspension of the member holds too
-     * (ADR-0087, decision 7): then the principal stays suspended, for SCIM, which lifts it.
+     * Lifts an admin's suspension or the user's deactivation's, unless another block of the member holds too: SCIM's
+     * suspension (ADR-0087, decision 7), then the principal stays suspended for SCIM, which lifts it; or the user's
+     * deactivation at the instance, which skipped a principal that was suspended already, then it stays suspended for
+     * the deactivation, which the user's reactivation lifts. {@code principal.resumed} and {@code PrincipalResumed} come
+     * only once no block holds.
      */
     private void resumeOrKeepScim(UUID companyId, UUID principalId, UUID userId) {
         if (companies.scimSuspended(companyId, userId)) {
             store.suspend(companyId, principalId, time.now(), null, null, Cause.SCIM.name());
             audit(companyId, principalId, AuditAction.PRINCIPAL_SUSPENDED, Cause.SCIM);
+            return;
+        }
+        if (!users.findById(userId).map(UserSummary::active).orElse(false)) {
+            store.suspend(companyId, principalId, time.now(), null, null, Cause.USER_DEACTIVATED.name());
+            audit(companyId, principalId, AuditAction.PRINCIPAL_SUSPENDED, Cause.USER_DEACTIVATED);
             return;
         }
         resume(companyId, principalId);

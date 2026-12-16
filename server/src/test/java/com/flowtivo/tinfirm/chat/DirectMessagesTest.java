@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeBotFramework;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.FakeSlack;
@@ -22,11 +23,36 @@ import tools.jackson.databind.json.JsonMapper;
  * end with the Slack and Bot Framework stubs and the fake runner host. The member's own conversation, paid by their own
  * budget; the agent by a leading handle, the member's default, or the picker, which only the sender presses; the answer
  * in the thread; the Owner notice once; a question decided by its card's button by the linked person only; End; on
- * Teams one open conversation per member, which "New conversation" ends {@code SUPERSEDED}.
+ * Teams one open conversation per member, which "New conversation" ends {@code SUPERSEDED}; a Viewer's direct message
+ * refused {@code VIEWER_READ_ONLY} and told once.
  */
 class DirectMessagesTest extends ChatTestBench {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    @Test
+    void aViewersDirectMessageIsRefusedOnceAndTheViewerToldOnce() {
+        Bench bench = bench(false);
+        Slack slack = slack(bench);
+        FakeSlack.Workspace workspace = slack.workspace();
+        String user = workspace.member("Vera Viewer");
+        String channel = "D" + user;
+        String hello = linkSlack(bench, slack, bench.member(), user);
+        awaitEvent(bench.id(), slack.systemId(), hello, "REFUSED");
+        ApiResponse viewer = bench.owner().patch(bench.path("/members/" + bench.company().userId("MEMBER")),
+                Map.of("role", "VIEWER"));
+        assertThat(viewer.status()).as("%s", viewer).isEqualTo(200);
+
+        // ADR-0077, decision 5: the refusal is recorded, so the event is not taken again, nor the Viewer told again.
+        Map<String, Object> message = workspace.directMessage(user, "can you start something?", null);
+        workspace.deliver(port, slack.systemId(), message);
+        assertThat(awaitEvent(bench.id(), slack.systemId(), (String) message.get("event_id"), "REFUSED"))
+            .containsEntry("reason", "VIEWER_READ_ONLY");
+        await().atMost(WAIT).until(() -> said(workspace.posts(channel)).contains("You are a Viewer"));
+        assertThat(workspace.posts(channel)).filteredOn(post -> post.toString().contains("You are a Viewer"))
+            .hasSize(1);
+        assertThat(rows(bench.id(), "SELECT id FROM conversation WHERE place = 'CHAT_THREAD'")).isEmpty();
+    }
 
     @Test
     @SuppressWarnings("unchecked")

@@ -367,6 +367,17 @@ export function removalEffects(
                       >{{ s.baseUrl }}</code
                     >
                   }
+                  @if (s.network; as n) {
+                    <span aria-hidden="true">·</span>
+                    @if (n.declared) {
+                      <span data-testid="system-network">through {{ n.name }}</span>
+                    } @else {
+                      <span class="text-warning" data-testid="system-network">
+                        through <span class="font-mono">{{ n.key }}</span>, a network the deployment
+                        no longer declares: nothing is sent
+                      </span>
+                    }
+                  }
                   @if (s.webhook; as w) {
                     <span aria-hidden="true">·</span>
                     <span>{{

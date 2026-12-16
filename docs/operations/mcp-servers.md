@@ -96,6 +96,10 @@ What the setting does for admins is in [A server that needs no account](../../do
 
 Register a company's own service on the deployment's network, such as a reporting service, as a company MCP server at its endpoint, with its token as the bearer token (section 3), and name its host in `TINFIRM_CONNECTION_INTERNAL_HOSTS` ([systems.md, section 9](systems.md#9-the-outbound-guard)).
 
+### 2.2.1 A server behind a VPN
+
+A company MCP server that only a VPN reaches (OpenVPN, NetBird, Tailscale) names one of the operator's networks, `network` in its registration or a change: the server then sends every request of it to the network's gateway, which resolves and checks the host inside the VPN ([networks.md](networks.md), [ADR-0122](../adr/0122-networks-of-mcp-servers.md)). A personal server never names one, and another network is a new endpoint (section 2.3).
+
 ### 2.3 A new endpoint
 
 What a new endpoint removes and keeps, and what to do after, are in [Move a server to a new endpoint](../../docs-site/content/admin-guide/mcp-servers.md#move-a-server-to-a-new-endpoint); the decision is [ADR-0079](../adr/0079-an-mcp-servers-endpoint-changes.md): a token is sent only where it was given. Inside:
@@ -196,6 +200,7 @@ The public guide's table covers what an admin sees. What the codes add:
 | `409 SYSTEM_APP_ENDPOINTS_CHANGED` on **Set up the app** | The server's metadata names another token or revocation endpoint while OAuth accounts or credentials are on it | Check that the server's metadata is meant to change; then confirm, and the people and the credentials sign in again |
 | `400 VALIDATION_FAILED`, *clientId is required: …* | The authorization server takes neither Tinfirm's client metadata document nor a registration | Register a client there with the callback URL and enter its client ID |
 | Back from a sign-in with `exchange_failed` | The authorization server refused the code: the callback is not an allowed redirect URI, or the client ID or secret is wrong | Allow `{TINFIRM_PUBLIC_URL}/api/oauth/callback`; check the Sign-in app |
+| *The gateway of the network … refused to open a connection to …*, *… could not be reached through the network …*, *the network … is not one the deployment declares* | A server reached through a network | [networks.md, section 7](networks.md#7-troubleshooting) |
 | *The host … is unknown*, *… could not be reached (…)*, *The TLS connection to … failed (…)* | Network, DNS, a private address, a certificate | The NetworkPolicy, `TINFIRM_CONNECTION_INTERNAL_HOSTS` or `TINFIRM_CONNECTION_ALLOW_PRIVATE_ADDRESSES`, the trust store ([systems.md, section 9](systems.md#9-the-outbound-guard)) |
 | The agent's call answers `UNKNOWN_TOOL` | The server does not offer that tool now: switched off, or gone at a refresh | **Refresh tools**, switch it on |
 | The agent's call answers `TOOL_DENIED` | The agent does not have the tool, the settings switch it off, the server is paused, a write through a read-only credential, or a trigger with no account on the server | What the message names |

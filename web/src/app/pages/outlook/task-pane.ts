@@ -713,18 +713,24 @@ export class TaskPane implements OnInit {
     void this.start('ASK');
   }
 
-  /** Starts the conversation about the open email. */
+  /**
+   * Starts the conversation about the open email, as the person asked at the click: the email,
+   * the agent, their words and whether its attachments go are read before the first wait, so that
+   * a change made while the email is read or its files are held is for the next start.
+   */
   protected async start(action: EmailAction): Promise<void> {
     const office = this.office;
     const item = office?.context.mailbox?.item;
     const agentId = this.agentId();
     const mail = this.email();
+    const ownWords = this.ownWords();
+    const send = this.sendAttachments();
     if (!office || !item || !agentId || !mail || this.busy()) return;
     this.busy.set(action);
     this.error.set(null);
     try {
       const body = await bodyText(office, item);
-      const { held, tag } = await this.holdFor(office, item, mail);
+      const { held, tag } = await this.holdFor(office, item, mail, send);
       const open: OpenEmail = {
         subject: item.subject ?? '',
         from: item.from ?? null,
@@ -737,7 +743,7 @@ export class TaskPane implements OnInit {
       };
       const request = {
         agent: agentId,
-        message: emailRequest(action, open, this.ownWords(), tag),
+        message: emailRequest(action, open, ownWords, tag),
         fileIds: held.ids,
       };
       const started = await submitWithKey(this.startKey, request, (key) =>
@@ -755,7 +761,8 @@ export class TaskPane implements OnInit {
       if (this.email() === mail) {
         this.current.set(remembered);
         this.conversation.set(started);
-        this.ownWords.set('');
+        // Words written since the click are not the ones sent: they stay.
+        if (this.ownWords() === ownWords) this.ownWords.set('');
       }
     } catch (error) {
       // A failure on the way keeps the held files for the same start, sent again with its key.
@@ -769,14 +776,14 @@ export class TaskPane implements OnInit {
   /**
    * The email's attachments held for the start, and the fence tag of its message: those of a
    * start of the same email and choice that failed on the way, so that the start sent again is
-   * the same request, else held and drawn now.
+   * the same request, else held and drawn now. `send` is the choice at the click.
    */
   private async holdFor(
     office: OfficeApi,
     item: MessageRead,
     mail: ShownEmail,
+    send: boolean,
   ): Promise<{ held: HeldAttachments; tag: string }> {
-    const send = this.sendAttachments();
     const kept = this.pendingStart;
     if (kept && kept.mailKey === mail.key && kept.send === send) return kept;
     const held = await holdAttachments(office, item, send, (name, type, file) =>

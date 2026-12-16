@@ -298,10 +298,11 @@ class ScimDirectoryImpl implements ScimDirectory {
         }
 
         // The role: an OWNER's never; under IDP whenever the request carries it, under APP never after creation
-        // (ADR-0088, decision 8).
+        // (ADR-0088, decision 8). A role equal to the member's own still goes through the one writer, which makes SCIM
+        // its source: an app-managed member's role becomes SCIM's, and the app no longer changes it.
         if (draft.roleGiven && !owner) {
             CompanyRole asked = ScimUsersJson.role(draft.role);
-            if (settings.of(companyId).roleSource() == ScimRoleSource.IDP && asked != member.role()) {
+            if (settings.of(companyId).roleSource() == ScimRoleSource.IDP) {
                 ScimMembers.Given given = members.changeRole(companyId, userId, asked);
                 if (given.role() != member.role()) {
                     changed.add("role");
