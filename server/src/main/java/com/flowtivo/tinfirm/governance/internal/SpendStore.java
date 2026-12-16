@@ -158,6 +158,29 @@ class SpendStore {
             .update();
     }
 
+    /**
+     * Due again at {@code dueAt}, not counted as an attempt, under the lease this worker took: the run may still be
+     * resumed, so it is settled once it no longer can.
+     */
+    void postpone(UUID runId, Instant leaseUntil, Instant dueAt) {
+        jdbc.sql("""
+                UPDATE spend_settlement SET due_at = ?, lease_until = NULL
+                 WHERE run_id = ? AND state = 'PENDING' AND lease_until = ?""")
+            .params(ts(dueAt), runId, ts(leaseUntil))
+            .update();
+    }
+
+    /**
+     * The run's pending settlement goes: the run was lost by lease expiry and runs again, and its next end settles it
+     * as a whole. A settled one stays ({@code run_spend} is written once); none is settled before the resume window
+     * closed.
+     */
+    void forgetPending(UUID runId) {
+        jdbc.sql("DELETE FROM spend_settlement WHERE run_id = ? AND state = 'PENDING'")
+            .param(runId)
+            .update();
+    }
+
     /** Tried again at {@code dueAt}; {@code error} is why LiteLLM's logs could not be read, else null. */
     void retry(UUID runId, int attempts, Instant dueAt, @Nullable String error, Instant now) {
         String shown = error != null && error.length() > 500 ? error.substring(0, 500) : error;
