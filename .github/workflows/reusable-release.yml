@@ -168,8 +168,11 @@ on:
         description: 'The released version, without the leading v.'
         value: ${{ jobs.guard.outputs.version }}
       sha:
-        description: 'Commit the release was tagged at.'
+        description: 'Commit the release was tagged at. Empty when this run tagged nothing (the guard refused it).'
         value: ${{ jobs.tag.outputs.sha }}
+      published:
+        description: "'true' once this run's tag has its GitHub Release (published by this run, or by an earlier attempt of it); empty otherwise."
+        value: ${{ jobs.announce.outputs.published }}
 
 permissions:
   contents: read
@@ -600,12 +603,15 @@ jobs:
     runs-on: ${{ inputs.runner }}
     permissions:
       contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       # A git tag is NOT a GitHub Release — GitHub never promotes one to the other.
       #
       # The REST API, not `gh`: no workflow here depends on the CLI being installed on
       # a self-hosted runner, and this is not the place to start.
       - name: Create the GitHub release for v${{ needs.guard.outputs.version }}
+        id: publish
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.guard.outputs.version }}
@@ -617,12 +623,21 @@ jobs:
           API: ${{ github.api_url }}/repos/${{ github.repository }}/releases
         run: |
           set -euo pipefail
-          # Idempotent: re-running a release whose images succeeded must not 422 here.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+          # Idempotent: re-running a release whose images succeeded must not 422 here. A Release
+          # this workflow made targets its run's commit; one of v$VERSION that targets another
+          # (an earlier run's, whose tag was made again) is not this run's: nothing is published
+          # to it, and the assets job never runs.
+          existing="$(mktemp)"
+          code=$(curl -sS -o "$existing" -w '%{http_code}' \
             -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "$API/tags/v$VERSION")
           if [ "$code" = 200 ]; then
-            echo "::notice::Release v$VERSION already exists"
+            if ! grep -q "\"target_commitish\": *\"$SHA\"" "$existing"; then
+              echo "::error::Release v$VERSION already exists for another commit than this run's $SHA: nothing is published to it."
+              exit 1
+            fi
+            echo "::notice::Release v$VERSION already exists for $SHA"
+            echo "published=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -681,6 +696,7 @@ jobs:
                  \"generate_release_notes\":true,
                  \"prerelease\":$PRE,
                  \"draft\":false}" > /dev/null
+          echo "published=true" >> "$GITHUB_OUTPUT"
           echo "::notice::Published the GitHub release for v$VERSION (prerelease=$PRE)"
 
   merge_back:

@@ -457,6 +457,11 @@ jobs:
       # too; the admission policies by capability; the renders that must fail.
       - name: Helm, the pod driver's objects
         run: deploy/helm/check-runner-pod.sh
+      # Every object the chart renders is its own (kind, namespace, name), and every network's
+      # proxy: with each values set, gateway names over 63 characters, and two releases in one
+      # namespace.
+      - name: Helm, unique names
+        run: deploy/helm/check-names.sh
       - name: Compose config (with and without the oidc profile, SAML, the Entra ID, second-company and networks examples, and the HTTPS overlay)
         run: |
           set -euo pipefail
@@ -530,7 +535,7 @@ jobs:
         run: |
           shellcheck deploy/compose/deploy-host.sh deploy/compose/smoke.sh deploy/compose/auto-deploy/*.sh deploy/release/assets.sh deploy/release/sign-images.sh runner/images/vm/setup.sh runner/images/vm/local-disk.sh \
             ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/check-migration-lock.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh \
-            deploy/helm/check-run-pod-admission.sh
+            deploy/helm/check-run-pod-admission.sh deploy/helm/check-names.sh
       - name: Workflow lint (actionlint)
         timeout-minutes: 2
         run: actionlint -color
