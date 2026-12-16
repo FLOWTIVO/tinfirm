@@ -86,6 +86,12 @@ class TriggerPolls {
     /** The longest wait for a rate limit's reset. */
     static final Duration MAX_RATE_WAIT = Duration.ofHours(1);
 
+    /**
+     * The prefix of a listing's validator's key in {@code trigger_poll.etags}: only a listing read whole in one page
+     * keeps one. Keys without it, saved before, are dropped unread.
+     */
+    static final String ETAG_KEY = "one-page:";
+
     /** How long a snapshot and a record of a write are kept unread. */
     static final Duration KEPT = Duration.ofDays(90);
 
@@ -367,7 +373,14 @@ class TriggerPolls {
         SubjectHandling.Pass pass = new SubjectHandling.Pass(companyId, poll.id(), poll.systemId(), claim.triggers(),
                 identity, accountName, window.since(), startedAt, startedAt, properties.catchUp(),
                 properties.overlap());
-        Map<String, String> etags = new LinkedHashMap<>(poll.etags());
+        // Only validators of whole one-page listings: those saved under other keys (before 2026-12) may be of a
+        // listing's first page alone, whose 304 hid its later pages, and are never sent again.
+        Map<String, String> etags = new LinkedHashMap<>();
+        poll.etags().forEach((key, value) -> {
+            if (key.startsWith(ETAG_KEY)) {
+                etags.put(key, value);
+            }
+        });
         List<Listed> read = new ArrayList<>();
         Set<String> unreadable = new LinkedHashSet<>();
         Set<String> unchanged = new LinkedHashSet<>();
@@ -384,14 +397,15 @@ class TriggerPolls {
             SystemPolls.Position position = single ? new SystemPolls.Position(window.offset(), window.cursor())
                     : SystemPolls.Position.START;
             int readHere = 0;
-            // The first page's ETag, kept once the listing was read to its end and its every subject handled.
+            // The first page's ETag, kept once the listing was read to its end in that one page and its every
+            // subject handled: a 304 to it then says the whole listing is unchanged.
             @Nullable String readEtag = null;
             boolean whole = true;
+            int pagesRead = 0;
             pages:
             while (true) {
                 int limit = Math.min(SystemPolls.PAGE_SIZE, budget - readHere);
-                String etagKey = listing.id();
-                String etag = position.offset() == 0 ? etags.get(etagKey) : null;
+                String etag = position.offset() == 0 ? etags.get(ETAG_KEY + listing.id()) : null;
                 Instant readAt = time.now();
                 CallResult<SystemPolls.Page> page = session.list(listing, window.since(), position, limit, etag);
                 if (page.value() == null) {
@@ -438,6 +452,7 @@ class TriggerPolls {
                 if (got.notModified()) {
                     break;
                 }
+                pagesRead++;
                 if (position.offset() == 0) {
                     readEtag = got.etag();
                 }
@@ -511,12 +526,14 @@ class TriggerPolls {
             if (listed != null) {
                 remaining = Math.max(0, remaining - readHere);
                 read.add(listed);
-                // A listing cut at the pass's budget left pages unread: a 304 to its first page must not skip them.
-                if (whole && !listed.cut && !listed.failed && readEtag != null) {
-                    etags.put(listing.id(), readEtag);
+                // A 304 to a first page says nothing of the pages after it: only a listing read whole in one page
+                // keeps its validator; one cut at the pass's budget, one that failed and one of several pages do not.
+                boolean onePage = whole && !listed.cut && !listed.failed && pagesRead == 1;
+                if (onePage && readEtag != null) {
+                    etags.put(ETAG_KEY + listing.id(), readEtag);
                 }
-                else if (!whole || listed.cut || listed.failed) {
-                    etags.remove(listing.id());
+                else if (!onePage && pagesRead > 0 || !whole || listed.cut || listed.failed) {
+                    etags.remove(ETAG_KEY + listing.id());
                 }
             }
         }

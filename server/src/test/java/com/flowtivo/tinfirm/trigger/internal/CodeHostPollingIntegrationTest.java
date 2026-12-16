@@ -259,6 +259,47 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
             .isBefore(Instant.now().minus(Duration.ofMinutes(5)));
     }
 
+    @Test
+    void aListingOfSeveralPagesKeepsNoValidatorSoANewIssueOnItsSecondPageFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        String old = isoAgo(Duration.ofMinutes(40));
+        List<Map<String, Object>> firstPage = new ArrayList<>();
+        for (int number = 1; number <= 50; number++) {
+            firstPage.add(GitHubStub.issue(1000 + number, number, "acme/shop", "Issue " + number, "", List.of(),
+                    List.of(), old, 0));
+        }
+        Map<String, Object> issue51 = GitHubStub.issue(1051, 51, "acme/shop", "Issue 51", "", List.of(), List.of(),
+                old, 0);
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("1"))
+            .willReturn(GitHubStub.json(200, firstPage)
+                .withHeader("ETag", "W/\"page-1\"")
+                .withHeader("Link", "<" + github.stub().baseUrl() + "/repos/acme/shop/issues?page=2>; rel=\"next\"")));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, List.of(issue51))));
+        TriggerPolls.Outcome whole = pass(bench, poll);
+        assertThat(whole.subjects()).isEqualTo(51);
+        assertThat(firings(bench, shop)).isEmpty();
+
+        // The first page is unchanged, so GitHub would answer its ETag with 304; #52, labelled, is on the second.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("1"))
+            .withHeader("If-None-Match", equalTo("W/\"page-1\""))
+            .willReturn(aResponse().withStatus(304)));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, List.of(issue51, GitHubStub.issue(1052, 52, "acme/shop", "Issue 52",
+                    "", List.of(), List.of("ai"), isoAgo(Duration.ofMinutes(5)), 0)))));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#52");
+        GitHubStub.server().verify(0, getRequestedFor(urlPathEqualTo(listing)).withHeader("If-None-Match",
+                equalTo("W/\"page-1\"")));
+    }
+
     static Instant instant(Object value) {
         return value instanceof Timestamp timestamp ? timestamp.toInstant() : ((OffsetDateTime) value).toInstant();
     }
