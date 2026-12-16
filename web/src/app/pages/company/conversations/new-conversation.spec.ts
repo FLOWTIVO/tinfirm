@@ -44,6 +44,8 @@ describe('NewConversation', () => {
       agent?: Agent;
       readiness?: AgentReadiness;
       query?: Record<string, string>;
+      /** The readiness is left unanswered: the test answers it. */
+      holdReadiness?: boolean;
     } = {},
   ): Promise<void> {
     TestBed.configureTestingModule({
@@ -71,11 +73,15 @@ describe('NewConversation', () => {
     await settle();
   }
 
-  function answer(options: { agent?: Agent; readiness?: AgentReadiness } = {}): void {
+  function answer(
+    options: { agent?: Agent; readiness?: AgentReadiness; holdReadiness?: boolean } = {},
+  ): void {
     for (const req of http.match(`${API}/agents/${IDS.agent}`))
       req.flush(options.agent ?? anAgent());
-    for (const req of http.match(`${API}/agents/${IDS.agent}/readiness`)) {
-      req.flush(options.readiness ?? aReadiness());
+    if (!options.holdReadiness) {
+      for (const req of http.match(`${API}/agents/${IDS.agent}/readiness`)) {
+        req.flush(options.readiness ?? aReadiness());
+      }
     }
     for (const req of http.match(`${API}/me/accounts`)) {
       req.flush({
@@ -242,6 +248,75 @@ describe('NewConversation', () => {
       message: 'Explain the checkout.',
       repositoryIds: [],
     });
+    req.flush(aConversation(), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
+  it('waits for the settings before a repository is chosen or Start pressed, and keeps a choice', async () => {
+    const withDefault = aReadiness({
+      settings: { ...aReadiness().settings, defaultRepositoryIds: [IDS.docsRepo] },
+    });
+    await open({ holdReadiness: true });
+    type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
+    await settle();
+    const boxes = () => [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')];
+    const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
+    // Until the settings are read, no repository can be ticked, and nothing can be sent.
+    expect(boxes().map((b) => [b.disabled, b.checked])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+    expect(start.disabled).toBe(true);
+
+    http.expectOne(`${API}/agents/${IDS.agent}/readiness`).flush(withDefault);
+    await settle();
+    expect(boxes().map((b) => [b.disabled, b.checked])).toEqual([
+      [false, false],
+      [false, true],
+    ]);
+    expect(start.disabled).toBe(false);
+
+    // The reader's own choice stays when the readiness is read again.
+    boxes()[0].checked = true;
+    boxes()[0].dispatchEvent(new Event('change'));
+    boxes()[1].checked = false;
+    boxes()[1].dispatchEvent(new Event('change'));
+    await settle();
+    (fixture.componentInstance as unknown as { onAccepted(): void }).onAccepted();
+    await settle();
+    answer({ holdReadiness: true });
+    http.expectOne(`${API}/agents/${IDS.agent}/readiness`).flush(withDefault);
+    await settle();
+    expect(boxes().map((b) => b.checked)).toEqual([true, false]);
+    start.click();
+    await settle();
+    const req = http.expectOne(`${API}/conversations`);
+    expect(req.request.body.repositoryIds).toEqual([IDS.shopRepo]);
+    req.flush(aConversation(), { status: 201, statusText: 'Created' });
+    await settle();
+  });
+
+  it('leaves the repositories to the server when the settings cannot be read', async () => {
+    await open({ holdReadiness: true });
+    http
+      .expectOne(`${API}/agents/${IDS.agent}/readiness`)
+      .flush(problem(500), { status: 500, statusText: 'Server Error' });
+    type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
+    await settle();
+    const boxes = [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')];
+    expect(boxes.map((b) => [b.disabled, b.checked])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    expect(el.querySelector('[data-testid=repositories-from-settings]')?.textContent).toContain(
+      'default repositories',
+    );
+    const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
+    expect(start.disabled).toBe(false);
+    start.click();
+    await settle();
+    const req = http.expectOne(`${API}/conversations`);
+    expect(req.request.body).toEqual({ agentId: IDS.agent, message: 'Prepare SHOP-241, please.' });
     req.flush(aConversation(), { status: 201, statusText: 'Created' });
     await settle();
   });

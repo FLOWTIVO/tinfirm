@@ -20,9 +20,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
@@ -65,6 +67,16 @@ import com.flowtivo.tinfirm.system.CallResult;
  * values, never as exceptions, and never hold a token. A
  * call never runs inside a database transaction ({@link NoTransaction}): the caller reads before it and writes after it
  * in short transactions of their own.
+ * <p>
+ * A company MCP server reached through one of the operator's networks (ADR-0122, {@link NetworkProperties}) has a
+ * client of that network ({@link #of(boolean, String)}): every request goes to the network's gateway, an HTTP proxy
+ * beside a VPN client, https as a {@code CONNECT} tunnel and http in absolute form, and never directly; the server
+ * neither resolves nor checks the host ({@link AddressGuard.Reach#GATEWAY}), the gateway does, against the network's
+ * allowlist. http is accepted only where the network allows it ({@code TINFIRM_NETWORKS_<KEY>_ALLOW_HTTP}) or the
+ * operator allows it for every company system. An answer the gateway made itself carries {@code Tinfirm-Egress} (the
+ * gateway strips that header from the servers' answers): it fails the call as the gateway's refusal, never as the
+ * server's. A network the deployment does not declare (any more) sends nothing. A personal server never goes through
+ * a network.
  */
 @Component
 public class OutboundHttp {
@@ -120,6 +132,21 @@ public class OutboundHttp {
 
     private final @Nullable OutboundHttp personalClient;
 
+    /** The header a network's gateway puts on the answers it makes itself (ADR-0122). */
+    public static final String GATEWAY_HEADER = "Tinfirm-Egress";
+
+    /** The operator's networks (ADR-0122). */
+    private final NetworkProperties networks;
+
+    /** The key of the network this client sends through; null for a direct client. */
+    private final @Nullable String network;
+
+    /** Whether the deployment declares {@link #network}: a client of a network it does not declare sends nothing. */
+    private final boolean networkDeclared;
+
+    /** The clients of the declared networks, by key, each sharing nothing with the direct client but its settings. */
+    private final Map<String, OutboundHttp> networkClients;
+
     /**
      * The server's client.
      *
@@ -127,22 +154,32 @@ public class OutboundHttp {
      */
     @Autowired
     public OutboundHttp(OutboundProperties properties, Environment environment,
-            ObjectProvider<PersonalStubHosts> personalStubHosts) {
+            ObjectProvider<PersonalStubHosts> personalStubHosts, NetworkProperties networks) {
         this(refuseTestSettingsOutsideTests(properties, environment, personalStubHosts.getIfAvailable()),
                 Sleeper.REAL, personalStubHosts.getIfAvailable(() -> new PersonalStubHosts(Set.of())).hosts(),
-                OutboundProxy.selector(environment));
+                OutboundProxy.selector(environment), networks);
     }
 
-    /** A client without a proxy, for the tests. */
+    /** The server's client without networks, for the tests. */
+    public OutboundHttp(OutboundProperties properties, Environment environment,
+            ObjectProvider<PersonalStubHosts> personalStubHosts) {
+        this(properties, environment, personalStubHosts, new NetworkProperties(Map.of()));
+    }
+
+    /** A client without a proxy or networks, for the tests. */
     OutboundHttp(OutboundProperties properties, Sleeper sleeper, Set<String> personalStubHosts) {
-        this(properties, sleeper, personalStubHosts, HttpClient.Builder.NO_PROXY);
+        this(properties, sleeper, personalStubHosts, HttpClient.Builder.NO_PROXY, new NetworkProperties(Map.of()));
     }
 
     /**
-     * @param proxy {@link HttpClient.Builder#NO_PROXY} unless the operator names one ({@link OutboundProxy}): the JVM's
-     *              proxy settings never apply, since a proxy would resolve the host past the connect-time guard
+     * @param proxy    {@link HttpClient.Builder#NO_PROXY} unless the operator names one ({@link OutboundProxy}): the
+     *                 JVM's proxy settings never apply, since a proxy would resolve the host past the connect-time
+     *                 guard
+     * @param networks the operator's networks (ADR-0122), each reached through its gateway only
+     * @throws IllegalStateException when a network's gateway is not an {@code http://host:port} URL
      */
-    OutboundHttp(OutboundProperties properties, Sleeper sleeper, Set<String> personalStubHosts, ProxySelector proxy) {
+    OutboundHttp(OutboundProperties properties, Sleeper sleeper, Set<String> personalStubHosts, ProxySelector proxy,
+            NetworkProperties networks) {
         this.properties = properties;
         this.sleeper = sleeper;
         this.allowedPrivateHosts = normalized(properties.allowedPrivateHosts());
@@ -154,6 +191,17 @@ public class OutboundHttp {
             .proxy(proxy)
             .build();
         this.personal = false;
+        this.networks = networks;
+        this.network = null;
+        this.networkDeclared = false;
+        Map<String, OutboundHttp> clients = new TreeMap<>();
+        networks.networks().forEach((key, declaration) -> clients.put(key, new OutboundHttp(this, key,
+                HttpClient.newBuilder()
+                    .connectTimeout(properties.timeout())
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .proxy(OutboundProxy.fixed(declaration.proxy(), NetworkProperties.variable(key, "PROXY")))
+                    .build())));
+        this.networkClients = Map.copyOf(clients);
         installGuardedResolver();
         if (!properties.allowPrivateAddresses() && !GuardedResolverProvider.installed()) {
             throw new IllegalStateException("The connect-time address guard of the outbound client is not the JVM's "
@@ -174,6 +222,29 @@ public class OutboundHttp {
         this.sleeper = company.sleeper;
         this.personal = true;
         this.personalClient = null;
+        this.networks = company.networks;
+        this.network = null;
+        this.networkDeclared = false;
+        this.networkClients = Map.of();
+    }
+
+    /**
+     * The client of a network (ADR-0122): the company's settings, and an HTTP client whose every request goes to the
+     * network's gateway; null for a network the deployment does not declare, whose client sends nothing.
+     */
+    private OutboundHttp(OutboundHttp company, String network, @Nullable HttpClient gateway) {
+        this.properties = company.properties;
+        this.allowedPrivateHosts = Set.of();
+        this.personalStubHosts = Set.of();
+        this.internalHosts = Set.of();
+        this.http = gateway != null ? gateway : company.http;
+        this.sleeper = company.sleeper;
+        this.personal = false;
+        this.personalClient = null;
+        this.networks = company.networks;
+        this.network = network;
+        this.networkDeclared = gateway != null;
+        this.networkClients = Map.of();
     }
 
     /**
@@ -226,6 +297,42 @@ public class OutboundHttp {
         return personalSystem ? personal() : this;
     }
 
+    /**
+     * The client of a system reached through the network (ADR-0122), or directly without one: a personal one's, or the
+     * company's. A network the deployment does not declare, or one named for a personal server, which never goes
+     * through a network, gives a client that sends nothing and says why; nothing ever falls back to a direct request.
+     */
+    public OutboundHttp of(boolean personalSystem, @Nullable String network) {
+        if (network == null) {
+            return of(personalSystem);
+        }
+        // Only the company's direct client holds the networks' clients; any other answers a client that sends nothing.
+        OutboundHttp routed = personalSystem ? null : networkClients.get(network);
+        return routed != null ? routed : new OutboundHttp(this, network, null);
+    }
+
+    /**
+     * A client that sends nothing through the network: one the deployment does not declare for the system's company
+     * (ADR-0122), or a personal server's, which never goes through one.
+     */
+    public OutboundHttp unusable(String network) {
+        return new OutboundHttp(this, network, null);
+    }
+
+    /** The key of the network this client sends through; null for a direct client. */
+    public @Nullable String network() {
+        return network;
+    }
+
+    /** Why this client sends nothing (a network the deployment does not declare); null when it sends. */
+    private @Nullable String networkProblem() {
+        if (network == null || networkDeclared) {
+            return null;
+        }
+        return "the network " + network + " is not one the deployment declares for this server's company ("
+                + NetworkProperties.variable(network, "*") + ")";
+    }
+
     /** A response of a system: the status, the headers and the body as text. */
     public record Response(int status, HttpHeaders headers, String body) {
 
@@ -244,6 +351,10 @@ public class OutboundHttp {
      * loopback, link-local or private address where those are not allowed.
      */
     public @Nullable String urlProblem(String url) {
+        String unusable = networkProblem();
+        if (unusable != null) {
+            return unusable;
+        }
         String problem = OutboundUrls.problem(url, policy(hostOf(url)));
         return "it must not contain credentials".equals(problem)
                 ? "it must not contain credentials; connect an account for the token" : problem;
@@ -254,6 +365,13 @@ public class OutboundHttp {
      * the operator's internal hosts (ADR-0066), whose traffic stays on the deployment's private network.
      */
     private OutboundUrls.Policy policy(@Nullable String host) {
+        if (network != null) {
+            boolean allowHttp = properties.allowHttp() || networks.find(network)
+                .map(NetworkProperties.Declaration::allowHttp)
+                .orElse(false);
+            return new OutboundUrls.Policy(allowHttp, AddressGuard.Reach.GATEWAY, "the operator can allow http "
+                    + "through this network with " + NetworkProperties.variable(network, "ALLOW_HTTP"));
+        }
         return new OutboundUrls.Policy(properties.allowHttp() || internal(host), reach(host),
                 "the operator can allow http with TINFIRM_CONNECTION_ALLOW_HTTP, or for one internal host with "
                         + "TINFIRM_CONNECTION_INTERNAL_HOSTS");
@@ -267,6 +385,9 @@ public class OutboundHttp {
      * reaches it.
      */
     AddressGuard.Reach reach(@Nullable String host) {
+        if (network != null) {
+            return AddressGuard.Reach.GATEWAY;
+        }
         String name = host != null ? GuardedHosts.normalize(host) : null;
         if (personal) {
             return name != null && personalStubHosts.contains(name) ? AddressGuard.Reach.ANY
@@ -280,7 +401,12 @@ public class OutboundHttp {
 
     /** Whether the host is one of the operator's internal hosts, for a company system; never for a personal server. */
     private boolean internal(@Nullable String host) {
-        return !personal && host != null && internalHosts.contains(GuardedHosts.normalize(host));
+        return !personal && network == null && host != null && internalHosts.contains(GuardedHosts.normalize(host));
+    }
+
+    /** Whether requests within the reach need the connect-time guard: those the server resolves itself. */
+    private static boolean resolvedHere(AddressGuard.Reach reach) {
+        return reach == AddressGuard.Reach.PUBLIC || reach == AddressGuard.Reach.PRIVATE_NETWORK;
     }
 
     private static @Nullable String hostOf(String url) {
@@ -315,6 +441,10 @@ public class OutboundHttp {
     public CallResult<Response> send(String baseUrl, HttpRequest request, int maxBodyBytes) {
         NoTransaction.require("A call to a system");
         int limit = Math.min(maxBodyBytes, MAX_BODY_BYTES);
+        String unusable = networkProblem();
+        if (unusable != null) {
+            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + unusable);
+        }
         URI target = request.uri();
         String originProblem = originProblem(baseUrl, target);
         if (originProblem != null) {
@@ -326,7 +456,7 @@ public class OutboundHttp {
         if (addressProblem != null) {
             return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + addressProblem);
         }
-        if (reach != AddressGuard.Reach.ANY && !GuardedResolverProvider.installed()) {
+        if (resolvedHere(reach) && !GuardedResolverProvider.installed()) {
             return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: the connect-time address "
                     + "guard is not installed");
         }
@@ -364,6 +494,10 @@ public class OutboundHttp {
      */
     public CallResult<BytesResponse> sendForBytes(String baseUrl, HttpRequest request, long maxBytes) {
         NoTransaction.require("A call to a system");
+        String unusable = networkProblem();
+        if (unusable != null) {
+            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + unusable);
+        }
         URI target = request.uri();
         String originProblem = originProblem(baseUrl, target);
         if (originProblem != null) {
@@ -375,13 +509,17 @@ public class OutboundHttp {
         if (addressProblem != null) {
             return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + addressProblem);
         }
-        if (reach != AddressGuard.Reach.ANY && !GuardedResolverProvider.installed()) {
+        if (resolvedHere(reach) && !GuardedResolverProvider.installed()) {
             return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: the connect-time address "
                     + "guard is not installed");
         }
         try (GuardedHosts.Registration guard = GuardedHosts.GLOBAL.open(host, reach)) {
             HttpResponse<byte @Nullable []> response = http.send(request, BoundedBodies.ofByteArray(
                     (int) Math.min(Integer.MAX_VALUE - 8, maxBytes), properties.timeout()));
+            String refused = gatewayRefusal(host, response.headers(), response.statusCode());
+            if (refused != null) {
+                return CallResult.failed(CallResult.Kind.UNAVAILABLE, refused);
+            }
             byte[] body = response.body();
             if (body == null) {
                 return CallResult.failed(CallResult.Kind.INVALID, "The file is larger than " + maxBytes + " bytes");
@@ -397,8 +535,7 @@ public class OutboundHttp {
                     + ex.getClass().getSimpleName() + ")");
         }
         catch (IOException ex) {
-            return CallResult.failed(CallResult.Kind.UNAVAILABLE, host + " could not be reached ("
-                    + ex.getClass().getSimpleName() + ")");
+            return CallResult.failed(CallResult.Kind.UNAVAILABLE, unreachable(host, ex));
         }
         catch (IllegalArgumentException ex) {
             return CallResult.failed(CallResult.Kind.INVALID, "The request URL is not usable");
@@ -415,6 +552,11 @@ public class OutboundHttp {
     public CallResult<java.net.http.WebSocket> webSocket(String url, java.util.function.Predicate<String> hostAllowed,
             java.net.http.WebSocket.Listener listener) {
         NoTransaction.require("A connection to a system");
+        if (network != null) {
+            // Only MCP servers go through a network (ADR-0122), and none of them is reached by a socket.
+            return CallResult.failed(CallResult.Kind.INVALID, "The socket was not opened: a socket is never opened "
+                    + "through a network");
+        }
         URI target;
         try {
             target = new URI(url);
@@ -439,7 +581,7 @@ public class OutboundHttp {
         if (addressProblem != null) {
             return CallResult.failed(CallResult.Kind.INVALID, "The socket was not opened: " + addressProblem);
         }
-        if (reach != AddressGuard.Reach.ANY && !GuardedResolverProvider.installed()) {
+        if (resolvedHere(reach) && !GuardedResolverProvider.installed()) {
             return CallResult.failed(CallResult.Kind.INVALID, "The socket was not opened: the connect-time address "
                     + "guard is not installed");
         }
@@ -484,6 +626,11 @@ public class OutboundHttp {
             // The handler is made right before the send: its deadline covers the request and the body together.
             HttpResponse<@Nullable String> response = http.send(request,
                     BoundedBodies.ofString(maxBodyBytes, properties.timeout()));
+            String refused = gatewayRefusal(host, response.headers(), response.statusCode());
+            if (refused != null) {
+                // The gateway's own answer, not the server's: a 403 here never says that an account was refused.
+                return Attempt.failed(CallResult.Kind.UNAVAILABLE, refused, false);
+            }
             String body = response.body();
             if (body == null) {
                 return Attempt.failed(CallResult.Kind.INVALID, "The answer is larger than " + size(maxBodyBytes),
@@ -492,6 +639,10 @@ public class OutboundHttp {
             return Attempt.answered(new Response(response.statusCode(), response.headers(), body));
         }
         catch (UnknownHostException ex) {
+            if (network != null) {
+                return Attempt.failed(CallResult.Kind.UNAVAILABLE, "The gateway of the network " + network
+                        + " is unknown (" + NetworkProperties.variable(network, "PROXY") + ")", true);
+            }
             return Attempt.failed(CallResult.Kind.INVALID, "The host " + host + " is unknown"
                     + (reach(host) == AddressGuard.Reach.ANY ? ""
                             : ", or resolves only to addresses an outbound request may not go to"),
@@ -502,8 +653,7 @@ public class OutboundHttp {
                     + ex.getClass().getSimpleName() + ")", false);
         }
         catch (HttpConnectTimeoutException | ConnectException ex) {
-            return Attempt.failed(CallResult.Kind.UNAVAILABLE, host + " could not be reached ("
-                    + ex.getClass().getSimpleName() + ")", true);
+            return Attempt.failed(CallResult.Kind.UNAVAILABLE, unreachable(host, ex), true);
         }
         catch (HttpTimeoutException ex) {
             // The system took the request and did not answer in time, or began its answer and did not end it: asking
@@ -512,9 +662,8 @@ public class OutboundHttp {
                     + ex.getClass().getSimpleName() + ")", false);
         }
         catch (IOException ex) {
-            // The connection was reset or closed before the answer.
-            return Attempt.failed(CallResult.Kind.UNAVAILABLE, host + " could not be reached ("
-                    + ex.getClass().getSimpleName() + ")", true);
+            // The connection was reset or closed before the answer, or a network's gateway refused the tunnel.
+            return Attempt.failed(CallResult.Kind.UNAVAILABLE, unreachable(host, ex), tunnelStatus(ex) == null);
         }
         catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -523,6 +672,54 @@ public class OutboundHttp {
         catch (IllegalArgumentException ex) {
             return Attempt.failed(CallResult.Kind.INVALID, "The request URL is not usable", false);
         }
+    }
+
+    /**
+     * Why the host could not be reached: through a network, its gateway's refusal of the tunnel (the JDK's
+     * {@code Tunnel failed, got: <status>}) or the gateway itself not reached; directly, the exception's class. Never
+     * the exception's message otherwise, which may name addresses.
+     */
+    private String unreachable(String host, Exception ex) {
+        if (network == null) {
+            return host + " could not be reached (" + ex.getClass().getSimpleName() + ")";
+        }
+        Integer status = tunnelStatus(ex);
+        if (status != null) {
+            return "The gateway of the network " + network + " refused to open a connection to " + host + " ("
+                    + status + "): the host is not on the network's allowlist, cannot be resolved there, or does "
+                    + "not answer";
+        }
+        return host + " could not be reached through the network " + network + " (" + ex.getClass().getSimpleName()
+                + "): its gateway did not answer, or closed the connection";
+    }
+
+    /** The status a gateway refused a {@code CONNECT} with, from the JDK's message; null for another failure. */
+    static @Nullable Integer tunnelStatus(Exception ex) {
+        String message = ex.getMessage();
+        if (!(ex instanceof IOException) || message == null || !message.startsWith("Tunnel failed, got: ")) {
+            return null;
+        }
+        String status = message.substring("Tunnel failed, got: ".length()).strip();
+        return status.matches("[1-5][0-9]{2}") ? Integer.valueOf(status) : null;
+    }
+
+    /**
+     * The refusal of an answer that a network's gateway made itself ({@link #GATEWAY_HEADER}, which the gateway strips
+     * from every server's answer), with its reason cut to 200 characters; null for a server's answer and for a direct
+     * client.
+     */
+    private @Nullable String gatewayRefusal(String host, HttpHeaders headers, int status) {
+        if (network == null) {
+            return null;
+        }
+        Optional<String> reason = headers.firstValue(GATEWAY_HEADER);
+        if (reason.isEmpty()) {
+            return null;
+        }
+        String said = reason.get().strip();
+        said = said.length() > 200 ? said.substring(0, 200) : said;
+        return "The gateway of the network " + network + " answered " + status + " for " + host
+                + (said.isEmpty() ? "" : ": " + said);
     }
 
     /** A size in MiB, or in KiB below one MiB. */

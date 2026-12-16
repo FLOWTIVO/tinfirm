@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -186,7 +186,7 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: server/pom.xml
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -457,7 +457,12 @@ jobs:
       # too; the admission policies by capability; the renders that must fail.
       - name: Helm, the pod driver's objects
         run: deploy/helm/check-runner-pod.sh
-      - name: Compose config (with and without the oidc profile, SAML, the Entra ID and second-company examples, and the HTTPS overlay)
+      # Every object the chart renders is its own (kind, namespace, name), and every network's
+      # proxy: with each values set, gateway names over 63 characters, and two releases in one
+      # namespace.
+      - name: Helm, unique names
+        run: deploy/helm/check-names.sh
+      - name: Compose config (with and without the oidc profile, SAML, the Entra ID, second-company and networks examples, and the HTTPS overlay)
         run: |
           set -euo pipefail
           compose=(docker compose -f deploy/compose/compose.yaml --env-file deploy/compose/.env.example)
@@ -472,6 +477,9 @@ jobs:
             "${compose[@]}" -f deploy/compose/compose.companies.example.yaml config --quiet
           TINFIRM_TLS_HOST=lint.example.com \
             "${compose[@]}" -f deploy/compose/compose.tls.yaml config --quiet
+          TINFIRM_OFFICE_VPN_IMAGE=lint TINFIRM_OFFICE_ALLOW=10.0.0.0/8:443 TINFIRM_LAB_VPN_IMAGE=lint \
+            TINFIRM_LAB_SETUP_KEY=lint TINFIRM_LAB_ALLOW=100.64.0.0/10:443 \
+            "${compose[@]}" -f deploy/compose/compose.networks.example.yaml config --quiet
       # Dependabot bumps the Compose file's LiteLLM alone. The chart's goes with it, and the
       # filter of LiteLLM's fields with both (LiteLlmRequests, which the server's relay
       # applies): it removes the new version's all_litellm_params, which
@@ -527,7 +535,7 @@ jobs:
         run: |
           shellcheck deploy/compose/deploy-host.sh deploy/compose/smoke.sh deploy/compose/auto-deploy/*.sh deploy/release/assets.sh deploy/release/sign-images.sh runner/images/vm/setup.sh runner/images/vm/local-disk.sh \
             ee/runner/images/vm/pod-image.sh .github/check-pins.sh .github/check-migration-lock.sh .github/actions/set-version/*.sh deploy/helm/check-runner-pod.sh \
-            deploy/helm/check-run-pod-admission.sh
+            deploy/helm/check-run-pod-admission.sh deploy/helm/check-names.sh
       - name: Workflow lint (actionlint)
         timeout-minutes: 2
         run: actionlint -color
@@ -787,11 +795,12 @@ jobs:
             docker image rm "${IMAGE}:${tag}" 2>/dev/null || true
           done
 
-  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the last
-  # stage of runner-musl.Dockerfile), as `publish` does the server's: sha-<sha>, and `main`
+  # The image of the runner host for the chart's runner pod (ADR-0101, decision 8, the stage
+  # `image` of runner-musl.Dockerfile) and the egress gateway of the networks of MCP servers
+  # (ADR-0122, its stage `egress`), as `publish` does the server's: sha-<sha>, and `main`
   # while main has not moved on. A job of its own, so that the server's publishing and
-  # rolling never wait on it; `main-complete` does, because the chart's runner image follows
-  # `image.tag`.
+  # rolling never wait on it; `main-complete` does, because the chart's runner and egress
+  # images follow `image.tag`.
   publish-services:
     name: Publish · ${{ matrix.name }} image (main)
     needs: [helm, image, runner]
@@ -804,6 +813,10 @@ jobs:
         include:
           - name: runner-host
             dockerfile: deploy/release/runner-musl.Dockerfile
+            target: image
+          - name: egress
+            dockerfile: deploy/release/runner-musl.Dockerfile
+            target: egress
     concurrency:
       group: publish-${{ matrix.name }}-image
       cancel-in-progress: false
@@ -813,6 +826,7 @@ jobs:
     env:
       IMAGE: ghcr.io/flowtivo/tinfirm-${{ matrix.name }}
       DOCKERFILE: ${{ matrix.dockerfile }}
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -820,7 +834,7 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          docker build --progress=plain -f "$DOCKERFILE" \
+          docker build --progress=plain -f "$DOCKERFILE" --target "$TARGET" \
             --build-arg "REVISION=${GITHUB_SHA}" \
             --build-arg "CACHE_SCOPE=${CACHE_SCOPE}" \
             --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \

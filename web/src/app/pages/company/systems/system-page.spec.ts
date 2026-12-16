@@ -193,6 +193,17 @@ describe('receivesDataSentence', () => {
       receivesDataSentence({ kind: 'GITHUB', receivesData: false, internalHost: false }),
     ).toBeNull();
   });
+
+  it('does not call a server behind one of the operator’s networks a third-party one (ADR-0122)', () => {
+    expect(
+      receivesDataSentence({
+        kind: 'MCP',
+        receivesData: true,
+        internalHost: false,
+        network: { key: 'office', name: 'Office', declared: true },
+      }),
+    ).toBe(`Agents send this system ${said}`);
+  });
 });
 
 describe('removalEffects', () => {
@@ -359,6 +370,24 @@ describe('SystemPage', () => {
       expect(text(line)).toBe(sentence);
     }
   });
+
+  it.each`
+    declared | shown
+    ${true}  | ${'through Office (OpenVPN)'}
+    ${false} | ${'through office, a network the deployment no longer declares: nothing is sent'}
+  `(
+    'names the network a company MCP server is reached through (declared: $declared)',
+    async ({ declared, shown }) => {
+      await open(
+        aPersonalMcpServer({
+          personal: false,
+          name: 'Wiki',
+          network: { key: 'office', name: declared ? 'Office (OpenVPN)' : null, declared },
+        }),
+      );
+      expect(text(by('system-network'))).toBe(shown);
+    },
+  );
 
   it('names a member’s own MCP server a third-party server', async () => {
     await open(aPersonalMcpServer(), 'MEMBER');

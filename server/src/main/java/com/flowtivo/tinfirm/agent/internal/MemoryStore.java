@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -359,6 +361,33 @@ class MemoryStore {
             .params(companyId, ids, ids)
             .query(Long.class)
             .single();
+    }
+
+    /** Every conversation the notes {@link #eraseLearnedIn} would delete were learned in; those notes locked. */
+    Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds, boolean lock) {
+        if (conversationIds.isEmpty()) {
+            return Set.of();
+        }
+        UUID[] ids = conversationIds.toArray(UUID[]::new);
+        Set<UUID> sources = new TreeSet<>();
+        jdbc.sql("SELECT conversation_id, learned_in FROM agent_memory_note WHERE company_id = ? AND " + LEARNED_IN
+                + " ORDER BY id" + (lock ? " FOR UPDATE" : ""))
+            .params(companyId, ids, ids)
+            .query(rs -> {
+                UUID own = rs.getObject("conversation_id", UUID.class);
+                if (own != null) {
+                    sources.add(own);
+                }
+                java.sql.Array learned = rs.getArray("learned_in");
+                if (learned != null) {
+                    for (Object id : (Object[]) learned.getArray()) {
+                        if (id != null) {
+                            sources.add((UUID) id);
+                        }
+                    }
+                }
+            });
+        return sources;
     }
 
     /** A note learned in one of the conversations, or merged from one that was: the erasure's and its count's. */

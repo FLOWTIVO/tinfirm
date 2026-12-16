@@ -386,16 +386,16 @@ export function pollIntervalError(text: string): string | null {
  * What a system receives from agents, one sentence under its name (the threat model's accepted
  * risk for tools as data sinks): every system an agent may call tools on gets what the agent passes
  * as their arguments, a read tool's too, so what a conversation read elsewhere may reach it. An MCP
- * server not on one of the operator's internal hosts, a personal one included, is a third-party
- * server. Null for a system without tools (git, Teams, a webhook). Information only: nothing asks
+ * server neither on one of the operator's internal hosts nor behind one of the operator's networks
+ * (ADR-0122), a personal one included, is a third-party server. Null for a system without tools (git, Teams, a webhook). Information only: nothing asks
  * before a call because of it.
  */
 export function receivesDataSentence(
-  system: Pick<ExternalSystem, 'kind' | 'receivesData' | 'internalHost'>,
+  system: Pick<ExternalSystem, 'kind' | 'receivesData' | 'internalHost' | 'network'>,
 ): string | null {
   if (!system.receivesData) return null;
   const which =
-    system.kind === 'MCP' && !system.internalHost
+    system.kind === 'MCP' && !system.internalHost && !system.network
       ? 'this system (a third-party server)'
       : 'this system';
   return `Agents send ${which} what they pass to its tools, which can include what they read elsewhere in the conversation.`;

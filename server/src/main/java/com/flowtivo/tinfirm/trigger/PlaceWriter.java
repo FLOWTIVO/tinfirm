@@ -42,11 +42,22 @@ public interface PlaceWriter {
     /**
      * Before a repeated attempt of a row whose last attempt may have reached the system ({@link Row#ambiguous()}):
      * whether that attempt wrote it after all, as the system shows it (a comment with the row's marker or text, an
-     * attachment of its name and size, an issue in the status already). Empty: it did not, or the writer cannot tell,
-     * and the row is written again.
+     * attachment of its name and size, an issue in the status already). Empty: it did not, or the writer has no way to
+     * tell, and the row is written again. A writer that could tell but could not read the system now throws
+     * {@link Unknown}: the attempt fails, the row stays {@code ambiguous}, and the next attempt looks again.
      */
     default java.util.Optional<Outcome.Delivered> written(Write write) {
         return java.util.Optional.empty();
+    }
+
+    /** Whether the last attempt wrote the row could not be read from the system now: nothing is written. */
+    final class Unknown extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        public Unknown(String message) {
+            super(message);
+        }
     }
 
     /** {@code outbox.writer} (package 5): the conversation's binding, or the place's bot. */

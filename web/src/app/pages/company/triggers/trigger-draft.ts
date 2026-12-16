@@ -160,13 +160,18 @@ function joinList(values: readonly string[] | null | undefined): string {
   return (values ?? []).join(', ');
 }
 
-/** A comma-separated list: trimmed, without empty entries and without duplicates ignoring case. */
-export function parseList(text: string): string[] {
+/**
+ * A comma-separated list: trimmed, without empty entries and without duplicates ignoring case,
+ * as a tracker compares its statuses, labels and types. `exact` keeps entries that differ in case
+ * only: a webhook's events and condition values are compared exactly, so `Deploy` and `deploy`
+ * are two of them.
+ */
+export function parseList(text: string, exact = false): string[] {
   const seen = new Set<string>();
   const entries: string[] = [];
   for (const part of text.split(',')) {
     const entry = part.trim();
-    const key = entry.toLowerCase();
+    const key = exact ? entry : entry.toLowerCase();
     if (entry && !seen.has(key)) {
       seen.add(key);
       entries.push(entry);
@@ -279,7 +284,7 @@ function eventsOf(draft: TriggerDraft) {
   if (draft.source === 'SCHEDULE') return [];
   if (draft.source === 'CHANNEL') return [{ event: 'MENTIONED' as const, value: null }];
   if (draft.source === 'WEBHOOK') {
-    const values = parseList(draft.webhookEvents);
+    const values = parseList(draft.webhookEvents, true);
     return values.length
       ? values.map((value) => ({ event: 'DELIVERED' as const, value }))
       : [{ event: 'DELIVERED' as const, value: null }];
@@ -295,7 +300,7 @@ function webhookConditionsOf(draft: TriggerDraft): WebhookCondition[] {
   return draft.webhookConditions.map((c) => ({
     pointer: c.pointer.trim(),
     op: c.op,
-    values: c.op === 'PRESENT' || c.op === 'ABSENT' ? [] : parseList(c.values),
+    values: c.op === 'PRESENT' || c.op === 'ABSENT' ? [] : parseList(c.values, true),
   }));
 }
 
@@ -384,6 +389,8 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
     clearTeam: draft.teamGroupId === null,
     results: body.results,
     maxFiringsPerHour: body.maxFiringsPerHour,
+    // Empty is the company's default, which the server takes; left out, it would keep the old one.
+    clearMaxFiringsPerHour: !draft.maxFiringsPerHour.trim(),
     acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
   };
 }
@@ -567,8 +574,8 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
       const bad = draft.webhookConditions.find(
         (c) =>
           !c.pointer.trim().startsWith('/') ||
-          (c.op === 'EQUALS' && parseList(c.values).length !== 1) ||
-          (c.op === 'IN' && parseList(c.values).length === 0),
+          (c.op === 'EQUALS' && parseList(c.values, true).length !== 1) ||
+          (c.op === 'IN' && parseList(c.values, true).length === 0),
       );
       if (bad)
         errors.when =

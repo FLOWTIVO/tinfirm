@@ -1,0 +1,147 @@
+# Networks of MCP servers (ADR-0122, docs/operations/networks.md). An EXAMPLE: the network
+# `office` behind OpenVPN and the network `lab` behind NetBird. Copy it, rename the keys, keep
+# the networks you need, and layer it on compose.yaml:
+#
+#   docker compose -f deploy/compose/compose.yaml \
+#     -f deploy/compose/compose.networks.example.yaml up -d
+#
+# A network is a gateway: a VPN client and, in the client's network namespace
+# (`network_mode: service:<client>`), tinfirm-egress, the HTTP proxy that the server reaches
+# the network's MCP servers through. An admin then chooses, for each MCP server of a company,
+# whether the server reaches it directly or through one of the networks (the MCP server's
+# form, "Network"). MCP servers without a network are reached as before.
+#
+# Each gateway is on a Compose network of its own (`egress-<key>`) with the server alone. Its
+# proxy has no authentication: never publish port 3128, and never add another service to
+# that network. The server reaches the gateway at the VPN client's service name.
+#
+# The gateway refuses every destination that its TINFIRM_EGRESS_ALLOW does not hold, and
+# loopback, link-local (the cloud metadata address), its own addresses and every range of
+# TINFIRM_EGRESS_DENY whatever it holds. A VPN routes private ranges: put in _DENY the
+# gateway's own Compose network (the default does) and the host's networks, so that a name
+# or a wide range of _ALLOW cannot lead there. Limit the VPN client's identity with the VPN's
+# own access control too (OpenVPN's server-side rules, NetBird's access control policies): it
+# should reach the MCP servers and nothing else.
+#
+# Set these in deploy/compose/.env:
+#   TINFIRM_EGRESS_IMAGE        The gateway's image: ghcr.io/flowtivo/tinfirm-egress of your
+#                               release, as v<version>@sha256:<digest> (docs-site, "Verify your
+#                               images"). Default tinfirm-egress:local, built from the
+#                               repository with
+#                               docker build -f deploy/release/runner-musl.Dockerfile \
+#                                 --target egress -t tinfirm-egress:local .
+#   TINFIRM_OFFICE_VPN_IMAGE    An image with the OpenVPN client (`openvpn` on its PATH),
+#                               pinned by tag@sha256:digest
+#   TINFIRM_OFFICE_ALLOW        What `office` holds: its MCP servers' ranges or names, each
+#                               with its port, comma-separated, e.g.
+#                               10.20.0.0/16:443,*.corp.example:443
+#   TINFIRM_OFFICE_DENY         Optional: ranges the gateway refuses, comma-separated. Default
+#                               the subnet of egress-office; add the host's networks
+#   TINFIRM_OFFICE_SUBNET       Optional: the subnet of egress-office, default 172.30.250.0/28
+#   TINFIRM_LAB_VPN_IMAGE       NetBird's client, netbirdio/netbird:<version>@sha256:<digest>
+#   TINFIRM_LAB_SETUP_KEY       A NetBird setup key, of a group that NetBird's access control
+#                               policies admit to the MCP servers alone
+#   TINFIRM_LAB_MANAGEMENT_URL  Optional: NetBird's management URL, default
+#                               https://api.netbird.io (NetBird's cloud)
+#   TINFIRM_LAB_ALLOW           What `lab` holds, e.g. 100.64.0.0/10:443. In netstack mode
+#                               NetBird resolves no name for the gateway: IP addresses and
+#                               ranges only
+#   TINFIRM_LAB_DENY, TINFIRM_LAB_SUBNET
+#                               As for office; the subnet's default is 172.30.250.16/28
+# and put the OpenVPN client profile at deploy/compose/vpn/office.ovpn (keep it out of git:
+# it holds the client's key).
+#
+# The server's TINFIRM_NETWORKS_<KEY>_* variables declare the networks; <KEY> is the
+# network's key in lower case, letters and digits, starting with a letter, and an MCP server
+# stores it: never change a key. _NAME is what admins see, _PROXY the gateway. Optional:
+# _COMPANIES, comma-separated company keys, offers the network to those companies only
+# (default every company of the instance); _ALLOW_HTTP=true lets its MCP servers be reached
+# over plain http, which the VPN encrypts (default https only). Removing a network's
+# variables leaves its MCP servers in place: the server then sends them nothing, and an admin
+# chooses another network or none.
+#
+# Tailscale works the same way: its client in userspace mode (TS_USERSPACE=true,
+# TS_SOCKS5_SERVER=localhost:1055) and the gateway with
+# TINFIRM_EGRESS_UPSTREAM_SOCKS5=127.0.0.1:1055; docs/operations/networks.md has the
+# recipe.
+
+services:
+  server:
+    # Its networks of compose.yaml, and the gateways'.
+    networks: [default, gateway, egress-office, egress-lab]
+    environment:
+      TINFIRM_NETWORKS_OFFICE_NAME: Office (OpenVPN)
+      TINFIRM_NETWORKS_OFFICE_PROXY: http://vpn-office:3128
+      TINFIRM_NETWORKS_LAB_NAME: Lab (NetBird)
+      TINFIRM_NETWORKS_LAB_PROXY: http://vpn-lab:3128
+
+  # ---- office: OpenVPN, kernel mode -------------------------------------------------------
+  # The client needs NET_ADMIN and /dev/net/tun. It points the namespace's resolver at the DNS
+  # that the OpenVPN server pushes where its image's `up` script does so: the gateway then
+  # resolves the office's names itself.
+  vpn-office:
+    image: ${TINFIRM_OFFICE_VPN_IMAGE:?is not set in deploy/compose/.env}
+    restart: unless-stopped
+    # As the image expects it: some images' entrypoint is openvpn itself.
+    command: ["openvpn", "--config", "/etc/openvpn/office.ovpn"]
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    volumes:
+      - ./vpn/office.ovpn:/etc/openvpn/office.ovpn:ro
+    networks: [egress-office]
+
+  egress-office:
+    image: ${TINFIRM_EGRESS_IMAGE:-tinfirm-egress:local}
+    restart: unless-stopped
+    network_mode: service:vpn-office
+    depends_on: [vpn-office]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TINFIRM_EGRESS_ALLOW: ${TINFIRM_OFFICE_ALLOW:?is not set in deploy/compose/.env}
+      TINFIRM_EGRESS_DENY: ${TINFIRM_OFFICE_DENY:-172.30.250.0/28}
+
+  # ---- lab: NetBird, netstack mode --------------------------------------------------------
+  # No privileges: NetBird runs WireGuard in userspace and reaches the network only through its
+  # SOCKS5 proxy on 127.0.0.1:1080, in the namespace it shares with the gateway.
+  vpn-lab:
+    image: ${TINFIRM_LAB_VPN_IMAGE:?is not set in deploy/compose/.env}
+    restart: unless-stopped
+    environment:
+      NB_SETUP_KEY: ${TINFIRM_LAB_SETUP_KEY:?is not set in deploy/compose/.env}
+      NB_MANAGEMENT_URL: ${TINFIRM_LAB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "true"
+    volumes:
+      - netbird-lab:/var/lib/netbird
+    networks: [egress-lab]
+
+  egress-lab:
+    image: ${TINFIRM_EGRESS_IMAGE:-tinfirm-egress:local}
+    restart: unless-stopped
+    network_mode: service:vpn-lab
+    depends_on: [vpn-lab]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TINFIRM_EGRESS_ALLOW: ${TINFIRM_LAB_ALLOW:?is not set in deploy/compose/.env}
+      TINFIRM_EGRESS_DENY: ${TINFIRM_LAB_DENY:-172.30.250.16/28}
+      TINFIRM_EGRESS_UPSTREAM_SOCKS5: 127.0.0.1:1080
+
+networks:
+  # A gateway and the server, nothing else (header).
+  egress-office:
+    ipam:
+      config:
+        - subnet: ${TINFIRM_OFFICE_SUBNET:-172.30.250.0/28}
+  egress-lab:
+    ipam:
+      config:
+        - subnet: ${TINFIRM_LAB_SUBNET:-172.30.250.16/28}
+
+volumes:
+  # NetBird's state: the peer's key, so that a restart is the same peer.
+  netbird-lab:

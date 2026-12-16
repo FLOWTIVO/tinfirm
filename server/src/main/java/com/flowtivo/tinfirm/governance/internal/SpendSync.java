@@ -44,7 +44,11 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * <li>A run's end ({@link RunEvents.RunEnded}, heard in its transaction): a run paid by a budget that relayed a
  * request gets a {@code PENDING} settlement, due {@code settleDelay} later, since LiteLLM writes its logs in batches;
  * a subscription's run that started settles at once, a {@code SUBSCRIPTION} row under {@code run.model} (else
- * {@code default}) with the tokens its sandbox reported and no cost; any other run gets nothing. A request the relay
+ * {@code default}) with the tokens its sandbox reported and no cost; any other run gets nothing. A run lost by lease
+ * expiry may still be resumed and end again ({@link RunReads#resumableUntil}): it is never due before its resume
+ * window closed (a subscription's too, settled then by a worker from the tokens), and its resumption
+ * ({@link RunEvents.RunResumed}, heard in its transaction) drops the pending settlement, so that the run's last end
+ * settles all of it: {@code run_spend} is written once. A request the relay
  * counts after the run ended ({@link ModelEvents.RelayRequestCounted}, heard outside any transaction: the answer was
  * still under way when the run ended) gives the finished run paid by a budget the same settlement when it has none
  * yet (its end saw no request), and makes a pending one due {@code settleDelay} later again, free of any worker's
@@ -92,6 +96,9 @@ public class SpendSync {
     private static final Duration KEEP_SETTLED = Duration.ofDays(30);
 
     private static final Duration KEEP_ALERTS = Duration.ofDays(400);
+
+    /** After a lost run's resume window: a resumption decided at its last moment has committed. */
+    private static final Duration RESUME_MARGIN = Duration.ofMinutes(1);
 
     /** The model of a subscription's run whose settings named none: the runtime's default. */
     static final String DEFAULT_MODEL = "default";
@@ -151,11 +158,17 @@ public class SpendSync {
                 return;
             }
             store.pending(run.companyId(), run.id(), run.payerPrincipalId(), started, end,
-                    time.now().plus(properties.settleDelay()));
+                    afterResume(run, time.now().plus(properties.settleDelay())));
             return;
         }
         // A subscription's run (a removed subscription host leaves modelAccess null): not metered, settled now.
         if (run.startedAt() == null) {
+            return;
+        }
+        Optional<Instant> resumable = resumableUntil(run);
+        if (resumable.isPresent()) {
+            // It may still run again: a worker settles it from its tokens once it no longer can.
+            store.pending(run.companyId(), run.id(), run.payerPrincipalId(), started, end, resumable.get());
             return;
         }
         RunTokens tokens = runs.tokens(run.companyId(), run.id()).orElse(null);
@@ -167,6 +180,15 @@ public class SpendSync {
         String model = tokens.model() != null ? tokens.model() : DEFAULT_MODEL;
         store.insert(row(run, model, end, 0, tokens.inputTokens(), tokens.outputTokens(), tokens.cachedInputTokens(),
                 tokens.cacheWriteTokens(), null, "SUBSCRIPTION", now));
+    }
+
+    /**
+     * In the transaction that resumed a run lost by lease expiry, in its company's tenant context: its pending
+     * settlement goes, since the run will end again and that end settles it, with all it used before and after.
+     */
+    @EventListener
+    void runResumed(RunEvents.RunResumed resumed) {
+        store.forgetPending(resumed.runId());
     }
 
     /**
@@ -188,12 +210,22 @@ public class SpendSync {
                 }
                 Instant[] span = span(run);
                 store.pendingOrDue(run.companyId(), run.id(), run.payerPrincipalId(), span[0], span[1],
-                        time.now().plus(properties.settleDelay()));
+                        afterResume(run, time.now().plus(properties.settleDelay())));
             });
         }
         catch (RuntimeException ex) {
             log.warn("The settlement of run {} after a late relayed request was not recorded", counted.runId(), ex);
         }
+    }
+
+    /** When a run lost by lease expiry can no longer be resumed, with a margin; empty for any other run. */
+    private Optional<Instant> resumableUntil(RunInfo run) {
+        return runs.resumableUntil(run.companyId(), run.id()).map(until -> until.plus(RESUME_MARGIN));
+    }
+
+    /** {@code due}, or the end of the run's resume window when that is later. */
+    private Instant afterResume(RunInfo run, Instant due) {
+        return resumableUntil(run).filter(due::isBefore).orElse(due);
     }
 
     /** The run's span as its settlement keeps it: its start (else its creation) to its end, never before the start. */
@@ -249,7 +281,28 @@ public class SpendSync {
         Map<UUID, List<ModelRelay.ModelUsage>> counted = new HashMap<>();
         List<SpendStore.Settlement> ready = new ArrayList<>();
         List<SpendStore.Settlement> underWay = new ArrayList<>();
+        int settled = 0;
         for (SpendStore.Settlement settlement : claimed) {
+            RunInfo run = transactions.inCompany(companyId,
+                    () -> runs.find(companyId, settlement.runId()).orElse(null));
+            if (run != null) {
+                // A run that may still be resumed is settled once it no longer can (a settlement due before this).
+                Instant resumable = transactions.inCompany(companyId, () -> resumableUntil(run).orElse(null));
+                if (resumable != null && now.isBefore(resumable)) {
+                    postpone(companyId, settlement, lease, resumable);
+                    continue;
+                }
+                if (!(run.modelAccess() instanceof ModelAccessChoice.Budget)) {
+                    // A subscription's run lost by lease expiry, its resume window over: its tokens, no cost.
+                    try {
+                        settled += settleSubscription(companyId, settlement, lease, run) ? 1 : 0;
+                    }
+                    catch (RuntimeException ex) {
+                        log.warn("Settling the spend of run {} failed; it is tried again", settlement.runId(), ex);
+                    }
+                    continue;
+                }
+            }
             // The answers under way are read before the count, so that a count read complete is complete.
             boolean late = !now.isBefore(settlement.endedAt().plus(properties.relayAfter()));
             long streaming = late ? 0 : transactions.inCompany(companyId,
@@ -275,7 +328,6 @@ public class SpendSync {
         boolean relayOnly = properties.source() == SpendProperties.Source.RELAY
                 || !ready.isEmpty() && !logs.recorded(companyId);
         Logs read = relayOnly ? Logs.NONE : readLogs(companyId, ready, counted);
-        int settled = 0;
         for (SpendStore.Settlement settlement : ready) {
             List<ModelRelay.ModelUsage> usage = counted.get(settlement.runId());
             List<SpendLogs.Entry> entries = read.of(settlement);
@@ -401,7 +453,21 @@ public class SpendSync {
         return write(companyId, settlement, lease, tokens, costs, "RELAY");
     }
 
-    /** Writes the run's rows and settles it, under the worker's lease; false when the lease was lost. */
+    /** A subscription's run, settled late: a {@code SUBSCRIPTION} row with the tokens its sandbox reported. */
+    private boolean settleSubscription(UUID companyId, SpendStore.Settlement settlement, Instant lease, RunInfo run) {
+        RunTokens tokens = transactions.inCompany(companyId, () -> runs.tokens(companyId, run.id()).orElse(null));
+        Map<String, long[]> sums = new LinkedHashMap<>();
+        if (tokens != null) {
+            sums.put(tokens.model() != null ? tokens.model() : DEFAULT_MODEL, new long[] {0, tokens.inputTokens(),
+                    tokens.outputTokens(), tokens.cachedInputTokens(), tokens.cacheWriteTokens()});
+        }
+        return write(companyId, settlement, lease, sums, Map.of(), "SUBSCRIPTION");
+    }
+
+    /**
+     * Writes the run's rows and settles it, under the worker's lease; false when the lease was lost, or when the run
+     * runs again or still may (a resumption since the claim), which postpones it.
+     */
     private boolean write(UUID companyId, SpendStore.Settlement claimed, Instant lease, Map<String, long[]> tokens,
             Map<String, BigDecimal> costs, String source) {
         return Boolean.TRUE.equals(transactions.inCompany(companyId, () -> {
@@ -411,6 +477,12 @@ public class SpendSync {
             }
             Instant now = time.now();
             RunInfo run = runs.find(companyId, claimed.runId()).orElse(null);
+            if (run != null && (run.status().active() || resumableUntil(run).filter(now::isBefore).isPresent())) {
+                // It runs again, or still may: its last end settles it (run_spend is written once).
+                store.postpone(claimed.runId(), lease,
+                        resumableUntil(run).orElse(now.plus(properties.settleDelay())));
+                return false;
+            }
             if (run != null) {
                 for (Map.Entry<String, long[]> model : tokens.entrySet()) {
                     long[] sums = model.getValue();
@@ -426,6 +498,10 @@ public class SpendSync {
             }
             return true;
         }));
+    }
+
+    private void postpone(UUID companyId, SpendStore.Settlement settlement, Instant lease, Instant dueAt) {
+        transactions.runInCompany(companyId, () -> store.postpone(settlement.runId(), lease, dueAt));
     }
 
     private void retry(UUID companyId, SpendStore.Settlement settlement, Instant lease, @Nullable String error) {

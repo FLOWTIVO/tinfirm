@@ -771,7 +771,7 @@ impl GitProxy {
 /// already uses), base64url without padding.
 pub(crate) fn new_secret() -> Result<String> {
     let mut bytes = [0u8; SECRET_BYTES];
-    rustls::crypto::ring::default_provider()
+    crate::connection::ring_provider()
         .secure_random
         .fill(&mut bytes)
         .map_err(|_| anyhow!("no secure random source"))?;
@@ -804,13 +804,12 @@ pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
     if added == 0 {
         tracing::warn!("no system root certificates; HTTPS through the git proxy will fail");
     }
-    let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("the ring provider supports the default TLS versions")
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let mut config =
+        rustls::ClientConfig::builder_with_provider(Arc::new(crate::connection::ring_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("the ring provider supports the default TLS versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Arc::new(config)
 }

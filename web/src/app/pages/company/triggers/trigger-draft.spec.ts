@@ -1,6 +1,7 @@
 import {
   aScheduleTrigger,
   aTrigger,
+  aWebhookTrigger,
   aTriggerChoice,
   anAgentSettings,
   anAuthorChoice,
@@ -375,5 +376,50 @@ describe('the trigger editor’s draft', () => {
 
   it('parses a comma-separated list', () => {
     expect(parseList(' a, b ,, A ,c')).toEqual(['a', 'b', 'c']);
+    expect(parseList(' a, b ,, A ,c, a', true)).toEqual(['a', 'b', 'A', 'c']);
+  });
+
+  it('clears a trigger’s own firing limit to the company’s default, and keeps it otherwise', () => {
+    const saved = draftOf(aTrigger({ maxFiringsPerHour: 120 }), anAgentSettings());
+    expect(saved.maxFiringsPerHour).toBe('120');
+    // An unrelated edit keeps the limit.
+    const renamed = updateRequest({ ...saved, name: 'Prepare issues' });
+    expect(renamed).toMatchObject({ maxFiringsPerHour: 120, clearMaxFiringsPerHour: false });
+    // Emptied, the server takes the company's default: the change says so, and is a change.
+    const cleared = { ...saved, maxFiringsPerHour: '' };
+    expect(updateRequest(cleared)).toMatchObject({
+      maxFiringsPerHour: null,
+      clearMaxFiringsPerHour: true,
+    });
+    expect(changeOf(saved, cleared).definition).toBe(true);
+  });
+
+  it('keeps a webhook’s events and condition values that differ in case only, as it saved them', () => {
+    const saved = aWebhookTrigger({
+      events: [
+        { event: 'DELIVERED', value: 'Deploy' },
+        { event: 'DELIVERED', value: 'deploy' },
+      ],
+      webhookConditions: [{ pointer: '/env', op: 'IN', values: ['Prod', 'PROD'] }],
+    });
+    const draft = draftOf(saved, anAgentSettings());
+    expect(draft.webhookEvents).toBe('Deploy, deploy');
+    const update = updateRequest(draft);
+    expect(update.events).toEqual([
+      { event: 'DELIVERED', value: 'Deploy' },
+      { event: 'DELIVERED', value: 'deploy' },
+    ]);
+    expect(update.webhookConditions).toEqual([
+      { pointer: '/env', op: 'IN', values: ['Prod', 'PROD'] },
+    ]);
+    // An exact copy is still one value; two that differ in case are two, and not one to equal.
+    expect(
+      createRequest({ ...draft, webhookEvents: 'Deploy, Deploy' }).events?.map((e) => e.value),
+    ).toEqual(['Deploy']);
+    const equalsTwo = {
+      ...draft,
+      webhookConditions: [{ pointer: '/env', op: 'EQUALS' as const, values: 'Prod, PROD' }],
+    };
+    expect(draftErrors(equalsTwo).when).toContain('one value or one of several');
   });
 });

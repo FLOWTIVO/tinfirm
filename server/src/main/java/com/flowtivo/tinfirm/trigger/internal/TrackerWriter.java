@@ -152,21 +152,24 @@ class TrackerWriter implements PlaceWriter {
             return Optional.empty();
         }
         return switch (row.kind()) {
-            case COMMENT -> subject(row, credential).flatMap(subject -> comment(row, kind, subject));
-            case TRANSITION -> subject(row, credential).flatMap(subject -> {
-                JsonNode status = subject.get("status");
-                return status != null && status.isString() && row.value() != null
+            case COMMENT -> comment(row, kind, subject(row, credential));
+            case TRANSITION -> {
+                JsonNode status = subject(row, credential).get("status");
+                yield status != null && status.isString() && row.value() != null
                         && status.stringValue().equalsIgnoreCase(row.value().strip())
                                 ? Optional.of(new Outcome.Delivered(null, "TRANSITION",
                                         new WrittenValues(status.stringValue(), List.of(), List.of())))
                                 : Optional.empty();
-            });
+            }
             case ATTACHMENT -> {
                 TriggerConversations.Document document = document(row, write.conversation()).orElse(null);
                 CallResult<List<SystemWrites.Attachment>> attached = writes.attachments(row.companyId(),
                         row.systemId(), credential, row.subjectKey());
-                if (document == null || attached.value() == null) {
+                if (document == null) {
                     yield Optional.empty();
+                }
+                if (attached.value() == null) {
+                    throw new Unknown("the subject's attachments could not be read");
                 }
                 String name = fileName(document);
                 yield attached.value().stream()
@@ -245,15 +248,15 @@ class TrackerWriter implements PlaceWriter {
         return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
     }
 
-    /** The subject as {@code get} reads it ({@code structuredContent}), or empty when it cannot be read now. */
-    private Optional<JsonNode> subject(Row row, CallCredential credential) {
+    /** The subject as {@code get} reads it ({@code structuredContent}); {@link Unknown} when it cannot be read now. */
+    private JsonNode subject(Row row, CallCredential credential) {
         ToolOutcome read = tools.call(row.companyId(), row.systemId(), credential, FixedTools.GET,
                 object(row.subjectKey()));
         if (read instanceof ToolOutcome.Done done && done.failure() == null
                 && done.result().structuredContent() != null) {
-            return Optional.of(done.result().structuredContent());
+            return done.result().structuredContent();
         }
-        return Optional.empty();
+        throw new Unknown("the subject " + row.subjectKey() + " could not be read");
     }
 
     /** A fixed tool's outcome as the row's. */

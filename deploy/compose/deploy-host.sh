@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys the Compose stack to one Linux host over SSH (single-host installs, e.g. a small VM
 # behind a reverse proxy or a tunnel). Builds the server image locally for the host's
-# architecture, ships it with `docker save | ssh docker load`, copies deploy/compose/, and
-# restarts the stack.
+# architecture, ships it with `docker save | ssh docker load`, copies the files of
+# deploy/compose/ that git tracks, and restarts the stack.
 #
 #   deploy/compose/deploy-host.sh <user@host> [public-url] [http-port]
 #
@@ -41,20 +41,51 @@ echo "==> shipping the image to $TARGET"
 docker save --platform "$platform" "$tag" | gzip -1 | "${SSH[@]}" 'gunzip | sudo -n docker load'
 
 echo "==> copying deploy/compose"
+# Only the files git tracks there: what this machine keeps beside them, ignored by git (.env,
+# .env.audit-anchor, .saml/, vpn/, any key), is its own, and the host keeps its own copies,
+# which nothing here overwrites.
 "${SSH[@]}" "mkdir -p ~/$REMOTE_DIR/deploy/compose && chmod 700 ~/$REMOTE_DIR"
-rsync -a --exclude .env "$ROOT/deploy/compose/" "$TARGET:$REMOTE_DIR/deploy/compose/"
+git -C "$ROOT/deploy/compose" ls-files -z -- . |
+  rsync -a --from0 --files-from=- "$ROOT/deploy/compose/" "$TARGET:$REMOTE_DIR/deploy/compose/"
 
 echo "==> configuring and restarting"
 "${SSH[@]}" TAG="$tag" PUBLIC_URL="$PUBLIC_URL" HTTP_PORT="$HTTP_PORT" REMOTE_DIR="$REMOTE_DIR" bash -s <<'REMOTE'
 set -euo pipefail
 cd ~/"$REMOTE_DIR"/deploy/compose
-set_image() { # key value: replaces the line in .env, or appends it to a .env without one
-  if grep -q "^$1=" .env; then
-    sed -i "s|^$1=.*|$1=$2|" .env
-  else
-    [ -z "$(tail -c 1 .env)" ] || echo >> .env
-    printf '%s=%s\n' "$1" "$2" >> .env
-  fi
+# .env as Compose reads it (compose-go's dotenv): a key may have blanks before it, `export `
+# before it, blanks around its `=`, or `:` in place of `=`, and the last line that sets a key
+# wins. A line of the key alone takes it from Compose's own environment.
+lines() { # key -> the numbers of the lines that set it
+  awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ { print NR }
+  ' .env
+}
+value() { # key -> its value as Compose reads it, quotes removed
+  local v
+  v="$(awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/ {
+      v = substr(line, length(k) + 1); sub(/^[ \t]*[=:][ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)
+    }
+    END { print v }' .env)"
+  v="${v#\"}" v="${v%\"}"
+  v="${v#\'}" v="${v%\'}"
+  printf '%s' "$v"
+}
+set_image() { # key value: every line that sets key, in any form, becomes one key=value line
+  awk -v k="$1" -v v="$2" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ {
+      if (!done) print k "=" v
+      done = 1
+      next
+    }
+    { print }
+    END { if (!done) print k "=" v }
+  ' .env > .env.new
+  chmod 600 .env.new
+  mv -f .env.new .env
 }
 if [ ! -f .env ]; then
   [ -n "$PUBLIC_URL" ] || { echo "first deployment needs the public URL argument" >&2; exit 1; }
@@ -89,8 +120,8 @@ fi
 # LiteLLM's secrets (docs/operations/litellm.md), for a new .env and for a kept one that
 # lacks them. Added only when missing: a new salt key would make the stored provider keys
 # unreadable.
-add_secret() { # key value
-  grep -q "^$1=" .env && return 0
+add_secret() { # key value: appended only when no line sets the key
+  [ -z "$(lines "$1")" ] || return 0
   [ -z "$(tail -c 1 .env)" ] || echo >> .env
   printf '%s=%s\n' "$1" "$2" >> .env
   echo "added $1 to .env"
@@ -102,14 +133,14 @@ add_secret LITELLM_DB_PASSWORD "$(openssl rand -hex 24)"
 # may name it TINFIRM_BOOTSTRAP_COMPANY_NAME, which the server does not read: carry
 # the name over once, so that the server adopts that company by its name instead of creating
 # a second one.
-if ! grep -q '^TINFIRM_COMPANY_NAME=' .env && grep -q '^TINFIRM_BOOTSTRAP_COMPANY_NAME=' .env; then
-  add_secret TINFIRM_COMPANY_NAME "$(sed -n 's/^TINFIRM_BOOTSTRAP_COMPANY_NAME=//p' .env | tail -n 1)"
+if [ -n "$(value TINFIRM_BOOTSTRAP_COMPANY_NAME)" ]; then
+  add_secret TINFIRM_COMPANY_NAME "$(value TINFIRM_BOOTSTRAP_COMPANY_NAME)"
 fi
 # The host's overlays: TINFIRM_COMPOSE_OVERLAYS in .env, file names beside compose.yaml with
 # blanks between them (compose.tls.yaml, compose.entra.yaml). They are named in every `up`:
 # --remove-orphans would otherwise remove their services, the TLS overlay's Caddy among them.
 files=(-f compose.yaml)
-overlays="$(sed -n 's/^TINFIRM_COMPOSE_OVERLAYS=//p' .env | tail -n 1 | tr -d "\"'\r")"
+overlays="$(value TINFIRM_COMPOSE_OVERLAYS)"
 for overlay in $overlays; do
   case "$overlay" in
     compose.yaml | */* | *[!A-Za-z0-9._-]*)
@@ -122,7 +153,7 @@ for overlay in $overlays; do
 done
 sudo -n docker compose "${files[@]}" --env-file .env up -d --no-build --remove-orphans
 for _ in $(seq 1 60); do
-  port="$(grep '^TINFIRM_HTTP_HOST_PORT=' .env | cut -d= -f2)"
+  port="$(value TINFIRM_HTTP_HOST_PORT)"
   if curl -fs -o /dev/null "http://127.0.0.1:${port}/api/system/info"; then echo "server is up on port ${port}"; exit 0; fi
   sleep 3
 done

@@ -72,6 +72,7 @@ fi
 : "${AUTO_DEPLOY_POSTGRES_CONTAINER:=$AUTO_DEPLOY_PROJECT-postgres-1}"
 : "${AUTO_DEPLOY_SERVER_CONTAINER:=$AUTO_DEPLOY_PROJECT-server-1}"
 : "${AUTO_DEPLOY_DATABASE:=tinfirm}"
+: "${AUTO_DEPLOY_LITELLM_DATABASE:=litellm}"
 : "${AUTO_DEPLOY_BACKUP_DIR:=$HOME/backups}"
 : "${AUTO_DEPLOY_BACKUP_KEEP:=10}"
 : "${AUTO_DEPLOY_RUNNER_BIN:=$HOME/.local/bin/tinfirm-runner-host}"
@@ -461,10 +462,24 @@ COMPOSE=(docker compose -p "$AUTO_DEPLOY_PROJECT" --project-directory "$AUTO_DEP
   -f "$AUTO_DEPLOY_COMPOSE_DIR/compose.yaml" --env-file "$ENV_FILE")
 OVERLAYS_NAMED=0
 
-env_value() { # key -> its value in .env, quotes removed
+# .env as Compose reads it (compose-go's dotenv): a key may have blanks before it, `export `
+# before it, blanks around its `=`, or `:` in place of `=`, and the last line that sets a key
+# wins. A line of the key alone takes it from Compose's own environment.
+env_lines() { # key -> the numbers of the lines that set it
+  awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ { print NR }
+  ' "$ENV_FILE"
+}
+
+env_value() { # key -> its value in .env as Compose reads it, quotes removed
   local v
-  v="$(awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$ENV_FILE")"
-  v="${v%$'\r'}"
+  v="$(awk -v k="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/ {
+      v = substr(line, length(k) + 1); sub(/^[ \t]*[=:][ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)
+    }
+    END { print v }' "$ENV_FILE")"
   v="${v#\"}" v="${v%\"}"
   v="${v#\'}" v="${v%\'}"
   printf '%s' "$v"
@@ -505,8 +520,15 @@ set_env_value() { # key value: in .env, atomically, mode 600; the other lines st
   if dry_run; then log "[dry-run] would set $key=$value in .env (now: ${current:-unset})"; return 0; fi
   tmp="$(mktemp "$AUTO_DEPLOY_COMPOSE_DIR/.env.XXXXXX")"
   TMPFILES+=("$tmp")
+  # Every line that sets the key, in any form Compose reads, becomes one key=value line, so
+  # that no other line of it is the one Compose reads.
   awk -v k="$key" -v v="$value" '
-    index($0, k "=") == 1 { if (!done) print k "=" v; done = 1; next }
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+    index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ {
+      if (!done) print k "=" v
+      done = 1
+      next
+    }
     { print }
     END { if (!done) print k "=" v }
   ' "$ENV_FILE" > "$tmp"
@@ -519,9 +541,9 @@ random_hex() { # bytes -> that many random bytes as hex
   od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'
 }
 
-add_env_secret() { # key value: appended to .env only when the key is missing; never logged
+add_env_secret() { # key value: appended to .env only when no line sets the key; never logged
   local key="$1" value="$2" tmp
-  if grep -q "^$key=" "$ENV_FILE"; then return 0; fi
+  if [ -n "$(env_lines "$key")" ]; then return 0; fi
   if dry_run; then log "[dry-run] would add a generated $key to .env"; return 0; fi
   tmp="$(mktemp "$AUTO_DEPLOY_COMPOSE_DIR/.env.XXXXXX")"
   TMPFILES+=("$tmp")
@@ -546,7 +568,7 @@ litellm_secrets() {
 # a second one named "My Company".
 company_name() {
   local old
-  if grep -q '^TINFIRM_COMPANY_NAME=' "$ENV_FILE"; then return 0; fi
+  if [ -n "$(env_lines TINFIRM_COMPANY_NAME)" ]; then return 0; fi
   old="$(env_value TINFIRM_BOOTSTRAP_COMPANY_NAME)"
   [ -n "$old" ] || return 0
   set_env_value TINFIRM_COMPANY_NAME "$old"
@@ -617,40 +639,82 @@ prepare_runner() {
   RUNNER_NEW=1
 }
 
-backup() { # deployed revision
-  local prev="${1:-none}" file partial running dumps=() i
-  if ! docker container inspect "$AUTO_DEPLOY_POSTGRES_CONTAINER" >/dev/null 2>&1; then
-    warn "no container $AUTO_DEPLOY_POSTGRES_CONTAINER, so no database to back up (first deployment?)"
-    BACKUP_RESULT="none (no database container)"
-    return 0
-  fi
-  running="$(docker container inspect -f '{{.State.Running}}' "$AUTO_DEPLOY_POSTGRES_CONTAINER")"
-  [ "$running" = true ] ||
-    die "$AUTO_DEPLOY_POSTGRES_CONTAINER is not running; not deploying without a backup"
-  file="$AUTO_DEPLOY_BACKUP_DIR/tinfirm-auto-$(date -u +%Y%m%dT%H%M%SZ)-${prev:0:12}.dump"
-  if dry_run; then
-    log "[dry-run] would back up database $AUTO_DEPLOY_DATABASE to $file"
-    BACKUP_RESULT="$file (dry run)"
-    return 0
-  fi
-  mkdir -p "$AUTO_DEPLOY_BACKUP_DIR"
-  chmod 700 "$AUTO_DEPLOY_BACKUP_DIR"
-  partial="$file.partial"
+# The dump of one database to its file in AUTO_DEPLOY_BACKUP_DIR, read back before it counts.
+dump_database() { # database file
+  local partial="$2.partial"
   TMPFILES+=("$partial")
   docker exec "$AUTO_DEPLOY_POSTGRES_CONTAINER" \
-    pg_dump -U postgres -Fc "$AUTO_DEPLOY_DATABASE" > "$partial" || die "pg_dump failed"
-  [ -s "$partial" ] || die "pg_dump wrote nothing"
+    pg_dump -U postgres -Fc "$1" > "$partial" || die "pg_dump of $1 failed"
+  [ -s "$partial" ] || die "pg_dump of $1 wrote nothing"
+  docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" pg_restore --list < "$partial" > /dev/null ||
+    die "the dump of $1 does not read back (pg_restore --list)"
   chmod 600 "$partial"
-  mv -f "$partial" "$file"
-  BACKUP_RESULT="$file ($(du -h "$file" | cut -f1))"
-  # Keep the newest AUTO_DEPLOY_BACKUP_KEEP automatic dumps (the names sort by time). Other
-  # files in the directory, such as dumps made by hand, are never touched.
+  mv -f "$partial" "$2"
+}
+
+# Keeps the newest AUTO_DEPLOY_BACKUP_KEEP automatic dumps of a kind (the names sort by time).
+# Other files in the directory, such as dumps made by hand, are never touched.
+prune_dumps() { # prefix
+  local dumps=() i
   shopt -s nullglob
-  dumps=("$AUTO_DEPLOY_BACKUP_DIR"/tinfirm-auto-*.dump)
+  dumps=("$AUTO_DEPLOY_BACKUP_DIR/$1"-auto-*.dump)
   shopt -u nullglob
   for ((i = 0; i < ${#dumps[@]} - AUTO_DEPLOY_BACKUP_KEEP; i++)); do
     rm -f "${dumps[$i]}"
   done
+}
+
+backup() { # deployed revision
+  local prev="${1:-none}" state volume file litellm="" found
+  # Nothing to back up only on evidence of a first deployment: neither the database's
+  # container nor its data volume. The volume outlives the container (`docker compose down`),
+  # and a Docker that cannot be asked is no evidence.
+  state="$(docker ps -a --filter "name=^/$AUTO_DEPLOY_POSTGRES_CONTAINER\$" --format '{{.State}}')" ||
+    die "cannot ask Docker for $AUTO_DEPLOY_POSTGRES_CONTAINER; not deploying without a backup"
+  volume="$(docker volume ls -q --filter "label=com.docker.compose.project=$AUTO_DEPLOY_PROJECT" \
+    --filter label=com.docker.compose.volume=postgres-data)" ||
+    die "cannot ask Docker for the database's volume; not deploying without a backup"
+  if [ -z "$state" ] && [ -z "$volume" ]; then
+    warn "no container $AUTO_DEPLOY_POSTGRES_CONTAINER and no database volume of project $AUTO_DEPLOY_PROJECT (a first deployment), so nothing to back up"
+    BACKUP_RESULT="none (no database container or volume)"
+    return 0
+  fi
+  file="$AUTO_DEPLOY_BACKUP_DIR/tinfirm-auto-$(date -u +%Y%m%dT%H%M%SZ)-${prev:0:12}.dump"
+  if dry_run; then
+    [ "$state" = running ] || log "[dry-run] would start the database from this host's Compose files to back it up"
+    log "[dry-run] would back up databases $AUTO_DEPLOY_DATABASE and $AUTO_DEPLOY_LITELLM_DATABASE to $AUTO_DEPLOY_BACKUP_DIR"
+    BACKUP_RESULT="$file (dry run)"
+    return 0
+  fi
+  if [ "$state" != running ]; then
+    # The data of the stack this host ran, without its container or in a stopped one: started
+    # from this host's Compose files and .env as they are, before this deploy changes them.
+    log "starting $AUTO_DEPLOY_POSTGRES_CONTAINER (${state:-no container; its volume is kept}) to back up its database"
+    name_overlays
+    "${COMPOSE[@]}" up -d --wait --no-build postgres ||
+      die "cannot start $AUTO_DEPLOY_POSTGRES_CONTAINER to back it up; not deploying without a backup"
+  fi
+  mkdir -p "$AUTO_DEPLOY_BACKUP_DIR"
+  chmod 700 "$AUTO_DEPLOY_BACKUP_DIR"
+  dump_database "$AUTO_DEPLOY_DATABASE" "$file"
+  BACKUP_RESULT="$file ($(du -h "$file" | cut -f1))"
+  # LiteLLM's database holds the provider keys it stores; litellm-db makes it on the first `up`
+  # that has it, so a stack from before LiteLLM has none yet.
+  # The name as a psql variable, quoted by psql (:'name'), which only reads it from its input,
+  # never from -c.
+  found="$(printf '%s\n' "SELECT 1 FROM pg_database WHERE datname = :'name';" |
+    docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" psql -U postgres -d postgres -Atq \
+      -v ON_ERROR_STOP=1 -v "name=$AUTO_DEPLOY_LITELLM_DATABASE")" ||
+    die "cannot ask the database whether $AUTO_DEPLOY_LITELLM_DATABASE exists; not deploying without a backup"
+  if [ "$found" = 1 ]; then
+    litellm="$AUTO_DEPLOY_BACKUP_DIR/litellm-auto-${file#"$AUTO_DEPLOY_BACKUP_DIR"/tinfirm-auto-}"
+    dump_database "$AUTO_DEPLOY_LITELLM_DATABASE" "$litellm"
+    BACKUP_RESULT+=", $litellm ($(du -h "$litellm" | cut -f1))"
+  else
+    warn "no database $AUTO_DEPLOY_LITELLM_DATABASE yet, so LiteLLM's is not backed up"
+  fi
+  prune_dumps tinfirm
+  prune_dumps litellm
 }
 
 install_compose_files() {
@@ -1055,7 +1119,7 @@ cmd_status() {
     if [ -f "$ENV_FILE" ]; then
       echo "compose files:   compose.yaml $(env_value TINFIRM_COMPOSE_OVERLAYS)"
     fi
-    echo "backups:         $(find "$AUTO_DEPLOY_BACKUP_DIR" -maxdepth 1 -name 'tinfirm-auto-*.dump' 2>/dev/null | wc -l) automatic dumps in $AUTO_DEPLOY_BACKUP_DIR"
+    echo "backups:         $(find "$AUTO_DEPLOY_BACKUP_DIR" -maxdepth 1 -name 'tinfirm-auto-*.dump' 2>/dev/null | wc -l) automatic dumps in $AUTO_DEPLOY_BACKUP_DIR, $(find "$AUTO_DEPLOY_BACKUP_DIR" -maxdepth 1 -name 'litellm-auto-*.dump' 2>/dev/null | wc -l) of LiteLLM's"
   fi
   echo "settings:        $CONFIG_DIR/env$([ -f "$CONFIG_DIR/env" ] || echo ' (none; defaults)')"
 }

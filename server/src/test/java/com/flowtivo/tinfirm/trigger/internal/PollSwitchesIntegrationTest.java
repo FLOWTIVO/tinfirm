@@ -13,9 +13,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -143,6 +146,39 @@ class PollSwitchesIntegrationTest extends PollingTestSupport {
                 issue("10003", "SHOP-3", "alice", Duration.ofMinutes(3), Duration.ofMinutes(3), List.of())));
         pass(bench, poll);
         assertThat(firings(bench, trigger)).containsExactly("ASSIGNED:STARTED:SHOP-1", "ASSIGNED:STARTED:SHOP-3");
+    }
+
+    @Test
+    void aListingThatSpansTheLiftOfTheStopFiresNothingThatChangedBeforeTheLift() throws Exception {
+        Bench bench = bench();
+        Jira jira = jira(bench);
+        UUID trigger = create(bench.alice(), bench, tracker(bench, unique("Mine"), jira.systemId(),
+                jira.aliceAccount(), bench.alicePrincipal(), List.of(event("ASSIGNED")), "ISSUE", "SHOP", null));
+        UUID poll = pollOf(bench, trigger);
+        armedAgo(bench, trigger, Duration.ofHours(1));
+        ApiResponse stopped = bench.owner().post(bench.path("/runs-stop"), Map.of("reason", "Incident"));
+        assertThat(stopped.status()).as("%s", stopped).isEqualTo(200);
+
+        // The pass reads its trigger during the stop, and Jira answers its search after the lift, which arms the
+        // trigger at the lift. SHOP-1, assigned to Alice during the stop, is no edge after it.
+        Map<String, Object> page = new LinkedHashMap<>();
+        page.put("startAt", 0);
+        page.put("maxResults", 50);
+        page.put("total", 1);
+        page.put("issues", List.of(issue("10001", "SHOP-1", "alice", Duration.ofMinutes(20), Duration.ofMinutes(20),
+                List.of())));
+        jira.stub().searchAnswers(jira.aliceToken(), JiraStub.json(200, page).withFixedDelay(3_000));
+        CompletableFuture<TriggerPolls.Outcome> spanning = CompletableFuture.supplyAsync(() -> pass(bench, poll));
+        await().atMost(WAIT).until(() -> !JiraStub.server().findAll(getRequestedFor(urlPathEqualTo(jira.search()))
+            .withHeader("Authorization", equalTo("Bearer " + jira.aliceToken()))).isEmpty());
+        ApiResponse lifted = bench.owner().delete(bench.path("/runs-stop"));
+        assertThat(lifted.status()).as("%s", lifted).isEqualTo(200);
+        assertThat(spanning.isDone()).as("the search was still unanswered at the lift").isFalse();
+
+        TriggerPolls.Outcome outcome = spanning.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        assertThat(outcome.error()).isNull();
+        assertThat(outcome.fired()).isZero();
+        assertThat(firings(bench, trigger)).isEmpty();
     }
 
     @Test
