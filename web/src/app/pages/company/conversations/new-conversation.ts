@@ -583,7 +583,7 @@ export function readinessNotes(r: AgentReadiness): ReadinessNote[] {
               </button>
             </div>
             @if (repositories().length > 0) {
-              @if (chosenRepos().size === 0) {
+              @if (chosenRepos().size === 0 && reposNamed()) {
                 <p class="text-muted-foreground basis-full text-xs" data-testid="no-repository">
                   No repository: the agent asks you if it needs one.
                 </p>
@@ -868,6 +868,12 @@ export class NewConversation {
     );
     return new Set(defaults.length > 0 ? defaults : repos);
   });
+  /**
+   * Whether the start names its repositories: with the settings, or with a choice of the
+   * reader's. Without either (the settings' read failed), the list is left out and the server
+   * takes the defaults, so an empty choice is no "no repository".
+   */
+  protected readonly reposNamed = computed(() => !!this.readiness() || !!this.pickedRepos());
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -986,7 +992,7 @@ export class NewConversation {
     }
     // Without the settings (their read failed) and without a choice of the reader's, the list is
     // left out: the server then takes the settings' defaults, else all of the agent's.
-    if (this.repositories().length > 0 && (this.readiness() || this.pickedRepos())) {
+    if (this.repositories().length > 0 && this.reposNamed()) {
       // In the agent's order, so that the same choice is the same submission; none ticked is an
       // empty list, which starts without a repository (left out, it would be the defaults).
       request.repositoryIds = this.repositories()
