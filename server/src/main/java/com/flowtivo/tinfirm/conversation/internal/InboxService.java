@@ -179,13 +179,16 @@ class InboxService {
             if (!client) {
                 // The calls that need two approvers which the caller approved and may take the approval back from
                 // (ADR-0124, decision 5): they need nothing from the caller and are in no count.
-                List<DecisionStore.DecisionRow> approved = decisions.openApprovedBy(caller, LIMIT);
+                List<DecisionStore.DecisionRow> approved = decisions.openApprovedBy(caller);
                 List<Decision> given = presenter.decisions(companyId, approved, decider,
                         conversation -> viewer.sees(conversation, view));
-                for (int i = 0; i < approved.size(); i++) {
+                // At most LIMIT of them, counted after those the caller is no longer an approver of are left out.
+                int listed = 0;
+                for (int i = 0; i < approved.size() && listed < LIMIT; i++) {
                     if (!Boolean.TRUE.equals(given.get(i).getMayTakeBack())) {
                         continue;
                     }
+                    listed++;
                     UUID conversationId = approved.get(i).conversationId();
                     boolean sees = seen.computeIfAbsent(conversationId, id -> conversationStore.find(companyId, id)
                         .map(row -> viewer.sees(row.info(), view))

@@ -427,16 +427,18 @@ class DecisionStore {
     /**
      * The open decisions that need two approvers and hold a live approval of the principal given within the window,
      * longest waiting first: those the principal may take the approval back from, when still one of their approvers
-     * (ADR-0124, decision 5). They are none of {@link #openFor}.
+     * (ADR-0124, decision 5). They are none of {@link #openFor}. Without a limit: the caller keeps those the principal
+     * is still an approver of and limits what is left, so that approvals that no longer count for that reason (a
+     * team the principal left) hide none that do. One member's approvals of a day bound it.
      */
-    List<DecisionRow> openApprovedBy(UUID principalId, int limit) {
+    List<DecisionRow> openApprovedBy(UUID principalId) {
         return jdbc.sql("SELECT " + COLUMNS + " " + """
                 FROM decision WHERE status = 'OPEN' AND two_approvers
                  AND EXISTS (SELECT 1 FROM decision_approval a
                               WHERE a.decision_id = decision.id AND a.principal_id = ?
                                 AND a.lapsed_at IS NULL AND a.approved_at > ?)
-                """ + OF_OPEN_CONVERSATION + " ORDER BY created_at, id LIMIT ?")
-            .params(principalId, ts(approvalsSince()), limit)
+                """ + OF_OPEN_CONVERSATION + " ORDER BY created_at, id")
+            .params(principalId, ts(approvalsSince()))
             .query(DecisionStore::row)
             .list();
     }
