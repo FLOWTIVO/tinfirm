@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
 
 /**
  * The SQL that only the security review of runs runs (ADR-0125, {@code RUN_REVIEW}; ADR-0077, decision 1): its
- * findings, its jobs over past runs and each company's cursor in its chain (V095). Row-level security limits every
+ * findings, its jobs over past runs and each company's cursor in its chain (V099). Row-level security limits every
  * statement but {@link #due} to the company of the tenant context.
  */
 @Repository
@@ -110,7 +110,7 @@ class RunReviewStore {
 
     // ---- the cursor ------------------------------------------------------------------------------------------------
 
-    /** The companies with something to review (V095's {@code run_review_due}); in a transaction without a company. */
+    /** The companies with something to review (V099's {@code run_review_due}); in a transaction without a company. */
     List<UUID> due(int limit) {
         return jdbc.sql("SELECT company_id FROM run_review_due(?)").params(limit).query(UUID.class).list();
     }
