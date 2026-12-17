@@ -6177,7 +6177,8 @@ paths:
         When the last turn `FAILED` or was `CANCELLED` and nothing is active; bindings and model access are checked
         again. Problems: 409 CONVERSATION_ENDED, TURN_ACTIVE, NOTHING_TO_RETRY; 409 AGENT_NOT_USABLE when the
         conversation's person may no longer use its agent. With the Setup assistant (ADR-0127): 409 ASSISTANT_OFF,
-        ASSISTANT_CAP_REACHED and ASSISTANT_BUSY, as for a message.
+        ASSISTANT_CAP_REACHED and ASSISTANT_BUSY, as for a message, and 409 CONVERSATION_BOUND to anyone but the
+        conversation's person, OWNER included: its turn reads and drafts as its person.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:

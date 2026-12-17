@@ -801,7 +801,14 @@ class ConversationService {
     public Submitted<Conversation> retry(UUID companyId, ConversationView view, UUID conversationId,
             @Nullable String idempotencyKey) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.WORK);
-        steward(access, conversationId, view);
+        ConversationStore.ConversationRow row = steward(access, conversationId, view);
+        // A built-in agent's turn reads and drafts as its person (ADR-0127): only they start one again, not OWNER.
+        if (!conversations.current(access).isPerson(row.info()) && agents.find(companyId, row.info().agentId())
+            .filter(AgentInfo::builtIn)
+            .isPresent()) {
+            throw ApiException.conflict(ProblemCode.CONVERSATION_BOUND, "Only the conversation's person retries a turn "
+                    + "of this agent: it works as them");
+        }
         SubmissionKeys.Claim claim = keys.claim(companyId, conversations.current(access).principalId(),
                 idempotencyKey, SubmissionKeys.Operation.retryConversation, SubmissionKeys.requestSha256("POST",
                         "/api/companies/" + companyId + "/conversations/" + conversationId + "/retry", null));

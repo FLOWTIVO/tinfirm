@@ -285,6 +285,9 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         assertThat(message.problemCode()).as("%s", message).isEqualTo("ASSISTANT_BUSY");
         ApiResponse retried = bench.person().post(idlePath + "/retry", Map.of());
         assertThat(retried.problemCode()).as("%s", retried).isEqualTo("ASSISTANT_BUSY");
+        // OWNER, who retries a member's turn with another agent, does not retry one with it: it works as the member.
+        ApiResponse ownersRetry = bench.owner().post(idlePath + "/retry", Map.of());
+        assertThat(ownersRetry.problemCode()).as("%s", ownersRetry).isEqualTo("CONVERSATION_BOUND");
         assertThat(rows(bench.companyId(), "SELECT id FROM run WHERE conversation_id = ?", idle.id())).hasSize(1);
 
         // The busy conversation itself takes a message, for its turn or the next; another member is not held.
