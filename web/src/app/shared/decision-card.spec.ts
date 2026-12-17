@@ -314,6 +314,17 @@ describe('DecisionCard', () => {
         await fixture.whenStable();
       });
 
+      it('folds the take-back again when the card is given another decision', async () => {
+        await render(MINE);
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).not.toBeNull();
+        fixture.componentRef.setInput('decision', { ...MINE, id: 'd-other' });
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).toBeNull();
+        expect(q('take-back-open')).not.toBeNull();
+      });
+
       it('offers it to nobody the server does not name', async () => {
         // The person who started the conversation, or a member who is no approver: read only.
         await render({ ...MINE, mayTakeBack: false, approvals: [{ ...MINE.approvals![0], mine: false }] });

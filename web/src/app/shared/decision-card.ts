@@ -1061,8 +1061,14 @@ export class DecisionCard {
   protected readonly takesBack = computed(() => mayTakeBack(this.decision()));
   protected readonly own = computed(() => ownApproval(this.decision()));
   protected readonly takeBackAction = TAKE_BACK_ACTION;
-  /** Whether the reader opened the take-back: its consequence, a note and the action. */
-  protected readonly takingBack = signal(false);
+  /**
+   * Whether the reader opened the take-back: its consequence, a note and the action. Folded again
+   * when the card is given another decision, so that none is one press from a denial unasked.
+   */
+  protected readonly takingBack = linkedSignal({
+    source: () => this.decision().id,
+    computation: () => false,
+  });
   protected readonly title = computed(() => decisionTitle(this.decision()));
   protected readonly toolArguments = computed(() =>
     prettyArguments(this.decision().subject?.arguments),
