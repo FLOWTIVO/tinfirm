@@ -45,8 +45,14 @@ class ChangeRequestPolicy {
 
     private final Agents agents;
 
+    private final TriggerPorts triggers;
+
+    private final Proposals proposals;
+
     ChangeRequestPolicy(Settings settings, ChangeRequestOpener opener, ObjectProvider<ChangeRequestApprovals> approvals,
-            ConversationMessages messages, Agents agents) {
+            ConversationMessages messages, Agents agents, TriggerPorts triggers, Proposals proposals) {
+        this.triggers = triggers;
+        this.proposals = proposals;
         this.settings = settings;
         this.opener = opener;
         this.approvals = approvals;
@@ -72,6 +78,16 @@ class ChangeRequestPolicy {
                 conversation.settingsOwner());
         EffectiveSettings.ToolDecision mode = effective.modeOf(push.system().id(), FixedTools.OPEN_CHANGE_REQUEST,
                 ToolEffect.WRITE);
+        if (triggers.shadow(conversation)) {
+            // ADR-0126, decisions 4 and 6: a branch pushed before its trigger entered shadow mode gets no change
+            // request and no approval for one. What would have been opened is a proposal.
+            if (mode == EffectiveSettings.ToolDecision.ALLOW || mode == EffectiveSettings.ToolDecision.ASK) {
+                proposals.heldChangeRequest(conversation, push.runId(), push.repositoryId(), push.system().id(),
+                        ChangeRequestOpener.changeRequestName(push.system().kind()), push.repositoryName(),
+                        push.branch(), null, null);
+            }
+            return;
+        }
         switch (mode) {
             case ALLOW -> opener.openAfterCommit(conversation.companyId(), conversation.id(), push.runId(),
                     push.repositoryId());

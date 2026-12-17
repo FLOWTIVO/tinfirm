@@ -410,9 +410,14 @@ class TurnSourceImpl implements TurnSource {
             if (binding == null || !binding.bound()) {
                 return notReady(companyId, binding, repository);
             }
+            // ADR-0126, decision 6: a shadow conversation's workspace is only cloned, so its tokens are asked for as
+            // a read (read tokens of an App installation); every repository of it is read-only (SHADOW).
             ConversationBindings.BindingUse use = minted.containsKey(binding.id()) ? minted.get(binding.id())
-                    : bindings.use(companyId, binding.id(), "run:" + turn.runId(), scope(binding,
-                            prepared.repositories()));
+                    : triggers.shadow(conversation)
+                            ? bindings.read(companyId, binding.id(), "run:" + turn.runId(), scope(binding,
+                                    prepared.repositories()))
+                            : bindings.use(companyId, binding.id(), "run:" + turn.runId(), scope(binding,
+                                    prepared.repositories()));
             if (use instanceof ConversationBindings.BindingUse.AppTokens) {
                 minted.put(binding.id(), use);
             }
@@ -593,6 +598,9 @@ class TurnSourceImpl implements TurnSource {
                 case AGENT -> "the agent may only read it";
                 case REQUEST -> "the approval gave read access";
                 case GRANT -> "the account of this conversation may only read it";
+                case SHADOW -> "this conversation runs in shadow mode: commit your work as usual, and Tinfirm records "
+                        + "what it would have pushed as a proposal, without pushing it. The commits are not kept: "
+                        + "save a patch with `save_artifact` when people should see the change";
             };
             promptRepositories.add(new PromptRenderer.Repository(dir, repository.name(), repository.url(),
                     repository.defaultBranch(), readOnly, reason,

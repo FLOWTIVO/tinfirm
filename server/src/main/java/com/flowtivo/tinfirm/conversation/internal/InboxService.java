@@ -412,7 +412,7 @@ class InboxService {
 
         InboxConversation conversation(InboxStore.ConversationRow row) {
             return conversations.computeIfAbsent(row.id(), id -> new InboxConversation(row.id(), row.key(),
-                    row.title(), row.agentId()).agentName(agent(row.agentId())));
+                    row.title(), row.agentId()).agentName(agent(row.agentId())).shadow(row.shadow()));
         }
 
         @Nullable InboxConversation conversation(UUID conversationId) {
@@ -425,7 +425,8 @@ class InboxService {
             }
             InboxConversation found = store.conversation(conversationId)
                 .map(row -> new InboxConversation(row.id(), row.key(), row.title(), row.agentId())
-                    .agentName(agent(row.agentId())))
+                    .agentName(agent(row.agentId()))
+                    .shadow(row.shadow()))
                 .orElse(null);
             if (found == null) {
                 missing.add(conversationId);
