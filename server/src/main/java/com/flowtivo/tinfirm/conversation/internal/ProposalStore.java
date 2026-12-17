@@ -15,7 +15,7 @@ import com.flowtivo.tinfirm.conversation.ShadowConversations;
 
 /**
  * A shadow conversation's proposals and observations ({@code conversation_proposal}, {@code conversation_observation},
- * V096; ADR-0126), in the caller's transaction and tenant context. Their rows are written under the conversation's
+ * V100; ADR-0126), in the caller's transaction and tenant context. Their rows are written under the conversation's
  * lock, after its runs, bindings and decisions and before the audit chain head (CONVENTIONS §10).
  */
 @Component
