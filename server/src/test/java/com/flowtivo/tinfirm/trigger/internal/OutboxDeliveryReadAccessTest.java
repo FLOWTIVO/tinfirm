@@ -159,7 +159,7 @@ class OutboxDeliveryReadAccessTest {
     private void lent(GrantInfo.Access access) {
         when(bindings.use(COMPANY, BINDING, "write-back:" + ROW)).thenReturn(new ConversationBindings.BindingUse.Token(
                 bound, first, access, new Accounts.RevealedCredential(new SystemCalls.Credential("first-token", false),
-                        null, new CallCredential.Endpoint(SystemKind.JIRA_DC, "https://jira.test"))));
+                        null, new CallCredential.Endpoint(SystemKind.JIRA_DC, "https://jira.test"), null)));
     }
 
     @Test

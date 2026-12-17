@@ -1,6 +1,8 @@
 # helm lint/template with gateway names over 63 characters (ADR-0122): two keys that differ only
 # past the 52 characters the name keeps get two gateways, each ending in its own hash
 # (tinfirm.network.fullname). check-names.sh checks that every object and proxy is its own.
+# The network `office` keeps the name that charts of main before dfb7a90 gave its gateway in this
+# release (the full name cut to 22 characters), with gateway.name.
 fullnameOverride: tinfirm-production-central
 publicUrl: https://tinfirm.example.com
 companies:
@@ -18,6 +20,14 @@ networks:
     name: Headquarters, location 2
     gateway:
       allow: ["10.21.0.0/16:443"]
+      deny: ["10.244.0.0/16", "10.96.0.0/12"]
+    vpn:
+      image: ghcr.io/example/openvpn-client:2.6
+  - key: office
+    name: Office
+    gateway:
+      name: tinfirm-production-cen-egress-office
+      allow: ["10.22.0.0/16:443"]
       deny: ["10.244.0.0/16", "10.96.0.0/12"]
     vpn:
       image: ghcr.io/example/openvpn-client:2.6

@@ -711,6 +711,69 @@ describe('TriggerEditor', () => {
       ]);
     });
 
+    it('reads the trigger again after a save whose answer was lost, and saves the draft against it', async () => {
+      await openChange(aTrigger({ instruction: 'Before.' }));
+      typeInto($('#trigger-instruction'), 'After.');
+      await answer();
+      const writes = (sent: TestRequest[]) =>
+        sent
+          .filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')
+          .map((r) => `${r.request.method} ${r.request.url}`);
+      const reads = (sent: TestRequest[]) =>
+        sent.filter((r) => r.request.method === 'GET' && r.request.url === TRIGGER).length;
+
+      // The trigger took the new instruction, but its answer was lost on the way.
+      save().click();
+      let sent = await answer({
+        [`PATCH ${TRIGGER}`]: new Refuse(503, 'UNAVAILABLE'),
+        [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }),
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER}`]);
+      expect(reads(sent)).toBe(1);
+
+      // The instruction set back to the one the page loaded, and another payer: both are changes
+      // of the trigger as it is now.
+      typeInto($('#trigger-instruction'), 'Before.');
+      await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      const payer = $<HTMLSelectElement>('#trigger-payer')!;
+      payer.value = IDS.alice;
+      payer.dispatchEvent(new Event('change'));
+      await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger({ instruction: 'Before.' }),
+        [`PUT ${TRIGGER}/accounts`]: aTrigger(),
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER}`, `PUT ${TRIGGER}/accounts`]);
+      expect(sent.find((r) => r.request.method === 'PATCH')!.request.body.instruction).toBe(
+        'Before.',
+      );
+      expect(navigate).toHaveBeenCalled();
+    });
+
+    it('keeps Save open after a lost answer it could not check, and reads the trigger before it saves', async () => {
+      await openChange(aTrigger({ instruction: 'Before.' }));
+      typeInto($('#trigger-instruction'), 'After.');
+      await answer();
+      const unavailable = new Refuse(503, 'UNAVAILABLE');
+
+      // The answer is lost, and the trigger cannot be read just then.
+      save().click();
+      await answer({ [`PATCH ${TRIGGER}`]: unavailable, [`GET ${TRIGGER}`]: unavailable });
+      expect(save().disabled).toBe(false);
+      expect(words($('[data-testid=save-status]'))).not.toBe('No changes');
+
+      // Saved again: the trigger holds the instruction already, so nothing is written.
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      const sent = await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      expect(sent.filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')).toEqual(
+        [],
+      );
+      expect(navigate).toHaveBeenCalled();
+    });
+
     it('needs no new “I understand” for a trigger its author acknowledged before', async () => {
       await openChange(
         aTrigger({ openEventsAcknowledgedAt: '2026-10-05T08:00:00Z' }),

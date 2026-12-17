@@ -119,6 +119,31 @@ pub fn vm_driver_calls(log: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// The most VMs the host held at once, from the driver's calls in their order. The fake driver
+/// names its VMs `vm-1`, `vm-2` and so on as it creates them, and the host holds a VM from its
+/// `create` until it asks for its `delete`.
+pub fn most_vms_held(calls: &[Value]) -> usize {
+    let mut created = 0;
+    let mut held = std::collections::BTreeSet::new();
+    let mut most = 0;
+    for call in calls {
+        match call["method"].as_str() {
+            Some("create") => {
+                created += 1;
+                held.insert(format!("vm-{created}"));
+            }
+            Some("delete") => {
+                if let Some(id) = call["params"]["id"].as_str() {
+                    held.remove(id);
+                }
+            }
+            _ => {}
+        }
+        most = most.max(held.len());
+    }
+    most
+}
+
 /// The fake agent without MCP over HTTP (`agentCapabilities.mcpCapabilities.http` false).
 pub fn local_executor_without_mcp_http() -> Executor {
     local_executor_with("--no-mcp-http")
