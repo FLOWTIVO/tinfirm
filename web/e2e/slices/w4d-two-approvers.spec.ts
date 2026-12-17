@@ -13,6 +13,9 @@ import {
  * "Two approvers". The scripted runner calls it in her conversation. Alice sees who approves and has no button; the
  * Admin and the Owner, who may not read her conversation the same way, each approve the call from the inbox; it runs
  * only after the second. The agent is this test's own, so no other spec's approvals change.
+ *
+ * And the way back: the Admin, having approved, finds the call under Notices as "You approved", takes the approval
+ * back with a note, and the call is denied for everyone and never runs.
  */
 
 /** The decision a run's request raised, from its ack. */
@@ -141,8 +144,10 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
           return [d.status, (d.approvals as unknown[]).length, d.result ?? null];
         })
         .toEqual(['OPEN', 1, null]);
+      // It no longer needs the Admin: their inbox keeps it only as the approval they gave.
       await adminPage.reload();
-      await expect(need(adminPage, decisionId)).toHaveCount(0);
+      await expect(need(adminPage, decisionId)).toHaveCount(1);
+      await expect(need(adminPage, decisionId)).toHaveAttribute('data-kind', 'APPROVAL_GIVEN');
 
       // Alice sees the first approval.
       await alicePage.reload();
@@ -175,6 +180,134 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await runner.finish(turn.runId);
     } finally {
       // The agent is this test's own: it goes with its conversation, so that no other spec lists it.
+      await alice.delete(apiPath(`/agents/${agent.id}`)).catch(() => undefined);
+    }
+  });
+
+  test('the member who approved takes the approval back, and the call never runs', async ({
+    alicePage,
+    adminPage,
+    ownerPage,
+    api,
+    apiPath,
+    appPath,
+    runner,
+    seed,
+    startConversation,
+  }, testInfo) => {
+    const alice = await api('alice');
+    const github = seed.systems.github;
+    const agent = await alice.post(apiPath('/agents'), {
+      name: `Refunder ${testInfo.project.name} ${Date.now()}`,
+      runtimes: ['CLAUDE_CODE'],
+      systems: [
+        {
+          systemId: github.id,
+          tools: [
+            { name: 'get', mode: 'ALLOW' },
+            { name: 'comment', mode: 'ASK', twoApprovers: true },
+          ],
+        },
+      ],
+    });
+    await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
+    try {
+      const { conversation, run } = await startConversation(
+        'alice',
+        `Comment on acme/shop#1, then think again (${testInfo.project.name})`,
+        { agentId: agent.id },
+      );
+      const decisionId = decisionOf(
+        await runner.approval(run.runId, { tool: `${github.handle}_comment` }),
+      );
+
+      // The Admin approves it from the row: one of two.
+      await adminPage.goto(appPath('/inbox'));
+      await need(adminPage, decisionId).getByTestId('inbox-quick-APPROVED').click();
+      await expect(
+        adminPage.getByTestId('inbox-done').filter({ hasText: 'Approved, 1 of 2' }),
+      ).toBeVisible();
+
+      // Read again, it is none of what needs them: it waits under Notices as the approval they gave.
+      await adminPage.reload();
+      const given = need(adminPage, decisionId);
+      await expect(given).toHaveAttribute('data-kind', 'APPROVAL_GIVEN');
+      await expect(
+        adminPage.getByTestId('inbox-notices').locator(`[data-decision-id="${decisionId}"]`),
+      ).toHaveCount(1);
+      await expect(
+        adminPage.getByTestId('inbox-needs').locator(`[data-decision-id="${decisionId}"]`),
+      ).toHaveCount(0);
+      await expect(given).toContainText('You approved');
+      await expect(given).toContainText('it waits for a second approver');
+      await expect(given.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
+      await given.getByRole('button', { name: 'Open' }).click();
+
+      // The card says that they approved and when, what it waits for, and offers one action.
+      const own = card(adminPage, decisionId);
+      await expect(own.getByTestId('decision-approvals')).toContainText('1 of 2: you approved');
+      await expect(own.getByTestId('decision-own-approval')).toContainText(
+        'You approved this call',
+      );
+      await expect(own.getByTestId('decision-own-approval')).toContainText(
+        'It waits for a second approver among the company’s Owners and Admins',
+      );
+      await expect(own.getByTestId('decision-own-approval').locator('time')).toHaveCount(1);
+      await expect(own.getByTestId('decide-APPROVED')).toHaveCount(0);
+      await expect(own.getByTestId('decide-DENIED')).toHaveCount(0);
+      await expect(own.getByTestId('decision-own-approval').getByRole('button')).toHaveCount(1);
+      await expectNoAxeViolations(adminPage, testInfo);
+      await expectNoHorizontalOverflow(adminPage);
+      await capture(adminPage, testInfo, 'inbox-you-approved');
+
+      // Opening the action sends nothing; it says what taking the approval back does.
+      await own.getByTestId('take-back-open').click();
+      await expect(own.getByTestId('take-back-hint')).toContainText(
+        'denies the call for everyone',
+      );
+      await expect(own.getByTestId('take-back-hint')).toContainText(
+        'It does not go back to waiting for two approvers',
+      );
+      await own.getByRole('textbox').fill('I misread the issue it comments on.');
+      await expectNoAxeViolations(adminPage, testInfo);
+      await expectNoHorizontalOverflow(adminPage);
+      await capture(adminPage, testInfo, 'inbox-take-back');
+      expect((await alice.get(apiPath(`/decisions/${decisionId}`))).status).toBe('OPEN');
+      await own.getByTestId('decide-TAKE_BACK').click();
+      await expect(
+        adminPage.getByTestId('inbox-done').filter({ hasText: 'Approval taken back' }),
+      ).toBeVisible();
+
+      // Denied for everyone, with the note; the call did not run.
+      await expect
+        .poll(async () => {
+          const d = await alice.get(apiPath(`/decisions/${decisionId}`));
+          return [d.status, d.outcome, d.note, d.result ?? null];
+        })
+        .toEqual(['DECIDED', 'DENIED', 'I misread the issue it comments on.', null]);
+      await adminPage.reload();
+      await expect(need(adminPage, decisionId)).toHaveCount(0);
+      // Nothing is left for the second approver.
+      await ownerPage.goto(appPath('/inbox'));
+      await expect(ownerPage.getByTestId('inbox-filters')).toBeVisible();
+      await expect(need(ownerPage, decisionId)).toHaveCount(0);
+
+      // Alice reads the denial and its note in her conversation.
+      await alicePage.goto(appPath(`/conversations/${conversation.id}`));
+      const hers = card(alicePage, decisionId);
+      await expect(hers.getByTestId('decision-status')).toHaveText('Denied');
+      await expect(hers.getByTestId('decision-answer')).toContainText(
+        'I misread the issue it comments on.',
+      );
+      await expect(hers.getByTestId('decision-result')).toHaveCount(0);
+      await capture(alicePage, testInfo, 'conversation-taken-back');
+
+      // The agent's next turn learns of the denial, and goes on without the call.
+      const turn = await runner.awaitRun({ conversationId: conversation.id, state: 'running' });
+      expect(turn.runId).not.toBe(run.runId);
+      await runner.finish(turn.runId);
+      expect((await alice.get(apiPath(`/decisions/${decisionId}`))).result ?? null).toBeNull();
+    } finally {
       await alice.delete(apiPath(`/agents/${agent.id}`)).catch(() => undefined);
     }
   });

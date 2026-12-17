@@ -46,6 +46,8 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   SEAT_FALLBACK: 'notices',
   LICENCE: 'notices',
   SCIM_LAST_OWNER: 'notices',
+  // A call the reader approved, which waits for its second approver: it needs nothing from them.
+  APPROVAL_GIVEN: 'notices',
 };
 
 export interface InboxGroupView {
@@ -279,6 +281,20 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
             ? `Two approvers${d.conversationKey ? ` · conversation ${d.conversationKey}` : ''}`
             : null,
         tone: d.mayDecide ? 'human' : 'muted',
+        link: conversationLink(item),
+        action: null,
+      };
+    }
+    case 'APPROVAL_GIVEN': {
+      // ADR-0124: the reader approved it; it waits for a second approver, and they may take it back.
+      const d = item.decision;
+      if (!d) break;
+      return {
+        kind: 'You approved',
+        title: `${decisionTitle(d)}: it waits for a second approver`,
+        body:
+          !item.conversation && d.conversationKey ? `Conversation ${d.conversationKey}` : null,
+        tone: 'muted',
         link: conversationLink(item),
         action: null,
       };
@@ -656,6 +672,18 @@ export interface InboxDoneView {
   readonly detail: string;
   /** What happens next. */
   readonly after: string;
+}
+
+/**
+ * A call that needs two approvers once the reader took their approval back (ADR-0124): denied for
+ * everyone, from the server's answer.
+ */
+export function takenBackView(d: Decision): InboxDoneView {
+  return {
+    label: 'Approval taken back',
+    detail: d.subject?.type === 'TOOL_CALL' ? toolCallWhat(d.subject) : decisionTitle(d),
+    after: `The call is denied and does not run; ${d.agentName ?? 'the agent'} is told`,
+  };
 }
 
 /** A decision as the reader decided it, from the server's answer. */

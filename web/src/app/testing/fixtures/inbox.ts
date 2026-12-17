@@ -13,6 +13,18 @@ const NO_CARD = { decision: null, conversation: null } as const;
  */
 export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
   DECISION: () => anInboxItem({ decision: anApproval() }),
+  APPROVAL_GIVEN: () =>
+    anInboxItem({
+      kind: 'APPROVAL_GIVEN',
+      decision: anApproval({
+        id: 'd-given',
+        mayDecide: false,
+        mayTakeBack: true,
+        twoApprovers: true,
+        approvals: [{ principalId: IDS.alice, name: 'Alice Novak', approvedAt: AT.start, mine: true }],
+        approvalLapsesAt: AT.resets,
+      }),
+    }),
   BINDING: () =>
     anInboxItem({
       kind: 'BINDING',

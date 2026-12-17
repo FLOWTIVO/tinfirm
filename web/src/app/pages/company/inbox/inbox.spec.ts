@@ -39,6 +39,7 @@ const NO_COUNTS = { decisions: 0, bindings: 0, failed: 0, waiting: 0, accounts: 
 /** Where each kind shows: an orange row of what needs the reader, a stopped turn, or a notice. */
 const SHOWN_AS: Record<InboxItemKind, string> = {
   DECISION: '[data-testid=inbox-need][data-kind=DECISION]',
+  APPROVAL_GIVEN: '[data-testid=inbox-notices] [data-testid=inbox-need][data-kind=APPROVAL_GIVEN]',
   BINDING: '[data-testid=inbox-need][data-kind=BINDING]',
   ACCOUNT: '[data-testid=inbox-need][data-kind=ACCOUNT]',
   AUDIT_CHECK: '[data-testid=inbox-need][data-kind=AUDIT_CHECK]',
@@ -201,7 +202,9 @@ describe('Inbox (plan §5)', () => {
     ).toHaveLength(1);
     expect(pillCount('needs')).toBe('4');
     expect(pillCount('turns')).toBe('2');
-    expect(pillCount('notices')).toBe('11');
+    // An approval the reader gave waits among the notices: it does not need them.
+    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
+    expect(pillCount('notices')).toBe('12');
     expect(q('[data-filter=needs] span')?.className).toContain('text-human');
     expect(q('[data-filter=turns] span')?.className).not.toContain('text-human');
     expect(q('[data-testid=inbox-truncated]')).toBeNull();
@@ -365,6 +368,39 @@ describe('Inbox (plan §5)', () => {
     req.flush(anApproval({ status: 'DECIDED', outcome: 'APPROVED', note: 'Link the brief.' }));
     await settle();
     expect(text('[data-testid=inbox-done]')).toContain('goes on with it and your note');
+    await reread(anInbox({ items: [], counts: NO_COUNTS }));
+  });
+
+  it('keeps a call the reader approved out of what needs them, and takes the approval back in place', async () => {
+    await render(anInbox({ items: [INBOX_ITEMS.APPROVAL_GIVEN()], counts: NO_COUNTS }));
+    expect(all('section h2').map((h) => h.textContent?.trim())).toEqual(['Notices']);
+    expect(pillCount('needs')).toBe('0');
+    expect(q('[data-filter=needs] span')?.className).not.toContain('text-human');
+    const row = q('[data-testid=inbox-need][data-kind=APPROVAL_GIVEN]')!;
+    expect(row.textContent).toContain('You approved');
+    expect(row.textContent).toContain(
+      'Business analyst wants to comment on SHOP-241: it waits for a second approver',
+    );
+    // The row itself sends nothing: no Approve, no Deny.
+    expect(row.querySelector('[data-testid^=inbox-quick-]')).toBeNull();
+    button('Open', row)!.click();
+    await fixture.whenStable();
+    const open = q('[data-testid=inbox-need][data-open=true]')!;
+    expect(open.className).not.toContain('border-human');
+    expect(text('[data-testid=decision-own-approval]')).toContain('You approved this call');
+    q('[data-testid=take-back-open]')!.click();
+    await fixture.whenStable();
+    typeInto(el.querySelector('textarea'), 'Wrong issue.');
+    q('[data-testid=decide-TAKE_BACK]')!.click();
+    await settle();
+    const req = http.expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d-given/decide' });
+    expect(req.request.body).toEqual({ outcome: 'DENIED', note: 'Wrong issue.' });
+    req.flush(
+      anApproval({ id: 'd-given', status: 'DECIDED', outcome: 'DENIED', twoApprovers: true }),
+    );
+    await settle();
+    expect(text('[data-testid=inbox-done]')).toContain('Approval taken back');
+    expect(text('[data-testid=inbox-done]')).toContain('The call is denied and does not run');
     await reread(anInbox({ items: [], counts: NO_COUNTS }));
   });
 

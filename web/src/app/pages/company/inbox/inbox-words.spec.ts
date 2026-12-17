@@ -12,6 +12,7 @@ import {
   decidedView,
   enabledView,
   INBOX_KIND_GROUPS,
+  takenBackView,
   inboxBindingCard,
   inboxGroupOf,
   inboxItemKey,
@@ -46,6 +47,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     label: 'Approval',
     title: 'Business analyst wants to comment on SHOP-241',
     tone: 'human',
+    link: CONVERSATION,
+    action: null,
+  },
+  APPROVAL_GIVEN: {
+    label: 'You approved',
+    title: 'Business analyst wants to comment on SHOP-241: it waits for a second approver',
+    tone: 'muted',
     link: CONVERSATION,
     action: null,
   },
@@ -189,6 +197,20 @@ describe('inbox words (plan §5)', () => {
     expect(inboxGroupOf('needs')).toBe('needs');
     expect(inboxGroupOf(undefined)).toBeNull();
     expect(inboxGroupOf('nonsense')).toBeNull();
+  });
+
+  it('names the conversation of an approval the reader gave when they may not read it, and what taking it back did', () => {
+    const item = INBOX_ITEMS.APPROVAL_GIVEN();
+    expect(INBOX_KIND_GROUPS.APPROVAL_GIVEN).toBe('notices');
+    expect(inboxRowView(item, OWNER).body).toBeNull();
+    item.conversation = null;
+    item.decision = { ...item.decision!, conversationKey: 'SHOP-241-1', conversationTitle: null };
+    expect(inboxRowView(item, OWNER).body).toBe('Conversation SHOP-241-1');
+    expect(takenBackView({ ...item.decision, status: 'DECIDED', outcome: 'DENIED' })).toEqual({
+      label: 'Approval taken back',
+      detail: 'Comment on SHOP-241',
+      after: 'The call is denied and does not run; Business analyst is told',
+    });
   });
 
   it('asks a question in its first line, plainly, and says when that is all of it', () => {

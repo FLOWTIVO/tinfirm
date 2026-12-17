@@ -370,7 +370,17 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
                       />
                     }
                     @default {
-                      @if (entry.item.kind === 'TRIGGER' && entry.item.trigger) {
+                      @if (entry.item.kind === 'APPROVAL_GIVEN') {
+                        <app-inbox-need
+                          [item]="entry.item"
+                          [companyId]="companyId"
+                          [reader]="reader()"
+                          [open]="openKey() === entry.key"
+                          (toggled)="openKey.set($event ? entry.key : null)"
+                          (done)="settle(entry, $event)"
+                          (changed)="refresh()"
+                        />
+                      } @else if (entry.item.kind === 'TRIGGER' && entry.item.trigger) {
                         <app-inbox-trigger-item
                           [item]="entry.item"
                           [companyId]="companyId"

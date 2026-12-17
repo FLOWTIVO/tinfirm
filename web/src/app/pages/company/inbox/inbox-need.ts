@@ -67,6 +67,7 @@ import {
   agentOf,
   boundView,
   decidedView,
+  takenBackView,
   enabledView,
   type InboxDoneView,
   type InboxReader,
@@ -141,9 +142,10 @@ let nextId = 0;
 
     @if (open() && opener()) {
       <article
-        class="border-human m-1.5 rounded-xl border px-2.5 pt-2.5 pb-4 md:ps-[0.5625rem]"
+        class="m-1.5 rounded-xl border px-2.5 pt-2.5 pb-4 md:ps-[0.5625rem]"
         data-testid="inbox-need"
         data-open="true"
+        [class.border-human]="!given()"
         [class]="cardGrid"
         [attr.data-kind]="i.kind"
         [attr.data-decision-id]="d?.id ?? null"
@@ -431,8 +433,10 @@ export class InboxNeed {
 
   protected readonly view = computed(() => inboxRowView(this.item(), this.reader()));
   protected readonly decision = computed<Decision | null>(() =>
-    this.item().kind === 'DECISION' ? (this.item().decision ?? null) : null,
+    this.item().kind === 'DECISION' || this.given() ? (this.item().decision ?? null) : null,
   );
+  /** A call the reader approved and may take back (`APPROVAL_GIVEN`): it does not need them. */
+  protected readonly given = computed(() => this.item().kind === 'APPROVAL_GIVEN');
   protected readonly agent = computed(() => agentOf(this.item()) ?? 'The agent');
   protected readonly agentTile = computed(() => !!agentOf(this.item()));
   protected readonly initials = computed(() => initials(this.agent()));
@@ -543,6 +547,7 @@ export class InboxNeed {
   );
   protected readonly foldLabel = computed(() => {
     const d = this.decision();
+    if (this.given()) return 'Fold the approval';
     return d ? `Fold the ${this.view().kind.toLowerCase()}` : 'Fold the account to connect';
   });
 
@@ -608,7 +613,8 @@ export class InboxNeed {
   }
 
   protected onDecided(decision: Decision): void {
-    this.done.emit(decidedView(decision));
+    // From the reader's own approval, the one thing the card sends is its take-back.
+    this.done.emit(this.given() ? takenBackView(decision) : decidedView(decision));
   }
 
   protected onBound(binding: ConversationBinding): void {

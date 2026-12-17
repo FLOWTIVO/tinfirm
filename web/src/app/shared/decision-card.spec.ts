@@ -238,6 +238,103 @@ describe('DecisionCard', () => {
       );
     });
 
+    describe('for the member whose approval counts (mayTakeBack)', () => {
+      const MINE: Decision = {
+        ...TWO,
+        mayDecide: false,
+        mayTakeBack: true,
+        approvals: [
+          { principalId: 'p-ada', name: 'Ada Admin', approvedAt: '2026-12-08T10:00:00Z', mine: true },
+        ],
+        approvalLapsesAt: '2026-12-09T10:00:00Z',
+      };
+
+      it.each(['card', 'inline'])(
+        'says that they approved and when, that it waits for a second approver, and offers one action (%s)',
+        async (appearance) => {
+          await render(MINE, { appearance });
+          expect(q('decision-approvals')?.textContent).toContain('1 of 2: you approved');
+          const own = q('decision-own-approval')!;
+          expect(own.textContent?.replace(/\s+/g, ' ')).toContain('You approved this call');
+          expect(own.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-08T10:00:00Z');
+          expect(own.textContent?.replace(/\s+/g, ' ')).toContain(
+            'It waits for a second approver among the company’s Owners and Admins, and nothing runs until then.',
+          );
+          // Not theirs to decide: no approve, no deny, no orange, and no "Waiting for" line twice.
+          expect(q('decide-APPROVED')).toBeNull();
+          expect(q('decide-DENIED')).toBeNull();
+          expect(q('decision-read-only')).toBeNull();
+          expect(el.querySelector('.border-human')).toBeNull();
+          // One action, folded: nothing is sent by opening it.
+          expect(el.querySelectorAll('[data-testid=decision-own-approval] button')).toHaveLength(1);
+          expect(q('take-back-open')?.textContent?.trim()).toBe('Take back my approval…');
+          expect(q('decide-TAKE_BACK')).toBeNull();
+        },
+      );
+
+      it('takes the approval back as a denial with a note, after saying what that does', async () => {
+        await render(MINE);
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        const hint = q('take-back-hint')?.textContent?.replace(/\s+/g, ' ');
+        expect(hint).toContain('denies the call for everyone');
+        expect(hint).toContain('nobody else can approve it');
+        expect(hint).toContain('It does not go back to waiting for two approvers');
+        expect(q('decide-TAKE_BACK')?.textContent?.trim()).toBe('Take it back and deny the call');
+        typeInto(el.querySelector('textarea'), 'I misread the amount');
+        q('decide-TAKE_BACK')!.click();
+        const request = http.expectOne((r) => r.url.endsWith('/decide'));
+        expect(request.request.body).toEqual({ outcome: 'DENIED', note: 'I misread the amount' });
+        const denied: Decision = {
+          ...MINE,
+          status: 'DECIDED',
+          outcome: 'DENIED',
+          mayTakeBack: false,
+          approvals: [],
+        };
+        request.flush(denied);
+        await fixture.whenStable();
+        expect(decided).toEqual([denied]);
+      });
+
+      it('sends no note when none is written, and nothing when they keep the approval', async () => {
+        await render(MINE);
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        q('take-back-cancel')!.click();
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).toBeNull();
+        http.expectNone((r) => r.url.endsWith('/decide'));
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        q('decide-TAKE_BACK')!.click();
+        const request = http.expectOne((r) => r.url.endsWith('/decide'));
+        expect(request.request.body).toEqual({ outcome: 'DENIED' });
+        request.flush({ ...MINE, status: 'DECIDED', outcome: 'DENIED', mayTakeBack: false });
+        await fixture.whenStable();
+      });
+
+      it('offers it to nobody the server does not name', async () => {
+        // The person who started the conversation, or a member who is no approver: read only.
+        await render({ ...MINE, mayTakeBack: false, approvals: [{ ...MINE.approvals![0], mine: false }] });
+        expect(q('decision-own-approval')).toBeNull();
+        expect(q('take-back-open')).toBeNull();
+        expect(q('decision-approvals')?.textContent).toContain('1 of 2: Ada Admin approved');
+        expect(q('decision-read-only')?.textContent).toContain('Waiting for a second approver');
+        fixture.destroy();
+        TestBed.resetTestingModule();
+        // A second approver decides it: Approve and Deny, no take-back.
+        await render({ ...MINE, mayDecide: true, mayTakeBack: false });
+        expect(q('decision-own-approval')).toBeNull();
+        expect(q('decide-APPROVED')).not.toBeNull();
+        fixture.destroy();
+        TestBed.resetTestingModule();
+        // Decided: nothing is left to take back, whatever a stale field says.
+        await render({ ...MINE, status: 'DECIDED', outcome: 'DENIED' });
+        expect(q('decision-own-approval')).toBeNull();
+      });
+    });
+
     it('sends a denial with its note, and names both approvers once decided', async () => {
       await render(TWO);
       const note = el.querySelector('textarea')!;
