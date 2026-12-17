@@ -534,6 +534,25 @@ async fn a_clone_that_stalls_ends_at_the_runs_time_limit() {
             !held.lock().unwrap().is_empty(),
             "git never reached the remote"
         );
+        // Every connection the clone opened is closed: git's transport helper, which holds it,
+        // went with git, not only git.
+        let sockets: Vec<tokio::net::TcpStream> = std::mem::take(&mut *held.lock().unwrap());
+        for mut socket in sockets {
+            let closed = tokio::time::timeout(Duration::from_secs(5), async {
+                let mut buf = [0u8; 1024];
+                // What git sent first (its request), then the end of the stream.
+                while let Ok(n) = tokio::io::AsyncReadExt::read(&mut socket, &mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            })
+            .await;
+            assert!(
+                closed.is_ok(),
+                "a connection the clone opened is still open after its run ended"
+            );
+        }
 
         // The one slot is free again: the next run clones and succeeds.
         let repo = TestRepo::new();

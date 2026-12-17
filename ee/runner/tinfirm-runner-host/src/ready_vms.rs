@@ -19,7 +19,10 @@
 //!   host never has more VMs than its pool size.
 //! - **Target.** The host keeps `min(max(scheduled, ⌈busy / headroom⌉), maxReady, pool size −
 //!   busy)` VMs of its shape ready and starting, where the pool size is the host's effective
-//!   `maxConcurrentRuns` and busy its active runs ([`ReadyVms::reconcile`]). Ready VMs above
+//!   `maxConcurrentRuns` and busy its active runs ([`ReadyVms::reconcile`]). It starts them
+//!   only within the host's limit of VMs (crate::host::Shared::vm_limit), which the VMs that
+//!   runs hold, the ready ones and those being created of every shape take: a VM that a
+//!   cancelled run's claim still creates among them, until it is gone. Ready VMs above
 //!   the target for `coolDown` go, and so does a ready VM older than `maxAge`, which the next
 //!   pass replaces. While the host drains, after 15 minutes without the server, and with
 //!   `maxReady` 0, it keeps none.
@@ -117,6 +120,8 @@ pub struct HostView {
     /// The host's effective `maxConcurrentRuns`.
     pub pool_size: u32,
     pub active_runs: usize,
+    /// The most VMs the host may have at once (crate::host::Shared::vm_limit).
+    pub vm_limit: usize,
     pub draining: bool,
     pub connected: bool,
     /// The host has its id at the server, which every VM's labels name.
@@ -127,8 +132,6 @@ pub struct HostView {
 struct State {
     ready: Vec<IdleVm>,
     target: u32,
-    /// The host's effective `maxConcurrentRuns` at the last pass.
-    pool_size: u32,
     above_target_since: Option<Instant>,
     offline_since: Option<Instant>,
     cold_starts: VecDeque<Duration>,
@@ -354,15 +357,18 @@ impl ReadyVms {
                     .min(view.pool_size.saturating_sub(busy))
             };
             state.target = target;
-            state.pool_size = view.pool_size;
 
             let ready = state.ready_of(&self.shape) as u32;
             let starting = counts.starting_of(&self.shape) as u32;
             let waiting = counts.waiting_for(&self.shape) as u32;
             let have = ready + starting.saturating_sub(waiting);
             let paused = state.retry_after.is_some_and(|until| now < until);
+            // The VMs the host has, of every shape: those that runs hold, those starting (a
+            // cancelled run's too, until it is gone) and the ready ones.
+            let held = counts.busy() + counts.starting() + state.ready.len();
+            let room = view.vm_limit.saturating_sub(held) as u32;
             let start = if have < target && view.connected && view.registered && !paused {
-                target - have
+                (target - have).min(room)
             } else {
                 0
             };
@@ -456,24 +462,20 @@ impl Keeper for ReadyVms {
         Some(state.ready.swap_remove(i))
     }
 
-    fn make_room(&self, counts: &Counts<'_>) -> Option<Vec<IdleVm>> {
-        // A VM of another shape than the ready ones: they make room, so that the host never
-        // has more VMs than its pool size. VMs that are starting, of any shape, count as the
-        // VMs they will be: when they fill the pool size with the busy ones, no ready VM can
-        // make room, and the run's VM waits until one comes up, fails or goes.
+    fn make_room(&self, counts: &Counts<'_>, limit: usize) -> Vec<IdleVm> {
+        // A VM of another shape than the ready ones: they make room, the oldest first, so that
+        // the host never has more VMs than its limit. VMs that are starting, of any shape, count
+        // as the VMs they will be; the pool starts the run's VM only once they and the busy
+        // ones leave room for it.
         let mut state = lock(&self.state);
-        let size = state.pool_size.max(1) as usize;
-        if counts.starting() + counts.busy() > size {
-            return None;
-        }
         state.ready.sort_by_key(|r| r.up_at());
         let mut room = Vec::new();
         while !state.ready.is_empty()
-            && state.ready.len() + counts.starting() + counts.busy() > size
+            && state.ready.len() + counts.starting() + counts.busy() > limit
         {
             room.push(state.ready.remove(0));
         }
-        Some(room)
+        room
     }
 
     fn offer(&self, vm: IdleVm, _counts: &Counts<'_>) -> Option<IdleVm> {

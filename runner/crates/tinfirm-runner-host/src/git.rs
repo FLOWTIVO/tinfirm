@@ -141,6 +141,12 @@ fn configure(mut cmd: Command, cwd: &Path, authorization: Option<&Secret>) -> Co
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // A process group of its own, git its leader: the helpers git starts (`git-remote-https`,
+    // which holds the connection to the remote) go with it when the group is killed, as
+    // [`spawn_with`] does once git has ended and when the work is dropped (a deadline, a stop).
+    // Killing git alone would leave its transport running, outside the run's accounting.
+    #[cfg(unix)]
+    cmd.process_group(0);
     match authorization {
         Some(value) => {
             cmd.env("GIT_CONFIG_COUNT", "1")
@@ -157,22 +163,16 @@ fn configure(mut cmd: Command, cwd: &Path, authorization: Option<&Secret>) -> Co
     cmd
 }
 
-/// Runs git in `cwd` and collects its output.
+/// Runs git in `cwd` and collects its output; git and everything it started are killed once it
+/// has ended, or when this is dropped ([`spawn_with`]).
 pub(crate) async fn run(
     cwd: &Path,
     authorization: Option<&Secret>,
     args: &[&str],
 ) -> Result<GitOutput> {
-    let output = command(cwd, authorization)
-        .args(args)
-        .output()
-        .await
-        .context("cannot run git; is it installed?")?;
-    Ok(GitOutput {
-        status: output.status,
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
+    let mut cmd = command(cwd, authorization);
+    cmd.args(args);
+    collect(cmd, None, cfg!(unix)).await
 }
 
 /// Like [`run`], but fails on a non-zero exit and returns stdout.
@@ -192,9 +192,9 @@ pub(crate) async fn run_ok(
     Ok(out.stdout)
 }
 
-/// Runs `cmd` (git, or a reader that runs git: `group`) with `input` on stdin, and collects
-/// its output. A reader runs in a process group of its own, which is killed once the reader
-/// has ended: whatever it started, which could hold its output open, goes with it.
+/// Runs `cmd` (git, or a reader that runs git) with `input` on stdin, and collects its output.
+/// With `group`, it runs in a process group of its own, which is killed once it has ended:
+/// whatever it started, which could hold its output or a connection open, goes with it.
 async fn collect(cmd: Command, input: Option<String>, group: bool) -> Result<GitOutput> {
     use tokio::io::AsyncReadExt;
     let (status, stdout, stderr) = spawn_with(cmd, input, group, |mut stdout| async move {
@@ -291,6 +291,18 @@ async fn scan_piece(
     }
 }
 
+/// Kills the process group it names when dropped: a [`spawn_with`] dropped before its command
+/// ended (a run's deadline, a stop) takes git's helpers along, not git alone.
+struct GroupKill(Option<u32>);
+
+impl Drop for GroupKill {
+    fn drop(&mut self) {
+        if let Some(pgid) = self.0.take() {
+            crate::confine::kill_group(pgid);
+        }
+    }
+}
+
 /// Runs `cmd` with `input` on stdin, hands its stdout to `consume`, and collects its stderr: the
 /// process and its group as [`collect`] says.
 async fn spawn_with<F, Fut, T>(
@@ -310,6 +322,9 @@ where
     }
     let mut child = cmd.spawn().context("cannot run git; is it installed?")?;
     let pgid = child.id();
+    // Declared after the child, so dropped before it: a dropped run kills the group while its
+    // leader is not reaped yet, before `kill_on_drop` kills the leader alone.
+    let mut kill = GroupKill(pgid.filter(|_| group));
     let writer = match (input, child.stdin.take()) {
         (Some(input), Some(mut stdin)) => Some(tokio::spawn(async move {
             let _ = stdin.write_all(input.as_bytes()).await;
@@ -333,9 +348,11 @@ where
                 .unwrap_or(false);
             if waited {
                 crate::confine::kill_group(pgid);
+                kill.0 = None;
                 child.wait().await
             } else {
                 let status = child.wait().await;
+                kill.0 = None;
                 crate::confine::kill_group(pgid);
                 status
             }
@@ -505,7 +522,8 @@ impl Git {
         collect(cmd, input, group).await
     }
 
-    /// The command of [`Git::run_input`], and whether it runs in a reader's process group.
+    /// The command of [`Git::run_input`], and whether it runs in a process group of its own: a
+    /// reader's, and on Unix the host's own git's ([`command`]).
     fn git_command(&self, auth: bool, args: &[&str]) -> Result<(Command, bool)> {
         match (&self.reader, auth) {
             (Some(reader), false) => Ok((reader.git_command(&self.dir, args), true)),
@@ -519,7 +537,7 @@ impl Git {
                 };
                 let mut cmd = command(&self.dir, authorization.as_ref());
                 cmd.args(args);
-                Ok((cmd, false))
+                Ok((cmd, cfg!(unix)))
             }
         }
     }
