@@ -23,6 +23,7 @@ import { Session } from '../../../core/session';
 import { CopyButton } from '../../../shared/copy-button';
 import { firstError } from '../../../shared/forms';
 import { Time } from '../../../shared/time';
+import { AccessReviewSetting } from './access-review-setting';
 import { GmailAddOnSetting } from './gmail-add-on-setting';
 import { OutlookAddInSetting } from './outlook-add-in-setting';
 import { PersonalMcpSetting } from './personal-mcp-setting';
@@ -48,6 +49,7 @@ const NAME_MAX = 100;
     HlmSkeleton,
     CopyButton,
     Time,
+    AccessReviewSetting,
     OutlookAddInSetting,
     GmailAddOnSetting,
     PersonalMcpSetting,
@@ -122,6 +124,8 @@ const NAME_MAX = 100;
       <app-personal-mcp-setting />
 
       <app-trigger-subscriptions-setting />
+
+      <app-access-review-setting />
 
       <app-outlook-add-in-setting />
 

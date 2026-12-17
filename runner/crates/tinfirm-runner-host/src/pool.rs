@@ -5,7 +5,10 @@
 //!   sandbox's own settings that its container starts with. A run takes only a VM of its own
 //!   shape.
 //! - **Create.** A run that asks for a VM ([`Pool::claim`]) starts one, unless enough of its
-//!   shape are starting already, and waits for the next one of its shape that comes up. The
+//!   shape are starting already, and waits for the next one of its shape that comes up. It
+//!   starts it only within the host's limit ([`Shared::vm_limit`]): the VMs that runs hold and
+//!   those being created, of every shape, the create of a run that was cancelled included, take
+//!   their room until they are gone. The
 //!   VM's user data names no run, its bridge's id is the VM's own, and its egress proxy
 //!   listener refuses every destination until the run binds it
 //!   ([`crate::egress_proxy::EgressProxy::start_slot`]).
@@ -202,12 +205,11 @@ impl Drop for Busy {
 pub trait Keeper: Send + Sync {
     /// A run asks for a VM of `shape`: one that this keeper holds, which the run then takes.
     fn take(&self, shape: &Shape) -> Option<IdleVm>;
-    /// A claim starts a VM, which `counts` holds already: the VMs that this keeper holds and
-    /// that must go first, so that the host has no more VMs than it may. The pool deletes them
-    /// before it creates the run's. `None` when the VMs that runs hold and those starting
-    /// (this one included) fill the host's room without any of the keeper's: then the claim
-    /// starts no VM yet, and asks again when a VM comes up, fails or goes.
-    fn make_room(&self, counts: &Counts<'_>) -> Option<Vec<IdleVm>>;
+    /// A claim starts a VM, which `counts` holds already, and the VMs that runs hold and those
+    /// starting are within `limit`, the most VMs the host may have ([`Shared::vm_limit`]): the
+    /// VMs that this keeper holds and that must go first, so that the host has no more than
+    /// `limit`. The pool deletes them before it creates the run's.
+    fn make_room(&self, counts: &Counts<'_>, limit: usize) -> Vec<IdleVm>;
     /// A VM came up that no run waits for: `None` once this keeper holds it, else the VM
     /// back, which the pool deletes.
     fn offer(&self, vm: IdleVm, counts: &Counts<'_>) -> Option<IdleVm>;
@@ -334,21 +336,25 @@ impl Pool {
 
     /// Under the pool's lock: whether a claim of `shape` starts a VM now, counted as starting.
     /// It does when more runs wait for the shape than VMs of it are starting, and the host has
-    /// room for one more VM: the keeper's VMs that must go for it are put in `room`. Without
-    /// room (the VMs that runs hold and those starting, of any shape, fill it) it starts none.
-    fn reserve(&self, state: &mut State, shape: &Shape, room: &mut Vec<IdleVm>) -> bool {
-        if state.stopped || state.waiting_for(shape) <= state.starting_of(shape) {
+    /// room for one more VM within `limit` ([`Shared::vm_limit`]): the keeper's VMs that must
+    /// go for it are put in `room`. Without room (the VMs that runs hold and those starting, of
+    /// any shape and whether or not a run still waits for them, fill `limit`) it starts none.
+    fn reserve(
+        &self,
+        state: &mut State,
+        shape: &Shape,
+        limit: usize,
+        room: &mut Vec<IdleVm>,
+    ) -> bool {
+        if state.stopped
+            || state.waiting_for(shape) <= state.starting_of(shape)
+            || state.starting.len() + state.busy >= limit
+        {
             return false;
         }
         state.starting.push(shape.clone());
         if let Some(keeper) = &self.keeper {
-            match keeper.make_room(&Counts { state }) {
-                Some(freed) => *room = freed,
-                None => {
-                    state.started(shape);
-                    return false;
-                }
-            }
+            *room = keeper.make_room(&Counts { state }, limit);
         }
         true
     }
@@ -377,10 +383,10 @@ impl Pool {
     ///
     /// A claim that started no VM (it waits for one that another claim or the keeper started,
     /// or for room: the VMs that runs hold and those starting, of any shape, fill the host's
-    /// pool size) starts its own once a VM comes up, fails or goes and it may, and fails at
-    /// `deadline` if it started none by then. Dropped (its run was cancelled), a claim leaves its VM's create
-    /// running on its own, and the VM goes to the next waiter of its shape, or to the keeper,
-    /// or is deleted.
+    /// limit, [`Shared::vm_limit`]) starts its own once a VM comes up, fails or goes and it may,
+    /// and fails at `deadline` if it started none by then. Dropped (its run was cancelled), a
+    /// claim leaves its VM's create running on its own, still counted as starting, and the VM
+    /// goes to the next waiter of its shape, or to the keeper, or is deleted.
     pub async fn claim(
         self: &Arc<Pool>,
         host: &Arc<Shared>,
@@ -389,6 +395,8 @@ impl Pool {
     ) -> Result<Claimed> {
         let asked = Instant::now();
         let mut room = Vec::new();
+        // Read before the pool's lock, never under it.
+        let limit = host.vm_limit();
         let (answer, start) = {
             let mut state = lock(&self.state);
             if state.stopped {
@@ -408,7 +416,7 @@ impl Pool {
                 shape: shape.clone(),
                 answer: tx,
             });
-            let start = self.reserve(&mut state, &shape, &mut room);
+            let start = self.reserve(&mut state, &shape, limit, &mut room);
             (rx, start)
         };
         let mut answer = answer;
@@ -425,7 +433,8 @@ impl Pool {
             let changed = self.room.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
-            start = self.reserve(&mut lock(&self.state), &shape, &mut room);
+            let limit = host.vm_limit();
+            start = self.reserve(&mut lock(&self.state), &shape, limit, &mut room);
             if start {
                 break;
             }

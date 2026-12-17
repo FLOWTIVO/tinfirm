@@ -178,6 +178,10 @@ class TwoApproversIntegrationTest extends ConversationBench {
                     .containsExactlyElementsOf(both);
                 assertThat(event.toString()).doesNotContain("Pay 1000 EUR.");
             });
+        // The call counts once for the agent's access review (ADR-0128): when it ran, not at either approval.
+        assertThat(rows(bench.companyId(), "SELECT item, uses FROM agent_access_usage WHERE kind = 'TOOL'"))
+            .singleElement()
+            .satisfies(used -> assertThat(used).containsEntry("item", "comment").containsEntry("uses", 1));
         // The person, who reads the conversation, sees the result; an approver who does not, never.
         assertThat(bench.person().get(path).json().get("result").asString()).contains("Commented on SHOP-7");
         JsonNode after = bench.admin().get(path).json();
