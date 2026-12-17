@@ -127,7 +127,15 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
           key: `TOOL:${item.systemId}:${item.tool}`,
           item,
           name: tool?.title || item.tool || '',
-          detail: [system?.name, item.mode ? TOOL_MODE_LABELS[item.mode] : null]
+          // A tool that needs two approvers says so (ADR-0124): a removal leaves the others' as they are.
+          detail: [
+            system?.name,
+            item.mode === 'ASK' && tool?.twoApprovers
+              ? 'Needs two approvers'
+              : item.mode
+                ? TOOL_MODE_LABELS[item.mode]
+                : null,
+          ]
             .filter(Boolean)
             .join(' · '),
           headline: unused ?? plural(uses, 'call'),

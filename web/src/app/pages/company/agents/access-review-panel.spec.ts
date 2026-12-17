@@ -67,6 +67,24 @@ describe('accessReviewRows', () => {
     ]);
   });
 
+  it('says which tools need two approvers (ADR-0124)', () => {
+    const agent = anAgent();
+    const rows = accessReviewRows(
+      {
+        ...agent,
+        systems: agent.systems.map((s) => ({
+          ...s,
+          tools: s.tools.map((t) => ({ ...t, twoApprovers: t.name === 'create_pull_request' })),
+        })),
+      },
+      anAccessReview(),
+    );
+    expect(rows.find((r) => r.name === 'Open a pull request')?.detail).toBe(
+      'GitHub · Needs two approvers',
+    );
+    expect(rows.find((r) => r.name === 'Read a file')?.detail).toBe('GitHub · Allowed');
+  });
+
   it('says of a system without tools what it still gives the agent', () => {
     const agent = anAgent();
     const empty = { kind: 'SYSTEM' as const, usage: 'NOT_RECORDED' as const };

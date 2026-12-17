@@ -325,6 +325,68 @@ class AccessReviewIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void aToolsTwoApproversSurviveEveryRemovalAndTheMark() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID github = createSystem(owner, company, unique("GitHub"), "GITHUB", "https://api.github.com", false);
+        UUID jira = createSystem(owner, company, unique("Jira"), "JIRA_DC",
+                com.flowtivo.tinfirm.support.JiraStub.newInstance().baseUrl(), false);
+        UUID repository = AgentIntegrationTest.addRepository(owner, company, github,
+                "https://github.com/acme/" + unique("shop"));
+        UUID agentId = AgentIntegrationTest.createAgent(alice, company, unique("Developer"));
+        String path = company.path("/agents/" + agentId);
+        // label and comment need two approvers (ADR-0124); the others do not.
+        assertThat(alice.put(path + "/systems", Map.of("systems", List.of(
+                Map.of("systemId", github.toString(), "tools", List.of(Map.of("name", "get", "mode", "ALLOW"),
+                        Map.of("name", "search", "mode", "ASK"),
+                        Map.of("name", "label", "mode", "ASK", "twoApprovers", true))),
+                Map.of("systemId", jira.toString(), "tools", List.of(Map.of("name", "get", "mode", "ALLOW"),
+                        Map.of("name", "comment", "mode", "ASK", "twoApprovers", true)))))).status())
+            .isEqualTo(200);
+        alice.put(path + "/repositories", Map.of("repositories", List.of(
+                Map.of("repositoryId", repository.toString(), "access", "WRITE"))));
+        alice.put(path + "/hosts", Map.of("hosts", List.of(Map.of("host", "api.example.com"))));
+        Map<String, Boolean> kept = Map.of(github + "/label", true, github + "/search", false,
+                jira + "/get", false, jira + "/comment", true);
+
+        // Adding the systems, the repository and the host widened; nothing after this does.
+        int widenings = auditEvents(owner, company, "agent.widened").size();
+
+        // A removal is a narrowing: dropping two approvers from a tool it leaves would widen, unseen.
+        for (Map<String, Object> removal : List.<Map<String, Object>>of(
+                Map.of("kind", "TOOL", "systemId", github.toString(), "tool", "get"),
+                Map.of("kind", "REPOSITORY", "repositoryId", repository.toString()),
+                Map.of("kind", "HOST", "host", "api.example.com"))) {
+            assertThat(alice.post(path + "/access-review/removals", removal).status()).isEqualTo(200);
+            assertThat(twoApprovers(alice.get(path).json())).as("after %s", removal).isEqualTo(kept);
+        }
+        JsonNode agent = alice.get(path).json();
+        assertThat(agent.get("wideningPending").asBoolean()).isFalse();
+        assertThat(auditEvents(owner, company, "agent.widened")).hasSize(widenings);
+        // Marking it as reviewed changes nothing of the agent.
+        int version = agent.get("version").asInt();
+        assertThat(alice.post(path + "/access-review", Map.of("version", version)).status()).isEqualTo(200);
+        assertThat(alice.get(path).json().get("version").asInt()).isEqualTo(version);
+        assertThat(twoApprovers(alice.get(path).json())).isEqualTo(kept);
+        // A whole system goes with its tools; the other system's stay as they were.
+        assertThat(alice.post(path + "/access-review/removals",
+                Map.of("kind", "SYSTEM", "systemId", github.toString())).status()).isEqualTo(200);
+        assertThat(twoApprovers(alice.get(path).json()))
+            .isEqualTo(Map.of(jira + "/get", false, jira + "/comment", true));
+        assertThat(auditEvents(owner, company, "agent.widened")).hasSize(widenings);
+    }
+
+    /** Each tool of the agent, as {@code systemId/tool}, with whether it needs two approvers. */
+    private static Map<String, Boolean> twoApprovers(JsonNode agent) {
+        Map<String, Boolean> tools = new java.util.HashMap<>();
+        agent.get("systems").forEach(system -> system.get("tools").forEach(tool -> tools.put(
+                system.get("systemId").asString() + "/" + tool.get("name").asString(),
+                tool.path("twoApprovers").asBoolean(false))));
+        return tools;
+    }
+
+    @Test
     void theIntervalStartsWhenTheAgentFirstReachesSomethingAndAgainOnceAnEmptiedAgentDoes() throws SQLException {
         TestCompany company = companyWithRoles();
         ApiClient alice = loginAs(company.email("MEMBER"));
