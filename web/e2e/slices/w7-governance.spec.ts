@@ -358,6 +358,90 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     await dialog.getByLabel('From event').fill('1');
     await check(page, testInfo, 'audit');
   });
+
+  test('a finding of the review of runs: raised after the run, read and triaged by an admin', async ({
+    page,
+    appPath,
+    apiPath,
+    api,
+    runner,
+    startConversation,
+  }, testInfo) => {
+    const admin = await api('admin');
+    const { conversation, run } = await startConversation(
+      'alice',
+      `W7 finding ${unique(testInfo)}`,
+    );
+    // The run asks for five hosts its agent does not have: the rule `access-requests` (ADR-0125).
+    const tag = Date.now().toString(36);
+    for (let host = 0; host < 5; host++) {
+      await runner.requestNetwork(run.runId, {
+        host: `w7-${tag}-${host}.example.org`,
+        reason: 'To fetch a file',
+        endTurn: host === 4,
+      });
+    }
+    // The worker follows the audit log: the finding is there within its next looks, never in the turn itself.
+    let findingId = '';
+    await expect
+      .poll(
+        async () => {
+          const found = await admin.get(apiPath(`/run-findings?ruleId=access-requests`));
+          findingId =
+            (found.items as { id: string; runId: string }[]).find((f) => f.runId === run.runId)
+              ?.id ?? '';
+          return findingId;
+        },
+        { timeout: 60_000 },
+      )
+      .not.toBe('');
+
+    await openPage(page, appPath('/findings'), 'Findings');
+    const row = page.locator(`[data-finding="${findingId}"]`);
+    await expect(row).toContainText('Many requests for access in one run');
+    await expect(row.getByTestId('finding-severity')).toHaveText('Medium');
+    await expect(row.getByTestId('finding-status')).toHaveText('Open');
+    await expect(page.getByTestId('review-jobs')).toContainText('Run a rule over past runs');
+    await check(page, testInfo, 'findings');
+    await shoot(page, testInfo, SLICE, 'findings', { dark: true });
+
+    // The filters stay in the address.
+    await page.getByLabel('Severity').selectOption('HIGH');
+    await expect(page).toHaveURL(/severity=HIGH/);
+    await expect(row).toHaveCount(0);
+    await page.getByTestId('clear-filters').click();
+    await expect(row).toBeVisible();
+
+    await row.getByRole('link').click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Many requests for access in one run' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('finding-facts')).toContainText(`w7-${tag}-0.example.org`);
+    await expect(page.getByTestId('evidence-event')).toHaveCount(5);
+    // Alice's personal conversation is not an Admin's to open: its id, and no link to it or to its run.
+    const cell = page.getByTestId('finding-conversation');
+    await expect(cell).toContainText(conversation.id);
+    await expect(cell.getByRole('link')).toHaveCount(0);
+    await expect(page.getByTestId('finding-run').getByRole('link')).toHaveCount(0);
+    await check(page, testInfo, 'finding');
+    await shoot(page, testInfo, SLICE, 'finding', { dark: true });
+
+    await page.getByTestId('status-form').getByLabel('Status').selectOption('CONFIRMED');
+    await page.getByLabel('Note').fill('Asked the agent’s owner');
+    await settled(page.getByTestId('save-status'));
+    await page.getByTestId('save-status').click();
+    await expect(page.getByTestId('finding-status')).toHaveText('Confirmed');
+    await expect(page.getByTestId('status-set')).toContainText('Confirmed, set by');
+    await check(page, testInfo, 'finding-confirmed');
+
+    // The change is in the audit log, without the note.
+    const audited = await admin.get(
+      apiPath(`/audit-events?action=run_finding.status_changed&targetId=${findingId}`),
+    );
+    expect(audited.items).toHaveLength(1);
+    expect(audited.items[0].details).toMatchObject({ from: 'OPEN', to: 'CONFIRMED' });
+    expect(JSON.stringify(audited.items[0])).not.toContain('Asked the agent');
+  });
 });
 
 test.describe('W7: retention, as the Owner', { tag: ['@app', '@phone'] }, () => {

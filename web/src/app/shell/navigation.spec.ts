@@ -27,6 +27,7 @@ describe('the company navigation (plan §3)', () => {
           'Members',
           'Kill switches',
           'Audit log',
+          'Findings',
           'Retention',
           'Settings',
         ],

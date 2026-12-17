@@ -73,6 +73,7 @@ describe('Shell', () => {
       'members',
       'kill-switches',
       'audit',
+      'findings',
       'retention',
       'settings',
     ]);
