@@ -450,8 +450,13 @@ class MemoryService implements AgentMemory {
     }
 
     @Override
-    public long eraseLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
-        return store.eraseLearnedIn(companyId, conversationIds);
+    public LearnedIn lockLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
+        return store.lockLearnedIn(companyId, conversationIds);
+    }
+
+    @Override
+    public long erase(UUID companyId, LearnedIn notes) {
+        return store.deleteNotes(companyId, notes.noteIds());
     }
 
     @Override
@@ -460,8 +465,8 @@ class MemoryService implements AgentMemory {
     }
 
     @Override
-    public Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds, boolean lock) {
-        return store.sourcesOfLearnedIn(companyId, conversationIds, lock);
+    public Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds) {
+        return store.sourcesOfLearnedIn(companyId, conversationIds);
     }
 
     @Override

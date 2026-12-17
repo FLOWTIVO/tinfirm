@@ -169,7 +169,7 @@ class AccountCredentials {
         AccountStore.AccountRow account = read.account();
         if (account.kind() == AccountInfo.Kind.TOKEN) {
             return new Accounts.RevealedCredential(new SystemCalls.Credential(read.value(), false),
-                    account.apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                    account.apiBaseUrl(), CallCredential.Endpoint.of(read.system()), account.externalId());
         }
         if (account.kind() == AccountInfo.Kind.CLIENT) {
             ClientCredentials client = ClientCredentials.fromJson(read.value());
@@ -483,7 +483,7 @@ class AccountCredentials {
                 names, permissions, purpose);
         if (minted.failure() == null) {
             GitHubApps.InstallationToken token = Objects.requireNonNull(minted.value());
-            return new Accounts.RunGitToken.Minted(token.token(), token.expiresAt());
+            return new Accounts.RunGitToken.Minted(token.token(), token.expiresAt(), account.externalId());
         }
         return switch (minted.failure().kind()) {
             case INVALID, NOT_FOUND -> new Accounts.RunGitToken.NotCovered("The GitHub App's installation on "
@@ -676,12 +676,14 @@ class AccountCredentials {
     /** An installation token, sent as a bearer token. */
     private static Accounts.RevealedCredential bearer(@Nullable String token, Read read) {
         return new Accounts.RevealedCredential(new SystemCalls.Credential(Objects.requireNonNull(token), true),
-                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()),
+                read.account().externalId());
     }
 
     private static Accounts.RevealedCredential oauth(OAuthTokens tokens, Read read) {
         return new Accounts.RevealedCredential(new SystemCalls.Credential(tokens.accessToken(), true),
-                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()),
+                read.account().externalId());
     }
 
     private <T> T inTransaction(Supplier<T> work) {
