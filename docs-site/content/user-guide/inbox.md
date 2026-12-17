@@ -13,7 +13,7 @@ Tinfirm opens on your **Inbox**. It holds three groups, each in its own section,
 | **You approved** | Only while there is one: calls that need [two approvers](#an-approval-that-needs-two-approvers), which you approved and which wait for the second. Nothing here needs you; you can take an approval back |
 | **Notices** | For your information: budgets, triggers, chat links and, for Owners and Admins, the company's notices |
 
-The pills above them, **All**, **Needs you**, **Stopped** and **Notices**, show all groups or one alone, with their counts. The **Inbox** item in the sidebar shows how many questions, approvals and accounts wait for you. The inbox reads itself again every 15 seconds while it is open. It lists at most 100 items of each kind, longest waiting first; the rest follow as you handle them.
+The pills above them, **All**, **Needs you**, **Stopped** and **Notices**, and **You approved** while there is one, show all groups or one alone, with their counts. The **Inbox** item in the sidebar shows how many questions, approvals and accounts wait for you. The inbox reads itself again every 15 seconds while it is open. It lists at most 100 items of each kind, longest waiting first; the rest follow as you handle them.
 
 ![The inbox of a member, with three items under Needs you: a review of an agent's result, a question with its two answers, and an approval with Approve and Deny](../assets/images/user-guide/inbox.png){ width="960" }
 
