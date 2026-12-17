@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.account.Accounts;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.BuiltInAgents;
@@ -33,7 +34,10 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.system.Systems;
+import com.flowtivo.tinfirm.trigger.Triggers;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -56,17 +60,26 @@ class DraftService {
 
     private final Agents agents;
 
+    private final Triggers triggers;
+
+    private final Systems systems;
+
+    private final Accounts accounts;
+
     private final CompanyAccessGuard companyAccess;
 
     private final AuditLog auditLog;
 
     private final TimeSource time;
 
-    DraftService(DraftStore store, Conversations conversations, Agents agents, CompanyAccessGuard companyAccess,
-            AuditLog auditLog, TimeSource time) {
+    DraftService(DraftStore store, Conversations conversations, Agents agents, Triggers triggers, Systems systems,
+            Accounts accounts, CompanyAccessGuard companyAccess, AuditLog auditLog, TimeSource time) {
         this.store = store;
         this.conversations = conversations;
         this.agents = agents;
+        this.triggers = triggers;
+        this.systems = systems;
+        this.accounts = accounts;
         this.companyAccess = companyAccess;
         this.auditLog = auditLog;
         this.time = time;
@@ -99,12 +112,52 @@ class DraftService {
         if (row.state() != DraftStore.State.PROPOSED) {
             throw notOpen(row);
         }
+        requireMade(row, objectId);
         store.decide(companyId, draftId, DraftStore.State.APPLIED, objectId, time.now(),
                 CurrentActor.requireUser().id());
         auditLog.record(audit(AuditAction.DRAFT_APPLIED, CurrentActor.actor(), row)
             .detail("objectId", objectId.toString())
             .build());
         return view(store.find(companyId, draftId).orElseThrow());
+    }
+
+    /**
+     * The object recorded as the draft's is of the draft's kind, live and the person's own: an agent they own, a
+     * trigger they author, a personal server of theirs, their account on the draft's system. Else {@code 400}: a
+     * person records only what their own request made, and a trigger drafted on this draft's agent then names that.
+     */
+    private void requireMade(DraftStore.Row row, UUID objectId) {
+        UUID companyId = row.companyId();
+        UUID person = row.principalId();
+        boolean made = switch (row.kind()) {
+            case AGENT -> agents.find(companyId, objectId)
+                .filter(agent -> agent.deletedAt() == null && person.equals(agent.ownerPrincipalId()))
+                .isPresent();
+            case TRIGGER -> triggers.find(companyId, objectId)
+                .filter(trigger -> trigger.deletedAt() == null && person.equals(trigger.authorPrincipalId()))
+                .isPresent();
+            case PERSONAL_SERVER -> systems.find(companyId, objectId)
+                .filter(system -> person.equals(system.ownerPrincipalId()))
+                .isPresent();
+            case CONNECT_ACCOUNT -> accounts.find(companyId, objectId)
+                .filter(account -> person.equals(account.principalId())
+                        && account.systemId().toString().equals(systemIdOf(row)))
+                .isPresent();
+        };
+        if (!made) {
+            throw ApiException.invalid("objectId names no " + switch (row.kind()) {
+                case AGENT -> "agent you own";
+                case TRIGGER -> "trigger you author";
+                case PERSONAL_SERVER -> "personal MCP server of yours";
+                case CONNECT_ACCOUNT -> "account of yours on the draft's system";
+            } + ": record the object your own request made for this draft", "objectId");
+        }
+    }
+
+    /** A {@code CONNECT_ACCOUNT} draft's {@code systemId}, which its check made a string. */
+    private static @Nullable String systemIdOf(DraftStore.Row row) {
+        JsonNode systemId = JSON.readTree(row.body()).get("systemId");
+        return systemId == null || !systemId.isString() ? null : systemId.asString();
     }
 
     @Transactional

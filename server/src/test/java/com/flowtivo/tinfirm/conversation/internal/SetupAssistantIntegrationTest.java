@@ -577,6 +577,16 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         UUID madeId = UUID.fromString(made.json().get("id").asString());
         String applied = bench.path("/drafts/" + agentDraftId + "/applied");
         assertThat(bench.owner().post(applied, Map.of("objectId", madeId.toString())).status()).isEqualTo(404);
+        // Only an object of the draft's kind that is the person's own: no other id, no other member's agent.
+        ApiResponse ownersAgent = bench.owner().post(bench.path("/agents"),
+                Map.of("name", unique("Owner's"), "runtimes", List.of("CLAUDE_CODE")));
+        assertThat(ownersAgent.status()).as("%s", ownersAgent).isEqualTo(201);
+        for (String notMade : List.of(UUID.randomUUID().toString(), ownersAgent.json().get("id").asString())) {
+            assertThat(bench.person().post(applied, Map.of("objectId", notMade)).problemCode())
+                .isEqualTo("VALIDATION_FAILED");
+        }
+        assertThat(bench.person().post(bench.path("/drafts/" + accountDraftId + "/applied"),
+                Map.of("objectId", madeId.toString())).problemCode()).isEqualTo("VALIDATION_FAILED");
         ApiResponse recorded = bench.person().post(applied, Map.of("objectId", madeId.toString()));
         assertThat(recorded.status()).as("%s", recorded).isEqualTo(200);
         assertThat(recorded.json().get("state").asString()).isEqualTo("APPLIED");

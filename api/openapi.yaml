@@ -5594,7 +5594,9 @@ paths:
         After the app sent the draft's request through its usual operation (`createAgent`, `createTrigger`,
         `createSystem`) and it succeeded, or after the person connected the account a `CONNECT_ACCOUNT` draft names:
         `objectId` the agent, trigger, system or account it made. The assistant's next turn reads the outcome. Audited
-        as `draft.applied`. 409 DRAFT_NOT_OPEN for a draft already applied or discarded; the same `objectId` again
+        as `draft.applied`. 400 VALIDATION_FAILED when `objectId` names no live object of the draft's kind that is
+        the caller's own (an agent they own, a trigger they author, a personal server of theirs, their account on the
+        draft's system). 409 DRAFT_NOT_OPEN for a draft already applied or discarded; the same `objectId` again
         answers the draft as it is.
       requestBody:
         required: true
