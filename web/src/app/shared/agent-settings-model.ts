@@ -29,7 +29,11 @@ import type { SegmentedOption } from './segmented';
  */
 
 /** How the settings choose a tool of the agent: as the agent says, ask first, or off. */
-export type SettingsToolChoice = '' | 'ASK' | 'OFF';
+/**
+ * A choice on a tool of the agent. `ASK_TWO` is `ASK` with two approvers (ADR-0124): settings only
+ * narrow, so they turn two approvers on and never off.
+ */
+export type SettingsToolChoice = '' | 'ASK' | 'ASK_TWO' | 'OFF';
 
 /** The draft the form edits; the page turns it into the request (`settingsRequest`). */
 export interface SettingsDraft {
@@ -152,7 +156,12 @@ export function settingsRequest(draft: SettingsDraft): AgentSettingsRequest {
     defaultRepositoryIds: [...draft.defaultRepositoryIds],
     defaultProjects: draft.defaultProjects.map((p) => ({ systemId: p.systemId, key: p.key })),
     systemsOff: [...draft.systemsOff],
-    toolModes: draft.toolModes.map((t) => ({ systemId: t.systemId, tool: t.tool, mode: t.mode })),
+    toolModes: draft.toolModes.map((t) => ({
+      systemId: t.systemId,
+      tool: t.tool,
+      mode: t.mode,
+      ...(t.mode === 'ASK' && t.twoApprovers ? { twoApprovers: true } : {}),
+    })),
     ownServers: draft.ownServers.map((s) => ({
       systemId: s.systemId,
       tools: s.tools ? s.tools.map(ownToolInput) : null,
@@ -168,19 +177,27 @@ export function sameSettings(a: SettingsDraft, b: SettingsDraft): boolean {
 
 // --- The agent's tools, as the reader has them --------------------------------------------------
 
-/** The three choices on a tool of the agent. Never "Allowed": settings narrow (I4). */
+/**
+ * The choices on a tool of the agent. Never "Allowed": settings narrow (I4). "Two approvers"
+ * (ADR-0124): each call waits for two people other than the person who started the conversation.
+ */
 export const TOOL_CHOICES: readonly SegmentedOption[] = [
   { value: '', label: 'As the agent says' },
   { value: 'ASK', label: 'Ask me' },
+  { value: 'ASK_TWO', label: 'Two approvers' },
   { value: 'OFF', label: 'Off' },
 ];
 
-/** The same three for a trigger, whose writes ask its team rather than "me". */
+/** The same for a trigger, whose writes ask its team rather than "me". */
 export const TRIGGER_TOOL_CHOICES: readonly SegmentedOption[] = [
   { value: '', label: 'As the agent says' },
   { value: 'ASK', label: 'Ask' },
+  { value: 'ASK_TWO', label: 'Two approvers' },
   { value: 'OFF', label: 'Off' },
 ];
+
+/** The tool Tinfirm calls itself after a turn that pushed: it takes one approver (ADR-0124). */
+export const ONE_APPROVER_TOOL = 'open_change_request';
 
 /** The two choices on a tool of one's own MCP server. */
 export const OWN_TOOL_CHOICES: readonly SegmentedOption[] = [
@@ -196,6 +213,8 @@ export interface SettingsToolRow {
   readonly effectLabel: string;
   /** What the agent does with it for this reader: their accepted version, I19 applied. */
   readonly agentMode: AgentToolMode;
+  /** The agent asks two approvers for each call (ADR-0124), also in the version the reader accepted. */
+  readonly agentTwoApprovers: boolean;
   /** The tool comes with a version the reader has not accepted: not theirs until they do. */
   readonly pending: boolean;
   /** The choices offered; never "Allowed". */
@@ -251,6 +270,10 @@ export function settingsSystemRows(
             effect: tool.effect ?? null,
             effectLabel: tool.effect ? TOOL_EFFECT_LABELS[tool.effect] : '',
             agentMode,
+            // Two approvers the current version dropped stay until the reader accepts it.
+            agentTwoApprovers:
+              widened?.was === 'ASK_TWO_APPROVERS' ||
+              (agentMode === 'ASK' && tool.mode === 'ASK' && tool.twoApprovers === true),
             pending: systemPending || (widened !== undefined && !widened.was),
             options: TOOL_CHOICES,
           };
@@ -265,7 +288,9 @@ export function toolChoice(
   systemId: string,
   tool: string,
 ): SettingsToolChoice {
-  return draft.toolModes.find((t) => t.systemId === systemId && t.tool === tool)?.mode ?? '';
+  const stored = draft.toolModes.find((t) => t.systemId === systemId && t.tool === tool);
+  if (!stored) return '';
+  return stored.mode === 'ASK' && stored.twoApprovers ? 'ASK_TWO' : stored.mode;
 }
 
 /** The draft with a tool's choice set; "As the agent says" stores nothing. */
@@ -278,13 +303,21 @@ export function withToolChoice(
   const others = draft.toolModes.filter((t) => !(t.systemId === systemId && t.tool === tool));
   return {
     ...draft,
-    toolModes: choice ? [...others, { systemId, tool, mode: choice }] : others,
+    toolModes:
+      choice === 'ASK_TWO'
+        ? [...others, { systemId, tool, mode: 'ASK', twoApprovers: true }]
+        : choice
+          ? [...others, { systemId, tool, mode: choice }]
+          : others,
   };
 }
 
 /** What a tool does for the reader with their choice: "Allowed", "Needs your approval" or "Off". */
 export function toolOutcome(row: SettingsToolRow, choice: SettingsToolChoice): string {
   if (choice === 'OFF') return 'Off';
+  if (choice === 'ASK_TWO' || (row.agentTwoApprovers && row.agentMode === 'ASK')) {
+    return 'Needs two approvers';
+  }
   if (choice === 'ASK' || row.agentMode === 'ASK') return 'Needs your approval';
   return 'Allowed';
 }
@@ -326,7 +359,7 @@ export function systemSummary(
   const counts = { writesAsk: 0, writesRun: 0, readsAsk: 0, readsRun: 0, off: 0, pending: 0 };
   for (const tool of row.tools) {
     const choice = toolChoice(draft, row.systemId, tool.name);
-    const asks = toolOutcome(tool, choice) === 'Needs your approval';
+    const asks = toolOutcome(tool, choice).startsWith('Needs');
     const reads = tool.effect === 'READ';
     if (tool.pending) counts.pending++;
     else if (choice === 'OFF') counts.off++;
@@ -393,7 +426,9 @@ export function settingsChanges(
   for (const id of offA.filter((id) => !offB.includes(id))) changes.push(`${nameOf(id)} on`);
 
   const modeOf = (r: AgentSettingsRequest, systemId: string, tool: string) =>
-    r.toolModes?.find((t) => t.systemId === systemId && t.tool === tool)?.mode ?? '';
+    r.toolModes
+      ?.filter((t) => t.systemId === systemId && t.tool === tool)
+      .map((t) => t.mode + (t.twoApprovers ? '_TWO' : ''))[0] ?? '';
   const touched = new Map<string, Set<string>>();
   for (const t of [...(a.toolModes ?? []), ...(b.toolModes ?? [])]) {
     if (modeOf(a, t.systemId, t.tool) === modeOf(b, t.systemId, t.tool)) continue;

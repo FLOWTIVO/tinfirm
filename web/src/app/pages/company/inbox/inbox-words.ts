@@ -273,7 +273,11 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       return {
         kind: decisionKindLabel(d),
         title: question || decisionTitle(d),
-        body: null,
+        // An approver of a call that needs two approvers may not read its conversation (ADR-0124).
+        body:
+          d.twoApprovers && !item.conversation
+            ? `Two approvers${d.conversationKey ? ` · conversation ${d.conversationKey}` : ''}`
+            : null,
         tone: d.mayDecide ? 'human' : 'muted',
         link: conversationLink(item),
         action: null,
@@ -678,6 +682,14 @@ export function decidedView(d: Decision): InboxDoneView {
             : s?.type === 'RESULT'
               ? 'Its result'
               : decisionTitle(d);
+  if (d.twoApprovers && d.status === 'OPEN') {
+    // ADR-0124: the first of two approvals. The decision stays open for a second person.
+    return {
+      label: 'Approved, 1 of 2',
+      detail,
+      after: 'It runs once a second person approves it',
+    };
+  }
   if (s?.type === 'RESULT') {
     return {
       label,

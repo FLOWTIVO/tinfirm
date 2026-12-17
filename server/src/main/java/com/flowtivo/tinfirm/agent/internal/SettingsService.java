@@ -56,6 +56,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
@@ -365,7 +366,7 @@ class SettingsService {
             }
             else if (definition.tool(tool.systemId(), tool.tool()).isPresent()) {
                 overrides.add(new EffectiveSettings.ToolOverride(tool.systemId(), tool.tool(),
-                        EffectiveSettings.OverrideMode.valueOf(tool.mode())));
+                        EffectiveSettings.OverrideMode.valueOf(tool.mode()), tool.twoApprovers()));
             }
         }
         List<EffectiveSettings.OwnServer> ownServers = ownTools.entrySet()
@@ -533,8 +534,17 @@ class SettingsService {
             if (!toolKeys.add(tool.getSystemId() + "/" + tool.getTool())) {
                 throw ApiException.validation("The tool " + tool.getTool() + " is named twice");
             }
+            boolean twoApprovers = Boolean.TRUE.equals(tool.getTwoApprovers());
+            if (twoApprovers && tool.getMode() != AgentSettingsToolMode.ModeEnum.ASK) {
+                throw ApiException.validation("Two approvers are a setting of ASK: the tool " + tool.getTool()
+                        + " is switched off");
+            }
+            if (twoApprovers && FixedTools.OPEN_CHANGE_REQUEST.equals(tool.getTool())) {
+                throw ApiException.validation("open_change_request takes one approver: Tinfirm opens the change "
+                        + "request itself");
+            }
             toolRows.add(new SettingsStore.ToolRow(tool.getSystemId(), tool.getTool(), tool.getMode().getValue(),
-                    entry.chosenForEffect()));
+                    entry.chosenForEffect(), twoApprovers));
         }
         List<AgentOwnServer> own = input.getOwnServers() != null ? input.getOwnServers() : List.of();
         if (!own.isEmpty() && !checks.ownServers()) {

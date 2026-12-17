@@ -716,6 +716,53 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         }
     }
 
+    /** ADR-0124, decision 6: an approval that needs two approvers is never decided through a person's AI client. */
+    @Test
+    void anApprovalThatNeedsTwoApproversIsDecidedOnlyInTheApp() throws Exception {
+        Bench bench = bench();
+        UUID agentId = UUID.fromString(agent(bench.member(), bench, "Careful").get("id").asString());
+        UUID conversationId = UUID.randomUUID();
+        TestConversations.bare(bench.id(), conversationId, unique("two").toLowerCase(), agentId,
+                bench.memberPrincipal(), "CLAUDE_CODE");
+        UUID approval = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            sql.update("""
+                    INSERT INTO decision (id, company_id, conversation_id, kind, subject, approver_admins,
+                                          two_approvers, created_at)
+                    VALUES (?, ?, ?, 'APPROVAL', jsonb_build_object('type', 'TOOL_CALL', 'systemId', ?::text, 'name',
+                            'bank_pay', 'tool', 'pay', 'arguments', jsonb_build_object('amount', 1000)), true, true,
+                            now())""", approval, bench.id(), conversationId, UUID.randomUUID().toString());
+            sql.commit();
+        }
+        Token token = personalToken(bench.member(), "DECIDE");
+        try (McpSyncClient client = connect(bench.id(), token.secret())) {
+            for (String outcome : List.of("APPROVED", "DENIED")) {
+                CallToolResult refused = call(client, "decide", Map.of("decisionId", approval.toString(), "outcome",
+                        outcome));
+                assertThat(error(refused)).startsWith("DECIDE_IN_APP").contains("two approvers");
+            }
+        }
+        // An Admin and the Owner approve it in the app, where their inbox shows the call. Through a client their inbox
+        // holds nothing of a conversation that is not theirs: not the decision, its arguments, nor its title.
+        ApiClient admin = loginAs(bench.company().email("ADMIN"));
+        for (ApiClient approver : List.of(admin, bench.owner())) {
+            assertThat(approver.get(bench.company().path("/inbox")).json().toString())
+                .contains(approval.toString());
+            try (McpSyncClient client = connect(bench.id(), personalToken(approver, "READ").secret())) {
+                CallToolResult inbox = call(client, "get_inbox", Map.of());
+                String shown = text(inbox) + ok(inbox, "get_inbox");
+                assertThat(shown).doesNotContain(approval.toString()).doesNotContain("bank_pay")
+                    .doesNotContain("1000").doesNotContain(conversationId.toString());
+                assertThat(ok(inbox, "get_inbox").get("counts").get("decisions").asInt()).isZero();
+            }
+        }
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            assertThat(sql.column("SELECT status FROM decision WHERE id = ?", approval)).containsExactly("OPEN");
+            assertThat(sql.column("SELECT count(*) FROM decision_approval WHERE decision_id = ?", approval))
+                .containsExactly(0L);
+        }
+    }
+
     @Test
     void aTeamsApprovalIsDecidedOnlyInTheApp() {
         Bench bench = bench();

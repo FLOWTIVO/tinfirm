@@ -467,7 +467,7 @@ class TriggerConversationsImpl implements TriggerConversations {
         for (DecisionStore.DecisionRow decision : decisionStore.lockOpenApprovalsOf(ids)) {
             // The new team or author, or the Owners and Admins when they are only Viewers (ADR-0077, decision 5).
             decisionOps.reroute(decision, decisionOps.approverOf(byId.get(decision.conversationId()),
-                    DecisionStore.Kind.APPROVAL, teamGroupId, authorPrincipalId));
+                    DecisionStore.Kind.APPROVAL, teamGroupId, authorPrincipalId, decision.twoApprovers()));
         }
     }
 
