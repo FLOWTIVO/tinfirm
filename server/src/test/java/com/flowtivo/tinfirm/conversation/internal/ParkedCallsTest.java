@@ -199,7 +199,7 @@ class ParkedCallsTest {
         parked.bound(binding);
 
         // No approval: the call goes to the gate, which holds it and records the proposal.
-        verify(decisions, never()).approval(any(), any(), any(), any(), any(), anyBoolean(), any());
+        verify(decisions, never()).approval(any(), any(), any(), any(), any(), anyBoolean(), any(), anyBoolean());
         assertThat(writes).singleElement().satisfies(written -> assertThat(written).singleElement()
             .extracting(ParkedCallStore.ParkedCall::status).isEqualTo(ParkedCallStore.Status.ALLOWED));
         assertThat(afterCommit).hasSize(1);
@@ -215,7 +215,7 @@ class ParkedCallsTest {
 
         parked.bound(binding);
 
-        verify(decisions).approval(any(), any(), any(), any(), any(), anyBoolean(), any());
+        verify(decisions).approval(any(), any(), any(), any(), any(), anyBoolean(), any(), anyBoolean());
         assertThat(afterCommit).isEmpty();
     }
 

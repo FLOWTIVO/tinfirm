@@ -104,6 +104,8 @@ import {
   type DraftSkill,
   type DraftSystem,
   type DraftTool,
+  takesTwoApprovers,
+  twoApproversHint,
   draftOf,
   EMPTY_DRAFT,
   asksSinceItWrites,
@@ -1340,6 +1342,22 @@ interface Loaded<T> {
                                   personal conversation, from the trigger’s team in a shared one.
                                 </p>
                               }
+                              @if (twoApproversHint(); as two) {
+                                <p
+                                  class="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-xs text-pretty"
+                                  data-testid="two-approvers-hint"
+                                >
+                                  {{ two.text }}
+                                  @if (two.warning) {
+                                    <span
+                                      class="text-destructive mt-1 block font-semibold"
+                                      role="alert"
+                                      data-testid="two-approvers-warning"
+                                      >{{ two.warning }}</span
+                                    >
+                                  }
+                                </p>
+                              }
 
                               <div class="bg-card min-w-0 overflow-hidden rounded-xl border">
                                 <div class="bg-muted/50 flex min-w-0 flex-col gap-2.5 p-3">
@@ -1631,30 +1649,63 @@ interface Loaded<T> {
                                                 </span>
                                               </div>
                                               @if (t.offered) {
-                                                <div class="flex min-w-0 items-center gap-1">
-                                                  <app-segmented
-                                                    [inputId]="'mode-' + s.systemId + '-' + t.name"
-                                                    [label]="(t.title || t.name) + ' on ' + s.name"
-                                                    [options]="modeChoices"
-                                                    [value]="effectiveOf(t)"
-                                                    (valueChange)="
-                                                      setMode(s.systemId, t.name, $any($event))
-                                                    "
-                                                  />
-                                                  <button
-                                                    hlmBtn
-                                                    variant="ghost"
-                                                    size="icon-sm"
-                                                    type="button"
-                                                    class="shrink-0"
-                                                    title="Remove"
-                                                    [attr.aria-label]="
-                                                      'Remove ' + (t.title || t.name)
-                                                    "
-                                                    (click)="removeTool(s.systemId, t.name)"
+                                                <div
+                                                  class="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-1"
+                                                >
+                                                  <div
+                                                    class="flex min-w-0 items-center gap-1 sm:contents"
                                                   >
-                                                    <ng-icon name="lucideX" aria-hidden="true" />
-                                                  </button>
+                                                    <app-segmented
+                                                      class="sm:order-1"
+                                                      [inputId]="
+                                                        'mode-' + s.systemId + '-' + t.name
+                                                      "
+                                                      [label]="
+                                                        (t.title || t.name) + ' on ' + s.name
+                                                      "
+                                                      [options]="modeChoices"
+                                                      [value]="effectiveOf(t)"
+                                                      (valueChange)="
+                                                        setMode(s.systemId, t.name, $any($event))
+                                                      "
+                                                    />
+
+                                                    <button
+                                                      hlmBtn
+                                                      variant="ghost"
+                                                      size="icon-sm"
+                                                      type="button"
+                                                      class="shrink-0 sm:order-3"
+                                                      title="Remove"
+                                                      [attr.aria-label]="
+                                                        'Remove ' + (t.title || t.name)
+                                                      "
+                                                      (click)="removeTool(s.systemId, t.name)"
+                                                    >
+                                                      <ng-icon name="lucideX" aria-hidden="true" />
+                                                    </button>
+                                                  </div>
+                                                  @if (takesTwoApprovers(t)) {
+                                                    <label
+                                                      class="flex shrink-0 items-center gap-1.5 ps-1 text-xs sm:order-2"
+                                                      title="Each call runs only after two people other than the person who started the conversation approved it, in Tinfirm"
+                                                    >
+                                                      <input
+                                                        type="checkbox"
+                                                        class="accent-primary size-4 shrink-0"
+                                                        data-testid="two-approvers"
+                                                        [checked]="!!t.twoApprovers"
+                                                        (change)="
+                                                          setTwoApprovers(
+                                                            s.systemId,
+                                                            t.name,
+                                                            $any($event.target).checked
+                                                          )
+                                                        "
+                                                      />
+                                                      Two approvers
+                                                    </label>
+                                                  }
                                                 </div>
                                               } @else {
                                                 <button
@@ -2849,8 +2900,46 @@ export class AgentEditor {
       ...s,
       // The owner's pick, for the effect the row shows: the server chooses the mode anew for it.
       tools: s.tools.map((t) =>
-        t.name === tool ? { ...t, mode, picked: effectOfPick(t.effect) } : t,
+        t.name === tool
+          ? {
+              ...t,
+              mode,
+              picked: effectOfPick(t.effect),
+              // Two approvers are a setting of "Needs approval" (ADR-0124).
+              twoApprovers: mode === 'ASK' && t.twoApprovers === true,
+            }
+          : t,
       ),
+    }));
+  }
+
+  /**
+   * Who approves a call that needs two approvers, shown once a tool of the draft is set so, with
+   * a warning when the company's Owners and Admins are too few (ADR-0124).
+   */
+  protected readonly twoApproversHint = computed(() => {
+    const on = this.draft().systems.some((s) =>
+      s.tools.some((t) => t.twoApprovers && takesTwoApprovers(t)),
+    );
+    if (!on) return null;
+    const members = this.membersRes.hasValue() ? (this.membersRes.value() ?? null) : null;
+    return twoApproversHint(
+      members
+        ? members.filter((m) => (m.role === 'OWNER' || m.role === 'ADMIN') && !m.suspended).length
+        : null,
+    );
+  });
+
+  /** Whether the tool's row offers "Two approvers": stored as "Needs approval", and called by the agent. */
+  protected takesTwoApprovers(tool: DraftTool): boolean {
+    return takesTwoApprovers(tool);
+  }
+
+  /** ADR-0124: each call of the tool needs two approvers, or one again (a widening the notice names). */
+  protected setTwoApprovers(systemId: string, tool: string, on: boolean): void {
+    this.updateSystem(systemId, (s) => ({
+      ...s,
+      tools: s.tools.map((t) => (t.name === tool ? { ...t, twoApprovers: on } : t)),
     }));
   }
 

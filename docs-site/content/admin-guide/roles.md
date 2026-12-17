@@ -47,6 +47,8 @@ A Viewer can sign in, read the conversations and results shared with their group
 - writes a trigger;
 - answers a question, or decides an approval or a review.
 
+An approval that needs [two approvers](../user-guide/agents.md#two-approvers) in a person's own conversation goes to the company's Owners and Admins: two of them approve the call, from its card, without reading the conversation. Keep at least three Owners and Admins, so that two remain when one of them is the person who asks.
+
 An agent never sends a question or an approval to a Viewer. When the only people who could answer a request are Viewers, it goes to the company's Owners and Admins instead, so that it never waits on someone who may not answer. Viewers still read the request and its outcome where they read the conversation.
 
 A Viewer sees a note that they are a Viewer in the company, and that an Owner or Admin can make them a Member.

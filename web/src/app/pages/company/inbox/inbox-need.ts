@@ -465,6 +465,9 @@ export class InboxNeed {
     const c = this.item().conversation;
     const d = this.decision();
     if (c) return { id: c.id, key: c.key, title: c.title, shadow: c.shadow === true };
+    // An approver of a call that needs two approvers may not read its conversation (ADR-0124): the
+    // server then names none, and the row links to none.
+    if (d?.twoApprovers) return null;
     return d?.conversationKey
       ? {
           id: d.conversationId,
@@ -611,7 +614,12 @@ export class InboxNeed {
     } catch (error) {
       this.error.set(problemMessage(error));
       // Someone decided it first, or it was cancelled: the page reads the inbox again.
-      if (hasProblemCode(error, 'DECISION_DECIDED')) this.changed.emit();
+      if (
+        hasProblemCode(error, 'DECISION_DECIDED') ||
+        hasProblemCode(error, 'DECISION_ALREADY_APPROVED')
+      ) {
+        this.changed.emit();
+      }
     } finally {
       this.busy.set(null);
     }

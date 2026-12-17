@@ -206,6 +206,17 @@ public enum AuditAction {
     DECISION_CREATED("decision.created"),
     /** A decision was decided: {@code kind}, {@code subject}, {@code outcome}, {@code scope}, {@code access}. */
     DECISION_DECIDED("decision.decided"),
+    /**
+     * One approval of a decision that needs two approvers was given (ADR-0124), by the approver: {@code conversationId},
+     * {@code approverPrincipalId}, {@code approval} (1 or 2) {@code of} 2, {@code subject}. The second is followed by
+     * {@code decision.decided} with both {@code approverPrincipalIds}.
+     */
+    DECISION_APPROVAL_GIVEN("decision.approval_given"),
+    /**
+     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 24 hours for the second one
+     * (ADR-0124, decision 8). {@code conversationId}, {@code approverPrincipalId}.
+     */
+    DECISION_APPROVAL_LAPSED("decision.approval_lapsed"),
     /** An open decision was cancelled with its conversation's end or cancel: {@code kind}, {@code cause}. */
     DECISION_CANCELLED("decision.cancelled"),
     /**

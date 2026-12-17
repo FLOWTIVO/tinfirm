@@ -31,7 +31,10 @@ class ToolAudit {
 
     private final TimeSource time;
 
-    ToolAudit(AuditLog auditLog, JdbcClient jdbc, TimeSource time) {
+    private final DecisionApprovalStore approvals;
+
+    ToolAudit(AuditLog auditLog, JdbcClient jdbc, TimeSource time, DecisionApprovalStore approvals) {
+        this.approvals = approvals;
         this.auditLog = auditLog;
         this.jdbc = jdbc;
         this.time = time;
@@ -41,7 +44,8 @@ class ToolAudit {
      * A call that ran on its system, or would have (a refused credential, a failure inside Tinfirm).
      *
      * @param mode       {@code ALLOW}; {@code ASK} for an approved call
-     * @param decisionId the approval of an approved call; null otherwise
+     * @param decisionId the approval of an approved call; null otherwise. For a call that needed two approvers
+     *                   (ADR-0124), {@code approverPrincipalIds} names both
      * @param bindingId  the binding of a parked call that ran once it was bound; null otherwise
      * @param code       the code of a call that did not answer with a result (a refusal of the system module, or
      *                   {@code RECONNECT}); the system's failure for a result with {@code isError}
@@ -55,6 +59,16 @@ class ToolAudit {
         }
         else if (decisionId != null) {
             record.target(DecisionOps.TARGET, decisionId);
+        }
+        if (decisionId != null) {
+            // ADR-0124, decision 10: both approvers of a call that needed two; nothing for a call of one approver.
+            java.util.List<String> approvers = approvals.live(decisionId, time.now())
+                .stream()
+                .map(approval -> approval.principalId().toString())
+                .toList();
+            if (!approvers.isEmpty()) {
+                record.detail("approverPrincipalIds", approvers);
+            }
         }
         auditLog.record(record.detail("conversationId", call.conversationId().toString())
             .detail("runId", call.runId() != null ? call.runId().toString() : null)

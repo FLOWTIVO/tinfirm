@@ -70,6 +70,7 @@ Open a system to choose, for each tool:
 |---|---|
 | **As the agent says** | The agent's mode applies: it runs, or it needs your approval. |
 | **Ask me** | Each call waits for your approval, even where the agent allows it. |
+| **Two approvers** | Each call waits for [two approvers](inbox.md#an-approval-that-needs-two-approvers) other than you, also where the agent asks one. You can turn it on, never off for a tool the agent sets so. |
 | **Off** | The agent cannot call it in your conversations. |
 
 A tool you narrowed shows **Narrowed**. Each tool's line says its effect and what the agent does with it, such as **Writes · Business analyst asks you**.
