@@ -208,6 +208,10 @@ class AnswersSection implements PromptSection.Answers {
             case "CANCELLED" -> "the turn was cancelled";
             case "AGENT_DELETED" -> "the agent was deleted";
             case "PERSON_LEFT" -> "the conversation's person left";
+            // ADR-0126: a call that needed two approvers when its conversation became a shadow conversation.
+            case ApprovedCalls.SHADOW_MODE -> "this conversation is in shadow mode now: Tinfirm recorded your call "
+                    + "as a proposal and did NOT carry it out. Nothing changed at the system. Do not call it again "
+                    + "and do not report it as done";
             default -> "the conversation was closed (" + cause.toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
                     + ")";
         };

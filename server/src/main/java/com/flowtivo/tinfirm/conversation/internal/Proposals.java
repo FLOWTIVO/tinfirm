@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,10 +105,15 @@ class Proposals implements ShadowConversations {
 
     private final ConversationSignals signals;
 
+    /** Looked up when used: the approved calls' runner records its proposals here. */
+    private final ObjectProvider<ApprovedCalls> approved;
+
     Proposals(ProposalStore store, ConversationStore conversations, ConversationsImpl callers, DecisionStore locks,
             DecisionPresenter presenter, BindingStore bindings, Accounts accounts, Principals principals,
             Systems systems, UserDisplayNames users, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time, RunGitRevocations revocations, ConversationSignals signals) {
+            TimeSource time, RunGitRevocations revocations, ConversationSignals signals,
+            ObjectProvider<ApprovedCalls> approved) {
+        this.approved = approved;
         this.revocations = revocations;
         this.signals = signals;
         this.store = store;
@@ -197,6 +203,9 @@ class Proposals implements ShadowConversations {
                             "its trigger entered shadow mode, where nothing is pushed");
                 }
             }
+            // A call that needs two approvers and has one would wait for a second approver of a write that can no
+            // longer run (ADR-0124): it is settled now, as a proposal.
+            approved.getObject().enteredShadow(companyId, conversationId);
             signals.changed(conversationId, ConversationSignals.Part.STATUS, ConversationSignals.Part.WORKSPACE);
         }
         return marked;

@@ -374,6 +374,144 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
         }
     }
 
+    // ---- ADR-0124 meets ADR-0126: a tool that needs two approvers --------------------------------------------------------
+
+    @Test
+    void aToolThatNeedsTwoApproversRaisesNoApprovalInAShadowConversationAndIsAProposal() throws Exception {
+        Jira jira = jira("Two");
+        Bench bench = jira.bench();
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+            .willReturn(JiraStub.json(201, Map.of("id", "901"))));
+        JsonNode agent = twoApprovers(bench, jira);
+        UUID triggerId = shadowTrigger(bench, jira, agent.get("version").asInt());
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
+                    + "/browse/" + KEY).conversation().id();
+            JsonNode assign = runner.expect("run.assign");
+            Turn turn = new Turn(UUID.fromString(assign.get("runId").asString()), assign.get("epoch").asLong());
+            runner.accepted(turn.runId(), turn.epoch());
+            // The tool waits for nobody, one approver or two: it says what shadow mode does with a call.
+            assertThat(toolDescription(assign, "_comment")).contains("Shadow mode: a call is recorded as a proposal")
+                .doesNotContain("two people");
+
+            JsonNode held = runner.requestAndAck(turn.runId(), turn.epoch(), "TOOL", Map.of("tool",
+                    toolName(assign, "_comment"), "arguments", Map.of("key", KEY, "body", "Pay 1000 EUR.")));
+            assertThat(held.get("status").asString()).as("%s", held).isEqualTo("DONE");
+            assertThat(held.get("payload").get("content").get(0).get("text").asString())
+                .contains("was NOT carried out", "recorded your call as a proposal");
+            // No approval of one or of two was raised, so nothing waits in anyone's inbox.
+            assertThat(decisions(bench.id(), conversationId)).isZero();
+            assertThat(bench.bob().get(bench.path("/inbox")).body()).doesNotContain("Pay 1000 EUR.");
+            JsonNode proposal = proposal(bench, conversationId, "Pay 1000 EUR.");
+            assertThat(proposal.get("origin").asString()).isEqualTo("TOOL");
+            assertThat(proposal.get("summary").asString()).contains("Would have needed two approvers.");
+            runner.assertFramesValid();
+        }
+        JiraStub.server().verify(0, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+    }
+
+    @Test
+    void aTwoApproverDecisionOpenWhenTheTriggerEntersShadowModeReleasesNothingAndBecomesAProposal()
+            throws Exception {
+        Jira jira = jira("Open");
+        Bench bench = jira.bench();
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+            .willReturn(JiraStub.json(201, Map.of("id", "902"))));
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/remotelink")))
+            .willReturn(JiraStub.json(201, Map.of("id", 172))));
+        JsonNode agent = twoApprovers(bench, jira);
+        // Live, and without a comment of its own on the issue: every comment there would be the tool's.
+        UUID triggerId = trackerTrigger(bench, jira, agent.get("version").asInt(), false, results(false, false,
+                List.of(), List.of()));
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
+                    + "/browse/" + KEY).conversation().id();
+            JsonNode assign = runner.expect("run.assign");
+            Turn turn = new Turn(UUID.fromString(assign.get("runId").asString()), assign.get("epoch").asLong());
+            runner.accepted(turn.runId(), turn.epoch());
+            String comment = toolName(assign, "_comment");
+            // Two calls, each waiting for two approvers.
+            for (String body : List.of("First payment.", "Second payment.")) {
+                JsonNode asked = runner.requestAndAck(turn.runId(), turn.epoch(), "TOOL", Map.of("tool", comment,
+                        "arguments", Map.of("key", KEY, "body", body)));
+                assertThat(asked.get("status").asString()).as("%s", asked).isEqualTo("PENDING");
+            }
+            runner.send(finished(turn, "SUCCEEDED", "I asked for two approvals."));
+            UUID first = decisionOf(bench.id(), conversationId, "First payment.");
+            UUID second = decisionOf(bench.id(), conversationId, "Second payment.");
+            // Bob, of the team, gives the first of two approvals of the first call: it stays open, nothing runs.
+            ApiResponse one = bench.bob().post(bench.path("/decisions/" + first + "/decide"), Map.of("outcome",
+                    "APPROVED"));
+            assertThat(one.status()).as("%s", one).isEqualTo(200);
+            assertThat(one.json().get("status").asString()).isEqualTo("OPEN");
+
+            // The author puts the trigger in shadow mode.
+            assertThat(bench.alice().post(bench.path("/triggers/" + triggerId + "/shadow"), null).status())
+                .isEqualTo(200);
+
+            // The call with one approval can no longer run and waits for nobody: it is the conversation's proposal,
+            // and its decision is cancelled with that cause, never approved. Nothing hangs in the inbox for it.
+            JsonNode settled = bench.bob().get(bench.path("/decisions/" + first)).json();
+            assertThat(settled.get("status").asString()).as("%s", settled).isEqualTo("CANCELLED");
+            assertThat(settled.get("cancelCause").asString()).isEqualTo("SHADOW_MODE");
+            assertThat(cancelled(bench, first).get("details").get("cause").asString()).isEqualTo("SHADOW_MODE");
+            assertThat(proposal(bench, conversationId, "First payment.").get("summary").asString())
+                .contains("Would have needed two approvers.");
+            assertThat(bench.bob().get(bench.path("/inbox")).body()).doesNotContain("First payment.");
+
+            // The call nobody approved yet stays open; one approval after the switch settles it the same way,
+            // without a second approver, and releases nothing.
+            assertThat(bench.bob().get(bench.path("/decisions/" + second)).json().get("status").asString())
+                .isEqualTo("OPEN");
+            ApiResponse after = bench.bob().post(bench.path("/decisions/" + second + "/decide"), Map.of("outcome",
+                    "APPROVED"));
+            assertThat(after.status()).as("%s", after).isEqualTo(200);
+            assertThat(after.json().get("status").asString()).isEqualTo("CANCELLED");
+            assertThat(after.json().get("cancelCause").asString()).isEqualTo("SHADOW_MODE");
+            assertThat(proposal(bench, conversationId, "Second payment.").get("origin").asString())
+                .isEqualTo("TOOL");
+            // Neither was ever approved: the database keeps "approved" for two approvers.
+            assertThat(auditEvents(bench.owner(), bench.company(), "decision.decided")).isEmpty();
+            assertThat(auditEvents(bench.owner(), bench.company(), "decision.approval_given")).hasSize(2);
+
+            // Both are told to the agent in its next turn; nothing was written to the issue.
+            JsonNode next = runner.expect("run.assign");
+            assertThat(next.get("prompt").asString()).contains("shadow mode now", "did NOT carry it out");
+            assertThat(auditEvents(bench.owner(), bench.company(), "tool.called").toString())
+                .doesNotContain("\"tool\":\"comment\"");
+            runner.assertFramesValid();
+        }
+        JiraStub.server().verify(0, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+    }
+
+    /** The agent reads Jira without asking, and each comment needs two approvers (ADR-0124): the agent. */
+    private static JsonNode twoApprovers(Bench bench, Jira jira) {
+        ApiResponse saved = bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
+                List.of(Map.of("systemId", jira.system().toString(), "tools", List.of(
+                        Map.of("name", "get", "mode", "ALLOW"),
+                        Map.of("name", "comment", "mode", "ASK", "twoApprovers", true))))));
+        assertThat(saved.status()).as("%s", saved).isEqualTo(200);
+        return saved.json();
+    }
+
+    /** The conversation's approval of the tool call whose arguments hold the text. */
+    private static UUID decisionOf(UUID companyId, UUID conversationId, String text) throws SQLException {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            return (UUID) sql.rows("SELECT id FROM decision WHERE conversation_id = ? AND two_approvers "
+                    + "AND subject::text LIKE ?", conversationId, "%" + text + "%").getFirst().get("id");
+        }
+    }
+
+    /** {@code decision.cancelled} of the decision. */
+    private JsonNode cancelled(Bench bench, UUID decisionId) {
+        for (JsonNode event : auditEvents(bench.owner(), bench.company(), "decision.cancelled")) {
+            if (event.get("targetId").asString().equals(decisionId.toString())) {
+                return event;
+            }
+        }
+        throw new AssertionError("No decision.cancelled of " + decisionId);
+    }
+
     /** The conversation's proposal whose body holds the text. */
     private static JsonNode proposal(Bench bench, UUID conversationId, String text) {
         for (JsonNode proposal : bench.alice().get(bench.path("/conversations/" + conversationId + "/proposals"))
@@ -394,6 +532,14 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
 
     /** A tracker trigger in shadow mode whose result is a comment and, on success, a transition. */
     private UUID shadowTrigger(Bench bench, Jira jira, int agentVersion) {
+        // A review would be an approval: a shadow conversation raises none for a write (decision 5).
+        return trackerTrigger(bench, jira, agentVersion, true, results(true, true,
+                List.of(action("TRANSITION", "In Review")), List.of()));
+    }
+
+    /** A tracker trigger of this version of the bench's agent, with these results, in shadow mode or live. */
+    private UUID trackerTrigger(Bench bench, Jira jira, int agentVersion, boolean shadow,
+            Map<String, Object> results) {
         Map<String, Object> body = new HashMap<>();
         body.put("name", unique("Shadow"));
         body.put("source", "TRACKER");
@@ -408,10 +554,9 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
                 jira.account().toString())));
         body.put("payerPrincipalId", bench.alicePrincipal().toString());
         body.put("teamGroupId", bench.team().toString());
-        // A review would be an approval: a shadow conversation raises none for a write (decision 5).
-        body.put("results", results(true, true, List.of(action("TRANSITION", "In Review")), List.of()));
+        body.put("results", results);
         body.put("acknowledgeOpenEvents", true);
-        body.put("shadow", true);
+        body.put("shadow", shadow);
         ApiResponse created = bench.alice().post(bench.path("/triggers"), withModel(body));
         assertThat(created.status()).as("%s", created).isEqualTo(201);
         return UUID.fromString(created.json().get("id").asString());

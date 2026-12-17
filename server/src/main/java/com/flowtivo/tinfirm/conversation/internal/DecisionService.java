@@ -324,6 +324,13 @@ class DecisionService {
         RepositoryAccess access = subject.type() == DecisionSubject.Type.REPOSITORY
                 ? repositoryAccess(conversation, subject, request) : null;
         if (decision.twoApprovers() && decisions.approveOnce(decision, conversation, person) < 2) {
+            if (approved.heldByShadow(conversation, decision)) {
+                // ADR-0126: a shadow conversation's write cannot run, so no second approver is waited for. Nothing
+                // is released: the call is the conversation's proposal, and the decision is cancelled with that
+                // cause.
+                approved.proposeHeld(companyId, decision);
+                return true;
+            }
             // ADR-0124: the first of two approvals. The decision stays open, nothing runs and no turn follows.
             return true;
         }

@@ -495,9 +495,12 @@ class ToolCalls {
                     approval.decision().id(), approvalPending(name, texts, approval.decision().twoApprovers())));
         }
         ToolInfo served = Objects.requireNonNull(target.served());
+        // The proposal of a held write says when its call would have waited for two approvers (ADR-0124).
+        String what = proposedOnly && mode instanceof ToolRules.Decision.Ask two && two.twoApprovers()
+                ? ApprovedCalls.withTwoApprovers(valid.what()) : valid.what();
         return new Checked(null, new ToolRunner.Prepared(run.companyId(), conversation.id(), run.runId(),
                 conversation.agentId(), binding.id(), target.system().id(), name, target.tool(), valid.arguments(),
-                served.effect().effective(), texts.agent(), texts.person()), valid.what(), served.replay());
+                served.effect().effective(), texts.agent(), texts.person()), what, served.replay());
     }
 
     /**
