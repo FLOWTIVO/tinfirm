@@ -1551,8 +1551,19 @@ impl Shared {
         }
     }
 
+    /// The most VMs this host may have at once, of every shape, those still being created
+    /// included (crate::pool): one for each of its effective slots, and at least one for each run
+    /// it has accepted. Fewer slots, and a drain, which leaves the host none, refuse new runs but
+    /// never keep a run the host accepted from its VM (README, Capacity settings; Drain and
+    /// upgrades).
+    pub fn vm_limit(&self) -> usize {
+        let slots = lock(&self.capacity).max_concurrent_runs() as usize;
+        slots.max(self.active_run_count())
+    }
+
     /// What the ready VMs read of this host in a pass: its effective `maxConcurrentRuns` (0
-    /// while it drains), its active runs, and its connection.
+    /// while it drains), its active runs, the VMs it may have ([`Shared::vm_limit`]), and its
+    /// connection.
     pub fn ready_vms_view(&self) -> crate::ready_vms::HostView {
         let (pool_size, draining) = {
             let capacity = lock(&self.capacity);
@@ -1561,6 +1572,7 @@ impl Shared {
         crate::ready_vms::HostView {
             pool_size,
             active_runs: self.active_run_count(),
+            vm_limit: self.vm_limit(),
             draining: draining || self.is_shutting_down(),
             connected: self.is_connected(),
             registered: self.runner_host_id().is_some(),

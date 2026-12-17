@@ -12,7 +12,9 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.GitHubStub;
 import com.flowtivo.tinfirm.support.GitLabStub;
+import com.flowtivo.tinfirm.support.TenantSql;
 
 /**
  * Polling GitHub and GitLab for triggers (the package 4 contract, §5.4 to §5.6, §11 point 8): GitHub's conditional
@@ -193,6 +196,144 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
                 "LABEL_ADDED:STARTED:acme/shop#7");
         assertThat(pass(bench, poll).fired()).isZero();
         assertThat(firings(bench, shop)).hasSize(2);
+    }
+
+    @Test
+    void aMentionInTheLastOfACommentListGitHubPagesByNextLinksAloneFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("MENTIONED")), "ANY", "acme/shop",
+                null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String at = isoAgo(Duration.ofMinutes(10));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(github.stub().path() + "/repos/acme/shop/issues"))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(901, 9, "acme/shop", "Totals", "Wrong",
+                    List.of(), List.of(), at, 120)))));
+        // 120 comments, the last mentioning alice; the first page names the next one, never the last.
+        List<Map<String, Object>> first = new ArrayList<>();
+        List<Map<String, Object>> second = new ArrayList<>();
+        for (int n = 1; n <= 120; n++) {
+            Map<String, Object> comment = GitHubStub.comment(90_000 + n, "carol", n == 120 ? "@alice can you look?"
+                    : "Comment " + n, at);
+            (n <= 100 ? first : second).add(comment);
+        }
+        String comments = github.stub().path() + "/repos/acme/shop/issues/9/comments";
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments)).withQueryParam("page", equalTo("1"))
+            .willReturn(GitHubStub.json(200, first)
+                .withHeader("Link", "<" + github.stub().baseUrl() + "/repos/acme/shop/issues/9/comments?page=2>; "
+                        + "rel=\"next\"")));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(comments)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, second)));
+
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("MENTIONED:STARTED:acme/shop#9");
+        GitHubStub.server().verify(getRequestedFor(urlPathEqualTo(comments)).withQueryParam("page", equalTo("2")));
+    }
+
+    @Test
+    void aFirstPassWhoseListingFailedKeepsTheWindowFromWhenItsTriggerWasArmed() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        // Armed ten minutes ago, and never polled: the poll has no window yet.
+        Instant armed = Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MILLIS);
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            sql.update("UPDATE trigger SET armed_at = ? WHERE id = ?", OffsetDateTime.ofInstant(armed,
+                    ZoneOffset.UTC), shop);
+            sql.update("UPDATE trigger_poll SET since = NULL, offset_keys = '{}', cursor = NULL WHERE id = ?", poll);
+            sql.commit();
+        }
+        GitHubStub.server().stubFor(get(urlPathEqualTo(github.stub().path() + "/repos/acme/shop/issues"))
+            .willReturn(aResponse().withStatus(503).withBody("{\"message\":\"Unavailable\"}")));
+
+        TriggerPolls.Outcome failed = pass(bench, poll);
+        assertThat(failed.error()).isNotNull();
+        // The bound the next pass reads from is where this one would have: an issue changed five minutes ago, after
+        // the arming, is still in it.
+        assertThat(instant(pollRow(bench, poll).get("since"))).isBeforeOrEqualTo(armed)
+            .isBefore(Instant.now().minus(Duration.ofMinutes(5)));
+    }
+
+    @Test
+    void aListingOfSeveralPagesKeepsNoValidatorSoANewIssueOnItsSecondPageFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        String old = isoAgo(Duration.ofMinutes(40));
+        List<Map<String, Object>> firstPage = new ArrayList<>();
+        for (int number = 1; number <= 50; number++) {
+            firstPage.add(GitHubStub.issue(1000 + number, number, "acme/shop", "Issue " + number, "", List.of(),
+                    List.of(), old, 0));
+        }
+        Map<String, Object> issue51 = GitHubStub.issue(1051, 51, "acme/shop", "Issue 51", "", List.of(), List.of(),
+                old, 0);
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("1"))
+            .willReturn(GitHubStub.json(200, firstPage)
+                .withHeader("ETag", "W/\"page-1\"")
+                .withHeader("Link", "<" + github.stub().baseUrl() + "/repos/acme/shop/issues?page=2>; rel=\"next\"")));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, List.of(issue51))));
+        TriggerPolls.Outcome whole = pass(bench, poll);
+        assertThat(whole.subjects()).isEqualTo(51);
+        assertThat(firings(bench, shop)).isEmpty();
+
+        // The first page is unchanged, so GitHub would answer its ETag with 304; #52, labelled, is on the second.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("1"))
+            .withHeader("If-None-Match", equalTo("W/\"page-1\""))
+            .willReturn(aResponse().withStatus(304)));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withQueryParam("page", equalTo("2"))
+            .willReturn(GitHubStub.json(200, List.of(issue51, GitHubStub.issue(1052, 52, "acme/shop", "Issue 52",
+                    "", List.of(), List.of("ai"), isoAgo(Duration.ofMinutes(5)), 0)))));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#52");
+        GitHubStub.server().verify(0, getRequestedFor(urlPathEqualTo(listing)).withHeader("If-None-Match",
+                equalTo("W/\"page-1\"")));
+    }
+
+    @Test
+    void aListingAnsweredWithoutAnETagDropsTheValidatorItHadSoANewIssueFires() throws Exception {
+        Bench bench = bench();
+        GitHub github = github(bench);
+        UUID shop = create(bench.alice(), bench, tracker(bench, unique("Shop"), github.systemId(),
+                github.aliceAccount(), bench.alicePrincipal(), List.of(event("LABEL_ADDED", "ai")), "ANY",
+                "acme/shop", null));
+        UUID poll = pollOf(bench, shop);
+        armedAgo(bench, shop, Duration.ofHours(1));
+        String listing = github.stub().path() + "/repos/acme/shop/issues";
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(GitHubStub.issue(1001, 1, "acme/shop", "Issue 1", "",
+                    List.of(), List.of(), isoAgo(Duration.ofMinutes(40)), 0)))
+                .withHeader("ETag", "W/\"v1\"")));
+        pass(bench, poll);
+
+        // The listing changed, and GitHub answers it without an ETag this time.
+        Map<String, Object> renamed = GitHubStub.issue(1001, 1, "acme/shop", "Issue 1, renamed", "", List.of(),
+                List.of(), isoAgo(Duration.ofMinutes(20)), 0);
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(renamed))));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).isEmpty();
+
+        // #2, labelled, is new. A request that still sent W/"v1" would get a 304 and miss it.
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing))
+            .willReturn(GitHubStub.json(200, List.of(renamed, GitHubStub.issue(1002, 2, "acme/shop", "Issue 2", "",
+                    List.of(), List.of("ai"), isoAgo(Duration.ofMinutes(5)), 0)))));
+        GitHubStub.server().stubFor(get(urlPathEqualTo(listing)).withHeader("If-None-Match", equalTo("W/\"v1\""))
+            .willReturn(aResponse().withStatus(304)));
+        pass(bench, poll);
+        assertThat(firings(bench, shop)).containsExactly("LABEL_ADDED:STARTED:acme/shop#2");
+        GitHubStub.server().verify(1, getRequestedFor(urlPathEqualTo(listing)).withHeader("If-None-Match",
+                equalTo("W/\"v1\"")));
     }
 
     static Instant instant(Object value) {

@@ -1060,6 +1060,60 @@ async fn a_cancelled_run_takes_its_work_back_and_deletes_its_vm() {
     .await;
 }
 
+/// A run cancelled while its VM boots frees its slot at once, but the VM's create goes on
+/// (crate::pool): on a host of one slot, a run of another runtime that the host takes meanwhile
+/// creates its own VM only once that one is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_creates_its_vm_only_once_the_vm_of_a_cancelled_run_is_gone() {
+    with_timeout(120, async {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("driver.log");
+        let mut server = FakeServer::start().await;
+        let setup = HostSetup {
+            max_concurrent_runs: 1,
+            ..HostSetup::vm(&log, &[("FAKE_VM_BOOT_MS", "3000")])
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+
+        let mut cancelled = AssignSpec::new("bridge-env", None);
+        cancelled.runtime = "CODEX";
+        cancelled.credential = "openai-test";
+        conn.send(cancelled.to_json());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while calls_of(&vm_driver_calls(&log), "create").is_empty() {
+            assert!(tokio::time::Instant::now() < deadline, "no VM created");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        conn.send(json!({"type": "run.cancel", "runId": cancelled.run_id, "epoch": 1}));
+        let t = conn.until_finished(cancelled.run_id).await;
+        assert_eq!(t.finished()["outcome"], "CANCELLED", "{}", t.text());
+        assert!(!deleted(&vm_driver_calls(&log), "vm-1"), "vm-1 still boots");
+
+        let next = AssignSpec::new("bridge-env", None);
+        conn.send(next.to_json());
+        let t = conn.until_finished(next.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let calls = vm_driver_calls(&log);
+        let creates = calls_of(&calls, "create");
+        assert_eq!(creates.len(), 2, "{calls:#?}");
+        assert!(
+            creates[1]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("claude"),
+            "{calls:#?}"
+        );
+        // Never two VMs at once on the host of one slot, at any call of the driver.
+        assert_eq!(most_vms_held(&calls), 1, "{calls:#?}");
+    })
+    .await;
+}
+
 /// Where the VM restart test's host A keeps its directories, and its server; and whether its
 /// driver publishes each VM's bridge on a port of its own.
 const RESTART_DIR: &str = "TINFIRM_TEST_VM_RESTART_DIR";

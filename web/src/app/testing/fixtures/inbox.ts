@@ -169,6 +169,19 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         graceEndsAt: '2026-12-03',
       },
     }),
+  ACCESS_REVIEW: () =>
+    anInboxItem({
+      kind: 'ACCESS_REVIEW',
+      ...NO_CARD,
+      noticeKey: `ACCESS_REVIEW:${IDS.agent}:1791936000000`,
+      dismissible: false,
+      accessReview: {
+        agentId: IDS.agent,
+        agentName: 'Business analyst',
+        dueAt: '2026-10-12T00:00:00Z',
+        lastReviewedAt: null,
+      },
+    }),
   SCIM_LAST_OWNER: () =>
     anInboxItem({
       kind: 'SCIM_LAST_OWNER',

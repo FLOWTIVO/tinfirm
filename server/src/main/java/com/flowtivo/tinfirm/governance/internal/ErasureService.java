@@ -134,9 +134,10 @@ class ErasureService {
         conversations.lock(scope.all());
         store.lockHolds(companyId, false);
         // The notes it deletes, merged notes' other sources included: a hold on any of them keeps the note, so it
-        // refuses the erasure as a hold on its own conversations does (ADR-0063, decision 9).
-        Set<UUID> sources = memory.sourcesOfLearnedIn(companyId, scope.targets(), true);
-        refuseHeld(companyId, union(scope.all(), sources), Set.of(principalId));
+        // refuses the erasure as a hold on its own conversations does (ADR-0063, decision 9). Their memories are locked
+        // first, so a compaction merging one into another note has committed, and that note is read with its sources.
+        AgentMemory.LearnedIn notes = memory.lockLearnedIn(companyId, scope.targets());
+        refuseHeld(companyId, union(scope.all(), notes.sources()), Set.of(principalId));
 
         Instant now = time.now();
         ConversationPurge.Purged purged = ConversationPurge.Purged.NONE;
@@ -151,7 +152,7 @@ class ErasureService {
             purged = purged.plus(conversations.eraseAuthored(principalId, scope.userId(), scope.targets(), now));
         }
         // The notes the agents kept of what they learned in those conversations (ADR-0063).
-        long memoryNotes = memory.eraseLearnedIn(companyId, scope.targets());
+        long memoryNotes = memory.erase(companyId, notes);
         // What they put away in their inbox (§15.7) goes with them; a member who left has none left.
         long dismissals = conversations.eraseDismissals(principalId);
 
@@ -180,7 +181,7 @@ class ErasureService {
     public ErasurePreview previewPrincipal(UUID companyId, UUID principalId, @Nullable List<UUID> conversationIds) {
         companyAccess.require(companyId, CompanyPermission.MANAGE_RETENTION);
         PersonScope scope = personScope(companyId, principalId, conversationIds);
-        Set<UUID> sources = memory.sourcesOfLearnedIn(companyId, scope.targets(), false);
+        Set<UUID> sources = memory.sourcesOfLearnedIn(companyId, scope.targets());
         List<RetentionStore.HoldRow> covering = covering(companyId, union(scope.all(), sources),
                 Set.of(principalId))
             .orElse(List.of());

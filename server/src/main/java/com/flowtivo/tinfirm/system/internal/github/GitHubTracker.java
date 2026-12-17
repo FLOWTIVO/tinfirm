@@ -306,34 +306,63 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
         });
     }
 
-    /**
-     * The newest {@code max} comments of an issue, oldest first: the first page of the list, then its last page and,
-     * when that has fewer than {@code max}, the page before it. At most three requests, as {@code max} is at most a
-     * page.
-     */
+    /** The newest {@code max} comments of an issue, oldest first ({@link #newest}). */
     private CallResult<List<Subject.Comment>> newestComments(Ref ref, int max) {
-        CallResult<Page<Subject.Comment>> first = comments(ref, 1);
-        Page<Subject.Comment> page = first.value();
+        return newest(page -> comments(ref, page), Subject.Comment::id, max);
+    }
+
+    /** The most pages {@link #newest} follows by their {@code next} links alone, when GitHub names no last page. */
+    static final int MAX_NEXT_PAGES = 20;
+
+    /**
+     * The newest {@code max} items of a list GitHub pages oldest first (an issue's comments), oldest first, each
+     * once by its {@code order}: the first page, then, as GitHub names the last page, that page and, when it holds
+     * fewer than {@code max}, the page before it (at most three requests, {@code max} being at most a page). A first
+     * page with a {@code next} link and no {@code last} one is followed page by page to its end, at most
+     * {@value #MAX_NEXT_PAGES} pages; a list that does not end within them fails the read, as a page that cannot be
+     * read does, so that no caller takes its first pages for the newest. A list of one page is read once.
+     */
+    static <T> CallResult<List<T>> newest(java.util.function.IntFunction<CallResult<Page<T>>> pages,
+            java.util.function.ToLongFunction<T> order, int max) {
+        CallResult<Page<T>> first = pages.apply(1);
+        Page<T> page = first.value();
         if (page == null) {
             return first.failedAs();
         }
-        Map<Long, Subject.Comment> all = new TreeMap<>();
-        page.items().forEach(comment -> all.put(comment.id(), comment));
+        TreeMap<Long, T> all = new TreeMap<>();
+        page.items().forEach(item -> all.put(order.applyAsLong(item), item));
         Integer last = page.lastPage();
         if (last != null && last > 1) {
             for (int read = last; read >= Math.max(2, last - 1); read--) {
-                CallResult<Page<Subject.Comment>> more = comments(ref, read);
-                Page<Subject.Comment> morePage = more.value();
+                CallResult<Page<T>> more = pages.apply(read);
+                Page<T> morePage = more.value();
                 if (morePage == null) {
                     return more.failedAs();
                 }
-                morePage.items().forEach(comment -> all.put(comment.id(), comment));
+                morePage.items().forEach(item -> all.put(order.applyAsLong(item), item));
                 if (morePage.items().size() >= max) {
                     break;
                 }
             }
         }
-        List<Subject.Comment> sorted = List.copyOf(all.values());
+        else if (last == null) {
+            for (int read = 2; page.hasNext(); read++) {
+                if (read > MAX_NEXT_PAGES) {
+                    return CallResult.failed(CallResult.Kind.UNAVAILABLE, "GitHub named no last page, and the list "
+                            + "did not end within " + MAX_NEXT_PAGES + " pages");
+                }
+                CallResult<Page<T>> more = pages.apply(read);
+                page = more.value();
+                if (page == null) {
+                    return more.failedAs();
+                }
+                page.items().forEach(item -> all.put(order.applyAsLong(item), item));
+                while (all.size() > max) {
+                    all.pollFirstEntry();
+                }
+            }
+        }
+        List<T> sorted = List.copyOf(all.values());
         return CallResult.ok(sorted.subList(Math.max(0, sorted.size() - max), sorted.size()));
     }
 
