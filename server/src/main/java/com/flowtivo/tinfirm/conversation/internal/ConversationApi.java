@@ -66,12 +66,12 @@ class ConversationApi implements ConversationReads, ConversationCommands {
 
     @Override
     public Conversation get(UUID companyId, ConversationView view, UUID conversationId) {
-        return conversations.get(companyId, view, conversationId);
+        return ClientView.of(view, conversations.get(companyId, view, conversationId));
     }
 
     @Override
     public Conversation getByKey(UUID companyId, ConversationView view, String key) {
-        return conversations.getByKey(companyId, view, key);
+        return ClientView.of(view, conversations.getByKey(companyId, view, key));
     }
 
     @Override
@@ -89,12 +89,12 @@ class ConversationApi implements ConversationReads, ConversationCommands {
     @Override
     public DecisionPage decisions(UUID companyId, ConversationView view, boolean open, boolean mine,
             @Nullable Integer limit, @Nullable String cursor) {
-        return decisions.list(companyId, view, open, mine, limit, cursor);
+        return ClientView.of(view, decisions.list(companyId, view, open, mine, limit, cursor));
     }
 
     @Override
     public Decision decision(UUID companyId, ConversationView view, UUID decisionId) {
-        return decisions.get(companyId, view, decisionId);
+        return ClientView.of(view, decisions.get(companyId, view, decisionId));
     }
 
     @Override
@@ -113,14 +113,15 @@ class ConversationApi implements ConversationReads, ConversationCommands {
     @Override
     public Submitted<Conversation> startFromClient(UUID companyId, ConversationStartRequest request, int perHour,
             @Nullable String idempotencyKey) {
-        return conversations.start(companyId, request, ConversationInfo.Origin.CLIENT, perHour, idempotencyKey);
+        return ClientView.ofConversation(ConversationView.CLIENT,
+                conversations.start(companyId, request, ConversationInfo.Origin.CLIENT, perHour, idempotencyKey));
     }
 
     @Override
     public Submitted<Conversation> startFromClient(UUID companyId, ConversationStartRequest request, int perHour,
             @Nullable String idempotencyKey, List<UUID> stagedFileIds) {
-        return conversations.start(companyId, request, ConversationInfo.Origin.CLIENT, perHour, idempotencyKey,
-                stagedFileIds);
+        return ClientView.ofConversation(ConversationView.CLIENT, conversations.start(companyId, request,
+                ConversationInfo.Origin.CLIENT, perHour, idempotencyKey, stagedFileIds));
     }
 
     @Override
@@ -130,29 +131,30 @@ class ConversationApi implements ConversationReads, ConversationCommands {
 
     @Override
     public Conversation rename(UUID companyId, ConversationView view, UUID conversationId, String title) {
-        return conversations.rename(companyId, view, conversationId, title);
+        return ClientView.of(view, conversations.rename(companyId, view, conversationId, title));
     }
 
     @Override
     public Submitted<Conversation> post(UUID companyId, ConversationView view, UUID conversationId, String body,
             boolean answersOpenQuestions, @Nullable String idempotencyKey) {
-        return conversations.message(companyId, view, conversationId, body, answersOpenQuestions, idempotencyKey);
+        return ClientView.ofConversation(view,
+                conversations.message(companyId, view, conversationId, body, answersOpenQuestions, idempotencyKey));
     }
 
     @Override
     public Conversation cancel(UUID companyId, ConversationView view, UUID conversationId) {
-        return conversations.cancel(companyId, view, conversationId);
+        return ClientView.of(view, conversations.cancel(companyId, view, conversationId));
     }
 
     @Override
     public Submitted<Conversation> retry(UUID companyId, ConversationView view, UUID conversationId,
             @Nullable String idempotencyKey) {
-        return conversations.retry(companyId, view, conversationId, idempotencyKey);
+        return ClientView.ofConversation(view, conversations.retry(companyId, view, conversationId, idempotencyKey));
     }
 
     @Override
     public Conversation end(UUID companyId, ConversationView view, UUID conversationId) {
-        return conversations.end(companyId, view, conversationId);
+        return ClientView.of(view, conversations.end(companyId, view, conversationId));
     }
 
     @Override
@@ -181,7 +183,7 @@ class ConversationApi implements ConversationReads, ConversationCommands {
     @Override
     public Submitted<Decision> decide(UUID companyId, ConversationView view, UUID decisionId, DecideRequest request,
             @Nullable String idempotencyKey) {
-        return decisions.decide(companyId, view, decisionId, request, idempotencyKey);
+        return ClientView.ofDecision(view, decisions.decide(companyId, view, decisionId, request, idempotencyKey));
     }
 
     @Override
