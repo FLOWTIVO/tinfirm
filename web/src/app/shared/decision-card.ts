@@ -101,6 +101,22 @@ export function approvalsText(d: Decision): string | null {
 }
 
 /**
+ * Why a decision was cancelled, for its card. A call that needs two approvers whose conversation
+ * went into shadow mode (ADR-0126, decision 4) is said in words: whoever approved it reads that
+ * nothing ran and nobody is waited for, where the take-back stood. Any other cause as the server
+ * gives it.
+ */
+export function cancelledText(d: Decision): string | null {
+  if (d.status !== 'CANCELLED' || !d.cancelCause) return null;
+  if (d.cancelCause === 'SHADOW_MODE') {
+    return d.twoApprovers
+      ? 'Its conversation is in shadow mode: the call did not run and is kept as a proposal. No second approver is waited for, and there is no approval left to take back.'
+      : 'Its conversation is in shadow mode: the call did not run and is kept as a proposal.';
+  }
+  return d.cancelCause;
+}
+
+/**
  * Whether the reader may take back their approval of a call that needs two approvers, as the
  * server says (`mayTakeBack`, never derived here): it is open, their approval counts, and they are
  * still one of its approvers (ADR-0124, decision 5).
@@ -515,7 +531,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           }
           @if (d.status === 'CANCELLED' && d.cancelCause) {
             <p class="text-muted-foreground text-xs" data-testid="decision-cancelled">
-              {{ d.cancelCause }}
+              {{ cancelled() }}
             </p>
           }
         } @else if (d.mayDecide) {
@@ -876,7 +892,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           }
           @if (d.status === 'CANCELLED' && d.cancelCause) {
             <p class="text-muted-foreground text-xs" data-testid="decision-cancelled">
-              {{ d.cancelCause }}
+              {{ cancelled() }}
             </p>
           }
         } @else if (d.mayDecide) {
@@ -1085,6 +1101,7 @@ export class DecisionCard {
   protected readonly kindLabel = computed(() => decisionKindLabel(this.decision()));
   protected readonly approver = computed(() => approverText(this.decision()));
   protected readonly approvals = computed(() => approvalsText(this.decision()));
+  protected readonly cancelled = computed(() => cancelledText(this.decision()));
   /** Whether the reader approved it and may take the approval back (`mayTakeBack`). */
   protected readonly takesBack = computed(() => mayTakeBack(this.decision()));
   protected readonly own = computed(() => ownApproval(this.decision()));

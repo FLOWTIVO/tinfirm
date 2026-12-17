@@ -226,6 +226,17 @@ describe('inbox words (plan §5)', () => {
     });
   });
 
+  it('says that an approval in a shadow conversation kept the call as a proposal, not "1 of 2"', () => {
+    const d = INBOX_ITEMS.APPROVAL_GIVEN().decision!;
+    expect(
+      decidedView({ ...d, status: 'CANCELLED', cancelCause: 'SHADOW_MODE', mayTakeBack: false }),
+    ).toEqual({
+      label: 'Kept as a proposal',
+      detail: 'Comment on SHOP-241',
+      after: 'Its conversation is in shadow mode: nothing ran',
+    });
+  });
+
   it('asks a question in its first line, plainly, and says when that is all of it', () => {
     const item = INBOX_ITEMS.DECISION();
     item.decision = aDecision({

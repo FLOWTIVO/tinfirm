@@ -419,6 +419,29 @@ describe('DecisionCard', () => {
         expect(q('take-back-open')).not.toBeNull();
       });
 
+      it('says what happened, and offers nothing, once its conversation went into shadow mode', async () => {
+        await render(MINE);
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        // ADR-0126: with one approval it is cancelled as the conversation's proposal.
+        fixture.componentRef.setInput('decision', {
+          ...MINE,
+          status: 'CANCELLED',
+          cancelCause: 'SHADOW_MODE',
+          mayTakeBack: false,
+          conversationShadow: true,
+        });
+        await fixture.whenStable();
+        expect(q('decision-own-approval')).toBeNull();
+        expect(q('take-back-open')).toBeNull();
+        expect(q('decide-TAKE_BACK')).toBeNull();
+        expect(q('decision-approvals')).toBeNull();
+        expect(q('decision-status')?.textContent?.trim()).toBe('Cancelled');
+        expect(q('decision-cancelled')?.textContent?.trim()).toBe(
+          'Its conversation is in shadow mode: the call did not run and is kept as a proposal. No second approver is waited for, and there is no approval left to take back.',
+        );
+      });
+
       it('offers it to nobody the server does not name', async () => {
         // The person who started the conversation, or a member who is no approver: read only.
         await render({

@@ -741,6 +741,15 @@ export function decidedView(d: Decision): InboxDoneView {
             : s?.type === 'RESULT'
               ? 'Its result'
               : decisionTitle(d);
+  if (d.status === 'CANCELLED' && d.cancelCause === 'SHADOW_MODE') {
+    // ADR-0126: an approval in a shadow conversation releases nothing; of a call that needs two
+    // approvers, the first approval settles it so, and no second approver is waited for.
+    return {
+      label: 'Kept as a proposal',
+      detail,
+      after: 'Its conversation is in shadow mode: nothing ran',
+    };
+  }
   if (d.twoApprovers && d.status === 'OPEN') {
     // ADR-0124: the first of two approvals. The decision stays open for a second person.
     return {
