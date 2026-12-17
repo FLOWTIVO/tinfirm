@@ -40,6 +40,8 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['runner-hosts', 'admin'],
   ['members', 'admin'],
   ['audit', 'admin'],
+  ['findings', 'admin'],
+  ['findings/:findingId', 'admin'],
   ['settings', 'admin'],
 ];
 

@@ -56,6 +56,7 @@ import { MessageList } from './message-list';
 import { OwnerNotice } from './owner-notice';
 import { SetupDrafts } from './setup-drafts';
 import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notice';
+import { ConversationProposals } from './conversation-proposals';
 
 /**
  * The conversation page, `conversations/:conversationId` (plan §4.1): one agent's work for one
@@ -107,6 +108,7 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
     PinnedCards,
     SetupDrafts,
     TrackerPlaceNotice,
+    ConversationProposals,
     WhoActsWhoPays,
     WhoActsWhoPaysLine,
   ],
@@ -182,6 +184,16 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
             }
             <!-- A trigger's conversation: where it lives, and where people talk (W5). -->
             <app-tracker-place-notice [conversation]="c" [openQuestions]="questions()" />
+            <!-- A shadow conversation (ADR-0126): what it would have written, beside what people did. -->
+            @if (c.shadow) {
+              <app-conversation-proposals
+                [companyId]="companyId"
+                [conversationId]="c.id"
+                [subjectKey]="c.subject?.key ?? null"
+                [tracked]="c.place === 'TRACKER_ISSUE'"
+                [revision]="c"
+              />
+            }
 
             @if (store.refreshError(); as error) {
               <p

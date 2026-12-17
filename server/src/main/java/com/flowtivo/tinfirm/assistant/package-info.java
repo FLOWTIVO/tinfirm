@@ -6,7 +6,7 @@
  * through the usual operation and its checks, or discards it.
  * <p>
  * The module owns {@code assistant_settings} (the company's switch, the model and the daily cap a member may spend on
- * it, which OWNER and ADMIN set) and {@code setup_draft} (V097), the Assistant and Drafts APIs, the tools, the check of
+ * it, which OWNER and ADMIN set) and {@code setup_draft} (V102), the Assistant and Drafts APIs, the tools, the check of
  * a member's message to the assistant ({@link com.flowtivo.tinfirm.conversation.ConversationAdmission}: the switch, the
  * cap and a credential) and the drafts' sweep. The agent module makes the agent itself
  * ({@link com.flowtivo.tinfirm.agent.BuiltInAgents}) and asks this module for its model

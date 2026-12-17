@@ -15,7 +15,7 @@ Everything is recorded in the audit log in every edition. Proving it to an audit
 | The MCP endpoint for people's AI clients, personal access tokens | :lucide-check: | :lucide-check: | :lucide-check: |
 | The Outlook add-in and the Gmail add-on | – | :lucide-check: | :lucide-check: |
 | Model access: LiteLLM, per-person budgets, spend views and alerts, the company's key | :lucide-check: | :lucide-check: | :lucide-check: |
-| Safety: sandboxes, the outbound guard, kill switches, suspension | :lucide-check: | :lucide-check: | :lucide-check: |
+| Safety: sandboxes, the outbound guard, kill switches, suspension, access reviews for agents, [two approvers for a tool](../user-guide/agents.md#two-approvers), [shadow mode for a trigger](../user-guide/triggers.md#shadow-mode-let-an-agent-work-without-acting) | :lucide-check: | :lucide-check: | :lucide-check: |
 | The secure sandbox: the sandbox bridge, a VM per run with a VM driver of your own (the driver protocol is open), on as many machines as you run | :lucide-check: | :lucide-check: | :lucide-check: |
 | Elastic runners: a fresh VM per run at a provider (DigitalOcean), ready VMs on a schedule, sessions that resume on any company host | – | :lucide-check: | :lucide-check: |
 | Groups, service accounts, credentials lent to them | :lucide-check: | :lucide-check: | :lucide-check: |
@@ -25,6 +25,7 @@ Everything is recorded in the audit log in every edition. Proving it to an audit
 | The audit shown in the app | the last 90 days | all | all |
 | The audit's filters, export, chain verification and daily checks | – | :lucide-check: | :lucide-check: |
 | The audit anchored outside the database, with signed checkpoints ([Anchor the audit](../operator-guide/audit-anchor.md)) | – | :lucide-check: | :lucide-check: |
+| The security review of runs: rules evaluated after every run, and over past runs, with their [findings](findings.md) | – | :lucide-check: | :lucide-check: |
 | The audit streamed to a SIEM | – | – | planned |
 | Erasure of a person's content | :lucide-check: | :lucide-check: | :lucide-check: |
 | Retention | [everything kept](#retention-in-community) | the Owner's periods | the Owner's periods |

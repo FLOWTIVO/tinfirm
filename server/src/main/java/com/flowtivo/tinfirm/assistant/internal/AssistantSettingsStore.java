@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** SQL access to {@code assistant_settings} (V097), under row-level security. */
+/** SQL access to {@code assistant_settings} (V102), under row-level security. */
 @Repository
 class AssistantSettingsStore {
 

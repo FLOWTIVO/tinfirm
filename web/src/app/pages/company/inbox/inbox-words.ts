@@ -46,6 +46,7 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   SEAT_FALLBACK: 'notices',
   LICENCE: 'notices',
   SCIM_LAST_OWNER: 'notices',
+  ACCESS_REVIEW: 'notices',
 };
 
 export interface InboxGroupView {
@@ -273,7 +274,11 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       return {
         kind: decisionKindLabel(d),
         title: question || decisionTitle(d),
-        body: null,
+        // An approver of a call that needs two approvers may not read its conversation (ADR-0124).
+        body:
+          d.twoApprovers && !item.conversation
+            ? `Two approvers${d.conversationKey ? ` · conversation ${d.conversationKey}` : ''}`
+            : null,
         tone: d.mayDecide ? 'human' : 'muted',
         link: conversationLink(item),
         action: null,
@@ -516,6 +521,19 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: null,
       };
     }
+    case 'ACCESS_REVIEW': {
+      // An agent whose access review is due (ADR-0128): the reader owns it, or it has no owner.
+      const r = item.accessReview!;
+      const last = formatDay(r.lastReviewedAt);
+      return {
+        kind: 'Access review',
+        title: `Review what ${r.agentName} can reach`,
+        body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
+        tone: 'human',
+        link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
+        action: null,
+      };
+    }
     case 'DEPARTURE': {
       const d = item.departure!;
       return {
@@ -678,6 +696,14 @@ export function decidedView(d: Decision): InboxDoneView {
             : s?.type === 'RESULT'
               ? 'Its result'
               : decisionTitle(d);
+  if (d.twoApprovers && d.status === 'OPEN') {
+    // ADR-0124: the first of two approvals. The decision stays open for a second person.
+    return {
+      label: 'Approved, 1 of 2',
+      detail,
+      after: 'It runs once a second person approves it',
+    };
+  }
   if (s?.type === 'RESULT') {
     return {
       label,

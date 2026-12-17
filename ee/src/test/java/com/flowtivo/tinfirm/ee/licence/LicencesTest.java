@@ -46,7 +46,7 @@ class LicencesTest {
         assertThat(status.auditExportUntil()).isEqualTo(END.plusDays(120));
         assertThat(status.features()).containsExactlyInAnyOrder(Feature.OUTLOOK_ADDIN, Feature.GMAIL_ADDON,
                 Feature.AUDIT_TOOLS, Feature.AUDIT_FULL_HISTORY, Feature.AUDIT_ANCHOR, Feature.RETENTION_SETTINGS,
-                Feature.ELASTIC_RUNNERS);
+                Feature.ELASTIC_RUNNERS, Feature.RUN_REVIEW);
     }
 
     @Test

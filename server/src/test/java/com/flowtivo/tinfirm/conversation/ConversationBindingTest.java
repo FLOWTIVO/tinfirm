@@ -7,6 +7,10 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +21,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.JiraStub;
+import com.flowtivo.tinfirm.support.OAuthStubs;
 import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestConversations;
 import com.flowtivo.tinfirm.support.TestRuns;
@@ -269,6 +274,51 @@ class ConversationBindingTest extends ConversationTestBench {
         assertThat(find(bench, binding.id()).reason()).isEqualTo(BindingInfo.Reason.IDENTITY_CHANGED);
         // A new conversation binds the account as it is now.
         assertThat(resolve(bench, conversation(bench), tracker).externalId()).isNotEqualTo(binding.externalId());
+    }
+
+    /**
+     * A use of a member's Jira binding bound as alice whose grant is refreshed, Jira answering late, while the member
+     * connects the account again as {@code identity}, the same account row: what the use answers.
+     */
+    private record UsedWhileConnectedAgain(Bench bench, BindingInfo binding, ConversationBindings.BindingUse use) {
+    }
+
+    private UsedWhileConnectedAgain usedWhileConnectedAgain(String identity, String token) throws Exception {
+        Bench bench = bench(false);
+        JiraStub.Instance jira = JiraStub.newInstance();
+        UUID tracker = createSystem(bench.owner(), bench.company(), unique("Jira"), "JIRA_DC", jira.baseUrl(), false);
+        OAuthStubs.jiraClient(bench.owner(), bench.path("/systems/" + tracker));
+        String accounts = bench.path("/me/accounts/" + tracker);
+        // The grant expires within the refresh's margin, so the next use refreshes it.
+        OAuthStubs.connectJira(bench.member(), accounts, jira, "test-access-alice", "test-refresh-alice", 30, "alice");
+        BindingInfo binding = resolve(bench, conversation(bench), tracker);
+        assertThat(binding.externalId()).isNotNull();
+        OAuthStubs.jiraRotates(jira, "test-refresh-alice", "test-access-alice-refreshed", "test-refresh-alice-2",
+                3600, 2000);
+        try (ExecutorService calls = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<ConversationBindings.BindingUse> pending = calls.submit(() -> use(bench, binding));
+            await().atMost(WAIT).until(() -> OAuthStubs.jiraRotationSpent(jira));
+            OAuthStubs.connectJira(bench.member(), accounts, jira, token, "test-refresh-" + identity, 3600, identity);
+            // The reconnect finished while the use still waited for Jira's answer.
+            assertThat(pending.isDone()).isFalse();
+            return new UsedWhileConnectedAgain(bench, binding, pending.get(20, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void aUseWhoseRefreshEndsAfterTheAccountWasConnectedAgainAsAnotherIdentityAnswersNoToken() throws Exception {
+        UsedWhileConnectedAgain used = usedWhileConnectedAgain("bob", "test-access-bob");
+        // Never bob's token for alice's binding: the binding's account is another identity now (I6).
+        assertThat(used.use()).as("%s", used.use()).isInstanceOf(ConversationBindings.BindingUse.Unavailable.class);
+        assertThat(find(used.bench(), used.binding().id()).reason()).isEqualTo(BindingInfo.Reason.IDENTITY_CHANGED);
+        assertThat(use(used.bench(), used.binding())).isInstanceOf(ConversationBindings.BindingUse.Unavailable.class);
+    }
+
+    @Test
+    void aUseWhoseRefreshEndsAfterTheAccountWasConnectedAgainAsTheSameIdentityAnswersItsNewGrant() throws Exception {
+        UsedWhileConnectedAgain used = usedWhileConnectedAgain("alice", "test-access-alice-again");
+        assertThat(token(used.use())).isEqualTo("test-access-alice-again");
+        assertThat(token(use(used.bench(), used.binding()))).isEqualTo("test-access-alice-again");
     }
 
     @Test

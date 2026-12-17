@@ -127,17 +127,26 @@ class AgentStore {
         jdbc.sql("""
                 INSERT INTO agent (id, company_id, name, handle, description, instructions, runtimes,
                                    turn_time_limit_minutes, memory_allowed, owner_principal_id, status, version, created_at,
-                                   updated_at, created_by, isolation_level, builtin_key)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                   updated_at, created_by, isolation_level, builtin_key, access_review_from)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.description(), row.instructions(),
                     names(row.runtimes()), row.turnTimeLimitMinutes(), row.memoryAllowed(), row.ownerPrincipalId(),
                     row.status().name(),
                     row.version(), ts(row.createdAt()), ts(row.updatedAt()), row.createdBy(),
-                    row.isolationLevel() != null ? row.isolationLevel().name() : null, row.builtinKey())
+                    row.isolationLevel() != null ? row.isolationLevel().name() : null, row.builtinKey(),
+                    // The first access review is due an interval after the creation (ADR-0128).
+                    ts(row.createdAt()))
             .update();
     }
 
-    /** Every company, before any company context exists (V097's {@code assistant_companies}): the worker's visits. */
+    /** Starts the interval of the agent's access review at {@code at} (ADR-0128); its last review stays. */
+    void startAccessReview(UUID companyId, UUID id, Instant at) {
+        jdbc.sql("UPDATE agent SET access_review_from = ? WHERE company_id = ? AND id = ?")
+            .params(ts(at), companyId, id)
+            .update();
+    }
+
+    /** Every company, before any company context exists (V102's {@code assistant_companies}): the worker's visits. */
     List<UUID> allCompanies() {
         return jdbc.sql("SELECT company_id FROM assistant_companies()").query(UUID.class).list();
     }
@@ -461,13 +470,13 @@ class AgentStore {
             tools.put(systemId, new ArrayList<>());
         }
         jdbc.sql("""
-                SELECT system_id, tool, mode, chosen_for_effect FROM agent_tool
+                SELECT system_id, tool, mode, chosen_for_effect, two_approvers FROM agent_tool
                  WHERE company_id = ? AND agent_id = ? ORDER BY system_id, tool""")
             .params(companyId, agentId)
             .query(rs -> {
                 tools.computeIfAbsent(rs.getObject("system_id", UUID.class), id -> new ArrayList<>())
                     .add(new AgentDefinition.ToolEntry(rs.getString("tool"), ToolMode.valueOf(rs.getString("mode")),
-                            ToolEffect.valueOf(rs.getString("chosen_for_effect"))));
+                            ToolEffect.valueOf(rs.getString("chosen_for_effect")), rs.getBoolean("two_approvers")));
             });
         List<AgentDefinition.SystemEntry> systems = new ArrayList<>();
         tools.forEach((systemId, entries) -> systems.add(new AgentDefinition.SystemEntry(systemId, entries)));
@@ -510,9 +519,11 @@ class AgentStore {
 
     void insertTool(UUID companyId, UUID agentId, UUID systemId, AgentDefinition.ToolEntry tool) {
         jdbc.sql("""
-                INSERT INTO agent_tool (company_id, agent_id, system_id, tool, mode, chosen_for_effect)
-                VALUES (?, ?, ?, ?, ?, ?)""")
-            .params(companyId, agentId, systemId, tool.name(), tool.mode().name(), tool.chosenForEffect().name())
+                INSERT INTO agent_tool (company_id, agent_id, system_id, tool, mode, chosen_for_effect,
+                                        two_approvers)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""")
+            .params(companyId, agentId, systemId, tool.name(), tool.mode().name(), tool.chosenForEffect().name(),
+                    tool.twoApprovers())
             .update();
     }
 

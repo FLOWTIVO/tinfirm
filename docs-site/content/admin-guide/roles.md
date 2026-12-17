@@ -32,6 +32,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Stop all of the company's runs, pause systems | Yes | Yes | No | No |
 | Pause agents and triggers | Every one | Every one | Their own agents; triggers they wrote or whose team they are in | No |
 | Read the audit log | Yes | Yes | No | No |
+| Read and triage the [findings](findings.md) of the security review of runs | Yes | Yes | No | No |
 | See spend | Every run; another person's personal conversation by its key, without its title | Every run; other people's personal conversations summed per person | Their own, and their triggers' | No |
 | Read other people's conversations | Yes, in full; each read is recorded and shown to the person | No | No | No |
 | Appoint or remove Owners | Yes | No | No | No |
@@ -48,6 +49,8 @@ A Viewer can sign in, read the conversations and results shared with their group
 - owns or edits an agent or a skill;
 - writes a trigger;
 - answers a question, or decides an approval or a review.
+
+An approval that needs [two approvers](../user-guide/agents.md#two-approvers) in a person's own conversation goes to the company's Owners and Admins: two of them approve the call, from its card, without reading the conversation. Keep at least three Owners and Admins, so that two remain when one of them is the person who asks.
 
 An agent never sends a question or an approval to a Viewer. When the only people who could answer a request are Viewers, it goes to the company's Owners and Admins instead, so that it never waits on someone who may not answer. Viewers still read the request and its outcome where they read the conversation.
 

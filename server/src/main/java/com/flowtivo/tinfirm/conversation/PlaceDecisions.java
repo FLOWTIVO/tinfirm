@@ -28,11 +28,14 @@ public interface PlaceDecisions {
      *                only); null for a question
      * @param decidedByPrincipalId the member who decided; null while open, and for a chat user who is not linked
      * @param approverGroupId      a trigger's approval: the team that decides it; null for its author or a person
+     * @param twoApprovers         an approval that needs two approvers (ADR-0124): decided in the app only, so its
+     *                             card in a chat has no buttons
      */
     record Card(UUID decisionId, UUID conversationId, String kind, String status, @Nullable String question,
             List<String> options, @Nullable String what, @Nullable String reason, @Nullable String outcome,
             @Nullable String answer, @Nullable String decidedByName, @Nullable String decidedVia,
-            @Nullable String subject, @Nullable UUID decidedByPrincipalId, @Nullable UUID approverGroupId) {
+            @Nullable String subject, @Nullable UUID decidedByPrincipalId, @Nullable UUID approverGroupId,
+            boolean twoApprovers) {
 
         /** The review of a result: the app's only (the package 5 contract, §5.8). */
         public boolean review() {

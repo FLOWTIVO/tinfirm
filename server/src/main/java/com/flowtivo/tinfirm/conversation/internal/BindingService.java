@@ -379,7 +379,8 @@ class BindingService implements ConversationBindings {
      * A checked binding, whom the conversation acts for (its person, or a trigger's conversation's author), and the
      * kill switch that holds a binding that holds, if one does.
      */
-    private record Checked(BindingCheck check, UUID personPrincipalId, ConversationHolds.@Nullable Held held) {
+    private record Checked(BindingCheck check, UUID personPrincipalId, ConversationHolds.@Nullable Held held,
+            boolean shadow) {
     }
 
     @Override
@@ -389,6 +390,28 @@ class BindingService implements ConversationBindings {
 
     @Override
     public BindingUse use(UUID companyId, UUID bindingId, String purpose, @Nullable GitScope scope) {
+        return reveal(companyId, bindingId, purpose, scope, false);
+    }
+
+    @Override
+    public BindingUse read(UUID companyId, UUID bindingId, String purpose) {
+        return reveal(companyId, bindingId, purpose, null, true);
+    }
+
+    @Override
+    public BindingUse read(UUID companyId, UUID bindingId, String purpose, @Nullable GitScope scope) {
+        return reveal(companyId, bindingId, purpose, scope, true);
+    }
+
+    /** What a shadow conversation's hold says to the thread and the agent (ADR-0126). */
+    static final String SHADOW_WHY = "this conversation runs in shadow mode, where nothing is written outside Tinfirm";
+
+    /**
+     * The gate (ADR-0105, ADR-0126): the binding's check, the kill switches, then the shadow hold for a use that may
+     * write ({@code reading} false), and only then the credential.
+     */
+    private BindingUse reveal(UUID companyId, UUID bindingId, String purpose, @Nullable GitScope given,
+            boolean reading) {
         NoTransaction.require("Using a conversation's binding");
         Checked checked = transactions.inCompany(companyId, () -> {
             lockConversationOf(companyId, bindingId);
@@ -402,12 +425,26 @@ class BindingService implements ConversationBindings {
             // waiting or gone one is answered as it is, so that the outbox still learns that it is gone.
             ConversationHolds.Held holding = check instanceof BindingCheck.Usable
                     || check instanceof BindingCheck.Open ? holds.of(conversation).orElse(null) : null;
-            return new Checked(check, conversation.actingPrincipalId(), holding);
+            // ADR-0126: a shadow conversation writes nothing. Whatever does not declare itself a read is held, on a
+            // binding with an account or without one. Asked of the conversation's mark and of its trigger now, so that
+            // an ended conversation's write-back and a firing that raced with the switch are held too.
+            boolean shadow = holds.shadow(conversation);
+            if (holding == null && !reading && shadow
+                    && (check instanceof BindingCheck.Usable || check instanceof BindingCheck.Open)) {
+                holding = new ConversationHolds.Held(Hold.SHADOW, SHADOW_WHY);
+            }
+            return new Checked(check, conversation.actingPrincipalId(), holding, shadow);
         });
         ConversationHolds.Held held = checked.held();
         if (held != null) {
             return new BindingUse.Held(checked.check().binding(), held.hold(), held.why());
         }
+        // A shadow conversation's workspace is only cloned: read tokens for every repository (decision 6).
+        GitScope scope = given != null && checked.shadow()
+                ? new GitScope(given.repositories().stream()
+                    .map(repository -> new GitRepository(repository.repositoryId(), repository.url(), true))
+                    .toList())
+                : given;
         if (checked.check() instanceof BindingCheck.Open open) {
             // No account, no credential to reveal (ADR-0071).
             return new BindingUse.Open(open.binding());
@@ -418,12 +455,17 @@ class BindingService implements ConversationBindings {
         if (scope != null && usable.account().kind() == AccountInfo.Kind.APP) {
             return appTokens(companyId, bindingId, usable, checked.personPrincipalId(), purpose, scope);
         }
-        Optional<Accounts.RevealedCredential> credential = accounts.reveal(companyId, usable.account().id(),
-                checked.personPrincipalId(), purpose);
+        Optional<Accounts.RevealedCredential> credential = accounts
+            .reveal(companyId, usable.account().id(), checked.personPrincipalId(), purpose)
+            // Only a credential of the identity the check found: the account may have been connected again as another
+            // identity on the system between the check and the reveal (a reconnect keeps its id), and that one's token
+            // is never answered for this binding (I6). The same identity connected again answers its new grant.
+            .filter(revealed -> Objects.equals(revealed.externalId(), usable.account().externalId()));
         if (credential.isEmpty()) {
-            // Checked again: the account went, or its refresh was refused, after the check, and the binding waits for
-            // its reconnect or is gone; or it still holds, and the reveal failed for a passing reason (the token
-            // endpoint down or busy), which a later try may not meet.
+            // Checked again: the account went, its refresh was refused, or it was connected again as another identity
+            // after the check, and the binding waits for its reconnect or is gone (IDENTITY_CHANGED); or it still
+            // holds, and the reveal failed for a passing reason (the token endpoint down or busy), which a later try
+            // may not meet.
             BindingCheck again = transactions.inCompany(companyId, () -> {
                 lockConversationOf(companyId, bindingId);
                 BindingStore.BindingRow row = store.lock(companyId, bindingId).orElseThrow();
@@ -455,6 +497,11 @@ class BindingService implements ConversationBindings {
         for (java.util.Map.Entry<GrantInfo.Access, List<GitRepository>> group : byAccess.entrySet()) {
             Accounts.RunGitToken minted = accounts.mintForRun(companyId, usable.account().id(), actingPrincipalId,
                     purpose, group.getValue().stream().map(GitRepository::url).toList(), group.getKey());
+            if (minted instanceof Accounts.RunGitToken.Minted token
+                    && !Objects.equals(token.externalId(), usable.account().externalId())) {
+                // Connected again as another installation after the check: never its token for this binding (I6).
+                minted = new Accounts.RunGitToken.Refused("The credential is another installation now");
+            }
             switch (minted) {
                 case Accounts.RunGitToken.Minted token -> group.getValue()
                     .forEach(repository -> tokens.put(repository.repositoryId(), token));

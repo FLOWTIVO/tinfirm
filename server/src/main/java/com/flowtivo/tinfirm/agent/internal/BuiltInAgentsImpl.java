@@ -40,7 +40,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * ceiling (no systems, repositories or hosts, which nobody can add: nobody edits it) and the instructions of
  * {@code agent/setup-assistant.md}. The worker visits every company 30 seconds after a start and every 10 minutes; a
  * change of the shipped definition reaches each company as a new version of the agent, audited as {@code agent.changed}
- * by SYSTEM. Concurrent visits of two replicas meet at the unique index of V097, and the loser's visit fails and is
+ * by SYSTEM. Concurrent visits of two replicas meet at the unique index of V102, and the loser's visit fails and is
  * logged.
  */
 @Component

@@ -130,7 +130,7 @@ class OutboxDeliveryReadAccessTest {
                 mock(ApplicationEventPublisher.class), new OutboxProperties(true, Duration.ofMinutes(5), 20, 10, 10,
                         Duration.ofMinutes(1), Duration.ofHours(1), Duration.ofDays(7)),
                 new TinfirmProperties(URI.create("https://tinfirm.test"), Set.of("worker")),
-                new TimeSource(Clock.systemUTC()));
+                new TimeSource(Clock.systemUTC()), mock(com.flowtivo.tinfirm.conversation.ShadowConversations.class));
     }
 
     @BeforeEach
@@ -159,7 +159,7 @@ class OutboxDeliveryReadAccessTest {
     private void lent(GrantInfo.Access access) {
         when(bindings.use(COMPANY, BINDING, "write-back:" + ROW)).thenReturn(new ConversationBindings.BindingUse.Token(
                 bound, first, access, new Accounts.RevealedCredential(new SystemCalls.Credential("first-token", false),
-                        null, new CallCredential.Endpoint(SystemKind.JIRA_DC, "https://jira.test"))));
+                        null, new CallCredential.Endpoint(SystemKind.JIRA_DC, "https://jira.test"), null)));
     }
 
     @Test

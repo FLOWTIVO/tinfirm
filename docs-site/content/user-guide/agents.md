@@ -63,6 +63,24 @@ Adding a system lists every tool it serves and has switched on. Each tool row sh
 
 A tool you allowed while it read, and which now writes or is unconfirmed, needs approval again until you pick **Allowed** once more. So a change at an MCP server never lets a write run unasked.
 
+### Two approvers
+
+For a tool where one mistake is expensive, such as a payment, a production deploy, a message to every customer or a deletion, tick **Two approvers** beside **Needs approval**. Each call of that tool then runs only after two different people approved it, and neither of them is the person who started the conversation:
+
+| Conversation | Who the two approvers are |
+|---|---|
+| A person's own conversation | Two of the company's Owners and Admins, never the person themselves |
+| A trigger's conversation | Two members of the trigger's team; for a trigger without a team, two Owners or Admins |
+
+- They approve in Tinfirm, in the [inbox](inbox.md#an-approval-that-needs-two-approvers): never with a button in Slack or Teams, and never through an AI client.
+- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments.
+- One denial ends it. The first approval waits 24 hours for the second, then it no longer counts.
+- An approval covers that one call. The next call of the tool needs two approvals again.
+- A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved. The editor warns when the company has fewer than three.
+- Whoever may edit the agent can turn **Two approvers** off, and then approves their own next call alone. The audit log records the change.
+
+Turning **Two approvers** on narrows the agent and applies to everyone at once. Turning it off widens the agent: everyone who uses it keeps two approvers until they accept the new version ([below](#change-an-agent-versions-widening-and-narrowing)). **Open a pull request** and **Open a merge request** take one approver.
+
 On GitHub and GitLab, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
 
 An agent lists at most 100 systems and 200 tools per system.
@@ -119,6 +137,7 @@ Open an agent from **Agents**. The page shows:
 - **What it may use**: **Systems and tools**, each tool with its effect and **Allowed** or **Needs your approval**; **Repositories** with their access; **Network hosts**.
 - **Instructions**, and **Skills** at the versions it pins, each with a download of the version it reads.
 - **Shared with**: the groups and people who may use it.
+- **Access review**, for whoever may edit it: how much it used each thing it can reach ([below](#review-what-an-agent-can-reach)).
 
 If it is not shared with you, **You cannot use this agent** says whom to ask.
 
@@ -132,6 +151,7 @@ A version **widens** the one before when it:
 
 - adds a system, or adds a tool;
 - raises a tool from **Needs approval** to **Allowed**, or allows a tool for writes that was allowed only while it read;
+- turns **Two approvers** off on a tool;
 - adds a repository, or raises one from read-only to read and write;
 - adds a network host that no host before covers;
 - changes the instructions, adds a skill or moves a skill's pin, when the agent **can act** after the change: it has a tool **Allowed** for writes, a repository with read and write access, or a network host.
@@ -143,6 +163,28 @@ Removing or lowering anything widens nothing, a removed skill included, and nor 
 - People who use the agent see **{agent} has a new version to accept** on its page and in **My settings**, with what it adds and **Accept version N**: *What it no longer has applies already; only this waits.* A change of the instructions shows as the lines removed and added; a skill as the version it moves to and the one it was. Until they accept, their turns keep the instructions and skills of the version they accepted.
 - You accept your own change, when you had accepted the version before it. Approving a repository or a host **for good** also makes a new version, which the person who approved it accepts the same way.
 - A trigger's runs keep the version its author accepted for the trigger, until the author accepts the new one on the trigger's page ([Write a trigger](triggers.md#a-new-version-of-its-agent)).
+
+## Review what an agent can reach
+
+An agent tends to collect access: a system added in case, a repository or a host approved for good. Everything it can reach is something a prompt-injected agent can use, so remove what it does not need. **Access review** on the agent's page shows whoever may edit the agent what it used.
+
+Each system, tool, repository and network host is a row, the unused tools first:
+
+| The row says | Means |
+|---|---|
+| **42 calls** | How often the agent called the tool in the last 90 days. **Last used** says when it last did, however long ago |
+| **Not used in 90 days** | The tool was called before, not in the last 90 days. **Last used** says when: a yearly report's tool looks like this, and is still needed |
+| **Never used** | No call of the tool on record |
+| **3 pushes**, **No push in 90 days**, **Never pushed to** | A repository: the runs that pushed to it, and **Last push**. Tinfirm records pushes, not reads, so the row adds **Reads are not recorded**: a repository that is never pushed to may still be read every night |
+| **Usage not recorded** | Nothing is known: a repository the agent can only read, or a network host, since Tinfirm does not see which hosts a sandbox reached |
+
+A system has a row of its own, **Whole system**, with the calls of its tools together. Removing it removes its tools and its repositories. A system whose last tool you removed stays on the agent until you remove it too.
+
+The numbers come from the audit log, which records every tool call and every push. A call counts even when the system refused it. Because only tool calls are recorded in full, only tools are counted in **2 of 5 tools unused**; judge a repository or a host by what you know of the agent's work.
+
+**Remove** takes one row off the agent. It asks first and names the triggers that use the agent, so that you do not break one: those you see by name, the others as a number, which an Owner or Admin can look up. A removal is a narrowing: it reaches everyone and every trigger at their next turn, nobody has to accept it, and it makes a new version. Adding the item back later is a widening that each person accepts again. To lower a tool to **Needs approval** or a repository to read-only instead, use **Edit**.
+
+**A review is due every 90 days**, unless your admins chose another interval, counted from the last review, or from when the agent first got something to reach. The agent's owner then gets *Review what {agent} can reach* in their [inbox](inbox.md#notices), and the panel says **A review is due since …**. Look at the rows, remove what the agent does not need, and choose **Mark as reviewed**: it records who reviewed which version and when, in the audit log too, and the next review is due an interval later. If the agent changed while you were looking, for example because someone approved a new host for good, Tinfirm does not record the review: it shows the rows as they are now, and you mark those. An agent whose owner cannot act (they left, are suspended, or became a Viewer) goes to the Owners and Admins. An agent that reaches nothing needs no review.
 
 ## Pause, resume or delete an agent
 

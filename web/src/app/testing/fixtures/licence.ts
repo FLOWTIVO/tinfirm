@@ -22,6 +22,7 @@ export function aLicence(overrides: Partial<Licence> = {}): Licence {
       'AUDIT_ANCHOR',
       'RETENTION_SETTINGS',
       'ELASTIC_RUNNERS',
+      'RUN_REVIEW',
     ],
     ...overrides,
   };
@@ -53,6 +54,7 @@ export function anEnterpriseLicence(overrides: Partial<Licence> = {}): Licence {
       'AUDIT_ANCHOR',
       'RETENTION_SETTINGS',
       'ELASTIC_RUNNERS',
+      'RUN_REVIEW',
       'LEGAL_HOLDS',
       'SAML',
       'SCIM',

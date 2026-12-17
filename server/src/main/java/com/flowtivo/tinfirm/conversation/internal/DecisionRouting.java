@@ -73,7 +73,8 @@ class DecisionRouting {
             .map(ConversationStore.ConversationRow::info)
             .collect(Collectors.toMap(ConversationInfo::id, Function.identity()));
         for (DecisionStore.DecisionRow decision : decisions.lockOpenOf(open.keySet())) {
-            ops.reroute(decision, ops.approverOf(open.get(decision.conversationId()), decision.kind()));
+            ops.reroute(decision, ops.approverOf(open.get(decision.conversationId()), decision.kind(),
+                    decision.twoApprovers()));
         }
     }
 }

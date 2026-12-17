@@ -155,6 +155,10 @@ class SetupAssistantIntegrationTest extends ConversationBench {
         assertThat(bench.owner().delete(path).problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
         assertThat(bench.owner().put(path + "/shares", Map.of("groupIds", List.of(), "principalIds", List.of()))
             .problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+        // It reaches nothing, so it has no access review (ADR-0128), for its admins neither.
+        assertThat(bench.owner().get(path + "/access-review").problemCode()).isEqualTo("AGENT_NOT_EDITABLE");
+        assertThat(bench.owner().post(path + "/access-review", Map.of("version", 1)).problemCode())
+            .isEqualTo("AGENT_NOT_EDITABLE");
 
         // Its admins pause and resume it; a member does not.
         assertThat(bench.person().post(path + "/pause", Map.of()).problemCode()).isEqualTo("AGENT_NOT_EDITABLE");

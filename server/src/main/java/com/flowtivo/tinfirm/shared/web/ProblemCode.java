@@ -66,6 +66,11 @@ public enum ProblemCode {
     MEMORY_FULL,
     /** 403: the caller sees the agent but may not edit it (contract §5.1). */
     AGENT_NOT_EDITABLE,
+    /**
+     * 409: the agent has another version than the one the caller's access review showed ({@code POST
+     * /agents/{agentId}/access-review}, ADR-0128): the caller reads the review again and marks what it shows now.
+     */
+    AGENT_VERSION_CHANGED,
     /** 409: a run of the agent is queued or running, so it is not deleted (contract §5.1). */
     AGENT_HAS_ACTIVE_RUNS,
     /** 409: the agent may reach at most 100 network hosts (contract §3.5). */
@@ -74,6 +79,8 @@ public enum ProblemCode {
     AGENT_PAUSED,
     /** 409: the decision was decided or cancelled already (I16). */
     DECISION_DECIDED,
+    /** 409: the caller approved this decision already, and it needs a second approver (ADR-0124). */
+    DECISION_ALREADY_APPROVED,
     /** 409: the company has a runner host with this name. */
     DUPLICATE_RUNNER_HOST_NAME,
     /** 409: a runner host cannot be deleted while runs use it. */
@@ -265,6 +272,8 @@ public enum ProblemCode {
     ON_HOLD,
     /** 410: the content was removed under retention or by an erasure; what describes it stays (contract §3.7). */
     CONTENT_PURGED,
+    /** 409: a rule is already running, or waits to run, over the company's past runs (ADR-0125). */
+    RUN_REVIEW_JOB_ACTIVE,
     /**
      * 400: a spend query over more than 366 days, with {@code to} not after {@code from}, more than two groupings or
      * an unknown zone (the package 6 contract, §5.2).

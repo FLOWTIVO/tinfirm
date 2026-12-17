@@ -44,6 +44,7 @@ import { DecisionCard, decisionActions } from '../../../shared/decision-card';
 import { formatAbsolute } from '../../../shared/time';
 import { initials } from '../../../shared/forms';
 import { signInReturnTo } from '../../../shared/sign-in-result';
+import { ShadowBadge } from '../../../shared/shadow-badge';
 import { accountProblemMessage } from '../../../shared/token-hints';
 import { CREDENTIAL_MESSAGES } from '../systems/credential-labels';
 import {
@@ -98,7 +99,16 @@ let nextId = 0;
  */
 @Component({
   selector: 'app-inbox-need',
-  imports: [NgTemplateOutlet, RouterLink, NgIcon, HlmButton, HlmSpinner, BindingCard, DecisionCard],
+  imports: [
+    NgTemplateOutlet,
+    RouterLink,
+    NgIcon,
+    HlmButton,
+    HlmSpinner,
+    BindingCard,
+    DecisionCard,
+    ShadowBadge,
+  ],
   providers: [
     provideIcons({
       lucideChevronUp,
@@ -123,6 +133,9 @@ let nextId = 0;
             [routerLink]="['/c', companyId(), 'conversations', c.id]"
             >{{ c.key }}</a
           >
+          @if (c.shadow) {
+            <app-shadow-badge />
+          }
           @if (c.title) {
             <span class="min-w-0 break-words">{{ c.title }}</span>
           }
@@ -451,9 +464,17 @@ export class InboxNeed {
   protected readonly conversation = computed(() => {
     const c = this.item().conversation;
     const d = this.decision();
-    if (c) return { id: c.id, key: c.key, title: c.title };
+    if (c) return { id: c.id, key: c.key, title: c.title, shadow: c.shadow === true };
+    // An approver of a call that needs two approvers may not read its conversation (ADR-0124): the
+    // server then names none, and the row links to none.
+    if (d?.twoApprovers) return null;
     return d?.conversationKey
-      ? { id: d.conversationId, key: d.conversationKey, title: d.conversationTitle ?? '' }
+      ? {
+          id: d.conversationId,
+          key: d.conversationKey,
+          title: d.conversationTitle ?? '',
+          shadow: d.conversationShadow === true,
+        }
       : null;
   });
 
@@ -593,7 +614,12 @@ export class InboxNeed {
     } catch (error) {
       this.error.set(problemMessage(error));
       // Someone decided it first, or it was cancelled: the page reads the inbox again.
-      if (hasProblemCode(error, 'DECISION_DECIDED')) this.changed.emit();
+      if (
+        hasProblemCode(error, 'DECISION_DECIDED') ||
+        hasProblemCode(error, 'DECISION_ALREADY_APPROVED')
+      ) {
+        this.changed.emit();
+      }
     } finally {
       this.busy.set(null);
     }

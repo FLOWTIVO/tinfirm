@@ -206,6 +206,17 @@ public enum AuditAction {
     DECISION_CREATED("decision.created"),
     /** A decision was decided: {@code kind}, {@code subject}, {@code outcome}, {@code scope}, {@code access}. */
     DECISION_DECIDED("decision.decided"),
+    /**
+     * One approval of a decision that needs two approvers was given (ADR-0124), by the approver: {@code conversationId},
+     * {@code approverPrincipalId}, {@code approval} (1 or 2) {@code of} 2, {@code subject}. The second is followed by
+     * {@code decision.decided} with both {@code approverPrincipalIds}.
+     */
+    DECISION_APPROVAL_GIVEN("decision.approval_given"),
+    /**
+     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 24 hours for the second one
+     * (ADR-0124, decision 8). {@code conversationId}, {@code approverPrincipalId}.
+     */
+    DECISION_APPROVAL_LAPSED("decision.approval_lapsed"),
     /** An open decision was cancelled with its conversation's end or cancel: {@code kind}, {@code cause}. */
     DECISION_CANCELLED("decision.cancelled"),
     /**
@@ -295,6 +306,13 @@ public enum AuditAction {
     AGENT_REPOSITORIES_CHANGED("agent.repositories_changed"),
     /** An agent's network hosts changed: the whole list after the change, {@code version}, {@code decisionId}. */
     AGENT_HOSTS_CHANGED("agent.hosts_changed"),
+    /**
+     * Someone who may edit an agent marked what it can reach as reviewed (ADR-0128): {@code version},
+     * {@code intervalDays}, and how many {@code items} it had, {@code unused} and {@code notRecorded}.
+     */
+    AGENT_ACCESS_REVIEWED("agent.access_reviewed"),
+    /** The company's interval between access reviews changed (ADR-0128): {@code intervalDays}, {@code previousIntervalDays}. */
+    ACCESS_REVIEW_SETTINGS_CHANGED("access_review_settings.changed"),
     /** The groups that may use an agent changed: {@code groupIds}, {@code added}, {@code removed}, {@code cause}. */
     AGENT_SHARES_CHANGED("agent.shares_changed"),
     /** An agent was paused: {@code stopRunning}, {@code runsCancelled}. */
@@ -648,6 +666,27 @@ public enum AuditAction {
     TRIGGER_FIRED("trigger.fired"),
     /** A person ran a trigger now: the subject or the schedule, the outcome. */
     TRIGGER_RUN("trigger.run"),
+    /**
+     * A trigger was put in shadow mode (ADR-0126), at its creation or by a person's switch: {@code by}, {@code created}
+     * and {@code conversationsMarked}, the open conversations that became shadow conversations with it.
+     */
+    TRIGGER_SHADOW_ENTERED("trigger.shadow_entered"),
+    /**
+     * A trigger's author took it out of shadow mode (ADR-0126, decision 10): {@code by} and the proposals' counts at
+     * that moment, {@code proposals}, {@code marked} and {@code matched}.
+     */
+    TRIGGER_SHADOW_LEFT("trigger.shadow_left"),
+    /**
+     * A shadow conversation's write was recorded as a proposal and not carried out (ADR-0126), by the agent, target
+     * the conversation: {@code proposalId}, {@code runId}, {@code origin}, {@code systemId}, {@code tool},
+     * {@code accountId}, {@code holderPrincipalId}. Ids and names only: never the arguments, the target or a body.
+     */
+    PROPOSAL_RECORDED("proposal.recorded"),
+    /**
+     * A person marked a proposal as matching what people did, or not, or cleared the mark, target the conversation:
+     * {@code proposalId}, {@code mark} ({@code MATCHES}, {@code DIFFERS} or null), {@code previous}.
+     */
+    PROPOSAL_MARKED("proposal.marked"),
     /** An open approval of a trigger's conversation moved to its new team, or to its author: the former and new one. */
     DECISION_APPROVER_CHANGED("decision.approver_changed"),
     /**
@@ -666,7 +705,25 @@ public enum AuditAction {
     /** An instance admin chose whether error reports are delivered automatically (ADR-0070), in the instance chain. */
     ERROR_REPORTING_CHANGED("error_reporting.changed"),
     /** An instance admin deleted an error report (ADR-0070), in the instance chain: its id and source. */
-    ERROR_REPORT_DELETED("error_report.deleted");
+    ERROR_REPORT_DELETED("error_report.deleted"),
+    /**
+     * A rule of the security review of runs matched a run (ADR-0125), by SYSTEM, target the finding: {@code ruleId},
+     * {@code ruleVersion}, {@code severity}, {@code runId}, {@code conversationId}, {@code agentId} and {@code jobId}
+     * when a job over past runs found it. Never the facts: the events they come from are in the chain already.
+     */
+    RUN_FINDING_OPENED("run_finding.opened"),
+    /**
+     * A finding's status was set, target the finding: {@code ruleId}, {@code runId}, {@code conversationId},
+     * {@code from} and {@code to} ({@code OPEN}, {@code CONFIRMED}, {@code FALSE_POSITIVE}). Never the note.
+     */
+    RUN_FINDING_STATUS_CHANGED("run_finding.status_changed"),
+    /**
+     * A rule was started over the runs that ended in a period (ADR-0125), target the job: {@code ruleId},
+     * {@code ruleVersion}, {@code from}, {@code to}.
+     */
+    RUN_REVIEW_JOB_STARTED("run_review.job_started"),
+    /** A job over past runs was cancelled before it ended, target the job: {@code ruleId}, {@code runsChecked}. */
+    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled");
 
     private final String value;
 

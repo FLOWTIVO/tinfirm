@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** SQL access to {@code setup_draft} (V097), under row-level security. */
+/** SQL access to {@code setup_draft} (V102), under row-level security. */
 @Repository
 class DraftStore {
 
@@ -62,7 +62,7 @@ class DraftStore {
         this.jdbc = jdbc;
     }
 
-    /** Stores the draft; false when its run and request proposed one before (V097's unique key). */
+    /** Stores the draft; false when its run and request proposed one before (V102's unique key). */
     boolean insert(Row row) {
         return jdbc.sql("""
                 INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
@@ -151,7 +151,7 @@ class DraftStore {
             .update();
     }
 
-    /** Every company, before any company context exists (V097's {@code assistant_companies}): the sweep's visits. */
+    /** Every company, before any company context exists (V102's {@code assistant_companies}): the sweep's visits. */
     List<UUID> companies() {
         return jdbc.sql("SELECT company_id FROM assistant_companies()").query(UUID.class).list();
     }

@@ -102,6 +102,8 @@ export type ProblemCode =
   // Decisions (package 3c part 2)
   | 'AGENT_PAUSED'
   | 'DECISION_DECIDED'
+  // The second approval of a call that needs two approvers, by the same member (ADR-0124)
+  | 'DECISION_ALREADY_APPROVED'
   // A team's approval through an AI client (package 6, §15.10)
   | 'DECIDE_IN_APP'
   // Kill switches (package 6, §5.4) and idempotent submissions (package R, §3.5)
@@ -130,6 +132,8 @@ export type ProblemCode =
   | 'RETENTION_INVALID'
   | 'ERASURE_NOT_ALLOWED'
   | 'ON_HOLD'
+  // The security review of runs (ADR-0125)
+  | 'RUN_REVIEW_JOB_ACTIVE'
   | 'ADMIN_ACCESS_REQUIRED'
   // The inbox's notices (§15.7)
   | 'NOTICE_NOT_DISMISSIBLE'
@@ -152,6 +156,7 @@ export type ProblemCode =
   | 'TOO_MANY_TRIGGERS'
   | 'TRIGGER_LIMIT_TOO_HIGH'
   | 'SETTINGS_CHANGED'
+  | 'AGENT_VERSION_CHANGED'
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
@@ -299,6 +304,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
     'The company’s retention removed this file’s content. Its name, size and hash stay; the file itself cannot be downloaded any more.',
   AGENT_PAUSED: 'The agent is paused: approvals wait until it is resumed.',
   DECISION_DECIDED: 'This was already decided, or it was cancelled.',
+  DECISION_ALREADY_APPROVED:
+    'You approved this call already. It needs the approval of a second person before it runs.',
   DECIDE_IN_APP:
     'A team’s approval is decided in Tinfirm, never through an AI client. Open the conversation in Tinfirm to decide it.',
   COMPANY_STOPPED:
@@ -342,6 +349,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   ERASURE_NOT_ALLOWED:
     'Only ended conversations of a member still in the company can be erased. End it first.',
   ON_HOLD: 'A legal hold covers some of this, so nothing was erased. Lift the hold first.',
+  RUN_REVIEW_JOB_ACTIVE:
+    'A rule is already running over past runs. Wait until it is done, then start the next.',
   ADMIN_ACCESS_REQUIRED:
     'Open an access to this company with a reason first: an instance admin who is not a member needs one.',
   CHANNEL_UNAVAILABLE:
@@ -372,6 +381,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_LIMIT_TOO_HIGH: 'This is more firings per hour than the company allows.',
   SETTINGS_CHANGED:
     'Someone changed these settings meanwhile. They were read again; make your change on top of them.',
+  AGENT_VERSION_CHANGED:
+    'The agent changed since you opened its review. Look at it again, then mark it as reviewed.',
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',

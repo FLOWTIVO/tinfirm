@@ -164,6 +164,23 @@ class ExternalProvisioningTest {
         assertThat(ExternalProvisioning.uuidForms("Sub-Opaque").toList()).containsExactly("Sub-Opaque");
     }
 
+    @Test
+    void anEntraObjectIdReadFromTheIdTokenIsTriedAsTheTokenSentItBeforeItsCanonicalForms() {
+        String tenant = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+        String mixed = "1B4e28BA-2fA1-11d2-883F-0016D3cCa427";
+        ExternalProvisioning.EntraIdentity entra = ExternalProvisioning.EntraIdentity
+            .of("https://login.microsoftonline.com/" + tenant + "/v2.0", Map.of("tid", tenant, "oid", mixed));
+        assertThat(entra).isNotNull();
+        // Stored and compared in lower case; SCIM may hold it as it came.
+        assertThat(entra.objectId()).isEqualTo("1b4e28ba-2fa1-11d2-883f-0016d3cca427");
+        assertThat(ExternalProvisioning.scimIds(List.of("Pairwise-Sub", entra.objectId()), entra).toList())
+            .containsExactly("Pairwise-Sub", mixed, "1b4e28ba-2fa1-11d2-883f-0016d3cca427",
+                    "1B4E28BA-2FA1-11D2-883F-0016D3CCA427");
+        // The subject, opaque, as it came only.
+        assertThat(ExternalProvisioning.scimIds(List.of("Pairwise-Sub"), null).toList())
+            .containsExactly("Pairwise-Sub");
+    }
+
     /** The default for every registration without settings: {@code email_verified=true} on the {@code email} claim. */
     @Nested
     class RequireVerifiedClaim {
