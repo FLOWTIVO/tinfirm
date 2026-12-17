@@ -182,6 +182,19 @@ export const companyRoutes: Routes = [
     canActivate: [companyAdminGuard],
     loadComponent: () => import('./pages/company/company-audit').then((m) => m.CompanyAudit),
   },
+  // The security review of runs (ADR-0125): whoever reads the audit log reads its findings.
+  {
+    path: 'findings',
+    title: 'Findings',
+    canActivate: [companyAdminGuard],
+    loadComponent: () => import('./pages/company/findings/findings').then((m) => m.Findings),
+  },
+  {
+    path: 'findings/:findingId',
+    title: 'Finding',
+    canActivate: [companyAdminGuard],
+    loadComponent: () => import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+  },
   // Every member reads the company's stop and their own suspension here; admins see every switch.
   {
     path: 'kill-switches',
