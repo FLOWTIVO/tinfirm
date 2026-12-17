@@ -135,7 +135,7 @@ class TriggerConversationsImpl implements TriggerConversations {
                 ConversationInfo.Origin.TRIGGER, null, subject, start.runtime(), start.payerPrincipalId(), access, label,
                 start.workspace(), List.of(), ConversationInfo.State.OPEN, null, null, null,
                 ConversationInfo.WaitingOn.NONE, null, null, 0, null, null, null, now, now, start.triggerId(),
-                start.authorPrincipalId(), start.chainDepth()).withNewBranch();
+                start.authorPrincipalId(), start.chainDepth()).withNewBranch().withShadow(start.shadow());
         store.insert(conversation, subscriptionHost, start.startedBy(), placeRef(start));
         store.lock(companyId, id);
         auditLog.record(AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED, CurrentActor.actor())
@@ -148,6 +148,7 @@ class TriggerConversationsImpl implements TriggerConversations {
             .detail("key", key)
             .detail("place", start.place().name())
             .detail("origin", ConversationInfo.Origin.TRIGGER.name())
+            .detail("shadow", start.shadow())
             .detail("subjectSystemId", tracker != null ? tracker.systemId().toString() : null)
             .detail("subjectKey", tracker != null ? tracker.key() : null)
             .detail("payerPrincipalId", start.payerPrincipalId().toString())
@@ -239,7 +240,9 @@ class TriggerConversationsImpl implements TriggerConversations {
             return new External(stored.get(), false, 0, Optional.empty());
         }
         UUID id = Ids.newId();
-        boolean answers = comment.answers() && conversation.open()
+        // ADR-0126: a shadow conversation's question was never posted on the issue, so no comment there answers it;
+        // it stays open for whoever may answer it in Tinfirm.
+        boolean answers = comment.answers() && conversation.open() && !conversation.shadow()
                 && decisions.open(companyId, conversationId).stream().anyMatch(open -> "QUESTION".equals(open.kind()));
         String body = comment.body().isBlank() ? "(empty)"
                 : ConversationStore.cut(comment.body(), ConversationMessagesImpl.MAX_BODY);

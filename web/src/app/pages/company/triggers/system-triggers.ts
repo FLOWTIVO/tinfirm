@@ -126,6 +126,7 @@ export function pollWith(poll: Pick<TriggerPoll, 'credentialName' | 'holderName'
                   [status]="t.status"
                   [pausedReason]="t.pausedReason ?? null"
                   [waitingReason]="t.waitingReason ?? null"
+                  [shadow]="t.shadow ?? false"
                 />
               </span>
               <span class="text-muted-foreground text-xs break-words">{{ t.sentence }}</span>

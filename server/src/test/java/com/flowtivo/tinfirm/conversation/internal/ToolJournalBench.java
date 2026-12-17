@@ -83,6 +83,9 @@ abstract class ToolJournalBench extends ConversationBench {
     @Autowired
     ApplicationEventPublisher events;
 
+    @Autowired
+    Proposals proposals;
+
     @Value("${tinfirm.conversation.tool-journal.answer-within}")
     Duration answerWithin;
 
@@ -141,7 +144,7 @@ abstract class ToolJournalBench extends ConversationBench {
 
     /** A {@link ToolRunner} that does the test's {@link Around} around each call. */
     ToolRunner runnerThat(Around around) {
-        return new ToolRunner(core, systemTools, accounts, toolAudit, events) {
+        return new ToolRunner(core, systemTools, accounts, toolAudit, events, proposals) {
 
             @Override
             Ran run(Prepared call, String purpose) {

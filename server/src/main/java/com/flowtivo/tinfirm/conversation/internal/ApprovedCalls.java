@@ -22,6 +22,7 @@ import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.SystemInfo;
+import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
 import com.flowtivo.tinfirm.system.ToolOutcome;
 import com.flowtivo.tinfirm.system.ToolReplay;
@@ -151,7 +152,7 @@ class ApprovedCalls {
         if (decision == null || !pending(decision)) {
             return null;
         }
-        Prepared prepared = prepare(companyId, decision);
+        Prepared prepared = prepare(companyId, decision, false);
         if (prepared.call() == null) {
             decisions.recordResult(decisionId, Objects.requireNonNullElse(prepared.refused(),
                     "The approved call did not run."));
@@ -174,7 +175,86 @@ class ApprovedCalls {
         return decision.approved() && decision.result() == null && decision.callStartedAt() == null;
     }
 
-    private Prepared prepare(UUID companyId, DecisionStore.DecisionRow decision) {
+    // ---- ADR-0126 with ADR-0124: a write that needs two approvers, in a shadow conversation -------------------------------
+
+    /** What a proposal says of a call that would have waited for two approvers. */
+    static final String TWO_APPROVERS_NOTE = "Would have needed two approvers.";
+
+    /** {@code what} of a call with {@link #TWO_APPROVERS_NOTE} after it. */
+    static String withTwoApprovers(@Nullable String what) {
+        return what == null || what.isBlank() ? TWO_APPROVERS_NOTE : what + ". " + TWO_APPROVERS_NOTE;
+    }
+
+    /**
+     * Whether the decision's call can no longer run because its conversation is a shadow conversation (ADR-0126): a
+     * tool call whose tool writes. Asked of the conversation's mark, which nothing takes back, never of its trigger's
+     * setting, which its author can switch off again: a call so settled with one approval must have no way to run.
+     * A tool that reads still runs in shadow mode, so it still needs both approvers.
+     */
+    boolean heldByShadow(ConversationInfo conversation, DecisionStore.DecisionRow decision) {
+        DecisionSubject subject = decision.subject();
+        if (!conversation.shadow() || subject == null || subject.type() != DecisionSubject.Type.TOOL_CALL
+                || subject.name() == null || subject.systemId() == null) {
+            return false;
+        }
+        return tools.resolve(conversation, subject.name())
+            .filter(found -> found.system().id().equals(subject.systemId()))
+            .map(ConversationTools.Target::served)
+            .filter(served -> served.effect().effective() == ToolEffect.WRITE)
+            .isPresent();
+    }
+
+    /**
+     * Settles an OPEN decision that {@link #heldByShadow} and has fewer than two approvals: its call can no longer
+     * run, so it waits for no second approver. Nothing is released and no credential is asked for. The call passes
+     * steps 1 to 5 as a release does, is recorded as the conversation's proposal exactly as the gate would record it,
+     * and the decision is cancelled with the cause {@link #SHADOW_MODE}: never approved, which the database refuses
+     * without two approvals ({@code decision_two_approvers_ck}). The {@code DECIDED} turn tells the agent. A call that
+     * steps 1 to 5 refuse now is left as it is. In the caller's transaction, which locked the conversation and then
+     * the decision.
+     *
+     * @return whether it was settled
+     */
+    boolean proposeHeld(UUID companyId, DecisionStore.DecisionRow decision) {
+        ToolRunner.Prepared call = prepare(companyId, decision, true).call();
+        BindingInfo binding = call != null ? core.bindings().find(companyId, call.bindingId()).orElse(null) : null;
+        if (call == null || binding == null || !decisions.cancel(decision, SHADOW_MODE)) {
+            return false;
+        }
+        SystemInfo system = tools.systemOf(companyId, call.systemId());
+        runner.propose(call, new ToolRunner.Ran.Proposed(binding), "DECISION:" + decision.id(),
+                withTwoApprovers(decision.requireSubject().what()), system != null ? system.name() : "the system");
+        core.turns().request(companyId, decision.conversationId(), TurnReason.DECIDED);
+        return true;
+    }
+
+    /**
+     * The conversation became a shadow conversation (its trigger entered shadow mode): an open decision that needs
+     * two approvers and has one approval that counts would wait for a second approver of a call that can no longer
+     * run. It is settled now ({@link #proposeHeld}). One that nobody approved yet stays open: its first approval
+     * settles it the same way, and a denial denies it. In the switch's transaction, which locked the conversation.
+     */
+    void enteredShadow(UUID companyId, UUID conversationId) {
+        ConversationInfo conversation = core.conversations().find(companyId, conversationId).orElse(null);
+        if (conversation == null) {
+            return;
+        }
+        for (DecisionStore.DecisionRow decision : store.lockOpen(conversationId)) {
+            if (decision.twoApprovers() && heldByShadow(conversation, decision)
+                    && !approvers.settle(decision, conversation).isEmpty()) {
+                proposeHeld(companyId, decision);
+            }
+        }
+    }
+
+    /** The cause of a decision cancelled because its call became a shadow conversation's proposal. */
+    static final String SHADOW_MODE = "SHADOW_MODE";
+
+    /**
+     * @param shadowHeld the call is not released: {@link #proposeHeld} records it as a proposal, so the count of its
+     *                   approvers is not asked
+     */
+    private Prepared prepare(UUID companyId, DecisionStore.DecisionRow decision, boolean shadowHeld) {
         DecisionSubject subject = decision.requireSubject();
         ConversationInfo conversation = core.conversations().find(companyId, decision.conversationId()).orElse(null);
         if (conversation == null || !conversation.open()) {
@@ -230,7 +310,7 @@ class ApprovedCalls {
         // ADR-0124, decision 9: the release. A call of a decision that needs two approvers, or of a tool that needs
         // them now, runs only with the approvals of two principals, neither of them the conversation's person.
         boolean nowTwo = mode instanceof ToolRules.Decision.Ask ask && ask.twoApprovers();
-        if (decision.twoApprovers() || nowTwo) {
+        if ((decision.twoApprovers() || nowTwo) && !shadowHeld) {
             // Those whose giver is still an approver of the decision: one suspended, gone or moved since no longer
             // counts, also between the second approval and this release.
             long counting = approvers.counting(decision, conversation)
@@ -267,6 +347,13 @@ class ApprovedCalls {
                     + "connected for this conversation now.";
             // D5: a kill switch went on after the call was prepared; the reveal refused it.
             case ToolRunner.Ran.Held held -> "The approved call did not run: " + held.why() + ".";
+            // ADR-0126: approved after its trigger entered shadow mode. Recorded as a proposal, never carried out.
+            case ToolRunner.Ran.Proposed proposed -> {
+                SystemInfo system = tools.systemOf(companyId, call.systemId());
+                boolean two = store.find(decisionId).map(DecisionStore.DecisionRow::twoApprovers).orElse(false);
+                yield runner.propose(call, proposed, "DECISION:" + decisionId, two ? TWO_APPROVERS_NOTE : null,
+                        system != null ? system.name() : "the system");
+            }
             case ToolRunner.Ran.Called called -> {
                 runner.record(call, called, "ASK", decisionId, null);
                 yield switch (called.outcome()) {

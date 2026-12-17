@@ -169,12 +169,31 @@ public interface TriggerConversations {
      * @param chainDepth 0, or one more than the creating conversation's (§5.6)
      * @param firingId   the firing that starts it, for the audit
      * @param startedBy  the user of a run now, or null for the system
+     * @param shadow     whether its trigger is in shadow mode now: the conversation is a shadow conversation for its
+     *                   life (ADR-0126)
      */
     record NewTriggerConversation(UUID companyId, UUID triggerId, String triggerName, UUID agentId,
             UUID authorPrincipalId, UUID payerPrincipalId, ModelAccessChoice modelAccess, RuntimeKind runtime,
             ConversationInfo.Place place, @Nullable TrackerSubject subject, @Nullable ScheduleFiring schedule,
             List<FixedAccount> accounts, List<ConversationInfo.WorkspaceEntry> workspace, int chainDepth,
-            @Nullable UUID firingId, @Nullable UUID startedBy, @Nullable HeldPlace held) {
+            @Nullable UUID firingId, @Nullable UUID startedBy, @Nullable HeldPlace held, boolean shadow) {
+
+        /** A conversation that is not a shadow conversation. */
+        public NewTriggerConversation(UUID companyId, UUID triggerId, String triggerName, UUID agentId,
+                UUID authorPrincipalId, UUID payerPrincipalId, ModelAccessChoice modelAccess, RuntimeKind runtime,
+                ConversationInfo.Place place, @Nullable TrackerSubject subject, @Nullable ScheduleFiring schedule,
+                List<FixedAccount> accounts, List<ConversationInfo.WorkspaceEntry> workspace, int chainDepth,
+                @Nullable UUID firingId, @Nullable UUID startedBy, @Nullable HeldPlace held) {
+            this(companyId, triggerId, triggerName, agentId, authorPrincipalId, payerPrincipalId, modelAccess, runtime,
+                    place, subject, schedule, accounts, workspace, chainDepth, firingId, startedBy, held, false);
+        }
+
+        /** The same start as a shadow conversation, or not: its trigger's setting now (ADR-0126). */
+        public NewTriggerConversation inShadow(boolean inShadow) {
+            return new NewTriggerConversation(companyId, triggerId, triggerName, agentId, authorPrincipalId,
+                    payerPrincipalId, modelAccess, runtime, place, subject, schedule, accounts, workspace, chainDepth,
+                    firingId, startedBy, held, inShadow);
+        }
 
         public NewTriggerConversation {
             Objects.requireNonNull(companyId, "companyId");

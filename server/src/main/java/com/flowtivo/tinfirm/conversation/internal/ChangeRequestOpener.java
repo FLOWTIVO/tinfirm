@@ -12,6 +12,7 @@ import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -112,11 +113,15 @@ class ChangeRequestOpener implements ChangeRequestOpening {
     private final ExecutorService executor = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("tinfirm-change-request-", 0).factory());
 
+    /** Looked up when used: the proposals' service names this module's readers, which name the opener's callers. */
+    private final ObjectProvider<Proposals> proposals;
+
     ChangeRequestOpener(SystemTransactions transactions, Conversations conversations, ConversationBindings bindings,
             ConversationMessages messages, ChangeRequestStore changeRequests, AttachmentStore locks,
             OutputService outputs, Systems systems, SystemTools tools, Agents agents, Principals principals,
             RunReads runs, TinfirmProperties tinfirm, TimeSource time, TriggerPorts triggers,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events, ObjectProvider<Proposals> proposals) {
+        this.proposals = proposals;
         this.triggers = triggers;
         this.events = events;
         this.transactions = transactions;
@@ -222,6 +227,14 @@ class ChangeRequestOpener implements ChangeRequestOpening {
         Send send = (Send) plan;
         String name = changeRequestName(send.kind());
         ConversationBindings.BindingUse use = bindings.use(companyId, send.binding().id(), purpose(runId));
+        if (use instanceof ConversationBindings.BindingUse.Held shadow
+                && shadow.hold() == ConversationBindings.Hold.SHADOW) {
+            // ADR-0126: the conversation writes nothing. What would have been opened is its proposal, not a failure.
+            transactions.runInCompany(companyId, () -> proposals.getObject().heldChangeRequest(companyId,
+                    conversationId, runId, repositoryId, send.repository().systemId(), name,
+                    send.repository().name(), send.request().head()));
+            return Outcome.SKIPPED;
+        }
         if (!(use instanceof ConversationBindings.BindingUse.Token token)) {
             post(companyId, conversationId, runId, "Tinfirm did not open a " + name + " for `"
                     + send.request().head() + "` in `" + send.repository().name() + "`: the account of this "

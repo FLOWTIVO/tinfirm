@@ -55,8 +55,11 @@ class WorkspaceService implements ConversationWorkspace {
 
     private final TimeSource time;
 
+    private final TriggerPorts triggers;
+
     WorkspaceService(ConversationStore conversations, BindingStore bindings, Systems systems, Accounts accounts,
-            TimeSource time) {
+            TimeSource time, TriggerPorts triggers) {
+        this.triggers = triggers;
         this.conversations = conversations;
         this.bindings = bindings;
         this.systems = systems;
@@ -101,6 +104,10 @@ class WorkspaceService implements ConversationWorkspace {
             }
             else if (binding != null && accessOf(binding) == GrantInfo.Access.READ) {
                 cause = TurnSource.ReadOnlyCause.GRANT;
+            }
+            else if (triggers.shadow(conversation)) {
+                // ADR-0126, decision 6: a shadow conversation pushes nothing; what it would have pushed is a proposal.
+                cause = TurnSource.ReadOnlyCause.SHADOW;
             }
             workspace.add(new Repository(repository.id(), repository.systemId(), repository.name(), repository.url(),
                     repository.defaultBranch() != null ? repository.defaultBranch() : FALLBACK_BRANCH,
