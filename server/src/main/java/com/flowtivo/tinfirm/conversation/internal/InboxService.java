@@ -176,6 +176,25 @@ class InboxService {
                         utc(open.get(i).createdAt())).decision(presented.get(i))
                     .conversation(sees ? names.conversation(conversationId) : null)));
             }
+            if (!client) {
+                // The calls that need two approvers which the caller approved and may take the approval back from
+                // (ADR-0124, decision 5): they need nothing from the caller and are in no count.
+                List<DecisionStore.DecisionRow> approved = decisions.openApprovedBy(caller, LIMIT);
+                List<Decision> given = presenter.decisions(companyId, approved, decider,
+                        conversation -> viewer.sees(conversation, view));
+                for (int i = 0; i < approved.size(); i++) {
+                    if (!Boolean.TRUE.equals(given.get(i).getMayTakeBack())) {
+                        continue;
+                    }
+                    UUID conversationId = approved.get(i).conversationId();
+                    boolean sees = seen.computeIfAbsent(conversationId, id -> conversationStore.find(companyId, id)
+                        .map(row -> viewer.sees(row.info(), view))
+                        .orElse(false));
+                    items.add(new Item(approved.get(i).createdAt(), new InboxItem(InboxItemKind.APPROVAL_GIVEN,
+                            utc(approved.get(i).createdAt())).decision(given.get(i))
+                        .conversation(sees ? names.conversation(conversationId) : null)));
+                }
+            }
             for (InboxStore.WaitingBinding binding : store.bindings(caller, LIMIT)) {
                 // What the Connect card needs, without a second call: the grants offered, the kind, the sign-in.
                 SystemInfo system = names.info(binding.systemId());

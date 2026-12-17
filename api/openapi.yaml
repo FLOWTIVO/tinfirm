@@ -325,7 +325,9 @@ tags:
       spend alert; spend settled from the relay's count; a member who left; triggers to reassign or whose poll waits;
       a Slack system whose events stopped; and OWNER, open conversations past their retention period. A notice (the
       kinds `counts.notices` counts) carries its `noticeKey`, and the caller dismisses one that only informs them, for
-      themselves, until its condition changes.
+      themselves, until its condition changes. In the Tinfirm app, a member whose approval of a call that needs two
+      approvers still counts also gets that decision (`APPROVAL_GIVEN`, ADR-0124): it needs nothing from them, is in
+      no count, and is where they take the approval back.
   - name: Spend
     description: |
       Spend (the package 6 contract, §3.1, §5.1, §5.2; G1 to G3): what each run cost, per model, from LiteLLM's spend
@@ -6016,7 +6018,8 @@ paths:
         200 with the decision still `OPEN` and the approval in `approvals` (audited as `decision.approval_given`); the
         second, by another member within 24 hours, decides it and the call runs. The same member again is 409
         DECISION_ALREADY_APPROVED; the conversation's person is 409 CONVERSATION_BOUND; an approval takes no `note`
-        (400); one `DENIED`, with a note or none, decides it. Through a person's AI client it is 409 DECIDE_IN_APP.
+        (400); one `DENIED`, with a note or none, decides it, also from the member whose approval counts, who so takes
+        it back (`mayTakeBack`). Through a person's AI client it is 409 DECIDE_IN_APP.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -11888,7 +11891,16 @@ components:
           description: |
             Whether the caller decides it: its approver, while it is open. For a decision that needs two approvers:
             one of its approvers who is not the conversation's person and has no live approval of it. An approver
-            who approved may still send `DENIED`, which takes the approval back and decides it
+            who approved may still send `DENIED`, which takes the approval back and decides it (`mayTakeBack`)
+        mayTakeBack:
+          type: boolean
+          description: |
+            Whether the caller may take back their approval of a decision that needs two approvers (ADR-0124,
+            decision 5): the decision is open, their approval still counts, and they are still one of its approvers.
+            They do it by sending `DENIED`, with a note or none, which decides the decision `DENIED` for everyone: the
+            call does not run, and nobody else can approve it. It is no second way to deny: the server's rule is the
+            one of `POST /decisions/{decisionId}/decide`, and this field says to the app when to offer it. Such a
+            decision is not one the caller decides (`mayDecide` is false). False when absent
         twoApprovers:
           type: boolean
           description: |
@@ -11923,6 +11935,7 @@ components:
         principalId: { type: string, format: uuid }
         name: { type: string, nullable: true }
         approvedAt: { type: string, format: date-time }
+        mine: { type: boolean, description: "Whether it is the caller's own approval. False when absent" }
     DecisionPage:
       type: object
       required: [items]
@@ -11951,8 +11964,13 @@ components:
     InboxItemKind:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
-             TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER]
+             TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
+             APPROVAL_GIVEN]
       description: |
+        `APPROVAL_GIVEN` (ADR-0124, decision 5): an open decision that needs two approvers, which the caller approved
+        and may take back (`decision`, with `mayTakeBack`), while it waits for its second approver. It needs nothing
+        from the caller, is in no count, is not dismissible, and goes once the decision is decided or cancelled, the
+        approval lapses, or the caller stops being an approver. In the Tinfirm app only, never through an AI client.
         `SCIM_LAST_OWNER` (that OWNER; ADR-0087, decision 7): the company's identity provider tried, through SCIM, to
         deactivate or remove the caller, the company's last active OWNER, and was refused; for 30 days, dismissible,
         and back at the next refusal.

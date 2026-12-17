@@ -761,6 +761,27 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             assertThat(sql.column("SELECT count(*) FROM decision_approval WHERE decision_id = ?", approval))
                 .containsExactly(0L);
         }
+        // Once the Admin approved it in the app, the app's inbox keeps it as the approval they gave, to take back
+        // there. A client's inbox still holds nothing of it, and a client takes nothing back: not the Admin's, and
+        // the person's own gets DECIDE_IN_APP as before.
+        assertThat(admin.post(bench.company().path("/decisions/" + approval + "/decide"),
+                Map.of("outcome", "APPROVED")).json().get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(admin.get(bench.company().path("/inbox")).json().toString()).contains("APPROVAL_GIVEN")
+            .contains(approval.toString());
+        try (McpSyncClient client = connect(bench.id(), personalToken(admin, "DECIDE").secret())) {
+            CallToolResult inbox = call(client, "get_inbox", Map.of());
+            assertThat(text(inbox) + ok(inbox, "get_inbox")).doesNotContain(approval.toString())
+                .doesNotContain("APPROVAL_GIVEN");
+            assertThat(call(client, "decide", Map.of("decisionId", approval.toString(), "outcome", "DENIED"))
+                .isError()).isTrue();
+        }
+        try (McpSyncClient client = connect(bench.id(), token.secret())) {
+            assertThat(error(call(client, "decide", Map.of("decisionId", approval.toString(), "outcome", "DENIED"))))
+                .startsWith("DECIDE_IN_APP");
+        }
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            assertThat(sql.column("SELECT status FROM decision WHERE id = ?", approval)).containsExactly("OPEN");
+        }
     }
 
     @Test
