@@ -244,7 +244,12 @@ describe('DecisionCard', () => {
         mayDecide: false,
         mayTakeBack: true,
         approvals: [
-          { principalId: 'p-ada', name: 'Ada Admin', approvedAt: '2026-12-08T10:00:00Z', mine: true },
+          {
+            principalId: 'p-ada',
+            name: 'Ada Admin',
+            approvedAt: '2026-12-08T10:00:00Z',
+            mine: true,
+          },
         ],
         approvalLapsesAt: '2026-12-09T10:00:00Z',
       };
@@ -268,6 +273,7 @@ describe('DecisionCard', () => {
           // One action, folded: nothing is sent by opening it.
           expect(el.querySelectorAll('[data-testid=decision-own-approval] button')).toHaveLength(1);
           expect(q('take-back-open')?.textContent?.trim()).toBe('Take back my approval…');
+          expect(q('take-back-open')?.getAttribute('aria-expanded')).toBe('false');
           expect(q('decide-TAKE_BACK')).toBeNull();
         },
       );
@@ -285,16 +291,104 @@ describe('DecisionCard', () => {
         q('decide-TAKE_BACK')!.click();
         const request = http.expectOne((r) => r.url.endsWith('/decide'));
         expect(request.request.body).toEqual({ outcome: 'DENIED', note: 'I misread the amount' });
+        // As the server answers it: denied, with the approval that released nothing still named.
         const denied: Decision = {
           ...MINE,
           status: 'DECIDED',
           outcome: 'DENIED',
           mayTakeBack: false,
-          approvals: [],
         };
         request.flush(denied);
         await fixture.whenStable();
         expect(decided).toEqual([denied]);
+        fixture.componentRef.setInput('decision', denied);
+        await fixture.whenStable();
+        expect(q('decision-own-approval')).toBeNull();
+        expect(q('decision-approvals')).toBeNull();
+        expect(q('decision-status')?.textContent?.trim()).toBe('Denied');
+      });
+
+      it('moves the focus into the step, says what it does, and gives the focus back', async () => {
+        await render(MINE);
+        const trigger = q('take-back-open')!;
+        trigger.focus();
+        trigger.click();
+        await settle();
+        await fixture.whenStable();
+        expect(trigger.isConnected).toBe(true);
+        expect(trigger.getAttribute('aria-expanded')).toBe('true');
+        const step = q('take-back-step')!;
+        expect(trigger.getAttribute('aria-controls')).toBe(step.id);
+        expect(step.getAttribute('role')).toBe('group');
+        // The consequence has the focus, so it is read; the action is described by it.
+        const hint = q('take-back-hint')!;
+        expect(document.activeElement).toBe(hint);
+        expect(q('decide-TAKE_BACK')?.getAttribute('aria-describedby')).toBe(hint.id);
+        // In order after it: the note, the action, "Keep my approval".
+        const order = Array.from(step.querySelectorAll('textarea, button')).map(
+          (e) => e.getAttribute('data-testid') ?? e.tagName,
+        );
+        expect(order).toEqual(['TEXTAREA', 'decide-TAKE_BACK', 'take-back-cancel']);
+        q('take-back-cancel')!.click();
+        await settle();
+        await fixture.whenStable();
+        expect(q('take-back-step')).toBeNull();
+        expect(q('take-back-open')?.getAttribute('aria-expanded')).toBe('false');
+        expect(document.activeElement).toBe(q('take-back-open'));
+      });
+
+      it.each`
+        status | code                     | rereads
+        ${409} | ${'DECISION_DECIDED'}    | ${true}
+        ${409} | ${'CONVERSATION_BOUND'}  | ${true}
+        ${409} | ${'PRINCIPAL_SUSPENDED'} | ${true}
+        ${404} | ${'NOT_FOUND'}           | ${true}
+        ${503} | ${undefined}             | ${false}
+      `(
+        'a take-back refused with $status $code is said, and the parent reads again: $rereads',
+        async ({ status, code, rereads }) => {
+          await render(MINE);
+          let outdated = 0;
+          fixture.componentInstance.outdated.subscribe(() => outdated++);
+          q('take-back-open')!.click();
+          await fixture.whenStable();
+          q('decide-TAKE_BACK')!.click();
+          await settle();
+          http
+            .expectOne((r) => r.url.endsWith('/decide'))
+            .flush(problem(status, code, 'Refused.'), { status, statusText: 'Refused' });
+          await settle();
+          expect(notify.error).toHaveBeenCalled();
+          expect(decided).toEqual([]);
+          expect(outdated).toBe(rereads ? 1 : 0);
+        },
+      );
+
+      it('folds the take-back when their approval changes under it, or is no longer theirs to take back', async () => {
+        await render(MINE);
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        // After a lapse and a new approval: another approval of theirs.
+        fixture.componentRef.setInput('decision', {
+          ...MINE,
+          approvals: [{ ...MINE.approvals![0], approvedAt: '2026-12-09T11:00:00Z' }],
+        });
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).toBeNull();
+        q('take-back-open')!.click();
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).not.toBeNull();
+        // The same poll answer again changes nothing under the reader.
+        fixture.componentRef.setInput('decision', {
+          ...MINE,
+          approvals: [{ ...MINE.approvals![0], approvedAt: '2026-12-09T11:00:00Z' }],
+        });
+        await fixture.whenStable();
+        expect(q('decide-TAKE_BACK')).not.toBeNull();
+        fixture.componentRef.setInput('decision', { ...MINE, mayTakeBack: false, approvals: [] });
+        await fixture.whenStable();
+        expect(q('decision-own-approval')).toBeNull();
+        expect(q('decide-TAKE_BACK')).toBeNull();
       });
 
       it('sends no note when none is written, and nothing when they keep the approval', async () => {
@@ -327,7 +421,11 @@ describe('DecisionCard', () => {
 
       it('offers it to nobody the server does not name', async () => {
         // The person who started the conversation, or a member who is no approver: read only.
-        await render({ ...MINE, mayTakeBack: false, approvals: [{ ...MINE.approvals![0], mine: false }] });
+        await render({
+          ...MINE,
+          mayTakeBack: false,
+          approvals: [{ ...MINE.approvals![0], mine: false }],
+        });
         expect(q('decision-own-approval')).toBeNull();
         expect(q('take-back-open')).toBeNull();
         expect(q('decision-approvals')?.textContent).toContain('1 of 2: Ada Admin approved');

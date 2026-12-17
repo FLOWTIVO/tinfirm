@@ -14,8 +14,8 @@ import {
  * Admin and the Owner, who may not read her conversation the same way, each approve the call from the inbox; it runs
  * only after the second. The agent is this test's own, so no other spec's approvals change.
  *
- * And the way back: the Admin, having approved, finds the call under Notices as "You approved", takes the approval
- * back with a note, and the call is denied for everyone and never runs.
+ * And the way back: the Admin, having approved, finds the call in the inbox's group "You approved" on the same
+ * visit, takes the approval back with a note, and the call is denied for everyone and never runs.
  */
 
 /** The decision a run's request raised, from its ack. */
@@ -228,18 +228,21 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
         adminPage.getByTestId('inbox-done').filter({ hasText: 'Approved, 1 of 2' }),
       ).toBeVisible();
 
-      // Read again, it is none of what needs them: it waits under Notices as the approval they gave.
-      await adminPage.reload();
-      const given = need(adminPage, decisionId);
+      // Without a reload, the likeliest moment to think again: the inbox reads itself again, and the
+      // call is none of what needs them. It waits in the group "You approved", as the approval they gave.
+      const given = adminPage
+        .getByTestId('inbox-given')
+        .locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
       await expect(given).toHaveAttribute('data-kind', 'APPROVAL_GIVEN');
-      await expect(
-        adminPage.getByTestId('inbox-notices').locator(`[data-decision-id="${decisionId}"]`),
-      ).toHaveCount(1);
       await expect(
         adminPage.getByTestId('inbox-needs').locator(`[data-decision-id="${decisionId}"]`),
       ).toHaveCount(0);
-      await expect(given).toContainText('You approved');
+      await expect(adminPage.getByTestId('inbox-given').getByRole('heading')).toHaveText(
+        'You approved',
+      );
+      await expect(given).toContainText('1 of 2');
       await expect(given).toContainText('it waits for a second approver');
+      await expect(given).toContainText(/approved .* ago/);
       await expect(given.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
       await given.getByRole('button', { name: 'Open' }).click();
 
@@ -260,11 +263,17 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expectNoHorizontalOverflow(adminPage);
       await capture(adminPage, testInfo, 'inbox-you-approved');
 
-      // Opening the action sends nothing; it says what taking the approval back does.
+      // Opening the action sends nothing; it says what taking the approval back does, and the focus
+      // goes there. "Keep my approval" folds it and gives the focus back.
       await own.getByTestId('take-back-open').click();
-      await expect(own.getByTestId('take-back-hint')).toContainText(
-        'denies the call for everyone',
-      );
+      await expect(own.getByTestId('take-back-open')).toHaveAttribute('aria-expanded', 'true');
+      await expect(own.getByTestId('take-back-hint')).toBeFocused();
+      await own.getByTestId('take-back-cancel').click();
+      await expect(own.getByTestId('take-back-step')).toHaveCount(0);
+      await expect(own.getByTestId('take-back-open')).toBeFocused();
+      await own.getByTestId('take-back-open').press('Enter');
+      await expect(own.getByTestId('take-back-hint')).toBeFocused();
+      await expect(own.getByTestId('take-back-hint')).toContainText('denies the call for everyone');
       await expect(own.getByTestId('take-back-hint')).toContainText(
         'It does not go back to waiting for two approvers',
       );
@@ -277,6 +286,10 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expect(
         adminPage.getByTestId('inbox-done').filter({ hasText: 'Approval taken back' }),
       ).toBeVisible();
+      // The line the approval left on this visit is gone with it: the page says one thing.
+      await expect(
+        adminPage.getByTestId('inbox-done').filter({ hasText: 'Approved, 1 of 2' }),
+      ).toHaveCount(0);
 
       // Denied for everyone, with the note; the call did not run.
       await expect

@@ -11,6 +11,7 @@ import {
 import {
   decidedView,
   enabledView,
+  approvedText,
   INBOX_KIND_GROUPS,
   takenBackView,
   inboxBindingCard,
@@ -51,7 +52,7 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     action: null,
   },
   APPROVAL_GIVEN: {
-    label: 'You approved',
+    label: '1 of 2',
     title: 'Business analyst wants to comment on SHOP-241: it waits for a second approver',
     tone: 'muted',
     link: CONVERSATION,
@@ -201,7 +202,12 @@ describe('inbox words (plan §5)', () => {
 
   it('names the conversation of an approval the reader gave when they may not read it, and what taking it back did', () => {
     const item = INBOX_ITEMS.APPROVAL_GIVEN();
-    expect(INBOX_KIND_GROUPS.APPROVAL_GIVEN).toBe('notices');
+    expect(INBOX_KIND_GROUPS.APPROVAL_GIVEN).toBe('given');
+    expect(inboxGroupOf('approved')).toBe('given');
+    const now = Date.parse('2026-12-08T12:00:00Z');
+    expect(approvedText('2026-12-08T11:48:00Z', now)).toBe('approved 12 min ago');
+    expect(approvedText('2026-12-08T11:59:40Z', now)).toBe('approved under a minute ago');
+    expect(approvedText('nonsense', now)).toBe('approved');
     expect(inboxRowView(item, OWNER).body).toBeNull();
     item.conversation = null;
     item.decision = { ...item.decision!, conversationKey: 'SHOP-241-1', conversationTitle: null };

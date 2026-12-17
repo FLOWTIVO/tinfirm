@@ -21,7 +21,9 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         mayDecide: false,
         mayTakeBack: true,
         twoApprovers: true,
-        approvals: [{ principalId: IDS.alice, name: 'Alice Novak', approvedAt: AT.start, mine: true }],
+        approvals: [
+          { principalId: IDS.alice, name: 'Alice Novak', approvedAt: AT.start, mine: true },
+        ],
         approvalLapsesAt: AT.resets,
       }),
     }),

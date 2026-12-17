@@ -25,7 +25,7 @@ import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
 /** The inbox's three groups (plan §5): what needs the reader, the turns that stopped, notices. */
-export type InboxGroup = 'needs' | 'turns' | 'notices';
+export type InboxGroup = 'needs' | 'turns' | 'given' | 'notices';
 
 /** Every kind the API has, with its group: a kind the API adds breaks the build here. */
 export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
@@ -47,7 +47,7 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   LICENCE: 'notices',
   SCIM_LAST_OWNER: 'notices',
   // A call the reader approved, which waits for its second approver: it needs nothing from them.
-  APPROVAL_GIVEN: 'notices',
+  APPROVAL_GIVEN: 'given',
 };
 
 export interface InboxGroupView {
@@ -59,6 +59,8 @@ export interface InboxGroupView {
   readonly empty: string;
   /** Its pill's value in the URL (`?show=`). */
   readonly param: string;
+  /** Whether its pill shows only while it holds something or is the one picked. */
+  readonly rare?: boolean;
 }
 
 export const INBOX_GROUPS: readonly InboxGroupView[] = [
@@ -75,6 +77,16 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
     hint: 'Turns that failed or wait. Nothing here needs a decision.',
     empty: 'No turn stopped.',
     param: 'stopped',
+  },
+  {
+    // ADR-0124: the calls that need two approvers which the reader approved, while each waits for
+    // its second approver. None needs the reader; each is where they take their approval back.
+    key: 'given',
+    title: 'You approved',
+    hint: 'Waiting for a second approver. Nothing here needs you; open one to take your approval back.',
+    empty: 'No approval of yours waits for a second approver.',
+    param: 'approved',
+    rare: true,
   },
   {
     key: 'notices',
@@ -290,10 +302,9 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       const d = item.decision;
       if (!d) break;
       return {
-        kind: 'You approved',
+        kind: '1 of 2',
         title: `${decisionTitle(d)}: it waits for a second approver`,
-        body:
-          !item.conversation && d.conversationKey ? `Conversation ${d.conversationKey}` : null,
+        body: !item.conversation && d.conversationKey ? `Conversation ${d.conversationKey}` : null,
         tone: 'muted',
         link: conversationLink(item),
         action: null,
@@ -663,6 +674,12 @@ export function waitedText(since: string, now = Date.now()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `waiting ${hours} h`;
   return `waiting ${plural(Math.floor(hours / 24), 'day')}`;
+}
+
+/** Since when a call waits on the reader's own approval, for its meta line: "approved 12 min ago". */
+export function approvedText(since: string, now = Date.now()): string {
+  const waited = waitedText(since, now);
+  return waited === 'waiting' ? 'approved' : `${waited.replace(/^waiting/, 'approved')} ago`;
 }
 
 /** What a row collapses to once the reader acted on it: "Answered · 2.4 · Analyst goes on". */

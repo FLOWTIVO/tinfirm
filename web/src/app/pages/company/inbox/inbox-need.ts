@@ -66,6 +66,7 @@ import {
 import {
   agentOf,
   boundView,
+  approvedText,
   decidedView,
   takenBackView,
   enabledView,
@@ -90,7 +91,9 @@ const MAX_QUICK_OPTIONS = 4;
 let nextId = 0;
 
 /**
- * One item of the inbox that needs the reader (plan §5), as a compact orange row: the kind's pill,
+ * One item of the inbox that needs the reader (plan §5), or one call they approved that waits for its
+ * second approver (`APPROVAL_GIVEN`, ADR-0124: a grey row that needs nothing from them, with "Open"
+ * for the card and its take-back), as a compact orange row: the kind's pill,
  * the agent's tile, what it asks in one line, the conversation and how long it waits, and what
  * settles it in one click: a question's options, an approval's Approve and Deny, Sign in with the
  * system of a Connect card, an admin's Sign in again. "Reply…", "Add a note" or a click on the ask
@@ -447,7 +450,10 @@ export class InboxNeed {
     () => `${TILE} ${this.agentTile() ? TILE_AGENT : TILE_NEUTRAL}`,
   );
   protected readonly pill = computed(() => `${KIND_PILL} ${KIND_TONES[this.view().tone]}`);
-  protected readonly waited = computed(() => waitedText(this.item().since));
+  /** How long it waits; of a call the reader approved, since when: the item's `since` is the approval's. */
+  protected readonly waited = computed(() =>
+    this.given() ? approvedText(this.item().since) : waitedText(this.item().since),
+  );
   protected readonly absolute = computed(() => formatAbsolute(this.item().since));
   /** A question's ask does not name its agent: the meta line does. */
   protected readonly named = computed(() => this.decision()?.kind === 'QUESTION');
