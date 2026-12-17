@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.agent.AgentAccessUsage;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
@@ -18,7 +19,8 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * that reached its system (never its arguments or result), {@code tool.denied} once per run and tool for a call the
  * agent, the settings or the binding refused ({@code conversation_tool_denial}, V009), so that a prompt-injected agent
  * calling a denied tool again and again is one row of the hash chain; each attempt still reaches the agent as the
- * call's answer. In the caller's transaction.
+ * call's answer. Each {@code tool.called} is also counted for the agent's access review ({@link AgentAccessUsage},
+ * ADR-0128). In the caller's transaction.
  */
 @Component
 class ToolAudit {
@@ -31,9 +33,13 @@ class ToolAudit {
 
     private final TimeSource time;
 
+    private final AgentAccessUsage usage;
+
     private final DecisionApprovalStore approvals;
 
-    ToolAudit(AuditLog auditLog, JdbcClient jdbc, TimeSource time, DecisionApprovalStore approvals) {
+    ToolAudit(AuditLog auditLog, JdbcClient jdbc, TimeSource time, AgentAccessUsage usage,
+            DecisionApprovalStore approvals) {
+        this.usage = usage;
         this.approvals = approvals;
         this.auditLog = auditLog;
         this.jdbc = jdbc;
@@ -84,6 +90,8 @@ class ToolAudit {
             .detail("ok", ok)
             .detail("code", code)
             .build());
+        // The agent's access review counts the call from here, never from the chain (ADR-0128).
+        usage.toolCalled(call.companyId(), call.agentId(), call.systemId(), call.tool());
     }
 
     /**
