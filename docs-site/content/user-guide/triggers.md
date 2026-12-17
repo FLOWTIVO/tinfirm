@@ -328,6 +328,8 @@ Tools that read run as usual, so the agent sees your live systems, and what it p
 
 **Read the record.** The trigger's page says, for example, *Its proposals matched 12 of 15 times. 3 proposals are not marked yet.* The record counts the proposals Tinfirm still keeps: when the company's retention or an erasure removes a conversation's content, its proposals leave the count, so the numbers can go down.
 
+**Shadow mode and the agent's access review.** The review of what an agent uses counts tool calls that reached a system and pushes that happened. A write that shadow mode held is neither, so for an agent that works only in shadow mode its writing tools and its repositories show as unused, although it would use them. Read its proposals before you remove one of them as unused. Tools that read are counted as usual.
+
 **Leave shadow mode.** Only the trigger's author chooses **Leave shadow mode**, and confirms it: from then on the conversations the trigger starts write for real, with the accounts the author chose. An admin cannot do it on the author's behalf. Conversations that started in shadow mode stay as they are until they end. The audit log records who put the trigger in shadow mode and who took it out, with the record at that moment.
 
 ## A new version of its agent
