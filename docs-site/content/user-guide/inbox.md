@@ -81,6 +81,7 @@ A tool set to **Two approvers** on its [agent](agents.md#two-approvers) asks two
 - **What you see.** As an approver who may not read the conversation, you see the call only: **What**, the **System**, the account it **Runs as** and the arguments. The row names no conversation, and nothing else of it opens to you. Read the arguments: they are what runs.
 - **Approve** records your approval. The call runs once a second person approved it too. You cannot approve twice, from another browser or device either. An approval takes no note.
 - **Deny** ends it at once, with a note for the agent if you write one.
+- **After you approved**, the call no longer needs you and leaves **Needs you**. While it waits for the second approver, it stays under **Notices** as **You approved**, and its card, there and in the conversation, says when you approved. **Take back my approval…** is there if you change your mind: it denies the call for everyone, with a note for the agent if you write one. The call does not run, nobody else can approve it, and it does not go back to waiting for two approvers; the agent has to ask again. You can take your approval back only while it counts: not after the 24 hours, and not once you may no longer approve.
 - The first approval waits 24 hours for the second. After that it no longer counts, and you may approve again.
 - An approval counts only while the person who gave it may still approve: when they are suspended, leave the company, lose the Owner or Admin role, or leave the trigger's team, their approval no longer counts.
 - It is decided here in Tinfirm only: not with a button in Slack or Teams, and not through an AI client.
@@ -132,6 +133,7 @@ Notices inform. The ones every member may get:
 |---|---|
 | **Budget** | *80 % of your budget used*, with what is spent, when it resets and how many turns wait. Admins set the thresholds, 80 % and 100 % at first. **Your budget** opens it |
 | **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), or has **Memory notes to review** (**Review notes**). **Open trigger** goes to it |
+| **You approved** | A call that needs [two approvers](#an-approval-that-needs-two-approvers), which you approved and which waits for the second. **Open** shows the call and **Take back my approval…**. It goes once the call is decided, and has no **Dismiss** |
 | A chat system's name, such as **Slack** | *A Slack account was linked to you*, and *Your account was linked to Slack user … Not you? Unlink it.* If you did not link it yourself, **Unlink** it at once. See [Talk to agents in Slack and Microsoft Teams](chats.md) |
 
 Owners and Admins get more items: see [If you are an Owner or Admin](#if-you-are-an-owner-or-admin).
