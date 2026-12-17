@@ -115,6 +115,7 @@ WORK=""            # temporary directory of this run
 DEPLOYING=""       # the revision being deployed; a failure from then on counts against it
 STEP=""            # the deploy step, for the failure message
 STACK_TOUCHED=0    # compose up ran; on failure, show the containers and the server log
+ENV_EDITING=0      # this deploy is changing .env; on failure, .env goes back as it was
 NEED_RUNNER=0
 RUNNER_NEW=0
 RUNNER_VERSION=""
@@ -462,20 +463,35 @@ COMPOSE=(docker compose -p "$AUTO_DEPLOY_PROJECT" --project-directory "$AUTO_DEP
   -f "$AUTO_DEPLOY_COMPOSE_DIR/compose.yaml" --env-file "$ENV_FILE")
 OVERLAYS_NAMED=0
 
-# .env as Compose reads it (compose-go's dotenv): a key may have blanks before it, `export `
-# before it, blanks around its `=`, or `:` in place of `=`, and the last line that sets a key
-# wins. A line of the key alone takes it from Compose's own environment.
+# .env as Compose reads it (compose-go's dotenv): a key may have a byte order mark before it
+# (the file's first), blanks before it (a nonbreaking space too), `export ` before it, blanks
+# around its `=`, or `:` in place of `=`, and the last line that sets a key wins. A line of the
+# key alone takes it from Compose's own environment. In bytes (LC_ALL=C): `line` is the line
+# from its key on.
+# shellcheck disable=SC2016 # awk's own program, not the shell's
+DOTENV_LINE='
+  BEGIN { bom = "\357\273\277"; nbsp = "\302\240"; nel = "\302\205" }
+  {
+    line = $0
+    if (NR == 1 && index(line, bom) == 1) line = substr(line, 4)
+    for (;;) {
+      c = substr(line, 1, 1)
+      if (c == " " || c == "\t" || c == "\v" || c == "\f" || c == "\r") line = substr(line, 2)
+      else if (index(line, nbsp) == 1 || index(line, nel) == 1) line = substr(line, 3)
+      else break
+    }
+    sub(/^export[ \t]+/, "", line)
+  }'
+
 env_lines() { # key -> the numbers of the lines that set it
-  awk -v k="$1" '
-    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+  LC_ALL=C awk -v k="$1" "$DOTENV_LINE"'
     index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ { print NR }
   ' "$ENV_FILE"
 }
 
 env_value() { # key -> its value in .env as Compose reads it, quotes removed
   local v
-  v="$(awk -v k="$1" '
-    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+  v="$(LC_ALL=C awk -v k="$1" "$DOTENV_LINE"'
     index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*[=:]/ {
       v = substr(line, length(k) + 1); sub(/^[ \t]*[=:][ \t]*/, "", v); sub(/[ \t\r]+$/, "", v)
     }
@@ -522,8 +538,7 @@ set_env_value() { # key value: in .env, atomically, mode 600; the other lines st
   TMPFILES+=("$tmp")
   # Every line that sets the key, in any form Compose reads, becomes one key=value line, so
   # that no other line of it is the one Compose reads.
-  awk -v k="$key" -v v="$value" '
-    { line = $0; sub(/^[ \t]+/, "", line); sub(/^export[ \t]+/, "", line) }
+  LC_ALL=C awk -v k="$key" -v v="$value" "$DOTENV_LINE"'
     index(line, k) == 1 && substr(line, length(k) + 1) ~ /^[ \t]*([=:]|\r?$)/ {
       if (!done) print k "=" v
       done = 1
@@ -541,9 +556,62 @@ random_hex() { # bytes -> that many random bytes as hex
   od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'
 }
 
-add_env_secret() { # key value: appended to .env only when no line sets the key; never logged
-  local key="$1" value="$2" tmp
+# What Compose itself reads for a key from .env: "unset", or a digest of the value, so that no
+# value is logged. The check that counts, where the parsing above may miss a form Compose takes.
+# Called as $(compose_reads key): it fails, saying why on stderr, when Compose cannot read .env.
+compose_reads() { # key
+  local probe out status=0
+  probe="$(mktemp)"
+  # shellcheck disable=SC2016 # Compose's interpolation, not the shell's
+  printf 'name: env-probe\nservices:\n  probe:\n    image: probe\n    environment:\n      IS_SET: "${%s+set}"\n      VALUE: "${%s-}"\n' "$1" "$1" > "$probe"
+  out="$(docker compose --project-directory "$AUTO_DEPLOY_COMPOSE_DIR" --env-file "$ENV_FILE" -f "$probe" config 2>/dev/null)" || status=$?
+  rm -f "$probe"
+  if [ "$status" != 0 ]; then
+    err "docker compose cannot read $ENV_FILE" >&2
+    return 1
+  fi
+  case "$out" in
+    *'IS_SET: set'* | *'IS_SET: "set"'*) printf '%s' "$out" | sha256sum | cut -d' ' -f1 ;;
+    *) echo unset ;;
+  esac
+}
+
+# The keys this script adds when missing: once Compose reads one, its value must stay.
+ENV_KEPT=(LITELLM_MASTER_KEY LITELLM_SALT_KEY LITELLM_DB_PASSWORD TINFIRM_COMPANY_NAME)
+declare -A ENV_BEFORE=()
+
+# Before this deploy changes .env: the file as it is, beside it as .env.previous (mode 600), for
+# a deploy that went wrong, and what Compose reads of the kept keys.
+env_snapshot() {
+  local key
+  if ! dry_run; then
+    cp -p "$ENV_FILE" "$ENV_FILE.previous"
+    chmod 600 "$ENV_FILE.previous"
+    ENV_EDITING=1
+  fi
+  for key in "${ENV_KEPT[@]}"; do ENV_BEFORE[$key]="$(compose_reads "$key")" || exit 1; done
+}
+
+# After: a kept key that Compose read before reads the same, or the deploy stops before the
+# stack is touched. Until this passes, any failure puts .env back as it was (on_exit).
+env_unchanged() {
+  local key now
+  for key in "${ENV_KEPT[@]}"; do
+    [ "${ENV_BEFORE[$key]:-unset}" != unset ] || continue
+    now="$(compose_reads "$key")" || exit 1
+    if [ "$now" != "${ENV_BEFORE[$key]}" ]; then
+      die "this deploy would change $key as Compose reads it from $ENV_FILE"
+    fi
+  done
+  ENV_EDITING=0
+}
+
+add_env_secret() { # key value: appended to .env only when no line sets the key and Compose
+  # reads none; never logged
+  local key="$1" value="$2" tmp reads
   if [ -n "$(env_lines "$key")" ]; then return 0; fi
+  reads="$(compose_reads "$key")" || exit 1
+  if [ "$reads" != unset ]; then return 0; fi
   if dry_run; then log "[dry-run] would add a generated $key to .env"; return 0; fi
   tmp="$(mktemp "$AUTO_DEPLOY_COMPOSE_DIR/.env.XXXXXX")"
   TMPFILES+=("$tmp")
@@ -567,8 +635,10 @@ litellm_secrets() {
 # the name over once, so that the server adopts that company by its name instead of creating
 # a second one named "My Company".
 company_name() {
-  local old
+  local old reads
   if [ -n "$(env_lines TINFIRM_COMPANY_NAME)" ]; then return 0; fi
+  reads="$(compose_reads TINFIRM_COMPANY_NAME)" || exit 1
+  if [ "$reads" != unset ]; then return 0; fi
   old="$(env_value TINFIRM_BOOTSTRAP_COMPANY_NAME)"
   [ -n "$old" ] || return 0
   set_env_value TINFIRM_COMPANY_NAME "$old"
@@ -646,8 +716,10 @@ dump_database() { # database file
   docker exec "$AUTO_DEPLOY_POSTGRES_CONTAINER" \
     pg_dump -U postgres -Fc "$1" > "$partial" || die "pg_dump of $1 failed"
   [ -s "$partial" ] || die "pg_dump of $1 wrote nothing"
-  docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" pg_restore --list < "$partial" > /dev/null ||
-    die "the dump of $1 does not read back (pg_restore --list)"
+  # Read whole, every table's data with it: `pg_restore --list` reads the table of contents
+  # alone, which a dump cut short still has.
+  docker exec -i "$AUTO_DEPLOY_POSTGRES_CONTAINER" pg_restore -f /dev/null < "$partial" ||
+    die "the dump of $1 does not read back whole (pg_restore -f /dev/null)"
   chmod 600 "$partial"
   mv -f "$partial" "$2"
 }
@@ -833,6 +905,10 @@ self_update_notice() {
 on_exit() {
   local status=$? n
   set +e
+  if [ "$status" -ne 0 ] && ((ENV_EDITING)); then
+    cp -p "$ENV_FILE.previous" "$ENV_FILE"
+    err "$ENV_FILE is back as it was ($ENV_FILE.previous holds it too)."
+  fi
   if [ "$status" -ne 0 ] && [ -n "$DEPLOYING" ] && ! dry_run; then
     if ((STACK_TOUCHED)); then
       log "--- containers:"
@@ -980,9 +1056,11 @@ deploy_revision() { # rev auto|manual
   STEP="compose files"
   install_compose_files
   STEP=".env"
+  env_snapshot
   set_env_value TINFIRM_SERVER_IMAGE "$server_ref"
   litellm_secrets
   company_name
+  env_unchanged
   STEP="compose up"
   STACK_TOUCHED=1
   name_overlays

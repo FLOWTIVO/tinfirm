@@ -482,6 +482,10 @@
                 "items": { "type": "string", "pattern": "^[^\\s,]+$" }
               },
               "upstreamSocks5": { "description": "TINFIRM_EGRESS_UPSTREAM_SOCKS5: the VPN client's SOCKS5 proxy in userspace mode, host:port. Empty = none.", "type": "string" },
+              "name": {
+                "description": "The gateway's Deployment, Service and NetworkPolicy name, a DNS label of its own. Empty = the chart's: <fullname>-egress-<key>, shortened with a hash over 63 characters. Set it to the name an earlier chart gave, to upgrade without a second VPN client (docs/operations/networks.md); the chart takes no other name: <fullname cut to 22 characters>-egress-<key>, cut to 63.",
+                "anyOf": [{ "const": "" }, { "type": "string", "pattern": "^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$" }]
+              },
               "resources": { "description": "The container's resources. Empty = egress.resources.", "type": "object" }
             }
           },

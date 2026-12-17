@@ -67,7 +67,7 @@ The allowlist is a second limit, not the only one.
 
 `networks` in the chart's values declares the networks. For each network without its own `proxy`, the chart renders:
 
-- a Deployment `<release>-egress-<key>`, with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
+- a Deployment `<release>-egress-<key>` (`gateway.name` names it instead), with one replica and the `Recreate` strategy, whose pod runs your VPN client (`vpn`) and the gateway (`egress`, the image `egress.image`, by default `ghcr.io/flowtivo/tinfirm-egress` with the server's tag);
 - a ClusterIP Service on port 3128;
 - with `networkPolicy.enabled`, a NetworkPolicy that admits only the server's pods to port 3128, and an egress rule in the server's policy to the gateways.
 
@@ -75,6 +75,7 @@ Verify the gateway's image as you verify the server's ([Verify your images](veri
 
 - a network without a `name`;
 - a gateway without `gateway.allow`, or without `vpn`;
+- two gateways of one name (`gateway.name`), or a `gateway.name` other than the name that builds of the chart from `main` of 2026-12-11 to 2026-12-15 gave the gateway (the release's full name cut to 22 characters, then `-egress-<key>`), to keep for an upgrade: another could be the name of another object;
 - `companies` that are not keys in `companies`.
 
 `vpn` is a container spec without `name`, written as your VPN's documentation shows it. `volumes` are the pod's volumes. Keep the VPN's keys in Secrets you create: the chart never creates one.
