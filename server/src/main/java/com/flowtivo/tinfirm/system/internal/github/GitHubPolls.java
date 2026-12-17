@@ -167,34 +167,15 @@ public final class GitHubPolls implements SystemPolls.Session {
     }
 
     /**
-     * The subject's newest {@value SystemPolls#COMMENTS} comments written since the time, oldest first: the list is
-     * oldest first, so its first page, then its last page and, when that holds fewer, the page before it; at most three
-     * requests. A page that cannot be read fails the read, so that the poll keeps what it saw of the subject before.
+     * The subject's newest {@value SystemPolls#COMMENTS} comments written since the time, oldest first
+     * ({@link GitHubTracker#newest}: the first page, then the last and the one before it, or every page by its
+     * {@code next} link when GitHub names no last page). A page that cannot be read, or a list that does not end
+     * within {@value GitHubTracker#MAX_NEXT_PAGES} pages, fails the read, so that the poll keeps what it saw of the
+     * subject before and reads it again.
      */
     private CallResult<List<SystemPolls.Comment>> newestComments(GitHubTracker.Ref ref, @Nullable Instant since) {
-        CallResult<GitHubTracker.Page<SystemPolls.Comment>> first = comments(ref, since, 1);
-        GitHubTracker.Page<SystemPolls.Comment> page = first.value();
-        if (page == null) {
-            return first.failedAs();
-        }
-        Map<Long, SystemPolls.Comment> all = new TreeMap<>();
-        page.items().forEach(comment -> all.put(comment.order(), comment));
-        Integer last = page.lastPage();
-        if (last != null && last > 1) {
-            for (int read = last; read >= Math.max(2, last - 1); read--) {
-                CallResult<GitHubTracker.Page<SystemPolls.Comment>> more = comments(ref, since, read);
-                GitHubTracker.Page<SystemPolls.Comment> morePage = more.value();
-                if (morePage == null) {
-                    return more.failedAs();
-                }
-                morePage.items().forEach(comment -> all.put(comment.order(), comment));
-                if (morePage.items().size() >= SystemPolls.COMMENTS) {
-                    break;
-                }
-            }
-        }
-        List<SystemPolls.Comment> sorted = List.copyOf(all.values());
-        return CallResult.ok(sorted.subList(Math.max(0, sorted.size() - SystemPolls.COMMENTS), sorted.size()));
+        return GitHubTracker.newest(page -> comments(ref, since, page), SystemPolls.Comment::order,
+                SystemPolls.COMMENTS);
     }
 
     @Override
