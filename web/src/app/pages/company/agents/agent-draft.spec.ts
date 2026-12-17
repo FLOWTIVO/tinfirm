@@ -14,7 +14,9 @@ import {
   hostProblem,
   normalizeHost,
   skillInputs,
+  takesTwoApprovers,
   toolsForNewSystem,
+  twoApproversHint,
   turnTimeLimitProblem,
   canAct,
   wideningOf,
@@ -328,6 +330,83 @@ describe('changeOf', () => {
         { systemId: IDS.jira, tools: [{ name: 'add_comment', mode: 'ASK' }] },
       ],
     });
+  });
+});
+
+describe('two approvers (ADR-0124)', () => {
+  const withTwo = (on: boolean) =>
+    changed((d) => ({
+      systems: d.systems.map((s) => ({
+        ...s,
+        tools: s.tools.map((t) =>
+          t.name === 'add_comment' ? { ...t, mode: 'ASK' as const, twoApprovers: on } : t,
+        ),
+      })),
+    }));
+
+  it('is offered beside "Needs approval" only, and never on the tool Tinfirm calls itself', () => {
+    expect(takesTwoApprovers({ name: 'add_comment', mode: 'ASK' })).toBe(true);
+    expect(takesTwoApprovers({ name: 'add_comment', mode: 'ALLOW' })).toBe(false);
+    expect(takesTwoApprovers({ name: 'open_change_request', mode: 'ASK' })).toBe(false);
+  });
+
+  it('is sent only when on, with the whole systems list', () => {
+    const jira = changeOf(agent, withTwo(true)).systems?.systems.find(
+      (s) => s.systemId === IDS.jira,
+    );
+    expect(jira?.tools).toEqual([{ name: 'add_comment', mode: 'ASK', twoApprovers: true }]);
+    const allowed = changed((d) => ({
+      systems: withTwo(true).systems.map((s) => ({
+        ...s,
+        tools: s.tools.map((t) => ({ ...t, mode: 'ALLOW' as const })),
+      })),
+      repositories: d.repositories,
+    }));
+    expect(
+      changeOf(agent, allowed)
+        .systems?.systems.flatMap((s) => s.tools ?? [])
+        .some((t) => 'twoApprovers' in t),
+    ).toBe(false);
+  });
+
+  it('sends an explicit false when turned off, since the server keeps an absent one', () => {
+    const on: Agent = {
+      ...agent,
+      systems: agent.systems.map((s) => ({
+        ...s,
+        tools: s.tools.map((t) =>
+          t.name === 'add_comment' ? { ...t, mode: 'ASK' as const, twoApprovers: true } : t,
+        ),
+      })),
+    };
+    const jira = changeOf(on, withTwo(false)).systems?.systems.find((s) => s.systemId === IDS.jira);
+    expect(jira?.tools).toEqual([{ name: 'add_comment', mode: 'ASK', twoApprovers: false }]);
+    expect(changedSections(changeOf(on, draftOf(on)))).toEqual([]);
+  });
+
+  it('says who approves, and warns when the Owners and Admins are too few', () => {
+    expect(twoApproversHint(null).warning).toBeNull();
+    expect(twoApproversHint(3).warning).toBeNull();
+    expect(twoApproversHint(3).text).toContain('two of the company’s Owners and Admins');
+    expect(twoApproversHint(2).warning).toContain('a call that one of them starts cannot get two');
+    expect(twoApproversHint(1).warning).toContain('1 Owner or Admin: no call');
+  });
+
+  it('narrows when turned on and widens when turned off', () => {
+    const on: Agent = {
+      ...agent,
+      systems: agent.systems.map((s) => ({
+        ...s,
+        tools: s.tools.map((t) =>
+          t.name === 'add_comment' ? { ...t, mode: 'ASK' as const, twoApprovers: true } : t,
+        ),
+      })),
+    };
+    expect(wideningOf(agent, withTwo(true)).filter((w) => w.kind === 'tool')).toEqual([]);
+    expect(wideningOf(on, withTwo(false)).map((w) => w.text)).toEqual([
+      'Jira · Comment on an issue: Needs your approval, where it needed two approvers',
+    ]);
+    expect(wideningOf(on, draftOf(on))).toEqual([]);
   });
 });
 

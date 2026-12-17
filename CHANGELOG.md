@@ -8,10 +8,19 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ## [Unreleased]
 
+### Added
+
+- **Two approvers for a tool** ([ADR-0124](docs/adr/0124-two-approvers-for-a-tool.md), Proposed). Whoever edits an agent can set a tool that needs approval to **Two approvers**: each call then runs only after two different members approved it in Tinfirm, neither of them the person who started the conversation. In a person's own conversation the two are Owners and Admins, who see the call (the tool, its system, the account it runs as, its arguments) without the conversation; in a trigger's conversation they are two members of its team, or two Owners or Admins without a team. A person's or a trigger's settings can turn it on for a tool, never off. Turning it off on the agent is a widening that everyone accepts first. One denial ends it, the first approval lapses after 24 hours, and an approval covers one call. Such an approval is never decided with a button in Slack or Teams, nor through an AI client. The audit log names both approvers. In every edition ([user guide](docs-site/content/user-guide/agents.md#two-approvers)).
+
 ### Fixed
 
 - The runner host's Ansible role no longer drains a host right after it starts it. When the play started the service, at a first install or for a host that was stopped or had failed (after a rejected token, for example), its handler reloaded the service seconds later: the host drained with no run and was offline for about 5 seconds, until systemd started it again. The play now reloads only a host that already ran when its binary, its unit or its login changed; `deploy/ansible/README.md`, "What the play does to the service", says what it does to a running host and to a stopped one.
 - The role's handler that reloads the runner host no longer starts a service that does not run, and no longer fails on a host that it finds between two starts. A play that failed before it started the service and ran its handlers all the same (`--force-handlers`) started the host through that handler, since Ansible's `reloaded` starts a stopped service: also a control host that the play had just stopped because its user reaches a Docker socket. And where a host failed at each start and systemd started it again every 5 seconds, the reload ended the play with "is not active, cannot reload". The handler now reads the service's state and reloads only a host that runs.
+
+### Upgrade notes
+
+- **Database:** migration `V094__two_approvers.sql` adds `agent_tool.two_approvers`, `agent_settings_tool.two_approvers`, `decision.two_approvers` and the table `decision_approval`. No data changes: every existing tool keeps one approver.
+- **API:** `AgentTool`, `AgentToolInput` and `AgentSettingsToolMode` gain `twoApprovers`; `Decision` gains `twoApprovers`, `approvals` and `approvalLapsesAt`; `AgentWidenedTool.was` gains `ASK_TWO_APPROVERS`; the new problem code `DECISION_ALREADY_APPROVED` (409). A client that ignores unknown fields is not affected.
 
 ## [1.0.0] - 2026-12-06
 

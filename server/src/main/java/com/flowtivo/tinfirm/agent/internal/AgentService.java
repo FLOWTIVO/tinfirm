@@ -66,6 +66,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.skill.SkillInfo;
 import com.flowtivo.tinfirm.skill.Skills;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
@@ -776,13 +777,16 @@ class AgentService {
                     AgentDefinition.ToolEntry was = existing.flatMap(e -> e.tool(tool.getName())).orElse(null);
                     ToolInfo info = served.get(tool.getName());
                     boolean offered = info != null && info.enabled();
+                    boolean twoApprovers = twoApprovers(tool, mode, was);
                     if (was != null && was.mode() == mode && (sent == null || !offered)) {
                         // Kept as it was chosen: saving another part of the agent never confirms it anew (I19).
-                        tools.add(was);
+                        tools.add(was.twoApprovers() == twoApprovers ? was
+                                : new AgentDefinition.ToolEntry(was.name(), was.mode(), was.chosenForEffect(),
+                                        twoApprovers));
                     }
                     else if (offered) {
                         tools.add(new AgentDefinition.ToolEntry(tool.getName(), mode,
-                                AgentDefinition.ToolEntry.chosenFor(sent, info.effect())));
+                                AgentDefinition.ToolEntry.chosenFor(sent, info.effect()), twoApprovers));
                     }
                     else {
                         throw unknownTool(system.id(), tool.getName(), "The system " + system.name()
@@ -793,6 +797,31 @@ class AgentService {
             requested.put(systemId, tools);
         }
         return requested;
+    }
+
+    /**
+     * Whether the tool is to need two approvers (ADR-0124): only beside {@code ASK}, and only on a tool the agent
+     * calls, which {@code open_change_request} is not. Absent, a tool that stays {@code ASK} keeps what it had.
+     */
+    private static boolean twoApprovers(AgentToolInput tool, ToolMode mode,
+            AgentDefinition.@Nullable ToolEntry was) {
+        if (tool.getTwoApprovers() == null) {
+            // Not sent: a tool that stays ASK keeps what it has, so that a request from before the setting existed
+            // never takes it off. Only an explicit false does, and that is a widening.
+            return mode == ToolMode.ASK && was != null && was.mode() == ToolMode.ASK && was.twoApprovers();
+        }
+        if (!tool.getTwoApprovers()) {
+            return false;
+        }
+        if (mode != ToolMode.ASK) {
+            throw ApiException.validation("Two approvers are a setting of ASK: the tool " + tool.getName()
+                    + " is ALLOW");
+        }
+        if (FixedTools.OPEN_CHANGE_REQUEST.equals(tool.getName())) {
+            throw ApiException.validation("open_change_request takes one approver: Tinfirm opens the change request "
+                    + "itself");
+        }
+        return true;
     }
 
     /** Writes the systems and their tools; a removed system takes its tools and repositories, and people's switches. */

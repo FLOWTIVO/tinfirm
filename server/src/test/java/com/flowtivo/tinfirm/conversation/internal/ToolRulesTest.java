@@ -233,6 +233,11 @@ class ToolRulesTest {
         assertThat(ToolRules.description(comment, allow, ToolRules.BindingView.granted(GrantInfo.Access.WRITE, "Bot",
                 "Analysts"), NAMES))
             .endsWith("Runs through Bot via Analysts.");
+        // ADR-0124: a tool that needs two approvers says who approves.
+        assertThat(ToolRules.description(comment, new ToolRules.Decision.Ask(comment, ToolEffect.WRITE, true),
+                ToolRules.BindingView.own(), NAMES))
+            .endsWith("Each call waits for the approval of two people other than Alice. Runs as Alice's own "
+                    + "account.");
         assertThat(ToolRules.description(comment, allow, ToolRules.BindingView.unbound(), NAMES))
             .endsWith("Not connected yet: the first call uses Alice's account on Jira, or asks Alice to connect one.");
         ToolInfo long1 = new ToolInfo("x", null, "d".repeat(5000), JSON.createObjectNode(), ToolEffect.READ, true,

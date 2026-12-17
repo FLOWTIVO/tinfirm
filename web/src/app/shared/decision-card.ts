@@ -59,12 +59,36 @@ export function decisionKindLabel(d: Decision): string {
  * trigger's question its author and team in Tinfirm and anyone on the issue (package 4, §5.8).
  */
 export function approverText(d: Decision): string {
+  if (d.twoApprovers) {
+    // ADR-0124: two different people, neither of them the person who started the conversation.
+    const left = (d.approvals?.length ?? 0) >= 1 ? 'a second approver' : 'two approvers';
+    return d.approverGroupName
+      ? `${left} of the team ${d.approverGroupName}`
+      : `${left} among the company’s Owners and Admins`;
+  }
   if (d.approverGroupName) return `the team ${d.approverGroupName}`;
   if (d.approverName) return d.approverName;
   if (d.kind === 'QUESTION' && !d.approverPrincipalId && !d.approverGroupId) {
     return 'an answer from the trigger’s author or team, or on the issue';
   }
   return 'its approver';
+}
+
+/**
+ * What a call that needs two approvers (ADR-0124) says of its approvals: who approved so far, or,
+ * once decided, both approvers. Null for a decision of one approver.
+ */
+export function approvalsText(d: Decision): string | null {
+  if (!d.twoApprovers) return null;
+  const names = (d.approvals ?? []).map((a) => a.name ?? 'A member');
+  if (d.status !== 'OPEN') {
+    return names.length >= 2 ? `Approved by ${names[0]} and ${names[1]}.` : null;
+  }
+  const rule =
+    'Needs two approvers, neither of them the person who started the conversation. It is decided here in Tinfirm.';
+  return names.length >= 1
+    ? `${rule} 1 of 2: ${names[0]} approved; a second person has 24 hours from then.`
+    : `${rule} 0 of 2 so far.`;
 }
 
 /** What the agent wants, after its name: "asks", "wants to comment on SHOP-241"… */
@@ -231,8 +255,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
             @switch (s.type) {
               @case ('TOOL_CALL') {
                 <p class="leading-normal text-pretty" data-testid="decision-what">
-                  <strong class="font-semibold">{{ what() }}</strong
-                  >{{ toolCallTail() }}
+                  <strong class="font-semibold">{{ what() }}</strong>{{ toolCallTail() }}
                 </p>
               }
               @case ('REPOSITORY') {
@@ -246,8 +269,9 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               @case ('HOST') {
                 <p class="leading-normal text-pretty">
                   Reach the network host
-                  <code [class]="inlineCode" data-testid="decision-host">{{ s.host }}</code
-                  >{{ s.host?.startsWith('*.') ? ', every subdomain of ' + s.host!.slice(2) : '' }}
+                  <code [class]="inlineCode" data-testid="decision-host">{{ s.host }}</code>{{
+                    s.host?.startsWith('*.') ? ', every subdomain of ' + s.host!.slice(2) : ''
+                  }}
                 </p>
               }
               @case ('CHANGE_REQUEST') {
@@ -325,6 +349,10 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               </div>
             }
           </div>
+        }
+
+        @if (approvals(); as given) {
+          <p class="text-xs font-semibold" data-testid="decision-approvals">{{ given }}</p>
         }
 
         @if (!open) {
@@ -457,7 +485,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           <p class="text-muted-foreground -mt-1.5 text-xs" data-testid="decision-hint">
             {{ inlineHint() }}
           </p>
-          @if (d.approverGroupName) {
+          @if (d.approverGroupName && !d.twoApprovers) {
             <p class="text-muted-foreground -mt-1.5 text-xs" data-testid="decision-team">
               For the team {{ d.approverGroupName }}: whoever decides first decides for everyone. A
               team’s approval is decided here in Tinfirm, never through an AI client.
@@ -662,6 +690,10 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           </dl>
         }
 
+        @if (approvals(); as given) {
+          <p class="text-xs font-semibold" data-testid="decision-approvals">{{ given }}</p>
+        }
+
         @if (!open) {
           @if (options().length > 0) {
             <ul
@@ -787,7 +819,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
             <p class="text-muted-foreground w-full text-xs" data-testid="decision-hint">
               {{ hint() }}
             </p>
-            @if (d.approverGroupName) {
+            @if (d.approverGroupName && !d.twoApprovers) {
               <p class="text-muted-foreground w-full text-xs" data-testid="decision-team">
                 For the team {{ d.approverGroupName }}: whoever decides first decides for everyone.
                 A team’s approval is decided here in Tinfirm, never through an AI client.
@@ -882,11 +914,14 @@ export class DecisionCard {
   protected readonly inlineTextLabel = computed(() => {
     const d = this.decision();
     if (d.kind === 'QUESTION') return this.options().length > 0 ? 'Add an answer' : 'Your answer';
-    return `Note for ${d.agentName ?? 'the agent'}`;
+    return d.twoApprovers
+      ? `Note for ${d.agentName ?? 'the agent'}, with a denial`
+      : `Note for ${d.agentName ?? 'the agent'}`;
   });
   protected readonly inlineHint = computed(() => {
     const d = this.decision();
     const agent = d.agentName ?? 'The agent';
+    if (d.twoApprovers) return this.hint();
     return d.subject?.type === 'TOOL_CALL'
       ? `Approved, the call runs now as that account and ${agent} gets its result. Denied, ${agent} is told and goes on without it.`
       : this.hint();
@@ -897,6 +932,7 @@ export class DecisionCard {
   );
   protected readonly kindLabel = computed(() => decisionKindLabel(this.decision()));
   protected readonly approver = computed(() => approverText(this.decision()));
+  protected readonly approvals = computed(() => approvalsText(this.decision()));
   protected readonly title = computed(() => decisionTitle(this.decision()));
   protected readonly toolArguments = computed(() =>
     prettyArguments(this.decision().subject?.arguments),
@@ -906,6 +942,7 @@ export class DecisionCard {
     decisionActions(this.decision(), this.agentEditable()),
   );
   protected readonly textLabel = computed(() => {
+    if (this.decision().twoApprovers) return 'Note for the agent, with a denial';
     if (this.decision().subject?.type === 'RESULT') return 'Note for the agent';
     if (this.decision().kind !== 'QUESTION') return 'Note for the agent';
     return this.options().length > 0 ? 'Add an answer' : 'Your answer';
@@ -923,6 +960,9 @@ export class DecisionCard {
     const agent = d.agentName ?? 'The agent';
     if (d.kind === 'QUESTION') {
       return `Your answer is posted in the conversation as your message, and ${agent} goes on once no question is open.`;
+    }
+    if (d.twoApprovers) {
+      return `Your approval is one of two: the call runs once two people approved it, with the account above, and ${agent} gets its result. One denial ends it, and a note goes with a denial only.`;
     }
     switch (d.subject?.type) {
       case 'TOOL_CALL':
@@ -973,7 +1013,8 @@ export class DecisionCard {
       if (text) body.answer = text;
     } else {
       body.outcome = action.outcome;
-      if (text) body.note = text;
+      // An approval of a call that needs two approvers takes no note; a denial does (ADR-0124).
+      if (text && !(d.twoApprovers && action.outcome === 'APPROVED')) body.note = text;
       if (action.scope) body.scope = action.scope;
       if (action.outcome === 'APPROVED' && d.subject?.type === 'REPOSITORY') {
         body.access = this.access();
@@ -995,7 +1036,12 @@ export class DecisionCard {
     } catch (error) {
       this.submission.settle(error);
       this.notify.error("Couldn't send the decision", error);
-      if (hasProblemCode(error, 'DECISION_DECIDED')) this.outdated.emit();
+      if (
+        hasProblemCode(error, 'DECISION_DECIDED') ||
+        hasProblemCode(error, 'DECISION_ALREADY_APPROVED')
+      ) {
+        this.outdated.emit();
+      }
     } finally {
       this.busy.set(false);
       this.sending.set(null);

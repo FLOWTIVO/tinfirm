@@ -92,7 +92,11 @@ class SettingsStore {
     }
 
     /** A tool's mode in the settings: {@code ASK} or {@code OFF} on the agent's systems, else an own server's. */
-    record ToolRow(UUID systemId, String tool, String mode, ToolEffect chosenForEffect) {
+    record ToolRow(UUID systemId, String tool, String mode, ToolEffect chosenForEffect, boolean twoApprovers) {
+
+        ToolRow(UUID systemId, String tool, String mode, ToolEffect chosenForEffect) {
+            this(systemId, tool, mode, chosenForEffect, false);
+        }
     }
 
     Optional<SettingsRow> find(UUID companyId, UUID agentId, UUID principalId) {
@@ -212,11 +216,12 @@ class SettingsStore {
 
     List<ToolRow> tools(UUID companyId, UUID settingsId) {
         return jdbc.sql("""
-                SELECT system_id, tool, mode, chosen_for_effect FROM agent_settings_tool
+                SELECT system_id, tool, mode, chosen_for_effect, two_approvers FROM agent_settings_tool
                  WHERE company_id = ? AND settings_id = ? ORDER BY system_id, tool""")
             .params(companyId, settingsId)
             .query((rs, n) -> new ToolRow(rs.getObject("system_id", UUID.class), rs.getString("tool"),
-                    rs.getString("mode"), ToolEffect.valueOf(rs.getString("chosen_for_effect"))))
+                    rs.getString("mode"), ToolEffect.valueOf(rs.getString("chosen_for_effect")),
+                    rs.getBoolean("two_approvers")))
             .list();
     }
 
@@ -249,10 +254,10 @@ class SettingsStore {
         for (ToolRow tool : tools) {
             jdbc.sql("""
                     INSERT INTO agent_settings_tool (company_id, settings_id, system_id, tool, mode,
-                                                     chosen_for_effect)
-                    VALUES (?, ?, ?, ?, ?, ?)""")
+                                                     chosen_for_effect, two_approvers)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""")
                 .params(companyId, settingsId, tool.systemId(), tool.tool(), tool.mode(),
-                        tool.chosenForEffect().name())
+                        tool.chosenForEffect().name(), tool.twoApprovers())
                 .update();
         }
     }

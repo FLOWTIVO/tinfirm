@@ -391,7 +391,7 @@ class ToolCalls {
         var raised = decisionStore.byRequest(conversation.id(), requestId);
         if (raised.isPresent()) {
             return Checked.answer(RunnerMessages.RunRequestAck.pending(run.runId(), requestId, raised.get().id(),
-                    approvalPending(name, texts)));
+                    approvalPending(name, texts, raised.get().twoApprovers())));
         }
         var parkedOn = parkedStore.bindingOf(conversation.id(), requestId);
         if (parkedOn.isPresent()) {
@@ -457,7 +457,7 @@ class ToolCalls {
         if (mode instanceof ToolRules.Decision.Refused refused) {
             return Checked.answer(refuse(run, conversation, target, refused, requestId));
         }
-        if (mode instanceof ToolRules.Decision.Ask) {
+        if (mode instanceof ToolRules.Decision.Ask ask) {
             if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                 return Checked.answer(rejected(run, requestId, TOO_MANY_REQUESTS, "This conversation has "
                         + DecisionOps.MAX_OPEN + " approvals open already, the most it may have. End your turn now: "
@@ -466,9 +466,10 @@ class ToolCalls {
             DecisionOps.Raised approval = decisions.approval(conversation, run.runId(), requestId,
                     DecisionSubject.toolCall(target.system().id(), name, target.tool(), valid.arguments(),
                             valid.what()),
-                    null, true, approvalCard(name, valid.what(), texts.names(target.system())));
+                    null, true, approvalCard(name, valid.what(), texts.names(target.system()), ask.twoApprovers()),
+                    ask.twoApprovers());
             return Checked.answer(RunnerMessages.RunRequestAck.pending(run.runId(), requestId,
-                    approval.decision().id(), approvalPending(name, texts)));
+                    approval.decision().id(), approvalPending(name, texts, approval.decision().twoApprovers())));
         }
         ToolInfo served = Objects.requireNonNull(target.served());
         return new Checked(null, new ToolRunner.Prepared(run.companyId(), conversation.id(), run.runId(),
@@ -610,16 +611,23 @@ class ToolCalls {
     }
 
     /** The answer to a call that waits for an approval. */
-    static String approvalPending(String name, ConversationTools.Texts texts) {
+    static String approvalPending(String name, ConversationTools.Texts texts, boolean twoApprovers) {
+        if (twoApprovers) {
+            return "Your call of " + ToolRules.quoted(name) + " waits for the approval of two people other than "
+                    + texts.person() + ": it runs once both approved it, and Tinfirm wakes you with the outcome and "
+                    + "the result. When you have nothing else to do, end your turn without a summary.";
+        }
         return "Your call of " + ToolRules.quoted(name) + " waits for " + texts.person() + "'s approval: it runs once "
                 + "they approve it, and Tinfirm wakes you with the outcome and the result. When you have nothing else "
                 + "to do, end your turn without a summary.";
     }
 
     /** An approval's card for a tool call: the tool and what the call does; the decision holds the arguments. */
-    static String approvalCard(String name, @Nullable String what, ToolRules.Names names) {
+    static String approvalCard(String name, @Nullable String what, ToolRules.Names names, boolean twoApprovers) {
         return names.agent() + " asks to call " + ToolRules.quoted(name) + " on " + names.system()
-                + (what != null && !what.isBlank() ? ": " + what.strip() : "") + ".\n\nIt runs once you approve it.";
+                + (what != null && !what.isBlank() ? ": " + what.strip() : "") + (twoApprovers
+                        ? ".\n\nIt needs two approvers and runs once both approved it, in Tinfirm."
+                        : ".\n\nIt runs once you approve it.");
     }
 
     static RunnerMessages.RunRequestAck rejected(ActiveRun run, UUID requestId, String code, String message) {
