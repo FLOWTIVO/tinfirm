@@ -8,16 +8,16 @@ A trigger reads as one sentence, which the app shows on its page: *when any of t
 
 | Part | What it is |
 |---|---|
-| Its source | Where it listens: a tracker's issues, a schedule, a chat's channels, or a webhook's deliveries. Fixed once the trigger exists. |
+| Its source | Where it listens: a tracker's issues, a schedule, a chat's channels, a webhook's deliveries, or a feed's new items. Fixed once the trigger exists. |
 | Its rule | The events that fire it, and what must hold: the scope, conditions, once or every time. |
 | Its agent and instruction | The agent is fixed: a trigger for another agent is another trigger. The instruction is the job, in every turn. |
 | Its accounts | One account per system it needs: your own, or a service account's with the credential lent to it. |
 | Its payer | Your budget, or a service account's. |
 | Its settings | Its narrowing of the agent: tools off or asking, the model, memory. |
 | Its team | A group that sees its conversations, decides their approvals, runs it now and pauses it. Without one, you alone. |
-| Its results | What reaches the place: comments and actions on an issue, answers in a chat thread. A schedule's and a webhook's results stay in Tinfirm. |
+| Its results | What reaches the place: comments and actions on an issue, answers in a chat thread. A schedule's, a webhook's and a feed's results stay in Tinfirm. |
 
-The four sources, as **It starts when** offers them:
+The five sources, as **It starts when** offers them:
 
 | It starts when | System | Fires on | Its conversation lives |
 |---|---|---|---|
@@ -25,6 +25,7 @@ The four sources, as **It starts when** offers them:
 | **On a schedule** | None | A time on a schedule, in a time zone | In Tinfirm, one per firing |
 | **Someone mentions it in a channel** | A company Slack or Microsoft Teams system | A mention in one of its channels | In the chat thread |
 | **A webhook is delivered** | A company webhook system | A delivery that matches its events and conditions | In Tinfirm |
+| **A feed has a new item** | A company feed system | A new item of the feed that matches its conditions | In Tinfirm, one per item |
 
 ## Who may see, change and run a trigger
 
@@ -146,6 +147,21 @@ Pick the webhook system under **Webhook**. An admin registered it with its secre
 
 [Alerts as triggers](../admin-guide/alerts.md) is a worked example.
 
+### A feed has a new item
+
+Pick the feed system under **Feed**. An admin registered it with the feed's URL ([Read a feed](../admin-guide/feeds.md)): an RSS, Atom or JSON feed, such as a feed of CVEs or security advisories.
+
+| Field | What it takes |
+|---|---|
+| **Only when the item** (optional) | Up to 5 conditions on the item, all of which must hold: a field such as `/category`, and **is** one value, **is one of** several, **is present** or **is absent**. |
+
+An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/published`, `/updated`, `/category` (its first category), `/categories` and the feed's own ([An item's fields](../admin-guide/feeds.md#an-items-fields)).
+
+- Each new item starts a conversation of its own, once. An item the feed listed before the trigger was active never does: the first read after a new trigger, a pause or a new URL only notes what the feed lists.
+- Anyone who can publish to the feed drives the trigger. The item's author is as the feed names them.
+- The conversation's first turn gets the whole item, its texts plain, HTML taken out.
+- Owners and Admins see the items of the last 7 days on the feed system's **Deliveries** tab, with how many triggers each started.
+
 ## The agent does
 
 **Agent**: an agent you may use. It is fixed once the trigger exists.
@@ -199,7 +215,7 @@ A trigger fires with nobody signed in and its work goes to its audience, which a
 
 ## Who can drive the trigger
 
-Whoever may write where a trigger listens drives its agent with the trigger's accounts and budget: anyone who may comment on or change the issues in its scope, any member in its channels, anyone who can make the webhook's sender call. What they write can try to steer the agent. So, for every trigger but a schedule, **Before you save** shows **Anyone can drive this agent**:
+Whoever may write where a trigger listens drives its agent with the trigger's accounts and budget: anyone who may comment on or change the issues in its scope, any member in its channels, anyone who can make the webhook's sender call, anyone who can publish to the feed. What they write can try to steer the agent. So, for every trigger but a schedule, **Before you save** shows **Anyone can drive this agent**:
 
 - It names who: for example *Anyone who may comment on or change issues in SHOP can drive Business analyst with these accounts.*
 - It lists what would then run **without an approval**: each write tool still **Allowed**, with the account it would act as. Or it says *Every write asks the team first.*
@@ -234,7 +250,7 @@ There are no added instructions: the trigger's instruction is in every turn. Sav
 **Who sees its conversations and decides**: a group of the company, or **Only you**. *The team sees the trigger and its conversations, decides their approvals, runs it now and pauses it. Without one, you alone do.* The team does not edit, resume or delete it.
 
 - Approvals of the trigger's conversations go to the team, or to you without one. They are decided in Tinfirm, or in a channel's thread with the card's buttons by a linked member who may decide them; never by a comment on an issue, and never from an AI client.
-- Questions go to the place: on an issue as a comment, which anyone answers with the next comment; in a channel's thread, to anyone there; on a schedule or a webhook, in Tinfirm. The team and the author can also answer in Tinfirm.
+- Questions go to the place: on an issue as a comment, which anyone answers with the next comment; in a channel's thread, to anyone there; on a schedule, a webhook or a feed, in Tinfirm. The team and the author can also answer in Tinfirm.
 - Changing the team moves its open approvals to the new one. A deleted group leaves its triggers without a team, and their approvals go to the author.
 
 ## Results
@@ -258,10 +274,10 @@ A write that fails for a passing reason, such as a timeout, is tried again for u
 
 With **Review each result before it is written**, nothing of a result reaches the issue until the team approves it, or you without a team. The result becomes a **Review** in the inbox, showing the writes exactly as they would be made. Approving sends them; returning it needs a note and sends the agent back to work with it. Failures are not reviewed. In a channel, the thread is told that the answer waits for the team's review, and the answer is posted once approved. The trigger's page has the same switch.
 
-### In a channel, on a schedule, on a webhook
+### In a channel, on a schedule, on a webhook or a feed
 
 - **In a channel**: *Each answer is posted in its thread by the chat's bot.*
-- **On a schedule or a webhook**: *Results stay in Tinfirm, with its team.* They write nothing outside Tinfirm by themselves, and the review switch holds nothing back. To put a report somewhere, the agent uses its tools, with the trigger's accounts and under their modes.
+- **On a schedule, a webhook or a feed**: *Results stay in Tinfirm, with its team.* They write nothing outside Tinfirm by themselves, and the review switch holds nothing back. To put a report somewhere, the agent uses its tools, with the trigger's accounts and under their modes.
 
 ### Firings per hour, at most
 
@@ -269,10 +285,10 @@ With **Review each result before it is written**, nothing of a result reaches th
 
 ## The trigger's conversations
 
-A trigger keeps one open conversation per issue, per channel thread, or per webhook subject key; a schedule starts one per firing. A second event on the same issue continues the conversation, on the same session and branch. Another trigger on the same issue has a conversation of its own.
+A trigger keeps one open conversation per issue, per channel thread, or per webhook subject key; a schedule starts one per firing, a feed one per item. A second event on the same issue continues the conversation, on the same session and branch. Another trigger on the same issue has a conversation of its own.
 
 - **On an issue**, people talk on the issue. Every new comment there is passed to the agent's next turn; a comment wakes the agent only when it fires a trigger or answers an open question. In Tinfirm, such a conversation takes answers to its open questions only.
-- **On a schedule or a webhook**, the team and the author write in the conversation in Tinfirm, and each message starts a turn.
+- **On a schedule, a webhook or a feed**, the team and the author write in the conversation in Tinfirm, and each message starts a turn.
 - A conversation on an issue ends when the issue closes. There is no idle timeout.
 
 The trigger's page links its open conversations.
@@ -295,7 +311,7 @@ Its buttons, as your rights allow: **Run now**, **Pause** or **Resume**, **Edit*
 
 - **A tracker trigger** fires on one **Issue** as its first event, with its own accounts and payer. Search with words of its title or type its key: the search uses the trigger's account, in its scope. The issue must be in the scope and meet the conditions; if it does not, the dialog names what fails. **Once per issue** does not hold it back.
 - **A schedule** fires once now, as if it were due. Its next firing stays where it is.
-- Channel and webhook triggers have no **Run now**: a mention or a delivery fires them.
+- Channel, webhook and feed triggers have no **Run now**: a mention, a delivery or a new item fires them.
 
 A paused trigger does not run, and a run over the firing limit is skipped as a firing would be.
 
@@ -371,6 +387,7 @@ A paused or waiting trigger records nothing, nor does an event its rule leaves o
 | A schedule fires at the wrong hour | Its time zone | Set the zone you mean; check **Next firings** |
 | **Waits: its system does not answer** | Tinfirm could not read the tracker for an hour | Ask an admin to check the system's address and network |
 | A webhook delivery started nothing | No trigger's events or conditions match, or it is paused or waits | Ask an admin to try the delivery against the mapping ([Receive webhooks](../admin-guide/webhooks.md)) |
+| A feed's item started nothing | The feed listed it before the trigger was active, or after a pause or a new URL; or its conditions do not match | Ask an admin: the feed system's **Deliveries** tab says how many triggers an item started ([Read a feed](../admin-guide/feeds.md#what-to-expect)) |
 | Results never reach the issue | The comment is off with no actions, a review waits, or the write was dropped | Turn the comment on, decide the review, or read the conversation |
 
 ## When a trigger pauses or waits by itself
@@ -421,5 +438,5 @@ When an author leaves the company, their triggers pause at once, their running t
 | Condition groups | 5, each row up to 10 names |
 | Actions | 10 on success and 10 on failure |
 | Channels | 1 to 20 |
-| Webhook conditions | 5 |
+| Webhook and feed conditions | 5 |
 | Chain of triggered conversations | 3 deep |
