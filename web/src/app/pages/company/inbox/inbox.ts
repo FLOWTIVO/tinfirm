@@ -109,7 +109,9 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
  * one at a time: questions and approvals, accounts to connect, and for admins a service account's
  * account to sign in again or the audit log's failed check. The stopped turns are neutral rows
  * (`InboxRow`: Retry, Continue, why a turn waits and until when); the notices quiet lines
- * (`InboxNotice`, `InboxTriggerItem`). A row the reader settles here collapses to a muted line of
+ * (`InboxNotice`, `InboxTriggerItem`). Between them, only while there is one, the calls that need
+ * two approvers which the reader approved and may still take back (`APPROVAL_GIVEN`, ADR-0124): grey
+ * rows of their own group, "You approved", in no count of what needs the reader. A row the reader settles here collapses to a muted line of
  * what was done, in its place, while the inbox and the sidebar's badge are read again. A notice
  * that only informs is dismissed for the reader alone: it collapses at once to a line with Undo,
  * and the server hides it until its condition changes. Back from a sign-in a Connect card
@@ -369,6 +371,17 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
                         (done)="settle(entry, $event)"
                       />
                     }
+                    @case ('given') {
+                      <app-inbox-need
+                        [item]="entry.item"
+                        [companyId]="companyId"
+                        [reader]="reader()"
+                        [open]="openKey() === entry.key"
+                        (toggled)="openKey.set($event ? entry.key : null)"
+                        (done)="settle(entry, $event)"
+                        (changed)="refresh()"
+                      />
+                    }
                     @default {
                       @if (entry.item.kind === 'TRIGGER' && entry.item.trigger) {
                         <app-inbox-trigger-item
@@ -508,7 +521,12 @@ export class Inbox {
   protected readonly entries = computed(() => {
     const done = this.done();
     const dismissed = this.dismissed();
-    const groups: Record<InboxGroup, InboxEntry[]> = { needs: [], turns: [], notices: [] };
+    const groups: Record<InboxGroup, InboxEntry[]> = {
+      needs: [],
+      turns: [],
+      given: [],
+      notices: [],
+    };
     const listed = new Set<string>();
     const line = (d: DismissedNotice | undefined) => (d && d.state !== 'restoring' ? d : null);
     for (const item of this.items()) {
@@ -544,14 +562,22 @@ export class Inbox {
     const count = (group: InboxGroup) =>
       entries[group].filter((e) => !e.done && !e.dismissed).length +
       (counts ? unlisted(group, this.items(), counts) : 0);
-    return { needs: count('needs'), turns: count('turns'), notices: count('notices') };
+    return {
+      needs: count('needs'),
+      turns: count('turns'),
+      given: count('given'),
+      notices: count('notices'),
+    };
   });
 
   protected readonly pills = computed<InboxPill[]>(() => {
     const counts = this.counts();
     return [
       { group: null, label: 'All', count: null, human: false },
-      ...INBOX_GROUPS.map((g) => ({
+      // The reader's own approvals have a pill only while there is one, or theirs is the group shown.
+      ...INBOX_GROUPS.filter(
+        (g) => !g.rare || this.entries()[g.key].length > 0 || this.filter() === g.key,
+      ).map((g) => ({
         group: g.key,
         label: g.title,
         count: counts[g.key],
@@ -653,7 +679,15 @@ export class Inbox {
    */
   protected settle(entry: InboxEntry, view: InboxDoneView): void {
     const focused = this.hasFocus(entry.key);
-    this.done.update((done) => new Map(done).set(entry.key, { item: entry.item, view }));
+    this.done.update((done) => {
+      const next = new Map(done).set(entry.key, { item: entry.item, view });
+      // An approval taken back: the line "Approved, 1 of 2 … runs once a second person approves it"
+      // of the same call, left by the approval on this visit, is no longer true.
+      if (entry.item.kind === 'APPROVAL_GIVEN') {
+        next.delete(inboxItemKey({ ...entry.item, kind: 'DECISION' }));
+      }
+      return next;
+    });
     if (this.openKey() === entry.key) this.openKey.set(null);
     this.refresh();
     if (focused) this.focusIn(entry.key, '[data-testid=inbox-done]');

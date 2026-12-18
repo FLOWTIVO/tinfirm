@@ -1,13 +1,17 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   input,
   linkedSignal,
   output,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight } from '@ng-icons/lucide';
@@ -20,9 +24,10 @@ import type {
   AgentRepositoryAccess,
   DecideRequest,
   Decision,
+  DecisionApproval,
   DecisionScope,
 } from '../api/generated/models';
-import { hasProblemCode } from '../api/problem';
+import { hasProblemCode, toProblem } from '../api/problem';
 import { Notify } from '../core/notify';
 import { SubmissionKey } from '../core/submission-key';
 import { Markdown } from './markdown';
@@ -83,14 +88,58 @@ export function approvalsText(d: Decision): string | null {
   if (!d.twoApprovers) return null;
   const names = (d.approvals ?? []).map((a) => a.name ?? 'A member');
   if (d.status !== 'OPEN') {
-    return names.length >= 2 ? `Approved by ${names[0]} and ${names[1]}.` : null;
+    // A denied or cancelled one may still name an approval that released nothing: not said here.
+    return d.outcome === 'APPROVED' && names.length >= 2
+      ? `Approved by ${names[0]} and ${names[1]}.`
+      : null;
   }
   const rule =
     'Needs two approvers, neither of them the person who started the conversation. It is decided here in Tinfirm.';
-  return names.length >= 1
-    ? `${rule} 1 of 2: ${names[0]} approved; a second person has 24 hours from then.`
-    : `${rule} 0 of 2 so far.`;
+  if (names.length < 1) return `${rule} 0 of 2 so far.`;
+  const who = d.approvals?.[0]?.mine ? 'you' : names[0];
+  return `${rule} 1 of 2: ${who} approved; a second person has 24 hours from then.`;
 }
+
+/**
+ * Why a decision was cancelled, for its card. A call that needs two approvers whose conversation
+ * went into shadow mode (ADR-0126, decision 4) is said in words: whoever approved it reads that
+ * nothing ran and nobody is waited for, where the take-back stood. Any other cause as the server
+ * gives it.
+ */
+export function cancelledText(d: Decision): string | null {
+  if (d.status !== 'CANCELLED' || !d.cancelCause) return null;
+  if (d.cancelCause === 'SHADOW_MODE') {
+    return d.twoApprovers
+      ? 'Its conversation is in shadow mode: the call did not run and is kept as a proposal. No second approver is waited for, and there is no approval left to take back.'
+      : 'Its conversation is in shadow mode: the call did not run and is kept as a proposal.';
+  }
+  return d.cancelCause;
+}
+
+/**
+ * Whether the reader may take back their approval of a call that needs two approvers, as the
+ * server says (`mayTakeBack`, never derived here): it is open, their approval counts, and they are
+ * still one of its approvers (ADR-0124, decision 5).
+ */
+export function mayTakeBack(d: Decision): boolean {
+  return d.status === 'OPEN' && !d.mayDecide && !!d.twoApprovers && !!d.mayTakeBack;
+}
+
+/** The reader's own approval among those that count; null when the server marks none as theirs. */
+export function ownApproval(d: Decision): DecisionApproval | null {
+  return (d.approvals ?? []).find((a) => a.mine) ?? null;
+}
+
+/**
+ * The one action of a member who approved: a denial, which takes their approval back and decides
+ * the decision for everyone.
+ */
+export const TAKE_BACK_ACTION: DecisionAction = {
+  id: 'TAKE_BACK',
+  outcome: 'DENIED',
+  label: 'Take it back and deny the call',
+  primary: false,
+};
 
 /** What the agent wants, after its name: "asks", "wants to comment on SHOP-241"… */
 export function decisionTitle(d: Decision): string {
@@ -210,7 +259,10 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
  * change request on a repository; a trigger's result to review before it is written (package 4).
  * Approve or deny with a note. Without `mayDecide` it reads "Waiting for …", naming the person or
  * the trigger's team; a team's approval is decided here, never through an AI client (package 6's
- * `DECIDE_IN_APP`). Decided, it loses its orange and shows the outcome and an approved call's
+ * `DECIDE_IN_APP`). To the member whose approval of a call that needs two approvers counts
+ * (`mayTakeBack`, ADR-0124) it says that they approved and when, that it waits for a second
+ * approver, and offers one action: take the approval back, which denies the call for everyone,
+ * with a note or none. Decided, it loses its orange and shows the outcome and an approved call's
  * result. Each submission carries one `Idempotency-Key`, kept when the same one is sent again.
  *
  * `appearance="inline"` draws the body alone, without the frame and the title line, for a host
@@ -221,6 +273,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
 @Component({
   selector: 'app-decision-card',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     NgIcon,
     HlmButton,
@@ -239,6 +292,101 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
     @let open = d.status === 'OPEN';
     @let s = d.subject;
     @let agent = d.agentName ?? 'the agent';
+    <ng-template #ownApprovalBlock>
+      <div class="flex flex-col gap-2.5" data-testid="decision-own-approval">
+        <p class="text-[0.8125rem] text-pretty">
+          @if (own(); as mine) {
+            You approved this call <app-time [value]="mine.approvedAt" />.
+          } @else {
+            You approved this call.
+          }
+          It waits for {{ approver() }}, and nothing runs until then.
+        </p>
+        <div>
+          <button
+            hlmBtn
+            variant="outline"
+            size="sm"
+            type="button"
+            class="max-md:h-11"
+            data-testid="take-back-open"
+            [attr.aria-expanded]="takingBack()"
+            [attr.aria-controls]="takeBackId()"
+            [disabled]="busy()"
+            (click)="toggleTakeBack()"
+          >
+            Take back my approval…
+          </button>
+        </div>
+        @if (takingBack()) {
+          <div
+            class="flex flex-col gap-2.5"
+            role="group"
+            aria-label="Take back my approval"
+            data-testid="take-back-step"
+            [id]="takeBackId()"
+          >
+            <p
+              class="focus-visible:ring-ring/50 rounded-sm text-[0.8125rem] text-pretty outline-none focus-visible:ring-3"
+              tabindex="-1"
+              data-testid="take-back-hint"
+              [id]="takeBackHintId()"
+            >
+              Taking your approval back denies the call for everyone: it does not run,
+              {{ agent }} is told, and nobody else can approve it. It does not go back to waiting
+              for two approvers; to run it after all, {{ agent }} has to ask again.
+            </p>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-muted-foreground text-xs font-semibold" [for]="textId()">
+                Note for {{ agent }}
+                <span class="font-normal">(optional)</span>
+              </label>
+              <textarea
+                #takeBackText
+                hlmTextarea
+                rows="2"
+                class="max-h-60 min-h-16 [field-sizing:content]"
+                [id]="textId()"
+                [attr.maxlength]="maxText"
+                [value]="text()"
+                [disabled]="busy()"
+                (input)="text.set(takeBackText.value)"
+              ></textarea>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                hlmBtn
+                variant="destructive"
+                size="sm"
+                type="button"
+                class="h-auto min-h-8 whitespace-normal max-md:min-h-11"
+                [attr.data-testid]="'decide-' + takeBackAction.id"
+                [attr.aria-describedby]="takeBackHintId()"
+                [disabled]="busy()"
+                (click)="send(takeBackAction)"
+              >
+                @if (busy() && sending() === takeBackAction.id) {
+                  <hlm-spinner class="size-3.5" aria-hidden="true" />
+                }
+                {{ takeBackAction.label }}
+              </button>
+              <button
+                hlmBtn
+                variant="ghost"
+                size="sm"
+                type="button"
+                class="max-md:h-11"
+                data-testid="take-back-cancel"
+                [disabled]="busy()"
+                (click)="toggleTakeBack()"
+              >
+                Keep my approval
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </ng-template>
     @if (inline()) {
       <div
         class="flex min-w-0 flex-col gap-3.5 text-sm"
@@ -383,7 +531,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           }
           @if (d.status === 'CANCELLED' && d.cancelCause) {
             <p class="text-muted-foreground text-xs" data-testid="decision-cancelled">
-              {{ d.cancelCause }}
+              {{ cancelled() }}
             </p>
           }
         } @else if (d.mayDecide) {
@@ -502,6 +650,8 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               team’s approval is decided here in Tinfirm, never through an AI client.
             </p>
           }
+        } @else if (takesBack()) {
+          <ng-container [ngTemplateOutlet]="ownApprovalBlock" />
         } @else {
           <p class="text-muted-foreground text-xs" data-testid="decision-read-only">
             Waiting for {{ approver() }}.
@@ -742,7 +892,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           }
           @if (d.status === 'CANCELLED' && d.cancelCause) {
             <p class="text-muted-foreground text-xs" data-testid="decision-cancelled">
-              {{ d.cancelCause }}
+              {{ cancelled() }}
             </p>
           }
         } @else if (d.mayDecide) {
@@ -840,6 +990,8 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               </p>
             }
           </div>
+        } @else if (takesBack()) {
+          <ng-container [ngTemplateOutlet]="ownApprovalBlock" />
         } @else {
           @if (options().length > 0) {
             <ul
@@ -867,6 +1019,8 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
 export class DecisionCard {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly decision = input.required<Decision>();
   readonly companyId = input.required<string>();
@@ -947,6 +1101,29 @@ export class DecisionCard {
   protected readonly kindLabel = computed(() => decisionKindLabel(this.decision()));
   protected readonly approver = computed(() => approverText(this.decision()));
   protected readonly approvals = computed(() => approvalsText(this.decision()));
+  protected readonly cancelled = computed(() => cancelledText(this.decision()));
+  /** Whether the reader approved it and may take the approval back (`mayTakeBack`). */
+  protected readonly takesBack = computed(() => mayTakeBack(this.decision()));
+  protected readonly own = computed(() => ownApproval(this.decision()));
+  protected readonly takeBackAction = TAKE_BACK_ACTION;
+  /**
+   * Whether the reader opened the take-back: its consequence, a note and the action. Folded again
+   * when the card is given another decision, or the same one with another approval of theirs (after
+   * a lapse and a new approval) or none to take back, so that no denial is one press away unasked.
+   */
+  protected readonly takingBack = linkedSignal({
+    source: () => this.takeBackOf(),
+    computation: () => false,
+  });
+  /** Which approval the take-back is of: unchanged by a read that answers the same again. */
+  private readonly takeBackOf = computed(() => {
+    const d = this.decision();
+    return `${d.id} ${mayTakeBack(d)} ${ownApproval(d)?.approvedAt ?? ''}`;
+  });
+  protected readonly takeBackId = computed(() => `decision-take-back-${this.decision().id}`);
+  protected readonly takeBackHintId = computed(
+    () => `decision-take-back-hint-${this.decision().id}`,
+  );
   protected readonly title = computed(() => decisionTitle(this.decision()));
   protected readonly toolArguments = computed(() =>
     prettyArguments(this.decision().subject?.arguments),
@@ -1005,6 +1182,25 @@ export class DecisionCard {
     this.missing.set(null);
   }
 
+  /**
+   * Opens or folds the take-back. Opened, the focus goes to what it does, which a screen reader then
+   * reads, with the note and the action next in order; folded by "Keep my approval", back to the
+   * button that opened it.
+   */
+  protected toggleTakeBack(): void {
+    const open = !this.takingBack();
+    this.takingBack.set(open);
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector<HTMLElement>(
+            open ? '[data-testid=take-back-hint]' : '[data-testid=take-back-open]',
+          )
+          ?.focus(),
+      { injector: this.injector },
+    );
+  }
+
   protected async send(action: DecisionAction): Promise<void> {
     const d = this.decision();
     const text = this.text().trim().slice(0, MAX_TEXT);
@@ -1046,13 +1242,21 @@ export class DecisionCard {
       this.submission.settle();
       this.text.set('');
       this.selected.set(null);
+      this.takingBack.set(false);
       this.decided.emit(updated);
     } catch (error) {
       this.submission.settle(error);
       this.notify.error("Couldn't send the decision", error);
+      // Someone decided it first; or, for a take-back, the reader is no longer one of its approvers
+      // (out of the team, another role, suspended) or may no longer see it: the parent reads again,
+      // and the action goes with what the server then says.
       if (
         hasProblemCode(error, 'DECISION_DECIDED') ||
-        hasProblemCode(error, 'DECISION_ALREADY_APPROVED')
+        hasProblemCode(error, 'DECISION_ALREADY_APPROVED') ||
+        (action.id === TAKE_BACK_ACTION.id &&
+          (hasProblemCode(error, 'CONVERSATION_BOUND') ||
+            hasProblemCode(error, 'PRINCIPAL_SUSPENDED') ||
+            toProblem(error).status === 404))
       ) {
         this.outdated.emit();
       }

@@ -22,6 +22,7 @@ import com.flowtivo.tinfirm.account.AccountInfo;
 import com.flowtivo.tinfirm.account.Accounts;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
+import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.conversation.InboxItems;
 import com.flowtivo.tinfirm.conversation.RetentionInbox;
@@ -55,7 +56,9 @@ import com.flowtivo.tinfirm.system.Systems;
 
 /**
  * {@code Inbox.of(caller)} (the package 3 contract, §5.10), longest waiting first: the open decisions the caller
- * decides; the waiting bindings of the caller's conversations they can act on ({@code NONE}, {@code RECONNECT_YOURS},
+ * decides; in the app, the calls that need two approvers which the caller approved and may still take the approval
+ * back from ({@code APPROVAL_GIVEN}, ADR-0124), which need nothing from them and are in none of the counts; the
+ * waiting bindings of the caller's conversations they can act on ({@code NONE}, {@code RECONNECT_YOURS},
  * {@code CHOOSE}, {@code PICK_GRANT}); the caller's conversations whose latest turn failed; the caller's conversations
  * waiting on a runner or on their budget, with the reset time; for admins (OWNER, ADMIN), the service identities'
  * accounts that keep conversations waiting ({@code RECONNECT_COMPANY}, {@code SUSPENDED}), each with the number of
@@ -63,7 +66,9 @@ import com.flowtivo.tinfirm.system.Systems;
  * (package 6's budgets and spend; package 4's triggers that need the caller, {@code TRIGGER}). The open decisions and
  * failed turns of a trigger's conversations are its people's: its team's approvals, and its questions and failures for
  * its author and team (T12). Everything but the admins' list is the caller's own: another member's
- * conversation never shows, OWNER's included. At most {@value #LIMIT} items of each kind; the counts are exact.
+ * conversation never shows, OWNER's included. An approver of a call that needs two approvers gets the decision of a
+ * conversation that is not theirs, and then the decision alone: no conversation, no title, no result, for an OWNER as
+ * for an ADMIN, since the inbox records no read. At most {@value #LIMIT} items of each kind; the counts are exact.
  * <p>
  * The higher modules' items are notices, one per {@code noticeKey}. A member dismisses one that only informs them, for
  * themselves ({@link #dismiss}, CONVENTIONS §15.7): it leaves their inbox and {@code counts.notices} while its key
@@ -162,19 +167,51 @@ class InboxService {
             List<DecisionStore.DecisionRow> open = decisions.openFor(caller, decider.groupIds(), acting,
                     decider.admin(), client, LIMIT);
             // A decision's conversation, as the other items name theirs, when the caller sees it. An approver of a
-            // decision that needs two approvers may not: they get the decision alone (ADR-0124, decision 4).
+            // decision that needs two approvers may not: they get the decision alone (ADR-0124, decision 4). Nor is
+            // an OWNER's right to read another person's conversation used here: the inbox is polled and records no
+            // read, so it names only what the caller sees without that right, and an OWNER who approves another
+            // person's call gets it as an ADMIN does, without the conversation, its title and the call's result.
             ConversationsImpl.Caller viewer = conversations.caller(access, userId);
-            List<Decision> presented = presenter.decisions(companyId, open, decider,
-                    conversation -> viewer.sees(conversation, view));
+            java.util.function.Predicate<ConversationInfo> named = conversation -> viewer.sees(conversation, view)
+                    && !viewer.readsAsOwner(conversation.personPrincipalId());
+            List<Decision> presented = presenter.decisions(companyId, open, decider, named);
             Map<UUID, Boolean> seen = new HashMap<>();
             for (int i = 0; i < open.size(); i++) {
                 UUID conversationId = open.get(i).conversationId();
                 boolean sees = seen.computeIfAbsent(conversationId, id -> conversationStore.find(companyId, id)
-                    .map(row -> viewer.sees(row.info(), view))
+                    .map(row -> named.test(row.info()))
                     .orElse(false));
                 items.add(new Item(open.get(i).createdAt(), new InboxItem(InboxItemKind.DECISION,
-                        utc(open.get(i).createdAt())).decision(presented.get(i))
+                        utc(open.get(i).createdAt())).decision(sees ? presented.get(i)
+                                : presented.get(i).conversationTitle(null))
                     .conversation(sees ? names.conversation(conversationId) : null)));
+            }
+            if (!client) {
+                // The calls that need two approvers which the caller approved and may take the approval back from
+                // (ADR-0124, decision 5): they need nothing from the caller and are in none of the counts. Each
+                // waits since the caller's approval, not since the agent asked.
+                List<DecisionStore.DecisionRow> approved = decisions.openApprovedBy(caller);
+                List<Decision> given = presenter.decisions(companyId, approved, decider, named);
+                // At most LIMIT of them, counted after those the caller is no longer an approver of are left out.
+                int listed = 0;
+                for (int i = 0; i < approved.size() && listed < LIMIT; i++) {
+                    if (!Boolean.TRUE.equals(given.get(i).getMayTakeBack())) {
+                        continue;
+                    }
+                    listed++;
+                    UUID conversationId = approved.get(i).conversationId();
+                    boolean sees = seen.computeIfAbsent(conversationId, id -> conversationStore.find(companyId, id)
+                        .map(row -> named.test(row.info()))
+                        .orElse(false));
+                    Instant since = given.get(i).getApprovals().stream()
+                        .filter(approval -> Boolean.TRUE.equals(approval.getMine()))
+                        .map(approval -> approval.getApprovedAt().toInstant())
+                        .findFirst()
+                        .orElse(approved.get(i).createdAt());
+                    items.add(new Item(since, new InboxItem(InboxItemKind.APPROVAL_GIVEN, utc(since))
+                        .decision(sees ? given.get(i) : given.get(i).conversationTitle(null))
+                        .conversation(sees ? names.conversation(conversationId) : null)));
+                }
             }
             for (InboxStore.WaitingBinding binding : store.bindings(caller, LIMIT)) {
                 // What the Connect card needs, without a second call: the grants offered, the kind, the sign-in.

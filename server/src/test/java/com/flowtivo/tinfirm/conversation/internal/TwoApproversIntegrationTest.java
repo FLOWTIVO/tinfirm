@@ -143,8 +143,11 @@ class TwoApproversIntegrationTest extends ConversationBench {
         assertThat(approve(bench.admin(), bench, decision).problemCode()).isEqualTo("DECISION_ALREADY_APPROVED");
         assertThat(approve(loginAs(bench.company().email("ADMIN")), bench, decision).problemCode())
             .isEqualTo("DECISION_ALREADY_APPROVED");
+        // It no longer needs the admin: their inbox keeps it only as the approval they gave.
         assertThat(bench.admin().get(bench.path("/inbox")).json().get("items"))
-            .noneMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .extracting(item -> item.get("kind").asString())
+            .containsExactly("APPROVAL_GIVEN");
         JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
 
         // The second approver, another member: decided, and the call runs once.
@@ -245,6 +248,337 @@ class TwoApproversIntegrationTest extends ConversationBench {
         assertThat(approve(bench.admin(), bench, decision).json().get("status").asString()).isEqualTo("DECIDED");
         awaitWorkers();
         JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+    }
+
+    /**
+     * ADR-0124, decision 5: the member whose approval counts may take it back, which denies the call for everyone;
+     * the server says so to the app ({@code mayTakeBack}) and lists the decision in that member's inbox as the
+     * approval they gave, in no count. Nobody else is told so: not a second approver, not the conversation's person,
+     * not a member who is no approver.
+     */
+    @Test
+    void theMemberWhoApprovedMayTakeItBackAndNobodyElseIsOfferedIt() {
+        Bench bench = bench(TOOLS);
+        String comment = commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID decision = commentCall(bench, conversation);
+        endTurn(conversation);
+        String path = bench.path("/decisions/" + decision);
+        UUID adminPrincipal = memberPrincipal(bench.company(), bench.company().userId("ADMIN"));
+
+        // Before any approval, nobody has one to take back.
+        assertThat(bench.admin().get(path).json().get("mayTakeBack").asBoolean()).isFalse();
+        int needsBefore = bench.admin().get(bench.path("/inbox")).json().get("counts").get("decisions").asInt();
+
+        JsonNode first = approve(bench.admin(), bench, decision).json();
+        assertThat(first.get("status").asString()).isEqualTo("OPEN");
+        assertThat(first.get("mayDecide").asBoolean()).isFalse();
+        assertThat(first.get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(first.get("approvals")).singleElement().satisfies(approval -> {
+            assertThat(approval.get("principalId").asString()).isEqualTo(adminPrincipal.toString());
+            assertThat(approval.get("mine").asBoolean()).isTrue();
+            assertThat(approval.get("approvedAt").asString()).isNotBlank();
+        });
+        // A second approver decides it and has nothing to take back; the approval they read is not theirs.
+        JsonNode owners = bench.owner().get(path).json();
+        assertThat(owners.get("mayDecide").asBoolean()).isTrue();
+        assertThat(owners.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(owners.get("approvals")).singleElement()
+            .satisfies(approval -> assertThat(approval.get("mine").asBoolean()).isFalse());
+        // The conversation's person reads it and may do neither.
+        JsonNode persons = bench.person().get(path).json();
+        assertThat(persons.get("mayDecide").asBoolean()).isFalse();
+        assertThat(persons.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(bench.person().get(bench.path("/conversations/" + conversation.id())).json().get("decisions"))
+            .singleElement()
+            .satisfies(shown -> assertThat(shown.get("mayTakeBack").asBoolean()).isFalse());
+        // A member who is no approver does not see it at all.
+        String other = uniqueEmail("other");
+        createUser(admin(), other, false);
+        addMember(bench.owner(), bench.companyId(), other, "MEMBER");
+        assertThat(loginAs(other).get(path).status()).isEqualTo(404);
+
+        // The inbox: the admin's holds it as the approval they gave, outside what needs them; the owner's as a
+        // decision to decide; the person's not at all.
+        JsonNode inbox = bench.admin().get(bench.path("/inbox")).json();
+        assertThat(inbox.get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.get("kind").asString()).isEqualTo("APPROVAL_GIVEN");
+                assertThat(item.get("decision").get("mayDecide").asBoolean()).isFalse();
+                assertThat(item.get("decision").get("mayTakeBack").asBoolean()).isTrue();
+                // The admin may not read the conversation: the item names none.
+                assertThat(item.path("conversation").isMissingNode() || item.get("conversation").isNull()).isTrue();
+            });
+        assertThat(inbox.get("counts").get("decisions").asInt()).isEqualTo(needsBefore - 1);
+        assertThat(bench.owner().get(bench.path("/inbox")).json().get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .extracting(item -> item.get("kind").asString())
+            .containsExactly("DECISION");
+        assertThat(bench.person().get(bench.path("/inbox")).json().get("items"))
+            .noneMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+
+        // Taking it back is a denial, with a note: decided for everyone, and the call never runs.
+        ApiResponse back = bench.admin().post(path + "/decide", Map.of("outcome", "DENIED", "note", "I misread it."));
+        assertThat(back.status()).as("%s", back).isEqualTo(200);
+        assertThat(back.json().get("status").asString()).isEqualTo("DECIDED");
+        assertThat(back.json().get("outcome").asString()).isEqualTo("DENIED");
+        assertThat(back.json().get("note").asString()).isEqualTo("I misread it.");
+        assertThat(back.json().get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(approve(bench.owner(), bench, decision).problemCode()).isEqualTo("DECISION_DECIDED");
+        awaitWorkers();
+        JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
+        assertThat(bench.admin().get(bench.path("/inbox")).json().get("items"))
+            .noneMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+        assertThat(auditEvents(bench.owner(), bench.company(), "decision.decided")).singleElement()
+            .satisfies(event -> assertThat(event.get("details").get("outcome").asString()).isEqualTo("DENIED"));
+    }
+
+    /** An approval that lapsed, or whose giver is no longer an approver, is none to take back. */
+    @Test
+    void nothingIsToTakeBackAfterALapseOrOnceTheGiverIsNoLongerAnApprover() throws Exception {
+        Bench lapsing = bench(TOOLS);
+        commentStub(lapsing);
+        Conversation conversation = conversation(lapsing);
+        UUID lapsed = commentCall(lapsing, conversation);
+        endTurn(conversation);
+        assertThat(approve(lapsing.admin(), lapsing, lapsed).json().get("mayTakeBack").asBoolean()).isTrue();
+        backdate(lapsed, "25 hours");
+        JsonNode after = lapsing.admin().get(lapsing.path("/decisions/" + lapsed)).json();
+        assertThat(after.get("mayTakeBack").asBoolean()).isFalse();
+        // They decide it again as any approver, and their inbox asks them to.
+        assertThat(after.get("mayDecide").asBoolean()).isTrue();
+        assertThat(lapsing.admin().get(lapsing.path("/inbox")).json().get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(lapsed.toString()))
+            .extracting(item -> item.get("kind").asString())
+            .containsExactly("DECISION");
+
+        Bench demoting = bench(TOOLS);
+        commentStub(demoting);
+        Conversation other = conversation(demoting);
+        UUID kept = commentCall(demoting, other);
+        endTurn(other);
+        UUID adminUser = demoting.company().userId("ADMIN");
+        assertThat(approve(demoting.admin(), demoting, kept).json().get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(demoting.owner().patch(demoting.path("/members/" + adminUser), Map.of("role", "MEMBER")).status())
+            .isBetween(200, 204);
+        // No approver any more: the decision is none of theirs, in the inbox or by its id, and a denial is refused.
+        assertThat(demoting.admin().get(demoting.path("/inbox")).json().get("items"))
+            .noneMatch(item -> item.path("decision").path("id").asString("").equals(kept.toString()));
+        assertThat(demoting.admin().get(demoting.path("/decisions/" + kept)).status()).isEqualTo(404);
+        assertThat(demoting.admin().post(demoting.path("/decisions/" + kept + "/decide"),
+                Map.of("outcome", "DENIED")).status()).isEqualTo(404);
+        assertThat(row(demoting.companyId(), "SELECT status FROM decision WHERE id = ?", kept))
+            .containsEntry("status", "OPEN");
+    }
+
+    /**
+     * The inbox uses no OWNER's right to read another person's conversation and records no read: an OWNER who
+     * approves a member's call gets the decision alone, before and after approving, as an ADMIN does.
+     */
+    @Test
+    void anOwnersInboxNamesNoConversationOfAnotherPersonAndRecordsNoRead() {
+        Bench bench = bench(TOOLS);
+        commentStub(bench);
+        Conversation conversation = conversation(bench);
+        update(bench.companyId(), "UPDATE conversation SET title = 'The secret plan' WHERE id = ?", conversation.id());
+        UUID decision = commentCall(bench, conversation);
+        endTurn(conversation);
+        UUID ownerPrincipal = memberPrincipal(bench.company(), bench.company().userId("OWNER"));
+
+        JsonNode asked = bench.owner().get(bench.path("/inbox")).json();
+        assertThat(asked.get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.get("kind").asString()).isEqualTo("DECISION");
+                assertThat(item.path("conversation").isMissingNode() || item.get("conversation").isNull()).isTrue();
+                assertThat(item.get("decision").get("conversationKey").asString()).isEqualTo(conversation.key());
+            });
+        assertThat(asked.toString()).doesNotContain("The secret plan");
+
+        // The OWNER is the first approver: the same decision, as the approval they gave, since they approved.
+        assertThat(row(bench.companyId(), "SELECT count(*) AS n FROM decision_approval WHERE decision_id = ?",
+                decision)).containsEntry("n", 0L);
+        update(bench.companyId(), "INSERT INTO decision_approval (id, company_id, decision_id, principal_id,"
+                + " approved_at) VALUES (?, ?, ?, ?, now() - interval '3 minutes')", UUID.randomUUID(),
+                bench.companyId(), decision, ownerPrincipal);
+        JsonNode given = bench.owner().get(bench.path("/inbox")).json();
+        assertThat(given.get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.get("kind").asString()).isEqualTo("APPROVAL_GIVEN");
+                assertThat(item.path("conversation").isMissingNode() || item.get("conversation").isNull()).isTrue();
+                JsonNode shown = item.get("decision");
+                assertThat(shown.get("mayTakeBack").asBoolean()).isTrue();
+                assertThat(shown.path("conversationTitle").isMissingNode() || shown.get("conversationTitle").isNull())
+                    .isTrue();
+                // It waits since the approval, not since the agent asked.
+                assertThat(java.time.OffsetDateTime.parse(item.get("since").asString()).toInstant())
+                    .isEqualTo(java.time.OffsetDateTime.parse(shown.get("approvals").get(0).get("approvedAt")
+                        .asString()).toInstant())
+                    .isBefore(java.time.OffsetDateTime.parse(shown.get("createdAt").asString()).toInstant()
+                        .plusSeconds(1).minusSeconds(120));
+            });
+        assertThat(given.toString()).doesNotContain("The secret plan");
+        assertThat(auditEvents(bench.owner(), bench.company(), "conversation.read")).isEmpty();
+    }
+
+    /**
+     * A trigger team's member: the approval they gave is theirs to take back while they are of the team, and their
+     * inbox names the conversation, which is theirs to read; no other count moves.
+     */
+    @Test
+    void aTeamMemberTakesBackOnlyWhileTheyAreOfTheTeam() throws Exception {
+        Bench bench = bench(TOOLS);
+        UUID author = bench.personPrincipalId();
+        UUID trigger = TestTriggers.schedule(bench.companyId(), bench.agentId(), author, author);
+        UUID conversationId = UUID.randomUUID();
+        TestTriggers.conversation(bench.companyId(), conversationId, unique("trig").toLowerCase(), trigger,
+                bench.agentId(), author, author);
+        UUID memberUser = bench.company().userId("MEMBER");
+        UUID team = createGroup(bench.owner(), bench.company(), unique("Team"),
+                List.of(memberUser, bench.company().userId("ADMIN")));
+        UUID decision = twoApproverCall(bench, conversationId, null, team, false);
+        String path = bench.path("/decisions/" + decision);
+
+        JsonNode before = bench.person().get(bench.path("/inbox")).json().get("counts");
+        assertThat(approve(bench.person(), bench, decision).json().get("mayTakeBack").asBoolean()).isTrue();
+        JsonNode inbox = bench.person().get(bench.path("/inbox")).json();
+        assertThat(inbox.get("items"))
+            .filteredOn(item -> item.path("decision").path("id").asString("").equals(decision.toString()))
+            .singleElement()
+            .satisfies(item -> {
+                assertThat(item.get("kind").asString()).isEqualTo("APPROVAL_GIVEN");
+                assertThat(item.get("conversation").get("id").asString()).isEqualTo(conversationId.toString());
+                assertThat(item.path("noticeKey").isMissingNode() || item.get("noticeKey").isNull()).isTrue();
+            });
+        // It is in none of the counts: the decision left "decisions", and nothing else moved.
+        JsonNode after = inbox.get("counts");
+        assertThat(after.get("decisions").asInt()).isEqualTo(before.get("decisions").asInt() - 1);
+        for (String count : List.of("bindings", "failed", "waiting", "accounts", "notices")) {
+            assertThat(after.path(count).asInt(0)).as(count).isEqualTo(before.path(count).asInt(0));
+        }
+        // It is no notice to dismiss.
+        assertThat(bench.person().put(bench.path("/inbox/dismissals/APPROVAL_GIVEN:" + decision), Map.of()).status())
+            .isEqualTo(404);
+        assertThat(bench.person().get(bench.path("/inbox")).json().get("items"))
+            .anyMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+        // The other member of the team decides it, and is offered no take-back.
+        assertThat(bench.admin().get(path).json().get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(bench.admin().get(path).json().get("mayDecide").asBoolean()).isTrue();
+
+        // Out of the team: nothing to take back, in the inbox or on the card, and the denial is refused.
+        tenant(bench, "DELETE FROM user_group_member WHERE group_id = ? AND user_id = ?", team, memberUser);
+        assertThat(bench.person().get(bench.path("/inbox")).json().get("items"))
+            .noneMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+        JsonNode gone = bench.person().get(path).json();
+        assertThat(gone.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(gone.get("mayDecide").asBoolean()).isFalse();
+        assertThat(bench.person().post(path + "/decide", Map.of("outcome", "DENIED")).problemCode())
+            .isEqualTo("CONVERSATION_BOUND");
+        assertThat(row(bench.companyId(), "SELECT status FROM decision WHERE id = ?", decision))
+            .containsEntry("status", "OPEN");
+    }
+
+    /** Suspended, made a Viewer or gone from the company: the approval is none to take back, and no denial lands. */
+    @Test
+    void aGiverWhoIsSuspendedAViewerOrGoneTakesNothingBack() {
+        for (String how : List.of("SUSPENDED", "VIEWER", "LEFT")) {
+            Bench bench = bench(TOOLS);
+            commentStub(bench);
+            Conversation conversation = conversation(bench);
+            UUID decision = commentCall(bench, conversation);
+            endTurn(conversation);
+            UUID adminUser = bench.company().userId("ADMIN");
+            assertThat(approve(bench.admin(), bench, decision).json().get("mayTakeBack").asBoolean()).as(how).isTrue();
+            ApiResponse change = switch (how) {
+                case "SUSPENDED" -> bench.owner().post(bench.path("/members/" + adminUser + "/suspend"),
+                        Map.of("reason", "The account was taken over"));
+                case "VIEWER" -> bench.owner().patch(bench.path("/members/" + adminUser), Map.of("role", "VIEWER"));
+                default -> bench.owner().delete(bench.path("/members/" + adminUser));
+            };
+            assertThat(change.status()).as("%s: %s", how, change).isBetween(200, 204);
+
+            ApiResponse inbox = bench.admin().get(bench.path("/inbox"));
+            if (inbox.status() == 200) {
+                assertThat(inbox.json().get("items")).as(how)
+                    .noneMatch(item -> item.path("decision").path("id").asString("").equals(decision.toString()));
+            }
+            ApiResponse read = bench.admin().get(bench.path("/decisions/" + decision));
+            if (read.status() == 200) {
+                assertThat(read.json().path("mayTakeBack").asBoolean(false)).as(how).isFalse();
+            }
+            ApiResponse denial = bench.admin().post(bench.path("/decisions/" + decision + "/decide"),
+                    Map.of("outcome", "DENIED"));
+            assertThat(denial.status()).as("%s: %s", how, denial).isIn(403, 404, 409);
+            assertThat(row(bench.companyId(), "SELECT status FROM decision WHERE id = ?", decision)).as(how)
+                .containsEntry("status", "OPEN");
+        }
+    }
+
+    /**
+     * Once the decision is closed nothing is to take back: after the second approval a denial is
+     * {@code DECISION_DECIDED} and the call has run; after a cancel likewise. A closed decision still names the
+     * approvals that had not lapsed when it closed, the caller's own marked. After the lapse the giver denies as any
+     * approver does.
+     */
+    @Test
+    void aClosedDecisionHasNothingToTakeBackAndStillNamesItsApprovals() throws Exception {
+        Bench bench = bench(TOOLS);
+        String comment = commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID approved = commentCall(bench, conversation);
+        UUID lapsing = commentCall(bench, conversation);
+        endTurn(conversation);
+
+        assertThat(approve(bench.admin(), bench, approved).json().get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(approve(bench.owner(), bench, approved).json().get("status").asString()).isEqualTo("DECIDED");
+        JsonNode closed = bench.admin().get(bench.path("/decisions/" + approved)).json();
+        assertThat(closed.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(closed.get("approvals")).hasSize(2);
+        assertThat(bench.admin().post(bench.path("/decisions/" + approved + "/decide"), Map.of("outcome", "DENIED"))
+            .problemCode()).isEqualTo("DECISION_DECIDED");
+        awaitWorkers();
+        JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+
+        // After the lapse the admin has nothing to take back, and denies it as any approver does.
+        assertThat(approve(bench.admin(), bench, lapsing).json().get("mayTakeBack").asBoolean()).isTrue();
+        backdate(lapsing, "25 hours");
+        assertThat(bench.admin().get(bench.path("/decisions/" + lapsing)).json().get("mayTakeBack").asBoolean())
+            .isFalse();
+        ApiResponse denial = bench.admin().post(bench.path("/decisions/" + lapsing + "/decide"),
+                Map.of("outcome", "DENIED"));
+        assertThat(denial.json().get("outcome").asString()).isEqualTo("DENIED");
+        assertThat(denial.json().get("approvals")).isEmpty();
+
+        // Taken back: the denied decision still names the approval, as the giver's own, and offers nothing.
+        Bench other = bench(TOOLS);
+        commentStub(other);
+        Conversation second = conversation(other);
+        UUID takenBack = commentCall(other, second);
+        UUID cancelled = commentCall(other, second);
+        endTurn(second);
+        approve(other.admin(), other, takenBack);
+        JsonNode denied = other.admin().post(other.path("/decisions/" + takenBack + "/decide"),
+                Map.of("outcome", "DENIED")).json();
+        assertThat(denied.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(denied.get("approvals")).singleElement()
+            .satisfies(approval -> assertThat(approval.get("mine").asBoolean()).isTrue());
+
+        // Cancelled with the conversation: the same.
+        assertThat(approve(other.admin(), other, cancelled).json().get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(other.person().post(other.path("/conversations/" + second.id() + "/end"), null).status())
+            .isEqualTo(200);
+        JsonNode after = other.admin().get(other.path("/decisions/" + cancelled)).json();
+        assertThat(after.get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(after.get("mayTakeBack").asBoolean()).isFalse();
+        assertThat(other.admin().get(other.path("/inbox")).json().get("items"))
+            .noneMatch(item -> item.path("decision").path("id").asString("").equals(cancelled.toString()));
+        assertThat(other.admin().post(other.path("/decisions/" + cancelled + "/decide"), Map.of("outcome", "DENIED"))
+            .problemCode()).isEqualTo("DECISION_DECIDED");
     }
 
     /**

@@ -444,6 +444,13 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
                     "APPROVED"));
             assertThat(one.status()).as("%s", one).isEqualTo(200);
             assertThat(one.json().get("status").asString()).isEqualTo("OPEN");
+            // While it waits for a second approver, Bob may take the approval back, and his inbox keeps the call
+            // as the approval he gave (ADR-0124, decision 5).
+            assertThat(one.json().get("mayTakeBack").asBoolean()).isTrue();
+            assertThat(bench.bob().get(bench.path("/inbox")).json().get("items"))
+                .filteredOn(item -> item.path("decision").path("id").asString("").equals(first.toString()))
+                .extracting(item -> item.get("kind").asString())
+                .containsExactly("APPROVAL_GIVEN");
 
             // The author puts the trigger in shadow mode.
             assertThat(bench.alice().post(bench.path("/triggers/" + triggerId + "/shadow"), null).status())
@@ -458,6 +465,17 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
             assertThat(proposal(bench, conversationId, "First payment.").get("summary").asString())
                 .contains("Would have needed two approvers.");
             assertThat(bench.bob().get(bench.path("/inbox")).body()).doesNotContain("First payment.");
+            // Nothing is left to take back: the field, the inbox's item, and a take-back sent in that moment,
+            // which answers as for any decision decided or cancelled, so the app reads again.
+            assertThat(settled.get("mayTakeBack").asBoolean()).isFalse();
+            assertThat(settled.get("mayDecide").asBoolean()).isFalse();
+            assertThat(bench.bob().get(bench.path("/inbox")).json().get("items"))
+                .noneMatch(item -> item.path("decision").path("id").asString("").equals(first.toString()));
+            assertThat(bench.bob().post(bench.path("/decisions/" + first + "/decide"),
+                    Map.of("outcome", "DENIED", "note", "I take it back.")).problemCode())
+                .isEqualTo("DECISION_DECIDED");
+            assertThat(bench.bob().get(bench.path("/decisions/" + first)).json().get("status").asString())
+                .isEqualTo("CANCELLED");
 
             // The call nobody approved yet stays open; one approval after the switch settles it the same way,
             // without a second approver, and releases nothing.
@@ -468,6 +486,10 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
             assertThat(after.status()).as("%s", after).isEqualTo(200);
             assertThat(after.json().get("status").asString()).isEqualTo("CANCELLED");
             assertThat(after.json().get("cancelCause").asString()).isEqualTo("SHADOW_MODE");
+            // Bob is not told "you approved, it waits for a second approver": no take-back, no item of his own.
+            assertThat(after.json().get("mayTakeBack").asBoolean()).isFalse();
+            assertThat(bench.bob().get(bench.path("/inbox")).json().get("items"))
+                .noneMatch(item -> "APPROVAL_GIVEN".equals(item.get("kind").asString()));
             assertThat(proposal(bench, conversationId, "Second payment.").get("origin").asString())
                 .isEqualTo("TOOL");
             // Neither was ever approved: the database keeps "approved" for two approvers.

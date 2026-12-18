@@ -67,7 +67,9 @@ import {
 import {
   agentOf,
   boundView,
+  approvedText,
   decidedView,
+  takenBackView,
   enabledView,
   type InboxDoneView,
   type InboxReader,
@@ -90,7 +92,9 @@ const MAX_QUICK_OPTIONS = 4;
 let nextId = 0;
 
 /**
- * One item of the inbox that needs the reader (plan §5), as a compact orange row: the kind's pill,
+ * One item of the inbox that needs the reader (plan §5), or one call they approved that waits for its
+ * second approver (`APPROVAL_GIVEN`, ADR-0124: a grey row that needs nothing from them, with "Open"
+ * for the card and its take-back), as a compact orange row: the kind's pill,
  * the agent's tile, what it asks in one line, the conversation and how long it waits, and what
  * settles it in one click: a question's options, an approval's Approve and Deny, Sign in with the
  * system of a Connect card, an admin's Sign in again. "Reply…", "Add a note" or a click on the ask
@@ -154,9 +158,10 @@ let nextId = 0;
 
     @if (open() && opener()) {
       <article
-        class="border-human m-1.5 rounded-xl border px-2.5 pt-2.5 pb-4 md:ps-[0.5625rem]"
+        class="m-1.5 rounded-xl border px-2.5 pt-2.5 pb-4 md:ps-[0.5625rem]"
         data-testid="inbox-need"
         data-open="true"
+        [class.border-human]="!given()"
         [class]="cardGrid"
         [attr.data-kind]="i.kind"
         [attr.data-decision-id]="d?.id ?? null"
@@ -444,8 +449,10 @@ export class InboxNeed {
 
   protected readonly view = computed(() => inboxRowView(this.item(), this.reader()));
   protected readonly decision = computed<Decision | null>(() =>
-    this.item().kind === 'DECISION' ? (this.item().decision ?? null) : null,
+    this.item().kind === 'DECISION' || this.given() ? (this.item().decision ?? null) : null,
   );
+  /** A call the reader approved and may take back (`APPROVAL_GIVEN`): it does not need them. */
+  protected readonly given = computed(() => this.item().kind === 'APPROVAL_GIVEN');
   protected readonly agent = computed(() => agentOf(this.item()) ?? 'The agent');
   protected readonly agentTile = computed(() => !!agentOf(this.item()));
   protected readonly initials = computed(() => initials(this.agent()));
@@ -456,7 +463,10 @@ export class InboxNeed {
     () => `${TILE} ${this.agentTile() ? TILE_AGENT : TILE_NEUTRAL}`,
   );
   protected readonly pill = computed(() => `${KIND_PILL} ${KIND_TONES[this.view().tone]}`);
-  protected readonly waited = computed(() => waitedText(this.item().since));
+  /** How long it waits; of a call the reader approved, since when: the item's `since` is the approval's. */
+  protected readonly waited = computed(() =>
+    this.given() ? approvedText(this.item().since) : waitedText(this.item().since),
+  );
   protected readonly absolute = computed(() => formatAbsolute(this.item().since));
   /** A question's ask does not name its agent: the meta line does. */
   protected readonly named = computed(() => this.decision()?.kind === 'QUESTION');
@@ -561,6 +571,7 @@ export class InboxNeed {
   );
   protected readonly foldLabel = computed(() => {
     const d = this.decision();
+    if (this.given()) return 'Fold the approval';
     return d ? `Fold the ${this.view().kind.toLowerCase()}` : 'Fold the account to connect';
   });
 
@@ -626,7 +637,8 @@ export class InboxNeed {
   }
 
   protected onDecided(decision: Decision): void {
-    this.done.emit(decidedView(decision));
+    // From the reader's own approval, the one thing the card sends is its take-back.
+    this.done.emit(this.given() ? takenBackView(decision) : decidedView(decision));
   }
 
   protected onBound(binding: ConversationBinding): void {

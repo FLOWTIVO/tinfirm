@@ -4,15 +4,16 @@ When an agent needs a person, it does not guess: it asks, and the request lands 
 
 ## How the inbox is arranged
 
-Tinfirm opens on your **Inbox**. It holds three groups, each in its own section:
+Tinfirm opens on your **Inbox**. It holds three groups, each in its own section, and a fourth while a call you approved waits for its second approver:
 
 | Group | What it holds |
 |---|---|
 | **Needs you** | Questions, approvals and reviews you decide, and accounts to connect. Longest waiting first, in orange |
 | **Stopped** | Your turns that failed, stopped at their time limit, or wait to run. Nothing here needs a decision |
+| **You approved** | Only while there is one: calls that need [two approvers](#an-approval-that-needs-two-approvers), which you approved and which wait for the second. Nothing here needs you; you can take an approval back |
 | **Notices** | For your information: budgets, triggers, chat links and, for Owners and Admins, the company's notices |
 
-The pills above them, **All**, **Needs you**, **Stopped** and **Notices**, show all groups or one alone, with their counts. The **Inbox** item in the sidebar shows how many questions, approvals and accounts wait for you. The inbox reads itself again every 15 seconds while it is open. It lists at most 100 items of each kind, longest waiting first; the rest follow as you handle them.
+The pills above them, **All**, **Needs you**, **Stopped** and **Notices**, and **You approved** while there is one, show all groups or one alone, with their counts. The **Inbox** item in the sidebar shows how many questions, approvals and accounts wait for you. The inbox reads itself again every 15 seconds while it is open. It lists at most 100 items of each kind, longest waiting first; the rest follow as you handle them.
 
 ![The inbox of a member, with three items under Needs you: a review of an agent's result, a question with its two answers, and an approval with Approve and Deny](../assets/images/user-guide/inbox.png){ width="960" }
 
@@ -81,6 +82,9 @@ A tool set to **Two approvers** on its [agent](agents.md#two-approvers) asks two
 - **What you see.** As an approver who may not read the conversation, you see the call only: **What**, the **System**, the account it **Runs as** and the arguments. The row names no conversation, and nothing else of it opens to you. Read the arguments: they are what runs.
 - **Approve** records your approval. The call runs once a second person approved it too. You cannot approve twice, from another browser or device either. An approval takes no note.
 - **Deny** ends it at once, with a note for the agent if you write one.
+- **After you approved**, the call no longer needs you and leaves **Needs you**. While it waits for the second approver, the inbox keeps it in a group of its own, **You approved**, which is there only while you have such a call. Its row reads *1 of 2* and when you approved; **Open** shows the call. Its card, there and in the conversation when you can read it, says when you approved. **Take back my approval…** is there if you change your mind: it shows what it does and takes a note for the agent if you write one, and **Take it back and deny the call** denies the call for everyone. The call does not run, nobody else can approve it, and it does not go back to waiting for two approvers; the agent has to ask again. **Keep my approval** changes nothing. You can take your approval back only while it counts: not after the 24 hours, and not once you may no longer approve.
+- When the call's conversation is a trigger's and the trigger goes into [shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting), a call you approved cannot run any more. It is cancelled and kept as a proposal, it leaves **You approved**, and its card says so: there is nothing left to take back, and no second approver is waited for.
+- As an Owner you get such a call as an Admin does, without the conversation: the inbox never opens another person's conversation to you. To read it, open it from **Conversations**, where your read is recorded and shown to its person.
 - The first approval waits 24 hours for the second. After that it no longer counts, and you may approve again.
 - An approval counts only while the person who gave it may still approve: when they are suspended, leave the company, lose the Owner or Admin role, or leave the trigger's team, their approval no longer counts.
 - It is decided here in Tinfirm only: not with a button in Slack or Teams, and not through an AI client.

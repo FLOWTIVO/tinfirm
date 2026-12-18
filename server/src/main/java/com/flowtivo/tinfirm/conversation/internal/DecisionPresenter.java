@@ -218,7 +218,7 @@ class DecisionPresenter {
             Decision dto = decision(row, conversation, agentName, names, decider, systemsById, repositories);
             if (row.twoApprovers()) {
                 twoApprovers(dto, row, given.getOrDefault(row.id(), List.of()), names, decider,
-                        conversation != null && reads.test(conversation));
+                        decider.approves(row, conversation), conversation != null && reads.test(conversation));
                 othersAccount(dto, row, conversation, decider);
             }
             if (row.approverGroupId() != null) {
@@ -326,22 +326,31 @@ class DecisionPresenter {
 
     /**
      * What a decision that needs two approvers adds (ADR-0124): its approvals that count, when the first lapses, and
-     * that a member who approved it does not decide it again. For a caller who may not read its conversation, without
-     * the conversation's title and the call's result.
+     * that a member who approved it does not decide it again but may take the approval back while it is open and
+     * they are still one of its approvers ({@code mayTakeBack}: what {@code DecisionService.decide} lets them do by
+     * a denial, said to the app). For a caller who may not read its conversation, without the conversation's title
+     * and the call's result.
+     *
+     * @param approver whether the caller is one of the decision's approvers now ({@link Decider#approves})
      */
     private static void twoApprovers(Decision dto, DecisionStore.DecisionRow row,
-            List<DecisionApprovalStore.Approval> given, Map<UUID, String> names, Decider decider, boolean reads) {
+            List<DecisionApprovalStore.Approval> given, Map<UUID, String> names, Decider decider, boolean approver,
+            boolean reads) {
         dto.twoApprovers(true);
         dto.approvals(new java.util.ArrayList<>(given.stream()
             .map(approval -> new com.flowtivo.tinfirm.shared.api.model.DecisionApproval(approval.principalId(),
-                    approval.approvedAt().atOffset(ZoneOffset.UTC)).name(names.get(approval.principalId())))
+                    approval.approvedAt().atOffset(ZoneOffset.UTC)).name(names.get(approval.principalId()))
+                .mine(approval.principalId().equals(decider.principalId())))
             .toList()));
         if (row.open() && !given.isEmpty()) {
             dto.approvalLapsesAt(given.getFirst().lapsesAt().atOffset(ZoneOffset.UTC));
         }
-        if (given.stream().anyMatch(approval -> approval.principalId().equals(decider.principalId()))) {
+        boolean approved = given.stream()
+            .anyMatch(approval -> approval.principalId().equals(decider.principalId()));
+        if (approved) {
             dto.mayDecide(false);
         }
+        dto.mayTakeBack(approved && approver && row.open());
         if (!reads) {
             dto.conversationTitle(null).result(null);
         }
