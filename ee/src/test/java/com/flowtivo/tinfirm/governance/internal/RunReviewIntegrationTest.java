@@ -487,6 +487,47 @@ class RunReviewIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void aJobCountsAFindingOnceWhenItsRunIsEvaluatedAgain() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        Instant before = Instant.now().minusSeconds(60);
+        UUID past = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        pass(company);
+        String started = job(owner, company, "denied-tools", before, Instant.now()).json().get("id").asString();
+        UUID jobId = UUID.fromString(started);
+
+        // A pass of the job outlives its lease: the run's finding is not stored, and nothing is counted.
+        AtomicReference<Instant> theirs = new AtomicReference<>();
+        RunReviewWorker.Evaluation stalled = (companyId, runId, uptoSeq, with, ofJob) -> {
+            int raised = evaluator.evaluate(companyId, runId, uptoSeq, with, ofJob);
+            theirs.set(takenByAnotherReplica(company));
+            return raised;
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> worker.review(company.id(), soon(), stalled))
+            .hasMessageContaining("lease");
+        assertThat(findings(owner, company, "")).isEmpty();
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("runsChecked").asLong()).isZero();
+        release(company, theirs.get());
+
+        // A pass stored the run's finding and stopped before it recorded its batch, as a restart stops it.
+        assertThat(transactions.inCompany(company.id(), () -> evaluator.evaluate(company.id(), past, Long.MAX_VALUE,
+                List.of(new RunRules.DeniedTools()), jobId)))
+            .isEqualTo(1);
+
+        // The next pass evaluates the run again, finds its finding stored, and counts it once.
+        pass(company);
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsChecked").asLong()).isEqualTo(1);
+        assertThat(job.get("findingsRaised").asLong()).isEqualTo(1);
+        assertThat(findings(owner, company, "")).singleElement().satisfies(finding -> {
+            assertThat(finding.get("runId").asString()).isEqualTo(past.toString());
+            assertThat(finding.get("jobId").asString()).isEqualTo(started);
+        });
+    }
+
+    @Test
     void aPassOutOfTimeLeavesTheRunsItDidNotReachToTheNext() {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));

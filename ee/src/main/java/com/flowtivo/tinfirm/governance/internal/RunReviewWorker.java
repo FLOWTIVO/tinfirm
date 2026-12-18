@@ -345,7 +345,6 @@ class RunReviewWorker {
             long after = cursor;
             List<Event> ends = transactions.inCompany(companyId,
                     () -> chain.runEndsWithin(companyId, job.from(), job.to(), after, BATCH));
-            int raised = 0;
             int checked = 0;
             int failed = 0;
             long last = cursor;
@@ -361,7 +360,6 @@ class RunReviewWorker {
                     OptionalInt found = evaluate(evaluation, companyId, claim, runId, Long.MAX_VALUE, List.of(rule),
                             job.id());
                     if (found.isPresent()) {
-                        raised += found.getAsInt();
                         checked++;
                     }
                     else if (underLease(companyId, claim, () -> store.jobRunFailed(job.id(), end.seq()))
@@ -376,18 +374,18 @@ class RunReviewWorker {
                 last = end.seq();
             }
             evaluated += checked;
-            // The job records the runs evaluated, and is done only once its last batch was evaluated whole.
+            // The job records the runs evaluated, and is done only once its last batch was evaluated whole. Its findings
+            // are counted from those that carry its id (RunReviewStore#progress).
             long reached = last;
             boolean done = !stopped && ends.size() < BATCH;
             int count = checked;
-            int found = raised;
             int givenUp = failed;
             boolean[] active = { true };
             underLease(companyId, claim, () -> {
                 for (int run = 0; run < givenUp; run++) {
                     store.jobRunGivenUp(job.id());
                 }
-                active[0] = store.progress(job.id(), reached, count, found);
+                active[0] = store.progress(job.id(), reached, count);
                 if (active[0] && done) {
                     store.finish(job.id(), "DONE", time.now(), null);
                 }
