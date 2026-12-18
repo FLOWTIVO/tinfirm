@@ -25,19 +25,21 @@ import com.flowtivo.tinfirm.agent.AgentReads;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.BuiltInAgents;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
-import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.conversation.ServerTools;
 import com.flowtivo.tinfirm.identity.UserDirectory;
 import com.flowtivo.tinfirm.identity.UserSummary;
+import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.run.ActiveRun;
+import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
+import com.flowtivo.tinfirm.run.RunTokens;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
@@ -201,8 +203,6 @@ class AssistantTools implements ServerTools {
 
     private final JsonMapper json;
 
-    private final Settings settings;
-
     private final ModelHostings hostings;
 
     private final ModelRelay relay;
@@ -210,9 +210,8 @@ class AssistantTools implements ServerTools {
     AssistantTools(Conversations conversations, Principals principals, UserDirectory users, RunReads runs,
             AgentReads agents, Agents agentInfos, TriggerReads triggers, SystemReads systems, Accounts accounts, DocsIndex docs,
             RunReview reviews, DraftService drafts, DraftChecks checks, SystemTransactions transactions,
-            PlatformTransactionManager transactionManager, JsonMapper json, Settings settings,
-            ModelHostings hostings, ModelRelay relay) {
-        this.settings = settings;
+            PlatformTransactionManager transactionManager, JsonMapper json, ModelHostings hostings,
+            ModelRelay relay) {
         this.hostings = hostings;
         this.relay = relay;
         this.conversations = conversations;
@@ -534,9 +533,10 @@ class AssistantTools implements ServerTools {
 
     /**
      * The assistant's conversation as the reader of another conversation's content (ADR-0131, decision 6): its level
-     * covers it, or its model's hosting meets it, and then its conversation and the run's relay tokens are raised to
-     * that level, so that every later request of the run, and every later turn, keeps to such a model. Without the
-     * run ({@code runs}), nothing is raised.
+     * covers it, or the hosting of the model its run was assigned with meets it (the run's own access and model, not
+     * the settings now, which may have changed since), and then its conversation and the run's relay tokens are
+     * raised to that level, so that every later request of the run, and every later turn, keeps to such a model.
+     * Without the run ({@code runs}), nothing is raised.
      */
     private RunReview.Reader reader(@Nullable ActiveRun run, Caller caller) {
         ConversationInfo conversation = caller.conversation();
@@ -559,9 +559,11 @@ class AssistantTools implements ServerTools {
                     return false;
                 }
                 boolean meets = transactions.inCompany(companyId, () -> {
-                    EffectiveSettings effective = settings.effective(companyId, conversation.agentId(),
-                            conversation.settingsOwner());
-                    if (!hostings.ofRun(companyId, conversation.modelAccess(), effective.model()).satisfies(level)) {
+                    ModelAccessChoice access = runs.find(companyId, run.runId())
+                        .map(RunInfo::modelAccess)
+                        .orElse(null);
+                    String model = runs.tokens(companyId, run.runId()).map(RunTokens::model).orElse(null);
+                    if (!hostings.ofRun(companyId, access, model).satisfies(level)) {
                         return false;
                     }
                     conversations.raiseSecurityLevel(companyId, conversation.id(), level);

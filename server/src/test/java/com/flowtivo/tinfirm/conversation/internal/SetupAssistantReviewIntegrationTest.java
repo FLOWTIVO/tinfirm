@@ -172,10 +172,10 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
         Conversation reviewed = failedRun(bench);
         TestConversations.securityLevel(bench.companyId(), reviewed.id(), "RESTRICTED");
         Conversation assistant = conversation(bench, setupId, bench.personPrincipalId());
-        TestSettings.nameModel(bench.companyId(), setupId, bench.personPrincipalId());
+        update(bench.companyId(), "UPDATE run SET model = ? WHERE id = ?", TestSettings.MODEL, assistant.runId());
 
-        // ADR-0131: the assistant's model counts as CLOUD (nobody confirmed it): the run's facts and level, nothing it
-        // read or wrote, and its title withheld from runs.
+        // ADR-0131: the model the assistant's run was assigned with counts as CLOUD (nobody confirmed it): the run's
+        // facts and level, nothing it read or wrote, and its title withheld from runs.
         String withheld = resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString())));
         assertThat(withheld)
             .contains("Run " + reviewed.runId())
@@ -192,8 +192,21 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
         assertThat(row(bench.companyId(), "SELECT security_level FROM conversation WHERE id = ?", assistant.id())
             .get("security_level")).isEqualTo("STANDARD");
 
-        // An admin confirms the model self-hosted: the review reads the run, and the assistant's conversation keeps
-        // its level from then on.
+        // A model confirmed self-hosted in the person's settings now does not count: the run was assigned with
+        // the other, which its relay token still reaches.
+        update(bench.companyId(), """
+                INSERT INTO model_hosting (company_id, model, hosting, updated_at)
+                VALUES (?, 'qwen3-coder', 'SELF_HOSTED', now())""", bench.companyId());
+        TestSettings.nameModel(bench.companyId(), setupId, bench.personPrincipalId());
+        update(bench.companyId(), """
+                UPDATE agent_settings SET model = 'qwen3-coder'
+                 WHERE agent_id = ? AND principal_id = ?""", setupId, bench.personPrincipalId());
+        assertThat(resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString()))))
+            .contains("are withheld here")
+            .doesNotContain("SHOP-12");
+
+        // An admin confirms the run's model self-hosted: the review reads the run, and the assistant's conversation
+        // keeps its level from then on.
         update(bench.companyId(), """
                 INSERT INTO model_hosting (company_id, model, hosting, updated_at)
                 VALUES (?, ?, 'SELF_HOSTED', now())""", bench.companyId(), TestSettings.MODEL);
