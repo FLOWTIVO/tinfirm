@@ -16,14 +16,18 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** SQL access to {@code setup_draft} (V102), under row-level security. */
+/** SQL access to {@code setup_draft} (V102, V103), under row-level security. */
 @Repository
 class DraftStore {
 
-    /** The kinds of a draft, each with the operation the app applies it by. */
+    /**
+     * The kinds of a draft, each with the operation the app applies it by: four that create (ADR-0127), and four that
+     * change the agent or trigger the draft's target names (ADR-0130).
+     */
     enum Kind {
         AGENT("createAgent"), TRIGGER("createTrigger"), PERSONAL_SERVER("createSystem"),
-        CONNECT_ACCOUNT("connectAccount");
+        CONNECT_ACCOUNT("connectAccount"), AGENT_CHANGE("updateAgent"), AGENT_SYSTEMS("replaceAgentSystems"),
+        AGENT_HOSTS("replaceAgentHosts"), TRIGGER_CHANGE("updateTrigger");
 
         private final String operation;
 
@@ -34,16 +38,30 @@ class DraftStore {
         String operation() {
             return operation;
         }
+
+        /** Whether it changes an agent that exists, its target. */
+        boolean changesAgent() {
+            return this == AGENT_CHANGE || this == AGENT_SYSTEMS || this == AGENT_HOSTS;
+        }
+
+        /** Whether it changes what exists, named by its target, rather than creating. */
+        boolean changes() {
+            return changesAgent() || this == TRIGGER_CHANGE;
+        }
     }
 
     enum State {
         PROPOSED, APPLIED, DISCARDED
     }
 
-    /** A draft as stored; {@code body} is JSON text. */
+    /**
+     * A draft as stored; {@code body} is JSON text. {@code targetId} is what a change changes, {@code targetVersion} the
+     * agent's version it was drafted against; both null for a draft that creates.
+     */
     record Row(UUID id, UUID companyId, UUID conversationId, UUID principalId, UUID runId, UUID requestId, Kind kind,
             String title, @Nullable String note, String body, List<UUID> dependsOn, State state,
-            @Nullable UUID objectId, Instant createdAt, @Nullable Instant decidedAt, @Nullable UUID decidedBy) {
+            @Nullable UUID objectId, Instant createdAt, @Nullable Instant decidedAt, @Nullable UUID decidedBy,
+            @Nullable UUID targetId, @Nullable Integer targetVersion) {
 
         Row {
             dependsOn = List.copyOf(dependsOn);
@@ -51,7 +69,8 @@ class DraftStore {
     }
 
     private static final String COLUMNS = "id, company_id, conversation_id, principal_id, run_id, request_id, kind, "
-            + "title, note, body::text AS body, depends_on, state, object_id, created_at, decided_at, decided_by";
+            + "title, note, body::text AS body, depends_on, state, object_id, created_at, decided_at, decided_by, "
+            + "target_id, target_version";
 
     /** At most this many drafts a conversation holds while proposed, and lists of those decided. */
     static final int MAX_PER_CONVERSATION = 100;
@@ -66,12 +85,14 @@ class DraftStore {
     boolean insert(Row row) {
         return jdbc.sql("""
                 INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
-                                         operation, title, note, body, depends_on, state, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?)
+                                         operation, title, note, body, depends_on, state, created_at, target_id,
+                                         target_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?, ?, ?)
                 ON CONFLICT (run_id, request_id) DO NOTHING""")
             .params(row.id(), row.companyId(), row.conversationId(), row.principalId(), row.runId(), row.requestId(),
                     row.kind().name(), row.kind().operation(), row.title(), row.note(), row.body(),
-                    row.dependsOn().stream().map(UUID::toString).toArray(String[]::new), ts(row.createdAt()))
+                    row.dependsOn().stream().map(UUID::toString).toArray(String[]::new), ts(row.createdAt()),
+                    row.targetId(), row.targetVersion())
             .update() == 1;
     }
 
@@ -190,7 +211,8 @@ class DraftStore {
                 Kind.valueOf(rs.getString("kind")), rs.getString("title"), rs.getString("note"), rs.getString("body"),
                 uuids(rs.getArray("depends_on")), State.valueOf(rs.getString("state")),
                 rs.getObject("object_id", UUID.class), instant(rs, "created_at"), instant(rs, "decided_at"),
-                rs.getObject("decided_by", UUID.class));
+                rs.getObject("decided_by", UUID.class), rs.getObject("target_id", UUID.class),
+                rs.getObject("target_version", Integer.class));
     }
 
     private static List<UUID> uuids(@Nullable Array array) throws SQLException {
