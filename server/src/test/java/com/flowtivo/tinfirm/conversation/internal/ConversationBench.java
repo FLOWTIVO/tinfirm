@@ -133,9 +133,14 @@ abstract class ConversationBench extends IntegrationTest {
     }
 
     Conversation conversation(Bench bench, UUID agentId, UUID personPrincipalId) {
+        return conversation(bench, agentId, personPrincipalId, "APP");
+    }
+
+    /** As {@link #conversation(Bench, UUID, UUID)}, started elsewhere: {@code APP} or {@code CLIENT}. */
+    Conversation conversation(Bench bench, UUID agentId, UUID personPrincipalId, String origin) {
         UUID id = UUID.randomUUID();
         String key = "conv-" + id.toString().substring(0, 8);
-        TestConversations.bare(bench.companyId(), id, key, agentId, personPrincipalId, "CLAUDE_CODE");
+        TestConversations.bare(bench.companyId(), id, key, agentId, personPrincipalId, "CLAUDE_CODE", origin);
         UUID runId = UUID.randomUUID();
         TestRuns.ofConversation(bench.companyId(), runId, id, key, agentId, personPrincipalId, 1, "RUNNING");
         return new Conversation(bench, id, key, runId, new ActiveRun(bench.companyId(), runId, 1, UUID.randomUUID(),

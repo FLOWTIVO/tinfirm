@@ -304,6 +304,8 @@ class WebhookInbox {
             case STANDARD -> WebhookVerifier.standard(secrets, request.getHeader("webhook-id"),
                     request.getHeader("webhook-timestamp"), request.getHeader("webhook-signature"), raw, now);
             case SECRET_HEADER -> WebhookVerifier.secretHeader(secrets, request.getHeader(system.secretHeader()));
+            // Nobody posts to a feed (ADR-0129): it has no secret, and Tinfirm reads its items itself.
+            case FEED -> new WebhookVerifier.Outcome.Refused(WebhookVerifier.Refusal.SIGNATURE);
         };
     }
 

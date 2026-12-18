@@ -47,6 +47,7 @@ describe('channel and webhook triggers (package 5b)', () => {
   it.each([
     ['CHANNEL', ['SLACK', 'TEAMS']],
     ['WEBHOOK', ['WEBHOOK']],
+    ['FEED', ['FEED']],
     ['SCHEDULE', []],
   ] as const)('offers the systems a %s belongs to', (source, kinds) => {
     expect(sourceKinds(source)).toEqual(kinds);
@@ -55,6 +56,7 @@ describe('channel and webhook triggers (package 5b)', () => {
   it.each([
     ['CHANNEL', 'Slack', 'Slack channels'],
     ['WEBHOOK', 'CRM hooks', 'CRM hooks webhook'],
+    ['FEED', 'CVEs', 'CVEs feed'],
     ['TRACKER', 'Jira', 'Jira'],
     ['SCHEDULE', null, 'Schedule'],
   ] as const)('names a %s source', (source, name, text) => {
@@ -121,7 +123,48 @@ describe('channel and webhook triggers (package 5b)', () => {
     ]);
   });
 
+  it('sends a feed trigger: its one event, each new item, and its conditions on the item', () => {
+    const body = createRequest(
+      aDraft({
+        source: 'FEED',
+        systemId: 'sys-cves',
+        // A webhook's event names left in the draft are not a feed's: it has one event.
+        webhookEvents: 'issue.created',
+        webhookConditions: [{ pointer: '/category', op: 'IN', values: 'critical, high' }],
+      }),
+    );
+    expect(body).toMatchObject({
+      source: 'FEED',
+      systemId: 'sys-cves',
+      events: [{ event: 'DELIVERED', value: null }],
+      webhookConditions: [{ pointer: '/category', op: 'IN', values: ['critical', 'high'] }],
+    });
+    const feed = draftOf(
+      aWebhookTrigger({
+        source: 'FEED',
+        systemId: 'sys-cves',
+        events: [{ event: 'DELIVERED', value: null }],
+        webhookConditions: [{ pointer: '/category', op: 'EQUALS', values: ['critical'] }],
+      }),
+      anAgentSettings(),
+    );
+    expect(updateRequest(feed)).toMatchObject({
+      events: [{ event: 'DELIVERED', value: null }],
+      webhookConditions: [{ pointer: '/category', op: 'EQUALS', values: ['critical'] }],
+    });
+  });
+
   it.each<[string, Partial<TriggerDraft>, string]>([
+    ['no feed', { source: 'FEED' }, 'Pick the feed that starts it.'],
+    [
+      'a feed’s condition that is no pointer',
+      {
+        source: 'FEED',
+        systemId: 'f',
+        webhookConditions: [{ pointer: 'category', op: 'PRESENT', values: '' }],
+      },
+      'Each condition reads a JSON Pointer such as /category',
+    ],
     [
       'a chat without channels',
       { source: 'CHANNEL', systemId: 'sys-slack' },
@@ -228,6 +271,25 @@ describe('channel and webhook triggers (package 5b)', () => {
       );
       expect(words(el.querySelector('[data-testid=trigger-rule]'))).toContain(
         '/issue/priority is one of High, Highest',
+      );
+      expect(el.querySelector('[data-testid=run-now]')).toBeNull();
+    });
+
+    it('shows a feed trigger’s feed and conditions, and no run now', async () => {
+      const el = await open(
+        aWebhookTrigger({
+          source: 'FEED',
+          systemName: 'CVEs',
+          events: [{ event: 'DELIVERED', value: null }],
+          webhookConditions: [{ pointer: '/category', op: 'IN', values: ['critical', 'high'] }],
+        }),
+      );
+      expect(words(el.querySelector('[data-testid=trigger-feed-items]'))).toBe(
+        'CVEs has a new item',
+      );
+      expect(el.querySelector('[data-testid=trigger-webhook-events]')).toBeNull();
+      expect(words(el.querySelector('[data-testid=trigger-rule]'))).toContain(
+        '/category is one of critical, high',
       );
       expect(el.querySelector('[data-testid=run-now]')).toBeNull();
     });

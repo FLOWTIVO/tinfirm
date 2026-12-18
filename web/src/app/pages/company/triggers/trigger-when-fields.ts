@@ -7,6 +7,7 @@ import {
   lucideClock,
   lucideHash,
   lucidePlus,
+  lucideRss,
   lucideWebhook,
   lucideX,
 } from '@ng-icons/lucide';
@@ -66,11 +67,12 @@ const SOURCE_ICONS: Record<TriggerSource, string> = {
   TRACKER: 'lucideCircleDot',
   CHANNEL: 'lucideHash',
   WEBHOOK: 'lucideWebhook',
+  FEED: 'lucideRss',
   SCHEDULE: 'lucideClock',
 };
 
 export const SOURCE_OPTIONS: readonly SourceOption[] = (
-  ['TRACKER', 'CHANNEL', 'WEBHOOK', 'SCHEDULE'] as const
+  ['TRACKER', 'CHANNEL', 'WEBHOOK', 'FEED', 'SCHEDULE'] as const
 ).map((value) => ({
   value,
   label: SOURCE_LABELS[value],
@@ -87,6 +89,7 @@ const NO_SYSTEM: Record<string, string> = {
   CHANNEL:
     'No Slack or Teams system is set up in this company yet. An admin adds one under Systems.',
   WEBHOOK: 'No webhook is set up in this company yet. An admin registers one under Systems.',
+  FEED: 'No feed is set up in this company yet. An admin registers one under Systems.',
 };
 
 export const OVERLAP_CHOICES = [
@@ -163,6 +166,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
       lucideClock,
       lucideHash,
       lucidePlus,
+      lucideRss,
       lucideWebhook,
       lucideX,
     }),
@@ -174,7 +178,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
     @if (!fixed()) {
       @let chosen = sourceOf(d.source);
       <!-- A select: the chosen kind with its icon, its detail as the help line. On a phone the
-           field opens a sheet of the four kinds instead of a menu. -->
+           field opens a sheet of the five kinds instead of a menu. -->
       <div class="flex min-w-0 flex-col gap-1.5" data-field="source">
         <span class="text-sm font-medium" id="trigger-source-label">It starts when</span>
         @if (menu()) {
@@ -304,7 +308,13 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
     @if (d.source !== 'SCHEDULE') {
       <div class="flex min-w-0 flex-col gap-1.5">
         <label hlmLabel for="trigger-system">{{
-          d.source === 'CHANNEL' ? 'Chat' : d.source === 'WEBHOOK' ? 'Webhook' : 'System'
+          d.source === 'CHANNEL'
+            ? 'Chat'
+            : d.source === 'WEBHOOK'
+              ? 'Webhook'
+              : d.source === 'FEED'
+                ? 'Feed'
+                : 'System'
         }}</label>
         @if (fixed()) {
           <p class="text-sm" data-testid="fixed-system">
@@ -343,31 +353,40 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
         [draft]="d.channels"
         (draftChange)="patch({ channels: $event })"
       />
-    } @else if (d.source === 'WEBHOOK' && d.systemId) {
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <label hlmLabel for="trigger-webhook-events">Its events</label>
-        <input
-          hlmInput
-          id="trigger-webhook-events"
-          class="font-mono"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="issue.created, issue.updated"
-          aria-describedby="trigger-webhook-events-hint"
-          [value]="d.webhookEvents"
-          (input)="patch({ webhookEvents: $any($event.target).value })"
-        />
-        <p class="text-muted-foreground text-xs" id="trigger-webhook-events-hint">
-          The event names the webhook’s mapping reads from a delivery, comma-separated. Empty: every
-          delivery.
+    } @else if ((d.source === 'WEBHOOK' || d.source === 'FEED') && d.systemId) {
+      @if (d.source === 'FEED') {
+        <p class="text-muted-foreground text-xs" data-testid="trigger-feed-items">
+          Each new item of the feed starts a conversation: an item listed before the trigger was
+          active never does. An item’s fields are /title, /link, /summary, /author, /category (its
+          first), /categories and /published.
         </p>
-      </div>
+      } @else {
+        <div class="flex min-w-0 flex-col gap-1.5">
+          <label hlmLabel for="trigger-webhook-events">Its events</label>
+          <input
+            hlmInput
+            id="trigger-webhook-events"
+            class="font-mono"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="issue.created, issue.updated"
+            aria-describedby="trigger-webhook-events-hint"
+            [value]="d.webhookEvents"
+            (input)="patch({ webhookEvents: $any($event.target).value })"
+          />
+          <p class="text-muted-foreground text-xs" id="trigger-webhook-events-hint">
+            The event names the webhook’s mapping reads from a delivery, comma-separated. Empty:
+            every delivery.
+          </p>
+        </div>
+      }
       <fieldset
         class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         data-testid="trigger-webhook-conditions"
       >
         <legend class="mb-1 text-sm font-medium">
-          Only when the body <span class="text-muted-foreground font-normal">(optional)</span>
+          {{ d.source === 'FEED' ? 'Only when the item' : 'Only when the body' }}
+          <span class="text-muted-foreground font-normal">(optional)</span>
         </legend>
         @for (c of d.webhookConditions; track $index; let i = $index) {
           <div
@@ -380,7 +399,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
               class="w-full font-mono sm:max-w-56"
               autocomplete="off"
               spellcheck="false"
-              placeholder="/issue/fields/priority"
+              [placeholder]="d.source === 'FEED' ? '/category' : '/issue/fields/priority'"
               [id]="'trigger-wc-pointer-' + i"
               [value]="c.pointer"
               (input)="setWebhookCondition(i, { pointer: $any($event.target).value })"
@@ -405,7 +424,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
                 class="w-full sm:max-w-48"
                 autocomplete="off"
                 [id]="'trigger-wc-values-' + i"
-                [placeholder]="c.op === 'IN' ? 'High, Highest' : 'High'"
+                [placeholder]="valuePlaceholder(d.source, c.op)"
                 [value]="c.values"
                 (input)="setWebhookCondition(i, { values: $any($event.target).value })"
               />
@@ -799,14 +818,18 @@ export class TriggerWhenFields {
     this.draft.update((d) => ({ ...d, schedule: { ...d.schedule, ...change } }));
   }
 
+  /** A condition's values, as an example: a webhook's priority, a feed's category. */
+  protected valuePlaceholder(source: TriggerSource, op: string): string {
+    if (source === 'FEED') return op === 'IN' ? 'critical, high' : 'critical';
+    return op === 'IN' ? 'High, Highest' : 'High';
+  }
+
   protected sourceOf(source: TriggerSource): SourceOption {
     return SOURCE_OPTIONS.find((o) => o.value === source) ?? SOURCE_OPTIONS[0];
   }
 
   protected setSource(value: string): void {
-    const source = (['TRACKER', 'CHANNEL', 'WEBHOOK', 'SCHEDULE'] as const).find(
-      (v) => v === value,
-    );
+    const source = SOURCE_OPTIONS.map((o) => o.value).find((v) => v === value);
     if (!source || source === this.draft().source) return;
     // A system belongs to one kind of source: another source starts without one.
     this.draft.update((d) => ({ ...d, source, systemId: null, channels: [] }));

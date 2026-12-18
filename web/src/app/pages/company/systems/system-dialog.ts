@@ -34,11 +34,13 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
-import { createSystem, updateSystem } from '../../../api/generated/functions';
+import { createSystem, listNetworks, updateSystem } from '../../../api/generated/functions';
 import type {
   ExternalSystem,
+  Network,
   SlackSystemSettings,
   SystemCreateRequest,
   SystemKind,
@@ -51,12 +53,13 @@ import { firstError } from '../../../shared/forms';
 import { WebhookSecret } from './webhook/webhook-secret';
 import {
   BASE_URL_PATTERN,
+  FEED_URL_PATTERN,
   HEADER_NAME_PATTERN,
   isChatKind,
   registrableKinds,
-  POLL_INTERVAL,
+  pollDefault,
   pollIntervalError,
-  pollsIssues,
+  readsOnInterval,
   systemKind,
 } from './system-kinds';
 
@@ -81,6 +84,8 @@ interface SystemModel {
   pollIntervalSeconds: string;
   /** An MCP server's: false when it checks no credential, so runs need no account there (ADR-0071). */
   accountsRequired: boolean;
+  /** A company MCP server's: the key of the operator's network it is reached through; empty for none (ADR-0122). */
+  network: string;
 }
 
 type WebhookScheme = 'STANDARD' | 'SECRET_HEADER';
@@ -98,6 +103,7 @@ const EMPTY: SystemModel = {
   maxPerMinute: '',
   pollIntervalSeconds: '',
   accountsRequired: true,
+  network: '',
 };
 
 /**
@@ -113,7 +119,10 @@ const STEP_LABELS: Record<SystemStep, string> = {
 };
 
 /** The fields a step can ask for: every field of the model but the choices made with radios. */
-type SystemField = Exclude<keyof SystemModel, 'kind' | 'transport' | 'scheme' | 'accountsRequired'>;
+type SystemField = Exclude<
+  keyof SystemModel,
+  'kind' | 'transport' | 'scheme' | 'accountsRequired' | 'network'
+>;
 
 /** Each field's input, which takes the focus when its step opens or its error is shown. */
 const FIELD_IDS: Record<SystemField, string> = {
@@ -129,7 +138,9 @@ const FIELD_IDS: Record<SystemField, string> = {
 
 /** A kind with settings of its own is registered in three steps; GIT, which has none, in two. */
 export function hasSettings(kind: SystemKind): boolean {
-  return pollsIssues(kind) || systemKind(kind).authHeader || isChatKind(kind) || kind === 'WEBHOOK';
+  return (
+    readsOnInterval(kind) || systemKind(kind).authHeader || isChatKind(kind) || kind === 'WEBHOOK'
+  );
 }
 
 /** The fields a step asks for, in their order: Next checks these and no others. */
@@ -151,7 +162,7 @@ export function stepFields(
     if (m.scheme === 'SECRET_HEADER') fields.push('secretHeader');
     fields.push('maxPerMinute');
   }
-  if (pollsIssues(kind)) fields.push('pollIntervalSeconds');
+  if (readsOnInterval(kind)) fields.push('pollIntervalSeconds');
   if (info.authHeader) fields.push('authHeader');
   return fields;
 }
@@ -165,6 +176,8 @@ function settingsDescription(kind: SystemKind): string {
       return 'The tenant and the bot it is registered with. Both are fixed once registered.';
     case 'WEBHOOK':
       return 'How the sender proves a delivery is theirs, and how many it may send.';
+    case 'FEED':
+      return 'How often Tinfirm reads the feed. Optional.';
     case 'MCP':
       return 'How an account’s token reaches the server. Optional.';
     default:
@@ -230,7 +243,10 @@ export const SYSTEM_FORM_MESSAGES: Record<string, string> = {
 export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpdateRequest {
   const body: SystemUpdateRequest = {};
   if (m.name.trim() !== system.name) body.name = m.name.trim();
-  if (system.kind === 'MCP' && movesEndpoint(m, system)) body.baseUrl = m.baseUrl.trim();
+  if (system.kind === 'MCP' && movesBaseUrl(m, system)) body.baseUrl = m.baseUrl.trim();
+  if (changesFeedUrl(m, system)) body.baseUrl = m.baseUrl.trim();
+  // Blank is none: the server is reached directly again.
+  if (system.kind === 'MCP' && reroutes(m, system)) body.network = m.network;
   if (system.kind === 'MCP' && m.authHeader.trim() !== (system.authHeader ?? '')) {
     body.authHeader = m.authHeader.trim();
   }
@@ -250,7 +266,7 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
     if (Object.keys(webhook).length) body.webhook = webhook;
   }
   const poll = m.pollIntervalSeconds.trim();
-  if (pollsIssues(system.kind) && poll && Number(poll) !== system.pollIntervalSeconds) {
+  if (readsOnInterval(system.kind) && poll && Number(poll) !== system.pollIntervalSeconds) {
     body.pollIntervalSeconds = Number(poll);
   }
   return body;
@@ -258,11 +274,55 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
 
 /**
  * Whether the change gives an MCP server a new endpoint (ADR-0079): the address typed, without its
- * trailing slashes as the server stores it, differs from the one it has.
+ * trailing slashes as the server stores it, differs from the one it has; or it is reached through
+ * another network, or through none any more (ADR-0122), which no token of before reaches either.
  */
 export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
+  return movesBaseUrl(m, system) || reroutes(m, system);
+}
+
+function movesBaseUrl(m: SystemModel, system: ExternalSystem): boolean {
   const typed = m.baseUrl.trim().replace(/\/+$/, '');
   return system.kind === 'MCP' && typed !== '' && typed !== (system.baseUrl ?? '');
+}
+
+/**
+ * Whether the change gives a feed another URL (ADR-0129): kept as typed, a trailing slash or a query
+ * included. Another URL is another feed, whose first read only notes what it lists.
+ */
+export function changesFeedUrl(m: SystemModel, system: ExternalSystem): boolean {
+  const typed = m.baseUrl.trim();
+  return system.kind === 'FEED' && typed !== '' && typed !== (system.baseUrl ?? '');
+}
+
+/** Whether the change reaches an MCP server through another network, or through none (ADR-0122). */
+function reroutes(m: SystemModel, system: ExternalSystem): boolean {
+  return system.kind === 'MCP' && m.network !== (system.network?.key ?? '');
+}
+
+/** A choice of the network select: directly, a declared network, or one no longer declared. */
+export interface NetworkChoice {
+  value: string;
+  label: string;
+}
+
+/**
+ * What the network select offers a company MCP server (ADR-0122): directly, each network the
+ * deployment declares for the company, and the server's own network when the deployment no longer
+ * declares it, so that the form shows it as it is. Empty when there is nothing to choose.
+ */
+export function networkChoices(
+  networks: readonly Network[],
+  current: ExternalSystem['network'],
+): NetworkChoice[] {
+  const choices: NetworkChoice[] = networks.map((n) => ({ value: n.key, label: n.name }));
+  if (current && !networks.some((n) => n.key === current.key)) {
+    choices.push({
+      value: current.key,
+      label: `${current.key} (no longer declared: nothing is sent)`,
+    });
+  }
+  return choices.length ? [{ value: '', label: 'Directly, without a network' }, ...choices] : [];
 }
 
 /**
@@ -286,6 +346,7 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
+    HlmNativeSelectImports,
     HlmSpinner,
     WebhookSecret,
   ],
@@ -467,7 +528,10 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
                   <hlm-field-error>{{ firstError(systemForm.name) }}</hlm-field-error>
                 </div>
 
-                @if ((!system() || i.value === 'MCP') && i.baseUrl; as baseUrl) {
+                @if (
+                  (!system() || i.value === 'MCP' || i.value === 'FEED') && i.baseUrl;
+                  as baseUrl
+                ) {
                   <div hlmField>
                     <label hlmFieldLabel for="system-base-url">{{ baseUrl.label }}</label>
                     <input
@@ -483,7 +547,10 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
                     <p hlmFieldDescription>
                       {{ baseUrl.hint }}
                       @if (i.value === 'MCP') {
-                        A new one later removes the server’s accounts and credentials.
+                        A new one later, or another network, removes the server’s accounts and
+                        credentials.
+                      } @else if (i.value === 'FEED') {
+                        Another one later is another feed: its first read only notes what it lists.
                       } @else {
                         It never changes later.
                       }
@@ -500,6 +567,26 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
                       </p>
                     }
                     <hlm-field-error>{{ firstError(systemForm.baseUrl) }}</hlm-field-error>
+                  </div>
+                }
+
+                @if (i.value === 'MCP' && networks().length) {
+                  <div hlmField data-testid="system-network">
+                    <label hlmFieldLabel for="system-network">Network</label>
+                    <hlm-native-select
+                      selectId="system-network"
+                      [value]="model().network"
+                      (valueChange)="setNetwork($event ?? '')"
+                    >
+                      @for (choice of networks(); track choice.value) {
+                        <option hlmNativeSelectOption [value]="choice.value">
+                          {{ choice.label }}
+                        </option>
+                      }
+                    </hlm-native-select>
+                    <p hlmFieldDescription data-testid="system-network-hint">
+                      {{ networkHint() }}
+                    </p>
                   </div>
                 }
               }
@@ -641,7 +728,7 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
                 @if (polls()) {
                   <div hlmField>
                     <label hlmFieldLabel class="items-baseline" for="system-poll-interval"
-                      >Check for changes every
+                      >{{ feed() ? 'Read the feed every' : 'Check for changes every' }}
                       <span class="text-muted-foreground text-xs font-medium">Optional</span></label
                     >
                     <div class="flex items-center gap-2">
@@ -651,15 +738,21 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
                         inputmode="numeric"
                         class="w-28 font-mono"
                         autocomplete="off"
-                        [placeholder]="'' + pollDefault"
+                        [placeholder]="'' + pollDefault()"
                         [formField]="systemForm.pollIntervalSeconds"
                       />
                       <span class="text-muted-foreground text-sm">seconds</span>
                     </div>
                     <p hlmFieldDescription>
-                      How often Tinfirm asks this system what changed, for the triggers that watch
-                      it: from 30 seconds to an hour. Empty: every minute. More often reacts sooner
-                      and uses more of the system’s rate limit.
+                      @if (feed()) {
+                        How often Tinfirm reads the feed while a trigger on it is active: from 30
+                        seconds to an hour. Empty: every 5 minutes. A feed that changes a few times
+                        a day needs no more.
+                      } @else {
+                        How often Tinfirm asks this system what changed, for the triggers that watch
+                        it: from 30 seconds to an hour. Empty: every minute. More often reacts
+                        sooner and uses more of the system’s rate limit.
+                      }
                     </p>
                     <hlm-field-error>{{
                       firstError(systemForm.pollIntervalSeconds)
@@ -785,11 +878,35 @@ export class SystemDialog {
   /** A webhook just registered: its secret, shown once before the dialog closes. */
   protected readonly created = signal<ExternalSystem | null>(null);
   /** A tracker or code host whose issues triggers watch: its poll interval is asked for. */
-  protected readonly polls = computed(() => pollsIssues(this.model().kind));
-  protected readonly pollDefault = POLL_INTERVAL.default;
+  /** A tracker or code host whose issues triggers watch, or a feed: how often it is read is asked. */
+  protected readonly polls = computed(() => readsOnInterval(this.model().kind));
+  /** A feed Tinfirm reads (ADR-0129). */
+  protected readonly feed = computed(() => this.model().kind === 'FEED');
+  protected readonly pollDefault = computed(() => pollDefault(this.model().kind));
   protected readonly info = computed(() => {
     const kind = this.model().kind;
     return kind ? systemKind(kind) : null;
+  });
+  /** The networks the deployment declares for the company (ADR-0122), read when the dialog opens. */
+  private readonly declared = signal<Network[]>([]);
+  /**
+   * What the network select offers; empty, and the select hidden, without a network to choose, and
+   * for a personal server, which never goes through one.
+   */
+  protected readonly networks = computed(() => {
+    const system = this.system();
+    return system?.personal ? [] : networkChoices(this.declared(), system?.network ?? null);
+  });
+  protected readonly networkHint = computed(() => {
+    const key = this.model().network;
+    if (!key) return 'Tinfirm reaches the address itself, from where it runs.';
+    const network = this.declared().find((n) => n.key === key);
+    if (!network) {
+      return 'The deployment no longer declares this network: nothing is sent to the server until another is chosen, or none.';
+    }
+    return network.allowHttp
+      ? `Through ${network.name}: its gateway reaches the address on that network and finds its host there.`
+      : `Through ${network.name}: its gateway reaches the address on that network and finds its host there. An https address only.`;
   });
 
   /** The step of a registration on screen; a change has none. */
@@ -859,7 +976,7 @@ export class SystemDialog {
   protected readonly systemForm = form(this.model, (path) => {
     required(path.name, { message: 'Enter a name.' });
     maxLength(path.name, 100, { message: 'At most 100 characters.' });
-    // A registration's address, and a change's of an MCP server: the only one that changes.
+    // A registration's address, and a change's of an MCP server or a feed: the only ones that change.
     required(path.baseUrl, {
       message: 'Enter the address.',
       when: ({ valueOf }) => this.asksBaseUrl() && !!kindTakesBaseUrl(valueOf(path.kind)),
@@ -867,7 +984,14 @@ export class SystemDialog {
     maxLength(path.baseUrl, 500, { message: 'At most 500 characters.' });
     pattern(path.baseUrl, BASE_URL_PATTERN, {
       message: 'Enter an https address, such as https://jira.example.com.',
-      when: ({ value }) => this.asksBaseUrl() && value().trim() !== '',
+      when: ({ value, valueOf }) =>
+        this.asksBaseUrl() && valueOf(path.kind) !== 'FEED' && value().trim() !== '',
+    });
+    // A feed's URL keeps its query (ADR-0129): https://example.com/feed?lang=en.
+    pattern(path.baseUrl, FEED_URL_PATTERN, {
+      message: 'An https URL, such as https://example.com/feed.xml.',
+      when: ({ value, valueOf }) =>
+        this.asksBaseUrl() && valueOf(path.kind) === 'FEED' && value().trim() !== '',
     });
     required(path.tenantId, {
       message: 'Enter the tenant ID.',
@@ -900,7 +1024,7 @@ export class SystemDialog {
         : { kind: 'range', message: 'A whole number from 1 to 6000.' };
     });
     validate(path.pollIntervalSeconds, ({ value, valueOf }) => {
-      if (!pollsIssues(valueOf(path.kind))) return undefined;
+      if (!readsOnInterval(valueOf(path.kind))) return undefined;
       const message = pollIntervalError(value());
       return message ? { kind: 'range', message } : undefined;
     });
@@ -910,10 +1034,10 @@ export class SystemDialog {
     });
   });
 
-  /** The form asks for the base URL: a registration's, or an MCP server's on a change. */
+  /** The form asks for the base URL: a registration's, or an MCP server's or a feed's on a change. */
   private asksBaseUrl(): boolean {
     const system = this.system();
-    return !system || system.kind === 'MCP';
+    return !system || system.kind === 'MCP' || system.kind === 'FEED';
   }
 
   constructor() {
@@ -939,6 +1063,7 @@ export class SystemDialog {
                 pollIntervalSeconds:
                   system.pollIntervalSeconds != null ? String(system.pollIntervalSeconds) : '',
                 accountsRequired: system.accountsRequired,
+                network: system.network?.key ?? '',
               }
             : { ...EMPTY },
         );
@@ -948,8 +1073,51 @@ export class SystemDialog {
         this.step.set('kind');
         this.reached.set(0);
         this.bounced.set(false);
+        this.networksRead = false;
+        this.opening++;
+        this.declared.set([]);
       });
     });
+    // The networks are read once a company MCP server is picked or changed: no other kind, and no
+    // personal server, goes through one.
+    effect(() => {
+      if (!this.open() || this.model().kind !== 'MCP' || this.system()?.personal) return;
+      untracked(() => {
+        if (this.networksRead) return;
+        this.networksRead = true;
+        void this.loadNetworks();
+      });
+    });
+  }
+
+  /** Whether this opening read the networks already. */
+  private networksRead = false;
+
+  /** Counts the openings, so that an answer read for an earlier one is dropped. */
+  private opening = 0;
+
+  /**
+   * The networks the company's MCP servers may be reached through. None when the deployment
+   * declares none, or when they cannot be read: the select is then not shown, and nothing changes.
+   * An answer that comes after the dialog was opened again, or for another company, is dropped:
+   * it would offer networks that a registration or a change of this one cannot name.
+   */
+  private async loadNetworks(): Promise<void> {
+    const companyId = this.current.id();
+    if (!companyId) return;
+    const opening = this.opening;
+    let networks: Network[];
+    try {
+      networks = (await this.api.invoke(listNetworks, { companyId })).items;
+    } catch {
+      networks = [];
+    }
+    if (opening !== this.opening || companyId !== this.current.id()) return;
+    this.declared.set(networks);
+  }
+
+  protected setNetwork(network: string): void {
+    this.model.update((m) => ({ ...m, network }));
   }
 
   /** Another kind: its address and settings start over; the name stays. */
@@ -1053,6 +1221,8 @@ export class SystemDialog {
             DUPLICATE_SYSTEM_NAME: 'name',
             INVALID_BASE_URL: 'baseUrl',
             CHAT_WORKSPACE_TAKEN: 'tenantId',
+            // A network the deployment no longer declares, or another company's: the address's step.
+            NETWORK_INVALID: 'baseUrl',
             WEBHOOK_LIMIT_TOO_HIGH: 'maxPerMinute',
           },
           overrides: SYSTEM_FORM_MESSAGES,
@@ -1109,6 +1279,7 @@ export function createBody(m: SystemModel, kind: SystemKind): SystemCreateReques
   const body: SystemCreateRequest = { name: m.name.trim(), kind };
   if (info.baseUrl) body.baseUrl = m.baseUrl.trim();
   if (info.authHeader && m.authHeader.trim()) body.authHeader = m.authHeader.trim();
+  if (kind === 'MCP' && m.network) body.network = m.network;
   if (kind === 'SLACK') body.slack = { transport: m.transport };
   if (kind === 'TEAMS') body.teams = { tenantId: m.tenantId.trim(), appId: m.appId.trim() };
   if (kind === 'WEBHOOK') {
@@ -1119,7 +1290,7 @@ export function createBody(m: SystemModel, kind: SystemKind): SystemCreateReques
     }
     if (m.maxPerMinute.trim()) body.webhook.maxPerMinute = Number(m.maxPerMinute);
   }
-  if (pollsIssues(kind) && m.pollIntervalSeconds.trim()) {
+  if (readsOnInterval(kind) && m.pollIntervalSeconds.trim()) {
     body.pollIntervalSeconds = Number(m.pollIntervalSeconds.trim());
   }
   return body;

@@ -27,13 +27,17 @@ import tools.jackson.databind.JsonNode;
  * bound ({@code GET /repos/{owner}/{repo}/issues?state=all&since=…&sort=updated
  * &direction=asc}), or, without a scope, every one the account sees ({@code GET /issues?filter=all}, or
  * {@code filter=assigned}); the first page conditional on its ETag ({@code If-None-Match}: a {@code 304} costs no rate
- * limit). A subject's comments written since a time ({@code …/comments?since=}), a pull request's head commit
- * ({@code GET …/pulls/{number}}). The rate limit of every answer ({@code x-ratelimit-*}) is kept; an exhausted one is
- * {@code RATE_LIMITED} with the reset.
+ * limit). A subject's newest comments written since a time ({@code …/comments?since=}: the list's first page, then
+ * its last page and, when that holds fewer than {@value SystemPolls#COMMENTS}, the one before it), a pull request's
+ * head commit ({@code GET …/pulls/{number}}). The rate limit of every answer ({@code x-ratelimit-*}) is kept; an
+ * exhausted one is {@code RATE_LIMITED} with the reset.
  */
 public final class GitHubPolls implements SystemPolls.Session {
 
     private static final DateTimeFormatter SINCE = DateTimeFormatter.ISO_INSTANT;
+
+    /** Comments per page: GitHub's largest. */
+    private static final int COMMENT_PAGE = 100;
 
     private final OutboundHttp http;
 
@@ -134,17 +138,11 @@ public final class GitHubPolls implements SystemPolls.Session {
         }
         SystemPolls.Subject read = subject;
         if (subject.commentTotal() > 0) {
-            String uri = repos(ref.repository()) + "/issues/" + ref.number() + "/comments?per_page=100"
-                    + (commentsSince != null ? "&since=" + Json.encode(SINCE.format(commentsSince
-                        .truncatedTo(ChronoUnit.SECONDS))) : "");
-            CallResult<List<SystemPolls.Comment>> comments = call(get(uri), (body, headers) -> body.isArray()
-                    ? CallResult.ok(comments(body))
-                    : CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without a list of comments"));
+            CallResult<List<SystemPolls.Comment>> comments = newestComments(ref, commentsSince);
             if (comments.value() == null) {
                 return comments.failedAs();
             }
-            List<SystemPolls.Comment> all = comments.value();
-            read = read.withComments(all.subList(Math.max(0, all.size() - SystemPolls.COMMENTS), all.size()));
+            read = read.withComments(comments.value());
         }
         if (subject.kind() == SystemPolls.SubjectKind.CHANGE_REQUEST) {
             CallResult<String> head = call(get(repos(ref.repository()) + "/pulls/" + ref.number()),
@@ -155,6 +153,29 @@ public final class GitHubPolls implements SystemPolls.Session {
             read = read.withHeadSha(head.value());
         }
         return CallResult.ok(read);
+    }
+
+    /** A page of the subject's comments written since the time, oldest first, with the links of its header. */
+    private CallResult<GitHubTracker.Page<SystemPolls.Comment>> comments(GitHubTracker.Ref ref,
+            @Nullable Instant since, int page) {
+        String uri = repos(ref.repository()) + "/issues/" + ref.number() + "/comments?per_page=" + COMMENT_PAGE
+                + (since != null ? "&since=" + Json.encode(SINCE.format(since.truncatedTo(ChronoUnit.SECONDS))) : "")
+                + "&page=" + page;
+        return call(get(uri), (body, headers) -> body.isArray()
+                ? CallResult.ok(GitHubTracker.page(comments(body), headers))
+                : CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without a list of comments"));
+    }
+
+    /**
+     * The subject's newest {@value SystemPolls#COMMENTS} comments written since the time, oldest first
+     * ({@link GitHubTracker#newest}: the first page, then the last and the one before it, or every page by its
+     * {@code next} link when GitHub names no last page). A page that cannot be read, or a list that does not end
+     * within {@value GitHubTracker#MAX_NEXT_PAGES} pages, fails the read, so that the poll keeps what it saw of the
+     * subject before and reads it again.
+     */
+    private CallResult<List<SystemPolls.Comment>> newestComments(GitHubTracker.Ref ref, @Nullable Instant since) {
+        return GitHubTracker.newest(page -> comments(ref, since, page), SystemPolls.Comment::order,
+                SystemPolls.COMMENTS);
     }
 
     @Override

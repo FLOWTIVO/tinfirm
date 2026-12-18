@@ -20,7 +20,7 @@
 ARG CACHE_SCOPE=pr
 
 # ---- 1. Web UI ------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 AS web
+FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS web
 ARG CACHE_SCOPE
 ENV CI=true \
     NG_CLI_ANALYTICS=false \
@@ -76,6 +76,8 @@ COPY server/src/ src/
 COPY libs/jira/src/main/ /src/libs/jira/src/main/
 # ee/, the commercial part (ADR-0077), whose sources the server's build compiles in: in every image.
 COPY ee/src/main/ /src/ee/src/main/
+# The documentation's pages, which the server bundles for the Setup assistant's search (ADR-0127).
+COPY docs-site/content/ /src/docs-site/content/
 # The server serves the SPA from classpath:/static/.
 COPY --from=web /src/web/dist/tinfirm-web/browser/ src/main/resources/static/
 # sharing=locked: two builds on one daemon must not write the Maven repository at the same

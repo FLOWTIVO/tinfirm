@@ -91,6 +91,9 @@ struct Inner {
 pub struct Outbox {
     inner: Mutex<Inner>,
     notify: Notify,
+    /// How often [`Outbox::take_next`] was asked (tests only).
+    #[cfg(test)]
+    pub(crate) takes: std::sync::atomic::AtomicU64,
     /// How long a finished run is kept once its finish was written, on a connection.
     retention: Duration,
 }
@@ -112,6 +115,8 @@ impl Outbox {
         Outbox {
             inner: Mutex::default(),
             notify: Notify::new(),
+            #[cfg(test)]
+            takes: std::sync::atomic::AtomicU64::new(0),
             retention,
         }
     }
@@ -277,6 +282,9 @@ impl Outbox {
     /// `run.accepted` (the server takes an assignment back after 10 s without one), then the
     /// runs' items in turn, one run after the other. Each run's own items keep their order.
     pub fn take_next(&self) -> Option<Message> {
+        #[cfg(test)]
+        self.takes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut inner = self.lock();
         if let Some(message) = inner.control.pop_front() {
             return Some(message);
@@ -310,6 +318,20 @@ impl Outbox {
             .iter_mut()
             .find(|q| q.run_id == run_id && q.epoch == epoch)
             .is_some_and(|q| q.requeue_event(seq, until))
+    }
+
+    /// When the earliest hold of a run with items still to write ends ([`Outbox::retry_event`]):
+    /// until then [`Outbox::take_next`] answers none of its items, and a writer with nothing
+    /// else to write waits for this time or a wake, never in a loop. A hold that ended since
+    /// `take_next` last looked is in the past, so the writer looks again at once: its next
+    /// `take_next` clears it.
+    pub fn next_release(&self) -> Option<Instant> {
+        self.lock()
+            .runs
+            .iter()
+            .filter(|q| q.next_unsent < q.items.len())
+            .filter_map(|q| q.held_until)
+            .min()
     }
 
     /// Wakes the connection writer, as a new item does (the end of a run's hold).

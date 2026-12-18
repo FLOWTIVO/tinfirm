@@ -65,6 +65,10 @@ export function pollWith(poll: Pick<TriggerPoll, 'credentialName' | 'holderName'
             @case ('webhook') {
               The webhook triggers its deliveries fire, each picking them by event and conditions.
             }
+            @case ('feed') {
+              The feed triggers its new items start, each picking them by its conditions. Tinfirm
+              reads {{ name() }} only while one of them is active.
+            }
             @case ('chat') {
               The channel triggers that answer mentions of the bot in {{ name() }}’s channels.
             }
@@ -90,6 +94,9 @@ export function pollWith(poll: Pick<TriggerPoll, 'credentialName' | 'holderName'
             @switch (source()) {
               @case ('webhook') {
                 No webhook trigger uses {{ name() }}, so a delivery fires nothing yet.
+              }
+              @case ('feed') {
+                No feed trigger reads {{ name() }}, so Tinfirm does not read it yet.
               }
               @case ('chat') {
                 No channel trigger answers in {{ name() }} yet.
@@ -126,6 +133,7 @@ export function pollWith(poll: Pick<TriggerPoll, 'credentialName' | 'holderName'
                   [status]="t.status"
                   [pausedReason]="t.pausedReason ?? null"
                   [waitingReason]="t.waitingReason ?? null"
+                  [shadow]="t.shadow ?? false"
                 />
               </span>
               <span class="text-muted-foreground text-xs break-words">{{ t.sentence }}</span>
@@ -177,7 +185,7 @@ export class SystemTriggers {
   /** Whether the reader may see the polls (OWNER, ADMIN); a tracker's only. */
   readonly showPolls = input(true);
   /** What the system is to its triggers: a tracker watched, a webhook's deliveries, a chat's channels. */
-  readonly source = input<'tracker' | 'webhook' | 'chat'>('tracker');
+  readonly source = input<'tracker' | 'webhook' | 'feed' | 'chat'>('tracker');
   /** How many triggers use it, once read: the page's tab shows it. */
   readonly count = output<number>();
 

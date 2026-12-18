@@ -40,6 +40,8 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['runner-hosts', 'admin'],
   ['members', 'admin'],
   ['audit', 'admin'],
+  ['findings', 'admin'],
+  ['findings/:findingId', 'admin'],
   ['settings', 'admin'],
 ];
 
@@ -93,6 +95,7 @@ describe('the routes of the plan (§3 to §5)', () => {
       ['', 'Settings'],
       ['limits', 'Chats and webhooks'],
       ['memory', 'Memory settings'],
+      ['assistant', 'Setup assistant settings'],
       ['secrets', 'Secrets'],
       ['sign-in', 'Sign-in'],
       ['licence', 'Licence'],

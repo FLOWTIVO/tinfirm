@@ -772,3 +772,126 @@ each field as configured, an absent one absent (operator: Equal), as spec.rs's p
 {{- if hasKey . "tolerationSeconds" }}{{ $tests = append $tests (printf "has(t.tolerationSeconds) && t.tolerationSeconds == %d" (int64 .tolerationSeconds)) }}{{ else }}{{ $tests = append $tests "!has(t.tolerationSeconds)" }}{{ end }}
 {{- join " && " $tests }}
 {{- end }}
+
+{{/*
+The operator's networks (ADR-0122): each key once, in the form of a company's, with a name; its
+companies declared in `companies`; and, for a gateway the chart renders (no `proxy`), at least one
+`gateway.allow` entry, a VPN client and a name no other network's gateway has. A `gateway.name`
+is the name charts of main before dfb7a90 gave the gateway in this release (the full name cut to
+22 characters, then `-egress-<key>`, cut to 63), and no other, so that it cannot be another
+object's name.
+*/}}
+{{- define "tinfirm.networks.validate" -}}
+{{- $companies := list }}
+{{- range .Values.companies }}
+{{- $companies = append $companies .key }}
+{{- end }}
+{{- $keys := list }}
+{{- $gateways := list }}
+{{- range .Values.networks }}
+{{- if not (regexMatch "^[a-z][a-z0-9]{0,39}$" (toString .key)) }}
+{{- fail (printf "networks: key %q must be 1 to 40 lower-case letters and digits, starting with a letter" (toString .key)) }}
+{{- end }}
+{{- if has .key $keys }}
+{{- fail (printf "networks: the key %q is used twice" .key) }}
+{{- end }}
+{{- $keys = append $keys .key }}
+{{- $key := .key }}
+{{- $_ := required (printf "networks[%s].name is required: what admins choose the network by" .key) .name }}
+{{- range .companies }}
+{{- if not (has . $companies) }}
+{{- fail (printf "networks[%s].companies: %q is not the key of a company in `companies`" $key .) }}
+{{- end }}
+{{- end }}
+{{- if not .proxy }}
+{{- if not (.gateway | default dict).allow }}
+{{- fail (printf "networks[%s].gateway.allow is required: where the gateway may connect on the network (or set `proxy` to a gateway you run yourself)" .key) }}
+{{- end }}
+{{- if not .vpn }}
+{{- fail (printf "networks[%s].vpn is required: the VPN client the gateway runs beside (or set `proxy` to a gateway you run yourself)" .key) }}
+{{- end }}
+{{- if (.vpn | default dict).name }}
+{{- fail (printf "networks[%s].vpn.name is set: the chart names the container `vpn`" .key) }}
+{{- end }}
+{{- with (.gateway | default dict).name }}
+{{- $earlier := printf "%s-egress-%s" (include "tinfirm.fullname" $ | trunc 22 | trimSuffix "-") $key | trunc 63 | trimSuffix "-" }}
+{{- if ne (toString .) $earlier }}
+{{- fail (printf "networks[%s].gateway.name is %q: it can only be %q, the name charts of main before dfb7a90 gave this network's gateway in this release, or empty" $key (toString .) $earlier) }}
+{{- end }}
+{{- end }}
+{{- $gateway := include "tinfirm.network.fullname" (dict "root" $ "network" .) }}
+{{- if has $gateway $gateways }}
+{{- fail (printf "networks[%s]: the gateway name %q is another network's too (gateway.name)" .key $gateway) }}
+{{- end }}
+{{- $gateways = append $gateways $gateway }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
+A network's gateway: its Deployment's, Service's and NetworkPolicy's name, and its proxy's host.
+`gateway.name` when the operator set one (the name an earlier chart gave, kept for an upgrade:
+docs/operations/networks.md). Else `<fullname>-egress-<key>` when that fits a DNS label (63
+characters). A longer one keeps its first 52 characters and ends in 10 of the SHA-256 of the
+release's namespace and name and the whole name, so that two networks (or two releases) whose
+names differ only past that point still get two gateways.
+*/}}
+{{- define "tinfirm.network.fullname" -}}
+{{- $name := printf "%s-egress-%s" (include "tinfirm.fullname" .root) .network.key }}
+{{- if (.network.gateway | default dict).name }}
+{{- .network.gateway.name }}
+{{- else if le (len $name) 63 }}
+{{- $name }}
+{{- else }}
+{{- $hash := printf "%s/%s/%s" .root.Release.Namespace .root.Release.Name $name | sha256sum | trunc 10 }}
+{{- printf "%s-%s" ($name | trunc 52 | trimSuffix "-") $hash }}
+{{- end }}
+{{- end }}
+
+{{/* The selector labels every gateway has, which the server's NetworkPolicy admits it to. */}}
+{{- define "tinfirm.network.componentLabels" -}}
+app.kubernetes.io/name: {{ include "tinfirm.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: network-gateway
+{{- end }}
+
+{{/* A gateway's selector labels. Immutable on a Deployment: never add to them. */}}
+{{- define "tinfirm.network.selectorLabels" -}}
+{{ include "tinfirm.network.componentLabels" .root }}
+tinfirm.com/network: {{ .network.key }}
+{{- end }}
+
+{{- define "tinfirm.network.labels" -}}
+helm.sh/chart: {{ include "tinfirm.chart" .root }}
+{{ include "tinfirm.network.selectorLabels" . }}
+app.kubernetes.io/version: {{ .root.Values.egress.image.tag | default (include "tinfirm.imageTag" .root) | toString | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
+app.kubernetes.io/part-of: tinfirm
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+{{- end }}
+
+{{/* The gateways' image: the server's tag unless one is set. */}}
+{{- define "tinfirm.egress.image" -}}
+{{- $img := .Values.egress.image }}
+{{- $tag := $img.tag | default (include "tinfirm.imageTag" .) | toString }}
+{{- if $img.digest }}
+{{- printf "%s:%s@%s" $img.repository $tag $img.digest }}
+{{- else }}
+{{- printf "%s:%s" $img.repository $tag }}
+{{- end }}
+{{- end }}
+
+{{/* TINFIRM_NETWORKS_<KEY>_PROXY: the gateway the operator names, else the one the chart renders. */}}
+{{- define "tinfirm.network.proxy" -}}
+{{- if .network.proxy }}
+{{- .network.proxy }}
+{{- else }}
+{{- printf "http://%s:3128" (include "tinfirm.network.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{/* Non-empty when the chart renders at least one gateway (a network without `proxy`). */}}
+{{- define "tinfirm.networks.gateways" -}}
+{{- range .Values.networks }}
+{{- if not .proxy }}true{{ end }}
+{{- end }}
+{{- end }}

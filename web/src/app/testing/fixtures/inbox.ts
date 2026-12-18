@@ -13,6 +13,20 @@ const NO_CARD = { decision: null, conversation: null } as const;
  */
 export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
   DECISION: () => anInboxItem({ decision: anApproval() }),
+  APPROVAL_GIVEN: () =>
+    anInboxItem({
+      kind: 'APPROVAL_GIVEN',
+      decision: anApproval({
+        id: 'd-given',
+        mayDecide: false,
+        mayTakeBack: true,
+        twoApprovers: true,
+        approvals: [
+          { principalId: IDS.alice, name: 'Alice Novak', approvedAt: AT.start, mine: true },
+        ],
+        approvalLapsesAt: AT.resets,
+      }),
+    }),
   BINDING: () =>
     anInboxItem({
       kind: 'BINDING',
@@ -167,6 +181,19 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         edition: 'PRO',
         endsAt: '2026-11-03',
         graceEndsAt: '2026-12-03',
+      },
+    }),
+  ACCESS_REVIEW: () =>
+    anInboxItem({
+      kind: 'ACCESS_REVIEW',
+      ...NO_CARD,
+      noticeKey: `ACCESS_REVIEW:${IDS.agent}:1791936000000`,
+      dismissible: false,
+      accessReview: {
+        agentId: IDS.agent,
+        agentName: 'Business analyst',
+        dueAt: '2026-10-12T00:00:00Z',
+        lastReviewedAt: null,
       },
     }),
   SCIM_LAST_OWNER: () =>

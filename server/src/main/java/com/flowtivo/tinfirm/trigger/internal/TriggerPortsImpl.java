@@ -112,7 +112,7 @@ class TriggerPortsImpl implements Triggers, TriggerLocks, TriggerAudience, Trigg
         return store.find(companyId, triggerId).map(trigger -> new TriggerView(trigger.id(), trigger.companyId(),
                 trigger.name(), trigger.agentId(), trigger.authorPrincipalId(), trigger.teamGroupId(),
                 trigger.instruction(), trigger.pausedReason() != null ? trigger.pausedReason().name() : null,
-                !trigger.live()));
+                !trigger.live(), trigger.shadow()));
     }
 
     @Override

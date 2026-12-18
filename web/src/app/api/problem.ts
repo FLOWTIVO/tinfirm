@@ -40,6 +40,7 @@ export type ProblemCode =
   | 'INVALID_BASE_URL'
   | 'SYSTEM_KIND_INVALID'
   | 'PERSONAL_SYSTEM'
+  | 'NETWORK_INVALID'
   | 'PERSONAL_SYSTEMS_OFF'
   | 'OAUTH_NOT_AVAILABLE'
   | 'SYSTEM_APP_ENDPOINTS_CHANGED'
@@ -101,6 +102,8 @@ export type ProblemCode =
   // Decisions (package 3c part 2)
   | 'AGENT_PAUSED'
   | 'DECISION_DECIDED'
+  // The second approval of a call that needs two approvers, by the same member (ADR-0124)
+  | 'DECISION_ALREADY_APPROVED'
   // A team's approval through an AI client (package 6, §15.10)
   | 'DECIDE_IN_APP'
   // Kill switches (package 6, §5.4) and idempotent submissions (package R, §3.5)
@@ -129,6 +132,8 @@ export type ProblemCode =
   | 'RETENTION_INVALID'
   | 'ERASURE_NOT_ALLOWED'
   | 'ON_HOLD'
+  // The security review of runs (ADR-0125)
+  | 'RUN_REVIEW_JOB_ACTIVE'
   | 'ADMIN_ACCESS_REQUIRED'
   // The inbox's notices (§15.7)
   | 'NOTICE_NOT_DISMISSIBLE'
@@ -151,6 +156,7 @@ export type ProblemCode =
   | 'TOO_MANY_TRIGGERS'
   | 'TRIGGER_LIMIT_TOO_HIGH'
   | 'SETTINGS_CHANGED'
+  | 'AGENT_VERSION_CHANGED'
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
@@ -179,7 +185,13 @@ export type ProblemCode =
   | 'LICENCE_SEATS_TOO_FEW'
   // SCIM provisioning (ADR-0087)
   | 'SCIM_NOT_ENABLED'
-  | 'SCIM_TOKEN_LIMIT';
+  | 'SCIM_TOKEN_LIMIT'
+  // The Setup assistant (ADR-0127)
+  | 'ASSISTANT_OFF'
+  | 'ASSISTANT_CAP_REACHED'
+  | 'ASSISTANT_BUSY'
+  | 'CREDENTIAL_IN_MESSAGE'
+  | 'DRAFT_NOT_OPEN';
 
 /** Normalized view of a failed request: an RFC 9457 problem plus the HTTP status. */
 export interface ProblemInfo {
@@ -220,6 +232,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   INVALID_BASE_URL: 'Tinfirm may not connect to this address.',
   SYSTEM_KIND_INVALID: 'This kind of system cannot be used here yet.',
   PERSONAL_SYSTEM: 'A personal MCP server serves only its owner, so it cannot be used here.',
+  NETWORK_INVALID:
+    'The deployment declares no such network for this company. Choose one it declares, or none.',
   PERSONAL_SYSTEMS_OFF: 'Personal MCP servers are switched off in this company.',
   OAUTH_NOT_AVAILABLE: 'This system offers no sign-in. Connect an account with a token instead.',
   SYSTEM_APP_ENDPOINTS_CHANGED:
@@ -290,6 +304,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
     'The company’s retention removed this file’s content. Its name, size and hash stay; the file itself cannot be downloaded any more.',
   AGENT_PAUSED: 'The agent is paused: approvals wait until it is resumed.',
   DECISION_DECIDED: 'This was already decided, or it was cancelled.',
+  DECISION_ALREADY_APPROVED:
+    'You approved this call already. It needs the approval of a second person before it runs.',
   DECIDE_IN_APP:
     'A team’s approval is decided in Tinfirm, never through an AI client. Open the conversation in Tinfirm to decide it.',
   COMPANY_STOPPED:
@@ -333,6 +349,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   ERASURE_NOT_ALLOWED:
     'Only ended conversations of a member still in the company can be erased. End it first.',
   ON_HOLD: 'A legal hold covers some of this, so nothing was erased. Lift the hold first.',
+  RUN_REVIEW_JOB_ACTIVE:
+    'A rule is already running over past runs. Wait until it is done, then start the next.',
   ADMIN_ACCESS_REQUIRED:
     'Open an access to this company with a reason first: an instance admin who is not a member needs one.',
   CHANNEL_UNAVAILABLE:
@@ -363,6 +381,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_LIMIT_TOO_HIGH: 'This is more firings per hour than the company allows.',
   SETTINGS_CHANGED:
     'Someone changed these settings meanwhile. They were read again; make your change on top of them.',
+  AGENT_VERSION_CHANGED:
+    'The agent changed since you opened its review. Look at it again, then mark it as reviewed.',
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',
@@ -400,6 +420,14 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
     'The deployment does not allow SCIM for this company: whoever runs the instance sets companies[].scim.enabled.',
   SCIM_TOKEN_LIMIT:
     'Two SCIM tokens work already. Revoke the old one once your identity provider holds the new one.',
+  ASSISTANT_OFF: 'Your company’s admins switched the Setup assistant off.',
+  ASSISTANT_CAP_REACHED:
+    'You reached today’s limit for the Setup assistant. It resets at midnight UTC; an admin can raise it.',
+  ASSISTANT_BUSY:
+    'Your other conversation with the Setup assistant is still working. It works on one at a time for you: wait for it to finish, or cancel it.',
+  CREDENTIAL_IN_MESSAGE:
+    'Your message looks like it holds a password, token or key, so it was not sent. The Setup assistant never needs one: type secrets only in Tinfirm’s own forms.',
+  DRAFT_NOT_OPEN: 'This draft was applied or discarded already.',
 };
 
 /**

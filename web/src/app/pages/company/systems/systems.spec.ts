@@ -7,6 +7,7 @@ import type { ExternalSystem, Role, SystemKind } from '../../../api/generated/mo
 import {
   aJiraSystem,
   aPersonalMcpServer,
+  aFeedSystem,
   aSystem,
   aWebhookSystem,
   IDS,
@@ -24,6 +25,7 @@ import {
   createBody,
   hasSettings,
   movesEndpoint,
+  networkChoices,
   stepFields,
   SystemDialog,
   systemChanges,
@@ -35,6 +37,7 @@ import { systemSections, Systems } from './systems';
 class SystemPageStub {}
 
 const SYSTEMS = '/api/companies/c1/systems';
+const NETWORKS = '/api/companies/c1/networks';
 
 const NOTES = aSystem({
   id: 'sys-notes',
@@ -71,6 +74,7 @@ describe('systemSections', () => {
 
 describe('the register dialog’s bodies', () => {
   const model = (overrides = {}) => ({
+    network: '',
     kind: '' as const,
     name: ' Support Jira ',
     baseUrl: ' https://jira.acme.test ',
@@ -140,6 +144,42 @@ describe('the register dialog’s bodies', () => {
     expect(movesEndpoint(model({ baseUrl: 'https://other.example.test' }), jira)).toBe(false);
   });
 
+  it('sends an MCP server’s network, and another network or none as a new endpoint (ADR-0122)', () => {
+    const notes = { name: 'Notes', authHeader: '', baseUrl: NOTES.baseUrl };
+    expect(createBody(model({ network: 'office' }), 'MCP').network).toBe('office');
+    expect(createBody(model({ network: '' }), 'MCP')).not.toHaveProperty('network');
+    expect(createBody(model({ network: 'office' }), 'JIRA_DC')).not.toHaveProperty('network');
+
+    expect(systemChanges(model({ ...notes, network: 'office' }), NOTES)).toEqual({
+      network: 'office',
+    });
+    expect(movesEndpoint(model({ ...notes, network: 'office' }), NOTES)).toBe(true);
+    const routed = { ...NOTES, network: { key: 'office', name: 'Office', declared: true } };
+    expect(systemChanges(model({ ...notes, network: 'office' }), routed)).toEqual({});
+    expect(movesEndpoint(model({ ...notes, network: 'office' }), routed)).toBe(false);
+    // Blank is none: reached directly again.
+    expect(systemChanges(model({ ...notes, network: '' }), routed)).toEqual({ network: '' });
+    expect(movesEndpoint(model({ ...notes, network: '' }), routed)).toBe(true);
+    const jira = aJiraSystem();
+    expect(systemChanges(model({ name: jira.name, network: 'office' }), jira)).toEqual({});
+  });
+
+  it('offers directly, the declared networks, and a network no longer declared as it is', () => {
+    const office = { key: 'office', name: 'Office (OpenVPN)', allowHttp: false };
+    expect(networkChoices([], null)).toEqual([]);
+    expect(networkChoices([office], null)).toEqual([
+      { value: '', label: 'Directly, without a network' },
+      { value: 'office', label: 'Office (OpenVPN)' },
+    ]);
+    expect(
+      networkChoices([office], { key: 'office', name: 'Office (OpenVPN)', declared: true }),
+    ).toHaveLength(2);
+    expect(networkChoices([], { key: 'lab', name: null, declared: false })).toEqual([
+      { value: '', label: 'Directly, without a network' },
+      { value: 'lab', label: 'lab (no longer declared: nothing is sent)' },
+    ]);
+  });
+
   it.each<[SystemKind, string, number | undefined]>([
     ['JIRA_DC', '120', 120],
     ['GITHUB', ' 30 ', 30],
@@ -180,6 +220,42 @@ describe('the register dialog’s bodies', () => {
     ).toEqual({ webhook: { scheme: 'STANDARD', maxPerMinute: 60 } });
   });
 
+  it('a new feed sends its URL as typed and its interval, and no webhook settings', () => {
+    const feed = model({
+      kind: 'FEED',
+      baseUrl: ' https://nvd.example.test/rss?lang=en ',
+      pollIntervalSeconds: ' 900 ',
+    });
+    expect(createBody(feed, 'FEED')).toEqual({
+      name: 'Support Jira',
+      kind: 'FEED',
+      baseUrl: 'https://nvd.example.test/rss?lang=en',
+      pollIntervalSeconds: 900,
+    });
+    expect(createBody(model({ kind: 'FEED' }), 'FEED')).not.toHaveProperty('pollIntervalSeconds');
+  });
+
+  it('changes a feed’s URL, a trailing slash included, and its interval, and nothing it keeps', () => {
+    const feed = aFeedSystem();
+    const same = {
+      kind: 'FEED' as const,
+      name: feed.name,
+      baseUrl: feed.baseUrl!,
+      pollIntervalSeconds: '600',
+    };
+    expect(systemChanges(model(same), feed)).toEqual({});
+    expect(
+      systemChanges(
+        model({
+          ...same,
+          baseUrl: 'https://cve.example.test/feed.xml?lang=en/',
+          pollIntervalSeconds: '300',
+        }),
+        feed,
+      ),
+    ).toEqual({ baseUrl: 'https://cve.example.test/feed.xml?lang=en/', pollIntervalSeconds: 300 });
+  });
+
   it('changes a Slack system’s transport, and nothing else of a chat', () => {
     const slack = aSystem({
       kind: 'SLACK',
@@ -208,6 +284,7 @@ describe('the register dialog’s steps', () => {
     ['TEAMS', 'STANDARD', ['name'], ['tenantId', 'appId']],
     ['WEBHOOK', 'STANDARD', ['name'], ['maxPerMinute']],
     ['WEBHOOK', 'SECRET_HEADER', ['name'], ['secretHeader', 'maxPerMinute']],
+    ['FEED', 'STANDARD', ['name', 'baseUrl'], ['pollIntervalSeconds']],
   ])('Next on a %s (%s) checks %j, then %j', (kind, scheme, details, settings) => {
     expect(stepFields('kind', { kind, scheme })).toEqual([]);
     expect(stepFields('details', { kind, scheme })).toEqual(details);
@@ -219,10 +296,13 @@ describe('Systems', () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   let notify: ReturnType<typeof fakeNotify>['notify'];
+  let company: ReturnType<typeof fakeCurrentCompany>['fake'];
 
   async function open(items: ExternalSystem[], role: Role = 'ADMIN') {
     const notifier = fakeNotify();
     notify = notifier.notify;
+    const current = fakeCurrentCompany(role);
+    company = current.fake;
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -230,7 +310,7 @@ describe('Systems', () => {
           { path: 'c/:companyId/systems/:systemId', component: SystemPageStub },
         ]),
         ...provideTestHttp(),
-        fakeCurrentCompany(role).provider,
+        current.provider,
         notifier.provider,
       ],
     });
@@ -250,6 +330,8 @@ describe('Systems', () => {
   const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 
   afterEach(() => {
+    // An MCP server picked reads the company's networks; these tests choose none.
+    http.match((r) => r.url === NETWORKS).forEach((r) => r.flush({ items: [] }));
     http.verify();
     overlay()?.replaceChildren();
   });
@@ -567,6 +649,97 @@ describe('Systems', () => {
     },
   );
 
+  it('registers an MCP server through a network the deployment declares (ADR-0122)', async () => {
+    await open([]);
+    await startRegistering();
+    await pick('MCP');
+    http.expectOne(NETWORKS).flush({
+      items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: false }],
+    });
+    await next();
+    const select = dialog().querySelector<HTMLSelectElement>('select#system-network')!;
+    expect(select.value).toBe('');
+    expect(Array.from(select.options).map((o) => o.textContent?.trim())).toEqual([
+      'Directly, without a network',
+      'Office (OpenVPN)',
+    ]);
+    expect(text(byTestId('system-network-hint'))).toContain('reaches the address itself');
+    typeInto(field('system-name'), 'Wiki');
+    typeInto(field('system-base-url'), 'https://wiki.office.internal/mcp');
+    select.value = 'office';
+    select.dispatchEvent(new Event('change'));
+    await settle();
+    expect(text(byTestId('system-network-hint'))).toContain('Through Office (OpenVPN)');
+    expect(text(byTestId('system-network-hint'))).toContain('An https address only.');
+    await next();
+    await register();
+    const req = http.expectOne((r) => r.url === SYSTEMS && r.method === 'POST');
+    expect(req.request.body).toEqual({
+      name: 'Wiki',
+      kind: 'MCP',
+      baseUrl: 'https://wiki.office.internal/mcp',
+      network: 'office',
+    });
+    req.flush({
+      ...NOTES,
+      id: 'sys-wiki',
+      name: 'Wiki',
+      network: { key: 'office', name: 'Office (OpenVPN)', declared: true },
+    });
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-wiki');
+  });
+
+  it('drops networks read for an earlier opening, or for another company (ADR-0122)', async () => {
+    await open([]);
+    const options = () =>
+      Array.from(
+        dialog().querySelector<HTMLSelectElement>('select#system-network')?.options ?? [],
+      ).map((o) => o.textContent?.trim());
+    await startRegistering();
+    await pick('MCP');
+    const earlier = http.expectOne(NETWORKS);
+    // Opened again before the first answer came.
+    dialog().querySelector<HTMLButtonElement>('button[hlmDialogClose]')!.click();
+    await settle();
+    await startRegistering();
+    await pick('MCP');
+    const current = http.expectOne(NETWORKS);
+    current.flush({ items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: false }] });
+    earlier.flush({ items: [{ key: 'lab', name: 'Lab (NetBird)', allowHttp: true }] });
+    await next();
+    expect(options()).toEqual(['Directly, without a network', 'Office (OpenVPN)']);
+    // An opening starts without the networks of the one before, until they are read again.
+    await back();
+    dialog().querySelector<HTMLButtonElement>('button[hlmDialogClose]')!.click();
+    await settle();
+    await startRegistering();
+    await pick('MCP');
+    const another = http.expectOne(NETWORKS);
+    await next();
+    expect(options()).toEqual([]);
+    // The company changed while they were read.
+    company.id.set('c2');
+    another.flush({ items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: false }] });
+    await settle();
+    expect(options()).toEqual([]);
+    // The page reads the other company's systems.
+    http.expectOne((r) => r.url === '/api/companies/c2/systems').flush({ items: [] });
+  });
+
+  it('shows no network to choose when the deployment declares none', async () => {
+    await open([]);
+    await startRegistering();
+    await pick('MCP');
+    http.expectOne(NETWORKS).flush({ items: [] });
+    await next();
+    expect(byTestId('system-network')).toBeNull();
+    // Another kind never reads them.
+    await back();
+    await pick('JIRA_DC');
+    http.expectNone(NETWORKS);
+  });
+
   it('registers from the step the server sent the person back to', async () => {
     await refusedFromSettings('DUPLICATE_SYSTEM_NAME');
     // Register is offered there, so the fixed name needs no second walk through the steps.
@@ -647,7 +820,9 @@ describe('the change dialog', () => {
     const dialog = document.querySelector<HTMLElement>('[data-testid=system-dialog]')!;
     const endpoint = dialog.querySelector<HTMLInputElement>('#system-base-url')!;
     expect(endpoint.value).toBe('https://notes.acme.test/mcp');
-    expect(dialog.textContent).toContain('A new one later removes the server’s accounts');
+    expect(dialog.textContent).toContain(
+      'A new one later, or another network, removes the server’s accounts',
+    );
     expect(dialog.querySelector('[data-testid=system-endpoint-warning]')).toBeNull();
 
     typeInto(endpoint, 'https://notes.example.test/mcp');
@@ -662,5 +837,58 @@ describe('the change dialog', () => {
     fixture.detectChanges();
     await settle();
     expect(dialog.querySelector('[data-testid=system-endpoint-warning]')).toBeNull();
+  });
+
+  it('shows a network no longer declared as it is, and warns that another one is a new endpoint', async () => {
+    TestBed.configureTestingModule({
+      providers: [...provideTestHttp(), fakeCurrentCompany('ADMIN').provider],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.system = {
+      ...NOTES,
+      network: { key: 'lab', name: null, declared: false },
+    };
+    fixture.detectChanges();
+    await settle();
+    http.expectOne(NETWORKS).flush({
+      items: [{ key: 'office', name: 'Office (OpenVPN)', allowHttp: true }],
+    });
+    await settle();
+    fixture.detectChanges();
+    const dialog = document.querySelector<HTMLElement>('[data-testid=system-dialog]')!;
+    const select = dialog.querySelector<HTMLSelectElement>('select#system-network')!;
+    expect(select.value).toBe('lab');
+    expect(Array.from(select.options).map((o) => o.textContent?.trim())).toEqual([
+      'Directly, without a network',
+      'Office (OpenVPN)',
+      'lab (no longer declared: nothing is sent)',
+    ]);
+    expect(dialog.querySelector('[data-testid=system-network-hint]')?.textContent).toContain(
+      'no longer declares this network',
+    );
+    expect(dialog.querySelector('[data-testid=system-endpoint-warning]')).toBeNull();
+
+    select.value = 'office';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await settle();
+    expect(dialog.querySelector('[data-testid=system-endpoint-warning]')?.textContent).toContain(
+      'removes every account and credential',
+    );
+    http.verify();
+  });
+
+  it('offers a personal server no network', async () => {
+    TestBed.configureTestingModule({
+      providers: [...provideTestHttp(), fakeCurrentCompany('ADMIN').provider],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.system = aPersonalMcpServer();
+    fixture.detectChanges();
+    await settle();
+    http.expectNone(NETWORKS);
+    expect(document.querySelector('select#system-network')).toBeNull();
   });
 });

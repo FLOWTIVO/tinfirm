@@ -270,6 +270,7 @@ describe('TriggerEditor', () => {
       'Something happens on an issue In Jira, GitHub or GitLab',
       'Someone mentions it in a channel In Slack or Teams',
       'A webhook is delivered Any other software calls Tinfirm',
+      'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
       'On a schedule Every day, week or month',
     ]);
     expect(options.map((o) => o.getAttribute('aria-checked'))).toEqual([
@@ -277,9 +278,10 @@ describe('TriggerEditor', () => {
       'false',
       'false',
       'false',
+      'false',
     ]);
 
-    options[3].click();
+    options[4].click();
     await answer();
     expect(document.querySelector('[role=menuitemradio]')).toBeNull();
     expect(words(field)).toBe('On a schedule');
@@ -543,7 +545,7 @@ describe('TriggerEditor', () => {
     }
   });
 
-  it('on a phone, picks how it starts from a sheet of the four ways', async () => {
+  it('on a phone, picks how it starts from a sheet of the five ways', async () => {
     const restore = onAPhone();
     try {
       await open();
@@ -558,6 +560,7 @@ describe('TriggerEditor', () => {
         'Something happens on an issue In Jira, GitHub or GitLab',
         'Someone mentions it in a channel In Slack or Teams',
         'A webhook is delivered Any other software calls Tinfirm',
+        'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
         'On a schedule Every day, week or month',
       ]);
       expect(options[0].getAttribute('aria-checked')).toBe('true');
@@ -566,12 +569,12 @@ describe('TriggerEditor', () => {
       key(options[0], 'ArrowDown');
       expect(document.activeElement).toBe(options[1]);
       key(options[1], 'End');
-      expect(document.activeElement).toBe(options[3]);
-      options[2].click();
+      expect(document.activeElement).toBe(options[4]);
+      options[3].click();
       await answer();
       expect(document.querySelector('[role=radio][data-source]')).toBeNull();
-      expect(words(field)).toBe('A webhook is delivered');
-      expect(words($('label[for=trigger-system]'))).toBe('Webhook');
+      expect(words(field)).toBe('A feed has a new item');
+      expect(words($('label[for=trigger-system]'))).toBe('Feed');
     } finally {
       restore();
     }
@@ -667,6 +670,111 @@ describe('TriggerEditor', () => {
         tool: 'create_pull_request',
         mode: 'OFF',
       });
+    });
+
+    it('saves again what a failed save left different from the trigger, a step written before too', async () => {
+      await openChange();
+      typeInto($('#trigger-name'), 'Prepare issues');
+      await answer();
+      const payer = $<HTMLSelectElement>('#trigger-payer')!;
+      payer.value = IDS.alice;
+      payer.dispatchEvent(new Event('change'));
+      await answer();
+      const writes = (sent: TestRequest[]) =>
+        sent
+          .filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')
+          .map((r) => `${r.request.method} ${r.request.url} ${r.request.body.name ?? ''}`.trim());
+      const refused = new Refuse(400, 'MODEL_ACCESS_NOT_ENTITLED');
+
+      // The rule is written, the table refused.
+      save().click();
+      let sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger({ name: 'Prepare issues' }),
+        [`PUT ${TRIGGER}/accounts`]: refused,
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER} Prepare issues`, `PUT ${TRIGGER}/accounts`]);
+
+      // Saved again as it is, only the table goes: the rule is the trigger's already.
+      save().click();
+      sent = await answer({ [`PUT ${TRIGGER}/accounts`]: refused });
+      expect(writes(sent)).toEqual([`PUT ${TRIGGER}/accounts`]);
+
+      // The name set back to the one the page loaded is a change of the trigger now.
+      typeInto($('#trigger-name'), 'Prepare assigned issues');
+      await answer();
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger(),
+        [`PUT ${TRIGGER}/accounts`]: aTrigger(),
+      });
+      expect(writes(sent)).toEqual([
+        `PATCH ${TRIGGER} Prepare assigned issues`,
+        `PUT ${TRIGGER}/accounts`,
+      ]);
+    });
+
+    it('reads the trigger again after a save whose answer was lost, and saves the draft against it', async () => {
+      await openChange(aTrigger({ instruction: 'Before.' }));
+      typeInto($('#trigger-instruction'), 'After.');
+      await answer();
+      const writes = (sent: TestRequest[]) =>
+        sent
+          .filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')
+          .map((r) => `${r.request.method} ${r.request.url}`);
+      const reads = (sent: TestRequest[]) =>
+        sent.filter((r) => r.request.method === 'GET' && r.request.url === TRIGGER).length;
+
+      // The trigger took the new instruction, but its answer was lost on the way.
+      save().click();
+      let sent = await answer({
+        [`PATCH ${TRIGGER}`]: new Refuse(503, 'UNAVAILABLE'),
+        [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }),
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER}`]);
+      expect(reads(sent)).toBe(1);
+
+      // The instruction set back to the one the page loaded, and another payer: both are changes
+      // of the trigger as it is now.
+      typeInto($('#trigger-instruction'), 'Before.');
+      await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      const payer = $<HTMLSelectElement>('#trigger-payer')!;
+      payer.value = IDS.alice;
+      payer.dispatchEvent(new Event('change'));
+      await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      sent = await answer({
+        [`PATCH ${TRIGGER}`]: aTrigger({ instruction: 'Before.' }),
+        [`PUT ${TRIGGER}/accounts`]: aTrigger(),
+      });
+      expect(writes(sent)).toEqual([`PATCH ${TRIGGER}`, `PUT ${TRIGGER}/accounts`]);
+      expect(sent.find((r) => r.request.method === 'PATCH')!.request.body.instruction).toBe(
+        'Before.',
+      );
+      expect(navigate).toHaveBeenCalled();
+    });
+
+    it('keeps Save open after a lost answer it could not check, and reads the trigger before it saves', async () => {
+      await openChange(aTrigger({ instruction: 'Before.' }));
+      typeInto($('#trigger-instruction'), 'After.');
+      await answer();
+      const unavailable = new Refuse(503, 'UNAVAILABLE');
+
+      // The answer is lost, and the trigger cannot be read just then.
+      save().click();
+      await answer({ [`PATCH ${TRIGGER}`]: unavailable, [`GET ${TRIGGER}`]: unavailable });
+      expect(save().disabled).toBe(false);
+      expect(words($('[data-testid=save-status]'))).not.toBe('No changes');
+
+      // Saved again: the trigger holds the instruction already, so nothing is written.
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      save().click();
+      const sent = await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
+      expect(sent.filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')).toEqual(
+        [],
+      );
+      expect(navigate).toHaveBeenCalled();
     });
 
     it('needs no new “I understand” for a trigger its author acknowledged before', async () => {

@@ -117,9 +117,13 @@ The server does not start with SAML providers on a public URL that is not https 
 | `TINFIRM_CONNECTION_ALLOW_HTTP` | `false` | Accept `http` addresses of company systems and of a company's own LiteLLM; their tokens then travel in clear text | `connection.allowHttp` |
 | `TINFIRM_CONNECTION_ALLOW_PRIVATE_ADDRESSES` | `false` | Accept company systems and a company's own LiteLLM on loopback, link-local or private addresses | `connection.allowPrivateAddresses` |
 | `TINFIRM_CONNECTION_INTERNAL_HOSTS` | empty | Host names or IPv4 literals of services on your own network, without a scheme, port or wildcard. A company system on one of them may use `http` and must resolve to private addresses only; every other host keeps the guard. | `connection.internalHosts` |
+| `TINFIRM_NETWORKS_<KEY>_NAME` | none | A network of MCP servers: a VPN that Tinfirm reaches through a gateway you run, which admins may choose for a company MCP server ([Networks of MCP servers](../operator-guide/networks.md)). `<KEY>` is the network's key in upper case; the key is lower-case letters and digits, starting with a letter, and never changes. The name is what admins choose it by | `networks[].key`, `networks[].name` |
+| `TINFIRM_NETWORKS_<KEY>_PROXY` | none | The network's gateway, `http://host:port`. Required with the name | `networks[].proxy`, else the gateway the chart renders |
+| `TINFIRM_NETWORKS_<KEY>_COMPANIES` | empty | The keys of the companies that may use the network, comma-separated; empty for every company | `networks[].companies` |
+| `TINFIRM_NETWORKS_<KEY>_ALLOW_HTTP` | `false` | Accept `http` MCP servers through the network | `networks[].allowHttp` |
 | `TINFIRM_CONNECTION_TIMEOUT` | `PT20S` | Connect and request timeout of one request to a company system | `connection.timeout` |
 | `TINFIRM_OAUTH_DISCOVERY_ALLOWEDENDPOINTORIGINS` | empty | Origins (`https://host` or `https://host:port`, comma-separated) on which an MCP server's authorization server may name its endpoints although they are not its issuer's, for providers that host them apart (Google's `https://oauth2.googleapis.com`). Every other endpoint must share the issuer's origin | `extraConfig` |
-| `TINFIRM_OUTBOUND_PROXY` | empty | An `http://host:port` proxy for the server's requests to systems, to a company's own LiteLLM and to AI clients' metadata documents; without it the server connects directly and ignores the JVM's proxy settings. The proxy must refuse private and link-local addresses itself | `extraConfig` |
+| `TINFIRM_OUTBOUND_PROXY` | empty | An `http://host:port` proxy for the server's requests to systems, to a company's own LiteLLM and to AI clients' metadata documents; without it the server connects directly and ignores the JVM's proxy settings. The proxy must refuse private and link-local addresses itself. An MCP server reached through a network never uses it: its requests go to the network's gateway | `extraConfig` |
 | `TINFIRM_RUN_TOOL_TIMEOUT` | `PT60S` | How long one tool call on a system may take in all, and how long a run's tool call waits for its answer; at most `PT60S` | `extraConfig` |
 
 A member's personal MCP server never gets the exceptions of the first three.
@@ -199,6 +203,7 @@ The limits marked "seed" are the instance's starting values: each company's admi
 | `TINFIRM_TRIGGER_SETTLE` | `PT90S` | A change newer than this waits for the next poll | `extraConfig` |
 | `TINFIRM_TRIGGER_CATCH_UP` | `PT24H` | A change older than this when first read fires nothing | `extraConfig` |
 | `TINFIRM_TRIGGER_MISSED_AFTER` | `PT1H` | A schedule's firing due longer ago than this was missed; the trigger's catch-up decides | `extraConfig` |
+| `TINFIRM_TRIGGER_FEED_TICK` | `PT30S` | How often the server looks for feeds due for a read; each is read at its system's own interval | `extraConfig` |
 | `TINFIRM_WEBHOOK_DELIVERIES_PER_MINUTE_DEFAULT` | `60` | Seed: a webhook system's deliveries a minute, 1 to 6000 | `extraConfig` |
 | `TINFIRM_WEBHOOK_DELIVERIES_PER_MINUTE_MAX` | `600` | Seed: the most a webhook system may set, 1 to 6000 | `extraConfig` |
 | `TINFIRM_CHAT_MAX_BODY` | `1MB` | The largest request Slack or Teams may send; beyond, `413` | `extraConfig` |
@@ -245,6 +250,8 @@ The limits marked "seed" are the instance's starting values: each company's admi
 | `TINFIRM_RETENTION_SWEEP_INTERVAL` | `P1D` | How often each company is swept for retention | `extraConfig` |
 | `TINFIRM_RETENTION_SWEEP_TICK` | `PT1H` | How often the server looks for companies due | `extraConfig` |
 | `TINFIRM_RETENTION_SWEEP_INITIAL_DELAY` | `PT15M` | The first look after a start | `extraConfig` |
+| `TINFIRM_RUN_REVIEW_TICK` | `PT1M` | How often the server reviews the runs that ended, and goes on with a rule run over past runs ([Findings](../admin-guide/findings.md)); Pro and Enterprise | `extraConfig` |
+| `TINFIRM_RUN_REVIEW_INITIAL_DELAY` | `PT1M` | The first review after a start | `extraConfig` |
 
 The audit's checks, export and anchor, and retention periods, are part of Pro and Enterprise: [Editions and prices](../admin-guide/editions.md).
 

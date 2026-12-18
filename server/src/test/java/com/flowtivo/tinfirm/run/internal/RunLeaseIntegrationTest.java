@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.run.NewTurn;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.TestTurns;
 
@@ -36,6 +37,7 @@ import tools.jackson.databind.JsonNode;
  * talks, a run lost by lease expiry and resumed when its host still runs it (its model token answering again), a
  * resumption that meets the person's next turn, a run's end sent again after the server's restart, a restarted host's
  * runs lost, stale epochs, frames of another host's run, and the tokens of lost runs revoked once they can no longer
+ * come back; the company's stop, after which no lost run comes back; a lost run's spend settled once it can no longer
  * come back. Time is moved by changing the stored timestamps.
  */
 @Timeout(value = 300, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -71,6 +73,28 @@ class RunLeaseIntegrationTest extends RunTestBench {
 
     private void setLease(Bench bench, UUID runId, Instant until) {
         update(bench.companyId(), "UPDATE run SET lease_expires_at = ? WHERE id = ?", ts(until), runId);
+    }
+
+    /** The host goes away for longer than the grace: the reaper loses the run ({@code LEASE_EXPIRED}). */
+    private void lose(Running run) {
+        run.runner().abort();
+        awaitLeaseBeyond(run.bench(), run.turn().runId(), GRACE_SEEN);
+        setLease(run.bench(), run.turn().runId(), Instant.now().minusSeconds(1));
+        reaper.expireLeases();
+        awaitRun(run.bench(), run.turn().runId(), "LOST");
+    }
+
+    /** The host connects again and says it still runs the run, with its first epoch. */
+    private FakeRunner comeBack(Running run) {
+        FakeRunner again = FakeRunner.connect(port, run.host().token());
+        again.helloV2AndWelcome(List.of(), List.of(Map.of("runId", run.turn().runId().toString(), "epoch", 1,
+                "lastSeq", 0)), RUNNER_VERSION, 4);
+        return again;
+    }
+
+    private static void stopRuns(Bench bench) {
+        ApiResponse stopped = bench.owner().post(bench.path("/runs-stop"), Map.of("reason", "Incident"));
+        assertThat(stopped.status()).as("%s", stopped).isEqualTo(200);
     }
 
     @Test
@@ -111,6 +135,81 @@ class RunLeaseIntegrationTest extends RunTestBench {
             assertThat(relay(run.token(), run.host().token())).isEqualTo(401);
             again.assertFramesValid();
         }
+    }
+
+    @Test
+    void aRunLostBeforeTheCompanysStopIsNeverResumedAndItsTokenIsRevoked() {
+        Running run = running();
+        Bench bench = run.bench();
+        UUID runId = run.turn().runId();
+        lose(run);
+
+        stopRuns(bench);
+        assertThat(query(bench.companyId(), "SELECT lost_cause FROM run WHERE id = ?", runId))
+            .isEqualTo("COMPANY_STOPPED");
+        assertThat(query(bench.companyId(), "SELECT count(*) FROM run_model_token WHERE run_id = ? "
+                + "AND revoked_at IS NULL", runId)).isEqualTo(0L);
+        assertThat(relay(run.token(), run.host().token())).isEqualTo(401);
+
+        // Even once the stop is lifted, within the resume window, the host that still runs it is told to cancel it.
+        assertThat(bench.owner().delete(bench.path("/runs-stop")).status()).isEqualTo(200);
+        try (FakeRunner again = comeBack(run)) {
+            assertThat(again.expect("run.cancel").get("runId").asString()).isEqualTo(runId.toString());
+            assertThat(getRun(bench, runId).get("status").asString()).isEqualTo("LOST");
+            assertThat(TestTurns.conversation(run.turn().conversationId()).resumed).isEmpty();
+            again.assertFramesValid();
+        }
+    }
+
+    @Test
+    void aRunTheCompanysStopCancelledIsNotResumedWhenItWasLostBeforeItsHostConfirmed() {
+        Running run = running();
+        Bench bench = run.bench();
+        UUID runId = run.turn().runId();
+        stopRuns(bench);
+        assertThat(run.runner().expect("run.cancel").get("runId").asString()).isEqualTo(runId.toString());
+
+        // The host goes away before it confirms the cancel, and comes back with the run while the stop lasts.
+        lose(run);
+        try (FakeRunner again = comeBack(run)) {
+            assertThat(again.expect("run.cancel").get("runId").asString()).isEqualTo(runId.toString());
+            assertThat(getRun(bench, runId).get("status").asString()).isEqualTo("LOST");
+            assertThat(TestTurns.conversation(run.turn().conversationId()).resumed).isEmpty();
+            again.assertFramesValid();
+        }
+    }
+
+    @Test
+    void aLostRunsSpendIsSettledOnlyOnceItCanNoLongerComeBackWithAllItUsed() {
+        Running run = running();
+        Bench bench = run.bench();
+        UUID runId = run.turn().runId();
+        assertThat(relay(run.token(), run.host().token())).isEqualTo(200);
+        lose(run);
+
+        // Pending until the resume window closed: settled earlier, what the run uses once resumed would never count.
+        await().atMost(WAIT).until(() -> query(bench.companyId(), "SELECT state FROM spend_settlement WHERE run_id = ?",
+                runId) != null);
+        assertThat(query(bench.companyId(), """
+                SELECT s.state = 'PENDING' AND s.due_at >= r.finished_at + interval '10 minutes'
+                  FROM spend_settlement s JOIN run r ON r.id = s.run_id WHERE s.run_id = ?""", runId))
+            .isEqualTo(true);
+
+        try (FakeRunner again = comeBack(run)) {
+            awaitRun(bench, runId, "RUNNING");
+            // Resumed: the pending settlement goes, and the run's last end settles all of it.
+            assertThat(query(bench.companyId(), "SELECT count(*) FROM spend_settlement WHERE run_id = ?", runId))
+                .isEqualTo(0L);
+            assertThat(relay(run.token(), run.host().token())).isEqualTo(200);
+            again.send(finished(runId, 1, "SUCCEEDED", 0, "Done after all.", "session-s"));
+            awaitRun(bench, runId, "SUCCEEDED");
+            again.assertFramesValid();
+        }
+        assertThat(query(bench.companyId(), """
+                SELECT s.state = 'PENDING' AND s.ended_at = r.finished_at
+                       AND s.due_at < r.finished_at + interval '5 minutes'
+                  FROM spend_settlement s JOIN run r ON r.id = s.run_id WHERE s.run_id = ?""", runId))
+            .isEqualTo(true);
     }
 
     @Test

@@ -200,6 +200,14 @@ The conversations of a trigger you wrote, or whose team you are in, are listed h
 
 Switch the list to **By subject** to see every issue and change request your conversations are about, with how many there are and how many are open. **Show conversations** lists them. Conversations are independent: several can work on one issue at once, each with its own branch and workspace.
 
+## A shadow conversation
+
+A conversation that a trigger in shadow mode started is marked **Shadow** in the list, on its page, and on its rows in your inbox. It wrote nothing outside Tinfirm. Its page shows **Shadow mode: proposals**: on the left what the agent and its trigger would have written, in time order, each exactly as it would have been sent and with the account it would have run as; on the right what Tinfirm saw people do on the same issue or change request while the conversation was open. On a phone the two lists follow each other.
+
+Whoever can read the conversation reads its proposals. The trigger's author and its team mark each one **Matches what we did** or **Does not match**. A proposal is part of the conversation: it is deleted when the conversation's content is, by the company's retention or an erasure. What people did lists a comment with its author, as the conversation shows it; a status change, a label or a close is listed without a name.
+
+A question the agent asks in a shadow conversation was not posted on the issue, so answer it here: a comment on the issue does not answer it. [Shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting) says how to turn it on and off.
+
 ## Who can read your conversation
 
 Your conversations are yours. Other members, Admins included, do not see them. The company's Owners can read any conversation in full, for support and audit. Each read is recorded in the audit log, and you are shown it.

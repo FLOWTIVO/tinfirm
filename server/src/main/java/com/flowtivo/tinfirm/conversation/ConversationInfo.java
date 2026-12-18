@@ -40,6 +40,9 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  *                          taken from its id ({@link #newBranch}), so that two conversations never share one, even with
  *                          the same key (two instances, a restore, R20-6); null for a conversation from before, whose
  *                          branch is {@code agent/{key}} ({@link #branchName})
+ * @param shadow            whether it is a shadow conversation (ADR-0126): started by a trigger in shadow mode, or open
+ *                          when its trigger entered it. Nothing it would write outside Tinfirm is written; each write
+ *                          is recorded as a proposal. Once true it stays true
  */
 public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
         Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
@@ -48,7 +51,8 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         @Nullable Instant endedAt, @Nullable TurnStatus turnStatus, WaitingOn waitingOn,
         @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
         @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
-        @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch) {
+        @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch,
+        boolean shadow) {
 
     /** The longest key: the branch {@code agent/{key}} fits a branch name of 100 characters. */
     public static final int MAX_KEY_LENGTH = 93;
@@ -77,6 +81,24 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         if ((personPrincipalId == null) == (triggerId == null) || (triggerId == null) != (authorPrincipalId == null)) {
             throw new IllegalArgumentException("A conversation belongs to a person or to a trigger with its author (T4)");
         }
+        if (shadow && triggerId == null) {
+            throw new IllegalArgumentException("Only a trigger's conversation is a shadow conversation (ADR-0126)");
+        }
+    }
+
+    /** A conversation that is not a shadow conversation. */
+    public ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
+            Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
+            UUID payerPrincipalId, @Nullable ModelAccessChoice modelAccess, @Nullable String subscriptionLabel,
+            List<WorkspaceEntry> workspace, List<String> grantedHosts, State state, @Nullable EndedReason endedReason,
+            @Nullable Instant endedAt, @Nullable TurnStatus turnStatus, WaitingOn waitingOn,
+            @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
+            @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
+            @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch) {
+        this(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject, runtime, payerPrincipalId,
+                modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason, endedAt, turnStatus,
+                waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId, lastTurnAt, createdAt,
+                updatedAt, triggerId, authorPrincipalId, chainDepth, branch, false);
     }
 
     /** A conversation without a branch of its own: one from before branches carried a suffix, and the tests'. */
@@ -91,7 +113,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         this(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject, runtime, payerPrincipalId,
                 modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason, endedAt, turnStatus,
                 waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId, lastTurnAt, createdAt,
-                updatedAt, triggerId, authorPrincipalId, chainDepth, null);
+                updatedAt, triggerId, authorPrincipalId, chainDepth, null, false);
     }
 
     /** A personal conversation (package 3), with no trigger. */
@@ -122,7 +144,16 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
                 runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
                 endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id));
+                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id),
+                shadow);
+    }
+
+    /** This conversation as a shadow conversation, or not (ADR-0126): its trigger's setting when it starts. */
+    public ConversationInfo withShadow(boolean inShadow) {
+        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
+                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
+                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
+                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, inShadow);
     }
 
     /**

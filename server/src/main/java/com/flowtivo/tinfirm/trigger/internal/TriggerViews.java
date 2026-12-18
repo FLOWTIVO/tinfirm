@@ -199,6 +199,9 @@ final class TriggerViews {
             return agent + " answers mentions of the bot in its channels of " + (systemName != null ? systemName
                     : "its chat system") + ".";
         }
+        if (trigger.source() == com.flowtivo.tinfirm.trigger.TriggerSource.FEED) {
+            return agent + " runs for each new item of " + (systemName != null ? systemName : "its feed") + ".";
+        }
         if (trigger.source() == com.flowtivo.tinfirm.trigger.TriggerSource.WEBHOOK) {
             List<String> values = trigger.events().stream()
                 .map(com.flowtivo.tinfirm.trigger.TriggerEventSpec::value)

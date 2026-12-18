@@ -138,8 +138,12 @@ class ExternalProvisioning {
      * token and the userinfo (the package 5 contract, §3.8): only for an issuer
      * {@code https://login.microsoftonline.com/{tid}/v2.0} whose {@code tid} claim is the issuer's tenant. A v1.0
      * issuer ({@code https://sts.windows.net/{tid}/}) names none.
+     *
+     * @param objectId       the object id in lower case: the form Tinfirm stores and compares
+     * @param objectIdAsSent the {@code oid} claim as the ID token held it, which SCIM may hold as its
+     *                       {@code externalId} in that very form ({@link #scimIds})
      */
-    record EntraIdentity(String tenantId, String objectId) {
+    record EntraIdentity(String tenantId, String objectId, String objectIdAsSent) {
 
         private static final java.util.regex.Pattern ISSUER = java.util.regex.Pattern
             .compile("^https://login\\.microsoftonline\\.com/([0-9a-fA-F-]{36})/v2\\.0$");
@@ -160,7 +164,7 @@ class ExternalProvisioning {
                 return null;
             }
             return new EntraIdentity(tenant.toLowerCase(java.util.Locale.ROOT),
-                    object.toLowerCase(java.util.Locale.ROOT));
+                    object.toLowerCase(java.util.Locale.ROOT), object);
         }
     }
 
@@ -486,10 +490,7 @@ class ExternalProvisioning {
      */
     private Optional<ScimBinding> scimUser(SignIn login) {
         UUID companyId = Objects.requireNonNull(login.companyId());
-        Optional<UUID> member = login.externalIds()
-            .stream()
-            .flatMap(id -> Stream.of(id, id.toLowerCase(Locale.ROOT)))
-            .distinct()
+        Optional<UUID> member = scimIds(login)
             .map(id -> memberships.scimMemberByExternalId(companyId, id))
             .flatMap(Optional::stream)
             .findFirst();
@@ -505,6 +506,43 @@ class ExternalProvisioning {
             .filter(user -> companyId.equals(user.getScimCompanyId()) && !user.isInstanceAdmin())
             .filter(user -> !memberships.ownsACompany(user.getId()))
             .map(user -> new ScimBinding(user, matched));
+    }
+
+    /**
+     * The {@code externalId}s SCIM may know the sign-in's person by, in the order they are tried. SCIM's
+     * {@code externalId} is case-exact (RFC 7643, §3.1), and so are the subjects of OIDC and SAML, which are opaque: the
+     * subject is matched as it is, never case-folded, so that a subject that differs from a provisioned one only in its
+     * case never binds to that user. Only an Entra ID object id, a UUID whose case means nothing, is tried as the ID
+     * token sent it and in both cases of its canonical form, as an IdP may send it in any, and SCIM may hold it as
+     * it came.
+     */
+    private static Stream<String> scimIds(SignIn login) {
+        return scimIds(login.externalIds(), login.entra());
+    }
+
+    /** {@link #scimIds(SignIn)}: the sign-in's {@code externalIds} with its Entra identity, if any. */
+    static Stream<String> scimIds(List<String> externalIds, @Nullable EntraIdentity entra) {
+        return externalIds.stream()
+            .flatMap(id -> entra != null && id.equals(entra.objectId())
+                    ? Stream.concat(uuidForms(entra.objectIdAsSent()), Stream.of(id)) : Stream.of(id))
+            .distinct();
+    }
+
+    /**
+     * A UUID as it came, then its canonical form in lower and upper case (a SCIM {@code externalId} that holds it
+     * as it came still matches); anything else as it is.
+     */
+    static Stream<String> uuidForms(String id) {
+        try {
+            String canonical = UUID.fromString(id).toString();
+            if (canonical.equalsIgnoreCase(id)) {
+                return Stream.of(id, canonical, canonical.toUpperCase(Locale.ROOT)).distinct();
+            }
+        }
+        catch (IllegalArgumentException ex) {
+            // Not a UUID: matched as it is.
+        }
+        return Stream.of(id);
     }
 
     /** A SCIM user a first sign-in binds to, and how it matched: {@code externalId} or {@code email}. */

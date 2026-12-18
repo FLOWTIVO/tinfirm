@@ -42,6 +42,31 @@ class OutboundProxyTest {
             .isEqualTo(Proxy.Type.HTTP);
     }
 
+    /** A network's gateway (ADR-0122) carries every host, and a failed connection never falls back to a direct one. */
+    @Test
+    void aNetworksGatewayCarriesEveryHost() {
+        ProxySelector gateway = OutboundProxy.fixed(" http://egress-office:3128 ", "TINFIRM_NETWORKS_OFFICE_PROXY");
+        for (String uri : new String[] { "https://wiki.office.internal/mcp", "http://10.8.0.12:8080/mcp",
+                "https://litellm.internal/" }) {
+            Proxy proxy = gateway.select(URI.create(uri)).getFirst();
+            assertThat(gateway.select(URI.create(uri))).as(uri).hasSize(1);
+            assertThat(proxy.type()).isEqualTo(Proxy.Type.HTTP);
+            assertThat(((InetSocketAddress) proxy.address()).getHostString()).isEqualTo("egress-office");
+            assertThat(((InetSocketAddress) proxy.address()).getPort()).isEqualTo(3128);
+        }
+    }
+
+    @Test
+    void aMalformedGatewayNamesItsVariableWithoutEchoingIt() {
+        for (String value : new String[] { "", "egress:3128", "https://egress:3128", "http://egress",
+                "http://user:secret@egress:3128", "http://egress:3128/path", "socks5://127.0.0.1:1080" }) {
+            assertThatThrownBy(() -> OutboundProxy.fixed(value, "TINFIRM_NETWORKS_OFFICE_PROXY")).as(value)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("TINFIRM_NETWORKS_OFFICE_PROXY names a network's gateway as http://host:port")
+                .hasMessageNotContaining("secret");
+        }
+    }
+
     @Test
     void aMalformedProxyRefusesToStartWithoutEchoingIt() {
         for (String value : new String[] { "127.0.0.1:3128", "https://127.0.0.1:3128", "http://127.0.0.1",

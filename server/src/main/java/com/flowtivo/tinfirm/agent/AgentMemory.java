@@ -199,11 +199,39 @@ public interface AgentMemory {
     long countPurge(UUID companyId, @Nullable Instant before, Instant proposedBefore, Set<UUID> heldPrincipalIds,
             Set<UUID> heldTriggerIds, Set<UUID> heldConversationIds);
 
-    /** Deletes the notes learned in the conversations, a merged note's sources' included; answers how many. */
-    long eraseLearnedIn(UUID companyId, Collection<UUID> conversationIds);
+    /**
+     * The notes an erasure of conversations deletes: their ids, and every conversation they were learned in (each
+     * note's own and, for a merged note, those of the notes it was merged from).
+     */
+    record LearnedIn(Set<UUID> noteIds, Set<UUID> sources) {
 
-    /** What {@link #eraseLearnedIn} would delete now, counted, for the erasure's dry run; changes nothing. */
+        public static final LearnedIn NONE = new LearnedIn(Set.of(), Set.of());
+
+        public LearnedIn {
+            noteIds = Set.copyOf(noteIds);
+            sources = Set.copyOf(sources);
+        }
+    }
+
+    /**
+     * The notes learned in the conversations, a merged note's sources' included, locked for their erasure until its
+     * transaction ends: first the memories that hold them (their settings rows, in the order of their ids: the lock
+     * every write of a memory takes first, a compaction's included), then the notes. A compaction that was merging one
+     * of them into another note has committed by then, so that note is read with every source it has; and none merges
+     * another source into them before they go. An erasure checks the holds on every {@link LearnedIn#sources source},
+     * since a merged note learned in a held conversation is kept by the hold (ADR-0063, decision 9), then deletes
+     * these notes with {@link #erase}.
+     */
+    LearnedIn lockLearnedIn(UUID companyId, Collection<UUID> conversationIds);
+
+    /** Deletes the notes {@link #lockLearnedIn} locked, and no other; answers how many. */
+    long erase(UUID companyId, LearnedIn notes);
+
+    /** How many notes {@link #lockLearnedIn} would take now, for the erasure's dry run; changes nothing. */
     long countLearnedIn(UUID companyId, Collection<UUID> conversationIds);
+
+    /** Where the notes {@link #lockLearnedIn} would take now were learned, for the dry run; locks nothing. */
+    Set<UUID> sourcesOfLearnedIn(UUID companyId, Collection<UUID> conversationIds);
 
     // ---- compaction ------------------------------------------------------------------------------------------------
 

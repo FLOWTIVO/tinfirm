@@ -54,7 +54,9 @@ import { ConversationStore } from './conversation-store';
 import { conversationPhase, openQuestions, turnActive } from './conversation-view';
 import { MessageList } from './message-list';
 import { OwnerNotice } from './owner-notice';
+import { SetupDrafts } from './setup-drafts';
 import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notice';
+import { ConversationProposals } from './conversation-proposals';
 
 /**
  * The conversation page, `conversations/:conversationId` (plan §4.1): one agent's work for one
@@ -71,9 +73,9 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
  *
  * The thread: the messages and turns (`MessageList`, with W4b's decision cards where they were
  * raised and the live turn), what the state means (`ConversationStatus`), the Connect cards
- * (`ConversationCards`), and the composer, which sticks to the bottom of the screen as the page
- * scrolls, with W4b's `app-pinned-cards` above it while the reader's open cards in the thread are
- * out of view. The Owner, who is not its person, gets the banner where the composer would be
+ * (`ConversationCards`), the Setup assistant's drafts for its person (`SetupDrafts`, ADR-0127),
+ * and the composer, which sticks to the bottom of the screen as the page scrolls, with W4b's
+ * `app-pinned-cards` above it while the reader's open cards in the thread are out of view. The Owner, who is not its person, gets the banner where the composer would be
  * (`OwnerNotice`); a conversation a chat holds says where to write instead.
  *
  * On a phone the header and the line shrink to a few lines, and "Details" opens a sheet with what
@@ -104,7 +106,9 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
     OwnerNotice,
     ViewerNotice,
     PinnedCards,
+    SetupDrafts,
     TrackerPlaceNotice,
+    ConversationProposals,
     WhoActsWhoPays,
     WhoActsWhoPaysLine,
   ],
@@ -180,6 +184,16 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
             }
             <!-- A trigger's conversation: where it lives, and where people talk (W5). -->
             <app-tracker-place-notice [conversation]="c" [openQuestions]="questions()" />
+            <!-- A shadow conversation (ADR-0126): what it would have written, beside what people did. -->
+            @if (c.shadow) {
+              <app-conversation-proposals
+                [companyId]="companyId"
+                [conversationId]="c.id"
+                [subjectKey]="c.subject?.key ?? null"
+                [tracked]="c.place === 'TRACKER_ISSUE'"
+                [revision]="c"
+              />
+            }
 
             @if (store.refreshError(); as error) {
               <p
@@ -232,6 +246,14 @@ import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notic
                   (bindingChanged)="onBinding($event)"
                   (outdated)="store.acted()"
                 />
+                @if (setupAssistant() && mine()) {
+                  <!-- The Setup assistant's drafts, which only its person applies (ADR-0127). -->
+                  <app-setup-drafts
+                    [companyId]="companyId"
+                    [conversationId]="c.id"
+                    [revision]="c.updatedAt"
+                  />
+                }
               </div>
               @if (composing() || banner()) {
                 <!-- The composer, or the Owner's banner in its place, stays at the bottom of the
@@ -536,6 +558,10 @@ export class ConversationPage {
   );
   protected readonly agentEditable = computed(
     () => this.agent.hasValue() && !!this.agent.value()?.editableByMe,
+  );
+  /** The company's Setup assistant (ADR-0127): its drafts show in the thread. */
+  protected readonly setupAssistant = computed(
+    () => this.agent.hasValue() && !!this.agent.value()?.builtIn,
   );
 
   protected readonly phase = computed(() => {

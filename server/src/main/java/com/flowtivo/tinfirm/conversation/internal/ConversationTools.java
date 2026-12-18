@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.AccountInfo;
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.ServerTools;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -74,9 +76,13 @@ class ConversationTools implements TurnTools {
 
     private final MemoryTools memory;
 
+    private final ObjectProvider<ServerTools> serverTools;
+
     ConversationTools(Systems systems, Agents agents, Accounts accounts, Principals principals,
             GroupMembership groups, ConversationCore core, ToolNameStore names, SystemTransactions transactions,
-            TimeSource time, TriggerPorts triggers, PlaceStore places, MemoryTools memory) {
+            TimeSource time, TriggerPorts triggers, PlaceStore places, MemoryTools memory,
+            ObjectProvider<ServerTools> serverTools) {
+        this.serverTools = serverTools;
         this.triggers = triggers;
         this.places = places;
         this.systems = systems;
@@ -106,7 +112,8 @@ class ConversationTools implements TurnTools {
 
     /**
      * {@code run.assign.tools}: outside any transaction, in a short one of its own in the turn's company. The memory
-     * tools first while memory is in effect (ADR-0063), then the systems' tools, at most {@value #MAX_TOOLS} in all.
+     * tools first while memory is in effect (ADR-0063), then other modules' server tools ({@link ServerTools},
+     * ADR-0127), then the systems' tools, at most {@value #MAX_TOOLS} in all.
      */
     @Override
     public List<RunnerMessages.ToolSpec> tools(TurnContext turn) {
@@ -114,6 +121,7 @@ class ConversationTools implements TurnTools {
         return transactions.inCompany(conversation.companyId(), () -> {
             List<RunnerMessages.ToolSpec> specs = new ArrayList<>(turn.settings().memory()
                     ? memory.specs(turn, texts(conversation)) : List.of());
+            serverTools.orderedStream().forEach(module -> specs.addAll(module.specs(conversation, turn.settings())));
             int room = MAX_TOOLS - specs.size();
             list(conversation, turn.settings()).stream().limit(room).map(Listed::spec).forEach(specs::add);
             return specs;
@@ -165,7 +173,7 @@ class ConversationTools implements TurnTools {
                 String name = names.nameOf(companyId, conversation.id(), system.id(), system.handle(), tool.name(),
                         time.now());
                 listed.add(new Listed(name, system.id(), tool.name(), decision, spec(name,
-                        ToolRules.description(tool, decision, binding, named), tool)));
+                        ToolRules.description(tool, decision, binding, named, shadow(conversation)), tool)));
             }
         }
         return listed;
@@ -277,6 +285,11 @@ class ConversationTools implements TurnTools {
             .map(grant -> groups.groupNames(companyId, Set.of(grant.groupId())).get(grant.groupId()))
             .orElse(null);
         return ToolRules.BindingView.granted(access, holder, group != null ? group : "a group");
+    }
+
+    /** Whether the conversation writes nothing outside Tinfirm (ADR-0126): {@link TriggerPorts#shadow}. */
+    boolean shadow(ConversationInfo conversation) {
+        return triggers.shadow(conversation);
     }
 
     /** The names a conversation's texts use. */

@@ -28,6 +28,7 @@ nav = [
       "user-guide/conversations.md",
       "user-guide/inbox.md",
       "user-guide/agents.md",
+      "user-guide/setup-assistant.md",
       "user-guide/my-settings.md",
       "user-guide/skills.md",
       "user-guide/memory.md",
@@ -70,6 +71,7 @@ nav = [
       "admin-guide/mcp-servers.md",
       "admin-guide/chat-systems.md",
       "admin-guide/webhooks.md",
+      "admin-guide/feeds.md",
       "admin-guide/alerts.md",
     ] },
     { "Add-ins" = [
@@ -79,6 +81,7 @@ nav = [
     { "Govern" = [
       "admin-guide/kill-switches.md",
       "admin-guide/audit-log.md",
+      "admin-guide/findings.md",
       "admin-guide/retention.md",
     ] },
   ] },
@@ -96,6 +99,7 @@ nav = [
       "operator-guide/saml.md",
       "operator-guide/scim.md",
       "operator-guide/model-gateway.md",
+      "operator-guide/networks.md",
       "operator-guide/runner-hosts.md",
       "operator-guide/sandbox-nodes.md",
       "operator-guide/kubernetes-pod-per-run.md",

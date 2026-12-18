@@ -37,6 +37,7 @@ import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
+import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
@@ -78,8 +79,10 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * {@code READ} now (the credential lent read-only to the trigger's service account, as it is at this attempt, rows
  * queued before a narrowing included) writes nothing (I9: no write through a trigger's {@code READ} lending): the row
  * is dropped with a posted notice that names the credential and the service account, as a gone binding's is;</li>
- * <li>when its last attempt may have reached the system, asks the place's writer whether it wrote after all
- * ({@link PlaceWriter#written}); else writes it ({@link PlaceWriter#write}), the writer the place's
+ * <li>when its last attempt may have reached the system ({@code ambiguous}: a timeout, a record that failed, or a
+ * claim that expired, whose worker ended before it recorded anything), asks the place's writer whether it wrote after
+ * all ({@link PlaceWriter#written}), and when the writer cannot read that now, writes nothing and tries again later;
+ * else writes it ({@link PlaceWriter#write}), the writer the place's
  * ({@link PlaceWriter}, a registry by place for package 5's writers);</li>
  * <li><b>records</b> the outcome in a transaction of its own, in the lock order (CONVENTIONS §10, {@link TriggerLocks}):
  * a delivered row's every poll's snapshot of its subject first, then the conversation, then the row, then the audit
@@ -158,12 +161,15 @@ class OutboxDelivery implements DisposableBean {
 
     private final AtomicBoolean again = new AtomicBoolean();
 
+    private final ShadowConversations shadows;
+
     OutboxDelivery(OutboxStore store, TriggerStore triggers, Conversations conversations,
             TriggerConversations triggerConversations, ConversationBindings bindings, ConversationLock locks,
             Accounts accounts, Principals principals, Agents agents, CompanySwitches companySwitches,
             Systems systems, List<PlaceWriter> writers, SystemTransactions transactions, AuditLog auditLog,
             ApplicationEventPublisher events, OutboxProperties properties, TinfirmProperties tinfirm,
-            TimeSource time) {
+            TimeSource time, ShadowConversations shadows) {
+        this.shadows = shadows;
         this.store = store;
         this.triggers = triggers;
         this.conversations = conversations;
@@ -365,6 +371,11 @@ class OutboxDelivery implements DisposableBean {
                     : Optional.empty();
             outcome = before.isPresent() ? before.get() : claimed.writer().write(write);
         }
+        catch (PlaceWriter.Unknown ex) {
+            // Whether the last attempt wrote it is still unknown: nothing is written, and the next attempt looks again.
+            outcome = new PlaceWriter.Outcome.Failed("whether an earlier attempt wrote it could not be read: "
+                    + ex.getMessage(), true, true, null);
+        }
         catch (RuntimeException ex) {
             // The exception's class only: a message could quote a header, a header could hold the token.
             log.warn("Writing outbox row {} failed inside Tinfirm: {}", row.id(), ex.getClass().getName());
@@ -554,11 +565,23 @@ class OutboxDelivery implements DisposableBean {
     /**
      * The binding holds, and a kill switch held the reveal ({@code BindingUse.Held}): a paused trigger holds the row
      * until its resume ({@code HELD}, §5.11); the company's stop and a paused agent put it off by {@code first-retry},
-     * without an attempt, as the claim puts it off during the stop.
+     * without an attempt, as the claim puts it off during the stop. A shadow conversation's row is held for good
+     * ({@code Hold.SHADOW}, ADR-0126): it is recorded as a proposal and ends.
      */
     private Result held(PlaceWriter.Row row, ConversationBindings.BindingUse.Held held) {
         Instant now = time.now();
         locks.lock(row.companyId(), row.conversationId());
+        if (held.hold() == ConversationBindings.Hold.SHADOW) {
+            // ADR-0126, decision 5: a shadow conversation's write-back is never written. The row becomes the
+            // conversation's proposal, exactly as it would have been written, and ends without an attempt, a message
+            // or a place in the inbox: nothing went wrong.
+            shadows.propose(row.companyId(), row.conversationId(), new ShadowConversations.HeldWrite(
+                    "OUTBOX:" + row.id(), row.runId(), row.systemId(), row.kind().name(), row.subjectKey(),
+                    "Write " + what(row) + " to " + row.subjectKey(), row.body(), row.value(), row.url(),
+                    row.bindingId()));
+            store.drop(row.companyId(), row.id(), OutboxStore.SHADOW, row.attempts(), now);
+            return Result.DROPPED;
+        }
         if (held.hold() == ConversationBindings.Hold.TRIGGER_PAUSED) {
             store.hold(row.companyId(), row.id(), now);
             return Result.HELD;

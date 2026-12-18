@@ -3,6 +3,8 @@ package com.flowtivo.tinfirm.conversation;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 
 /**
@@ -20,6 +22,12 @@ public interface Conversations {
      * (package 6), which shows nothing of the conversation but its id and key. Who may know it is the caller's to check.
      */
     Optional<UUID> idOfKey(UUID companyId, String key);
+
+    /**
+     * An open personal conversation of the person with the agent, other than {@code except}, whose turn is queued or
+     * running (ADR-0127: the Setup assistant works one turn at a time for each member); empty when there is none.
+     */
+    Optional<UUID> turnActiveElsewhere(UUID companyId, UUID agentId, UUID personPrincipalId, @Nullable UUID except);
 
     /**
      * Whether the caller sees the conversation, with its messages, runs, decisions, outputs, attachments and bindings

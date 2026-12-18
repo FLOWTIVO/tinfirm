@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.flowtivo.tinfirm.agent.AgentAccess;
 import com.flowtivo.tinfirm.agent.AgentDefinition;
 import com.flowtivo.tinfirm.agent.AgentEvents;
+import com.flowtivo.tinfirm.agent.BuiltInModel;
 import com.flowtivo.tinfirm.agent.EffectiveAgent;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.ModelAccessSetting;
@@ -56,6 +58,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
@@ -117,10 +120,14 @@ class SettingsService {
 
     private final AgentSkillStore skillStore;
 
+    private final ObjectProvider<BuiltInModel> builtInModels;
+
     SettingsService(AgentStore agents, SettingsStore store, AgentVersions versions, AgentCallers callers,
             AgentViews views, CompanyAccessGuard companyAccess, Systems systems, ModelAccess modelAccess,
             RunnerDirectory runners, Principals principals, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time, AgentSkills skills, AgentSkillStore skillStore) {
+            TimeSource time, AgentSkills skills, AgentSkillStore skillStore,
+            ObjectProvider<BuiltInModel> builtInModels) {
+        this.builtInModels = builtInModels;
         this.skills = skills;
         this.skillStore = skillStore;
         this.agents = agents;
@@ -306,7 +313,8 @@ class SettingsService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = agents.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), agents.shares(companyId, agentId));
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                agents.shares(companyId, agentId));
         if (!rights.sees()) {
             throw AgentService.notFound();
         }
@@ -331,7 +339,7 @@ class SettingsService {
         if (stored.isEmpty()) {
             EffectiveAgent effectiveAgent = versions.effective(agent, agent.version());
             return new EffectiveSettings(agent.id(), owner, false, effectiveAgent, agent.runtimes().getFirst(), null,
-                    null, EffortLevel.DEFAULT, new ModelAccessSetting.Budget(), null, List.of(), List.of(), Set.of(),
+                    model(agent, null), EffortLevel.DEFAULT, new ModelAccessSetting.Budget(), null, List.of(), List.of(), Set.of(),
                     List.of(), List.of(), false, Set.of(),
                     skills.turnSkills(agent.companyId(), effectiveAgent.content().skills(), Set.of()),
                     false);
@@ -365,7 +373,7 @@ class SettingsService {
             }
             else if (definition.tool(tool.systemId(), tool.tool()).isPresent()) {
                 overrides.add(new EffectiveSettings.ToolOverride(tool.systemId(), tool.tool(),
-                        EffectiveSettings.OverrideMode.valueOf(tool.mode())));
+                        EffectiveSettings.OverrideMode.valueOf(tool.mode()), tool.twoApprovers()));
             }
         }
         List<EffectiveSettings.OwnServer> ownServers = ownTools.entrySet()
@@ -392,10 +400,21 @@ class SettingsService {
         // The agent's skills are those of the version the turns use, like its instructions (ADR-0064; ADR-0103): a
         // switch of one it no longer has went with it.
         Set<UUID> skillsOff = skillStore.skillsOff(companyId, row.id());
-        return new EffectiveSettings(agent.id(), owner, true, effectiveAgent, runtime, row.runtime(), row.model(),
+        return new EffectiveSettings(agent.id(), owner, true, effectiveAgent, runtime, row.runtime(),
+                model(agent, row.model()),
                 row.effort(), access, row.instructions(), defaultRepositories, projects, off, overrides, ownServers,
                 row.memoryOn(), skillsOff, skills.turnSkills(companyId, effectiveAgent.content().skills(), skillsOff),
                 row.autoRetry());
+    }
+
+    /**
+     * The model the turns use: a built-in agent's, which the module that offers it chooses (ADR-0127: the Setup
+     * assistant's settings), else the one the settings chose.
+     */
+    private @Nullable String model(AgentStore.AgentRow agent, @Nullable String chosen) {
+        BuiltInModel builtIn = agent.builtIn() ? builtInModels.getIfAvailable() : null;
+        return builtIn == null ? chosen
+                : builtIn.model(agent.companyId(), Objects.requireNonNull(agent.builtinKey())).orElse(chosen);
     }
 
     /** The person's settings in effect, as the API shows them. */
@@ -533,10 +552,24 @@ class SettingsService {
             if (!toolKeys.add(tool.getSystemId() + "/" + tool.getTool())) {
                 throw ApiException.validation("The tool " + tool.getTool() + " is named twice");
             }
+            boolean twoApprovers = Boolean.TRUE.equals(tool.getTwoApprovers());
+            if (twoApprovers && tool.getMode() != AgentSettingsToolMode.ModeEnum.ASK) {
+                throw ApiException.validation("Two approvers are a setting of ASK: the tool " + tool.getTool()
+                        + " is switched off");
+            }
+            if (twoApprovers && FixedTools.OPEN_CHANGE_REQUEST.equals(tool.getTool())) {
+                throw ApiException.validation("open_change_request takes one approver: Tinfirm opens the change "
+                        + "request itself");
+            }
             toolRows.add(new SettingsStore.ToolRow(tool.getSystemId(), tool.getTool(), tool.getMode().getValue(),
-                    entry.chosenForEffect()));
+                    entry.chosenForEffect(), twoApprovers));
         }
         List<AgentOwnServer> own = input.getOwnServers() != null ? input.getOwnServers() : List.of();
+        if (!own.isEmpty() && agent.builtIn()) {
+            // The Setup assistant reaches Tinfirm only (ADR-0127): nothing widens it, a person's own server neither.
+            throw ApiException.badRequest(ProblemCode.SETTINGS_WIDEN, "The Setup assistant reaches Tinfirm only: "
+                    + "no MCP server of your own is added to it");
+        }
         if (!own.isEmpty() && !checks.ownServers()) {
             throw ApiException.badRequest(ProblemCode.SETTINGS_WIDEN, "The author's own MCP servers act only while "
                     + "every account of the trigger is the author's own");

@@ -542,6 +542,7 @@ export function readinessNotes(r: AgentReadiness): ReadinessNote[] {
                           type="checkbox"
                           class="accent-primary size-3.5 shrink-0 outline-none"
                           [checked]="chosenRepos().has(repo.repositoryId)"
+                          [disabled]="!settingsRead()"
                           (change)="toggleRepo(repo.repositoryId, $any($event.target).checked)"
                         />
                         <span class="min-w-0 truncate font-mono text-xs">{{ repo.name }}</span>
@@ -552,6 +553,12 @@ export function readinessNotes(r: AgentReadiness): ReadinessNote[] {
                     </li>
                   }
                 </ul>
+                @if (readinessRes.error() && !pickedRepos()) {
+                  <p class="text-muted-foreground text-xs" data-testid="repositories-from-settings">
+                    Your settings could not be read: unless you tick some, it starts with your
+                    default repositories.
+                  </p>
+                }
               }
             </div>
             <div class="ms-auto flex items-center gap-3">
@@ -576,7 +583,7 @@ export function readinessNotes(r: AgentReadiness): ReadinessNote[] {
               </button>
             </div>
             @if (repositories().length > 0) {
-              @if (chosenRepos().size === 0) {
+              @if (chosenRepos().size === 0 && reposNamed()) {
                 <p class="text-muted-foreground basis-full text-xs" data-testid="no-repository">
                   No repository: the agent asks you if it needs one.
                 </p>
@@ -833,14 +840,40 @@ export class NewConversation {
       return was ? [{ ...r, access: was }] : [];
     });
   });
-  /** The workspace: the settings' default repositories, else all of the agent's. */
-  protected readonly chosenRepos = linkedSignal<ReadonlySet<string>>(() => {
+  /**
+   * Whether the agent's readiness, with the reader's settings, has answered for this agent (or
+   * failed): until then the defaults are not known, so the repositories cannot be chosen and Start
+   * waits, or the start would name more repositories than the settings do.
+   */
+  protected readonly settingsRead = computed(
+    () => !!this.chosenId() && !this.readinessRes.isLoading(),
+  );
+  /** The repositories the reader ticked themselves, for this agent: `null` until they change one. */
+  protected readonly pickedRepos = linkedSignal<string | null, ReadonlySet<string> | null>({
+    source: () => this.chosenId(),
+    computation: () => null,
+  });
+  /**
+   * The workspace: the reader's own choice, else the settings' default repositories, else all of
+   * the agent's. A choice stays when the readiness is read again. Without the settings nothing is
+   * ticked: the start leaves the list to the server, which knows the defaults.
+   */
+  protected readonly chosenRepos = computed<ReadonlySet<string>>(() => {
+    const picked = this.pickedRepos();
+    if (picked) return picked;
+    if (!this.readiness()) return new Set<string>();
     const repos = this.repositories().map((r) => r.repositoryId);
     const defaults = (this.readiness()?.settings.defaultRepositoryIds ?? []).filter((id) =>
       repos.includes(id),
     );
     return new Set(defaults.length > 0 ? defaults : repos);
   });
+  /**
+   * Whether the start names its repositories: with the settings, or with a choice of the
+   * reader's. Without either (the settings' read failed), the list is left out and the server
+   * takes the defaults, so an empty choice is no "no repository".
+   */
+  protected readonly reposNamed = computed(() => !!this.readiness() || !!this.pickedRepos());
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -858,6 +891,7 @@ export class NewConversation {
   protected readonly canStart = computed(
     () =>
       !!this.agent() &&
+      this.settingsRead() &&
       !this.busy() &&
       !this.refused() &&
       !!this.message().trim() &&
@@ -925,7 +959,7 @@ export class NewConversation {
     const next = new Set(this.chosenRepos());
     if (on) next.add(repositoryId);
     else next.delete(repositoryId);
-    this.chosenRepos.set(next);
+    this.pickedRepos.set(next);
   }
 
   protected onAccepted(): void {
@@ -956,9 +990,11 @@ export class NewConversation {
         ...(this.subjectTitle().trim() ? { title: this.subjectTitle().trim() } : {}),
       };
     }
-    if (this.repositories().length > 0) {
+    // Without the settings (their read failed) and without a choice of the reader's, the list is
+    // left out: the server then takes the settings' defaults, else all of the agent's.
+    if (this.repositories().length > 0 && this.reposNamed()) {
       // In the agent's order, so that the same choice is the same submission; none ticked is an
-      // empty list, which starts without a repository (left out, it would be all of them).
+      // empty list, which starts without a repository (left out, it would be the defaults).
       request.repositoryIds = this.repositories()
         .map((r) => r.repositoryId)
         .filter((id) => this.chosenRepos().has(id));

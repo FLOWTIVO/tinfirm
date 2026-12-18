@@ -158,6 +158,29 @@ class SpendStore {
             .update();
     }
 
+    /**
+     * Due again at {@code dueAt}, not counted as an attempt, under the lease this worker took: the run may still be
+     * resumed, so it is settled once it no longer can.
+     */
+    void postpone(UUID runId, Instant leaseUntil, Instant dueAt) {
+        jdbc.sql("""
+                UPDATE spend_settlement SET due_at = ?, lease_until = NULL
+                 WHERE run_id = ? AND state = 'PENDING' AND lease_until = ?""")
+            .params(ts(dueAt), runId, ts(leaseUntil))
+            .update();
+    }
+
+    /**
+     * The run's pending settlement goes: the run was lost by lease expiry and runs again, and its next end settles it
+     * as a whole. A settled one stays ({@code run_spend} is written once); none is settled before the resume window
+     * closed.
+     */
+    void forgetPending(UUID runId) {
+        jdbc.sql("DELETE FROM spend_settlement WHERE run_id = ? AND state = 'PENDING'")
+            .param(runId)
+            .update();
+    }
+
     /** Tried again at {@code dueAt}; {@code error} is why LiteLLM's logs could not be read, else null. */
     void retry(UUID runId, int attempts, Instant dueAt, @Nullable String error, Instant now) {
         String shown = error != null && error.length() > 500 ? error.substring(0, 500) : error;
@@ -240,6 +263,23 @@ class SpendStore {
                   FROM run_spend
                  WHERE company_id = ? AND payer_principal_id = ? AND ended_at >= ? AND ended_at < ?""")
             .params(companyId, principalId, ts(from), ts(to))
+            .query((rs, row) -> new Totals(rs.getLong("runs"), rs.getLong("requests"), rs.getLong("input_tokens"),
+                    rs.getLong("output_tokens"), rs.getBigDecimal("cost_usd"), rs.getLong("subscription_tokens")))
+            .single();
+    }
+
+    /** {@link #paidBy}, of one agent's runs (the Setup assistant's daily cap, ADR-0127). */
+    Totals paidFor(UUID companyId, UUID principalId, UUID agentId, Instant from, Instant to) {
+        return jdbc.sql("""
+                SELECT count(DISTINCT run_id) AS runs, coalesce(sum(requests), 0) AS requests,
+                       coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
+                       coalesce(sum(cost_usd), 0) AS cost_usd,
+                       coalesce(sum(input_tokens + output_tokens + cached_input_tokens + cache_write_tokens)
+                                FILTER (WHERE source = 'SUBSCRIPTION'), 0) AS subscription_tokens
+                  FROM run_spend
+                 WHERE company_id = ? AND payer_principal_id = ? AND agent_id = ? AND ended_at >= ?
+                   AND ended_at < ?""")
+            .params(companyId, principalId, agentId, ts(from), ts(to))
             .query((rs, row) -> new Totals(rs.getLong("runs"), rs.getLong("requests"), rs.getLong("input_tokens"),
                     rs.getLong("output_tokens"), rs.getBigDecimal("cost_usd"), rs.getLong("subscription_tokens")))
             .single();

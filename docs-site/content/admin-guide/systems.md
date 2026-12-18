@@ -1,6 +1,6 @@
 # Register systems and lend their credentials
 
-A system is a service agents work with: a tracker, a code host, an MCP server, a chat, or a webhook that other software posts to. This page is for Owners and Admins. It shows how to register Jira, GitHub, GitLab and Git, set up sign-in, test a system, and add the company's credentials. It also covers lending those credentials to groups and service accounts, and how a conversation picks the account it acts with. MCP servers, webhooks and chats have pages of their own: [MCP servers](mcp-servers.md), [Receive webhooks](webhooks.md) and [Set up Slack and Microsoft Teams](chat-systems.md).
+A system is a service agents work with: a tracker, a code host, an MCP server, a chat, a webhook that other software posts to, or a feed that Tinfirm reads. This page is for Owners and Admins. It shows how to register Jira, GitHub, GitLab and Git, set up sign-in, test a system, and add the company's credentials. It also covers lending those credentials to groups and service accounts, and how a conversation picks the account it acts with. MCP servers, webhooks, feeds and chats have pages of their own: [MCP servers](mcp-servers.md), [Receive webhooks](webhooks.md), [Read a feed](feeds.md) and [Set up Slack and Microsoft Teams](chat-systems.md).
 
 Only Owners and Admins register, change, test, pause and remove a company system. The same goes for its Sign-in app, its credentials and their lending. Everyone but a Viewer can connect their own account on a system, under **Accounts** ([Connect your accounts](../user-guide/accounts.md)).
 
@@ -17,21 +17,22 @@ Only Owners and Admins register, change, test, pause and remove a company system
 | **Git** | Code hosts | Repositories on any https git host, cloned and pushed with a token | None | No: tokens only | None |
 | **MCP server** | MCP servers | The server's own tools ([MCP servers](mcp-servers.md)) | **MCP endpoint** | Found by discovery | None |
 | **Slack**, **Microsoft Teams** | Chats | Direct messages and channels through Tinfirm's bot ([Set up Slack and Microsoft Teams](chat-systems.md)) | Fixed | Slack only | Channel triggers |
-| **Webhook** | Webhooks | Deliveries other software posts ([Receive webhooks](webhooks.md)) | None: Tinfirm gives it a URL | No | Webhook triggers |
+| **Webhook** | Webhooks and feeds | Deliveries other software posts ([Receive webhooks](webhooks.md)) | None: Tinfirm gives it a URL | No | Webhook triggers |
+| **Feed** | Webhooks and feeds | Each new item of an RSS, Atom or JSON feed ([Read a feed](feeds.md)) | **Feed URL** | No: public feeds only | Feed triggers |
 
 ## Register a system
 
 1. Open **Systems** and choose **Register a system**.
 2. **Kind**: pick the kind, then choose **Next**.
 3. **Details**: enter the **Name** and, for a kind that takes one, the address. The field is named as the table above shows. The name has 1 to 100 characters, and no other system of the company may have it, ignoring case.
-4. **Settings**: Jira, GitHub and GitLab take **Check for changes every** … **seconds**. This is how often Tinfirm reads the system for the triggers that watch it, from 30 seconds to an hour. Leave it empty for every minute. More often reacts sooner and uses more of the system's rate limit. Git has no settings, so its registration has two steps.
+4. **Settings**: Jira, GitHub and GitLab take **Check for changes every** … **seconds**. This is how often Tinfirm reads the system for the triggers that watch it, from 30 seconds to an hour. Leave it empty for every minute. More often reacts sooner and uses more of the system's rate limit. A feed takes **Read the feed every** … **seconds**, every 5 minutes when empty ([Read a feed](feeds.md)). Git has no settings, so its registration has two steps.
 5. Choose **Register**. The system's page opens.
 
 Then, on the system's page: **Test** it ([Test a system](#test-a-system)). Set up the **Sign-in app** if people should sign in rather than paste tokens. **Add credential** and lend it to the groups and service accounts that act there. On GitHub, GitLab and Git, **Add a repository** for each repository agents clone. Then write the triggers that watch it ([Write a trigger](../user-guide/triggers.md)). Git has no test and no Sign-in app: add a credential, lend it, and add the repositories.
 
 Tinfirm makes the system's **handle** from its name, for example `support_jira` for *Support Jira*. The handle prefixes the system's tools in a run, such as `support_jira_comment`. Nobody types it, and it never changes, so renaming a system keeps every tool's name.
 
-The kind and the address never change. Tinfirm sends a token only to the address it was connected at. To move a system to another address, register a new one. An MCP server's endpoint is the one exception ([Move a server to a new endpoint](mcp-servers.md#move-a-server-to-a-new-endpoint)).
+The kind and the address never change. Tinfirm sends a token only to the address it was connected at. To move a system to another address, register a new one. An MCP server's endpoint and a feed's URL are the exceptions ([Move a server to a new endpoint](mcp-servers.md#move-a-server-to-a-new-endpoint), [Read a feed](feeds.md#register-a-feed)): a feed holds no token.
 
 **Change**, on the system's page, renames it and changes its settings, such as the poll interval.
 
@@ -43,12 +44,13 @@ The tabs depend on the kind:
 
 | Tab | Kinds | What it holds |
 |---|---|---|
-| **Overview** | All | **Credentials**, the **Sign-in app**, and **How Tinfirm reads it** for a tracker |
+| **Overview** | All | **Credentials**, the **Sign-in app**, **How Tinfirm reads it** for a tracker, and **The feed** for a feed |
 | **Repositories** | GitHub, GitLab, Git | The repositories agents may clone |
 | **Tools** | Jira, GitHub, GitLab, MCP server, Slack | The tools, named as a run names them |
-| **Triggers** | Jira, GitHub, GitLab, chats, webhooks | The triggers that use the system, and how Tinfirm reads it |
+| **Triggers** | Jira, GitHub, GitLab, chats, webhooks, feeds | The triggers that use the system, and how Tinfirm reads it |
 | **Bot**, **Channels** | Slack, Microsoft Teams | [Set up Slack and Microsoft Teams](chat-systems.md) |
 | **Mapping**, **Deliveries** | Webhook | [Receive webhooks](webhooks.md) |
+| **Deliveries** | Feed | [Read a feed](feeds.md) |
 
 ## Addresses and tokens, per kind
 
@@ -162,7 +164,7 @@ The result becomes the system's status and its **last test**, replacing the one 
 | **Reachable** | **Ready** | A test that passed |
 | **Unreachable**, with the error as its tooltip | **Error** | A test that failed |
 
-A paused system shows **Paused** and cannot be tested. A Git system and a webhook have nothing to test.
+A paused system shows **Paused** and cannot be tested. A Git system and a webhook have nothing to test. A feed's test reads the feed without a credential and says how many items it lists ([Read a feed](feeds.md)).
 
 ## Add a credential
 
@@ -326,7 +328,7 @@ Paused systems and suspended service accounts are listed on [Kill switches](kill
 
 **Pause** … opens a dialog that says: *Its accounts and credentials act for nothing until you resume it: agents get none of its tools, turns that need it wait, and every trigger that uses it pauses. Testing and connecting accounts wait too.* **Why** is required, and is shown on the page and on **Kill switches** with your name. Tick **Also cancel the turns running now in conversations that use it** to stop those too.
 
-While it is paused, adding credentials, testing and reading tools wait. A webhook system answers deliveries but stores and fires nothing.
+While it is paused, adding credentials, testing and reading tools wait. A webhook system answers deliveries but stores and fires nothing. A feed is not read, and what it listed meanwhile never fires.
 
 **Resume**, in the health strip or the **⋯** menu, makes its accounts and credentials work again, and waiting turns go on. **Resume its … triggers too**, ticked by default, resumes the triggers the pause paused. Nothing that happened during the pause fires. A trigger you leave out stays paused until its author or an admin resumes it.
 

@@ -66,6 +66,11 @@ public enum ProblemCode {
     MEMORY_FULL,
     /** 403: the caller sees the agent but may not edit it (contract §5.1). */
     AGENT_NOT_EDITABLE,
+    /**
+     * 409: the agent has another version than the one the caller's access review showed ({@code POST
+     * /agents/{agentId}/access-review}, ADR-0128): the caller reads the review again and marks what it shows now.
+     */
+    AGENT_VERSION_CHANGED,
     /** 409: a run of the agent is queued or running, so it is not deleted (contract §5.1). */
     AGENT_HAS_ACTIVE_RUNS,
     /** 409: the agent may reach at most 100 network hosts (contract §3.5). */
@@ -74,6 +79,8 @@ public enum ProblemCode {
     AGENT_PAUSED,
     /** 409: the decision was decided or cancelled already (I16). */
     DECISION_DECIDED,
+    /** 409: the caller approved this decision already, and it needs a second approver (ADR-0124). */
+    DECISION_ALREADY_APPROVED,
     /** 409: the company has a runner host with this name. */
     DUPLICATE_RUNNER_HOST_NAME,
     /** 409: a runner host cannot be deleted while runs use it. */
@@ -141,6 +148,11 @@ public enum ProblemCode {
     SYSTEM_KIND_INVALID,
     /** 400: a personal system is an MCP server, held and used by its owner only, never granted (I6). */
     PERSONAL_SYSTEM,
+    /**
+     * 400: the network named for an MCP server is not one the deployment declares for the company, or the server is a
+     * personal one, which is never reached through a network (ADR-0122).
+     */
+    NETWORK_INVALID,
     /** 409: the company switched personal MCP servers off (contract §10). */
     PERSONAL_SYSTEMS_OFF,
     /** 409: the system has no app, so accounts on it cannot sign in with OAuth (contract §7). */
@@ -260,6 +272,8 @@ public enum ProblemCode {
     ON_HOLD,
     /** 410: the content was removed under retention or by an erasure; what describes it stays (contract §3.7). */
     CONTENT_PURGED,
+    /** 409: a rule is already running, or waits to run, over the company's past runs (ADR-0125). */
+    RUN_REVIEW_JOB_ACTIVE,
     /**
      * 400: a spend query over more than 366 days, with {@code to} not after {@code from}, more than two groupings or
      * an unknown zone (the package 6 contract, §5.2).
@@ -447,5 +461,26 @@ public enum ProblemCode {
      * 409: the key would hold fewer seats than the roles that hold one (decision 5, a smaller renewal):
      * {@code details.required}, {@code details.licensed}.
      */
-    LICENCE_SEATS_TOO_FEW
+    LICENCE_SEATS_TOO_FEW,
+    /** 409: the Setup assistant's draft was applied or discarded already (ADR-0127). */
+    DRAFT_NOT_OPEN,
+    /** 409: the company's admins switched the Setup assistant off (ADR-0127). */
+    ASSISTANT_OFF,
+    /**
+     * 409: the member's runs with the Setup assistant reached the daily cap the company's admins set (ADR-0127):
+     * {@code details.capUsd}, {@code details.spentUsd}; it resets at midnight UTC.
+     */
+    ASSISTANT_CAP_REACHED,
+    /**
+     * 409: another of the member's conversations with the Setup assistant has a turn queued or running (ADR-0127): it
+     * works one turn at a time for each member, so that the daily cap, which counts finished turns, is passed by one
+     * turn at most. {@code details.conversationId}.
+     */
+    ASSISTANT_BUSY,
+    /**
+     * 422: the message to the Setup assistant holds the value of a vault secret or looks like a credential (ADR-0127),
+     * which it never needs: {@code credentialMatches}, never the value. Nothing was stored; a secret goes in Tinfirm's
+     * own forms.
+     */
+    CREDENTIAL_IN_MESSAGE
 }

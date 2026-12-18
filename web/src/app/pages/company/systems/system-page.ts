@@ -28,6 +28,7 @@ import {
   lucidePause,
   lucidePencil,
   lucidePlugZap,
+  lucideRss,
   lucideTrash2,
   lucideUser,
   lucideWebhook,
@@ -80,6 +81,7 @@ import { SystemGitHubApp } from './system-github-app';
 import { SystemCredentials } from './system-credentials';
 import { SystemDialog } from './system-dialog';
 import {
+  FEED_POLL_DEFAULT,
   isChatKind,
   managesSystem,
   pollIntervalPhrase,
@@ -97,6 +99,7 @@ import {
   WebhookDeliveries,
   weekLine,
 } from './webhook/webhook-deliveries';
+import { FeedSetup } from './webhook/feed-setup';
 import { WebhookMapping } from './webhook/webhook-mapping';
 import { secretDue, WebhookSetup } from './webhook/webhook-setup';
 
@@ -142,7 +145,8 @@ const TAB_LABELS: Record<SystemTab, string> = {
  * The tabs a system has, in order: a tracker or code host Overview, Repositories (a
  * code host), Tools (a kind with tools), Triggers; an MCP server Overview and Tools; a chat
  * Overview, Bot, Channels, Tools (Slack's history) and Triggers; a webhook Overview, Mapping,
- * Deliveries (for whoever manages it) and Triggers. A personal server has no triggers.
+ * Deliveries (for whoever manages it) and Triggers; a feed the same without a mapping, which is
+ * fixed (ADR-0129). A personal server has no triggers.
  */
 export function systemTabs(
   system: Pick<ExternalSystem, 'kind' | 'personal'>,
@@ -151,15 +155,16 @@ export function systemTabs(
   const kind = systemKind(system.kind);
   const tabs: SystemTab[] = ['overview'];
   if (isChatKind(system.kind)) tabs.push('bot', 'channels');
-  if (system.kind === 'WEBHOOK') {
-    tabs.push('mapping');
-    if (canManage) tabs.push('deliveries');
-  }
+  if (system.kind === 'WEBHOOK') tabs.push('mapping');
+  if ((system.kind === 'WEBHOOK' || system.kind === 'FEED') && canManage) tabs.push('deliveries');
   if (kind.repositories) tabs.push('repositories');
   if (kind.tools) tabs.push('tools');
   if (
     !system.personal &&
-    (isTracker(system.kind) || isChatKind(system.kind) || system.kind === 'WEBHOOK')
+    (isTracker(system.kind) ||
+      isChatKind(system.kind) ||
+      system.kind === 'WEBHOOK' ||
+      system.kind === 'FEED')
   ) {
     tabs.push('triggers');
   }
@@ -207,6 +212,12 @@ export function removalEffects(
     return [
       'Its URL stops taking deliveries at once, and its secret is deleted.',
       triggersLine(known.triggers, 'webhook trigger'),
+    ];
+  }
+  if (system.kind === 'FEED') {
+    return [
+      'Tinfirm stops reading the feed at once, and forgets the items it read.',
+      triggersLine(known.triggers, 'feed trigger'),
     ];
   }
   if (isChatKind(system.kind)) {
@@ -296,6 +307,7 @@ export function removalEffects(
     SystemTools,
     SystemTriggers,
     WebhookDeliveries,
+    FeedSetup,
     WebhookMapping,
     WebhookSetup,
   ],
@@ -313,6 +325,7 @@ export function removalEffects(
       lucidePause,
       lucidePencil,
       lucidePlugZap,
+      lucideRss,
       lucideTrash2,
       lucideUser,
       lucideWebhook,
@@ -367,6 +380,17 @@ export function removalEffects(
                       >{{ s.baseUrl }}</code
                     >
                   }
+                  @if (s.network; as n) {
+                    <span aria-hidden="true">·</span>
+                    @if (n.declared) {
+                      <span data-testid="system-network">through {{ n.name }}</span>
+                    } @else {
+                      <span class="text-warning" data-testid="system-network">
+                        through <span class="font-mono">{{ n.key }}</span>, a network the deployment
+                        no longer declares: nothing is sent
+                      </span>
+                    }
+                  }
                   @if (s.webhook; as w) {
                     <span aria-hidden="true">·</span>
                     <span>{{
@@ -377,6 +401,13 @@ export function removalEffects(
                     <span aria-hidden="true">·</span>
                     <span
                       ><span class="font-mono">{{ w.perMinute }}</span> a minute at most</span
+                    >
+                  }
+                  @if (s.kind === 'FEED') {
+                    <span aria-hidden="true">·</span>
+                    <span data-testid="system-feed-line"
+                      >Read {{ readEvery(s.pollIntervalSeconds) }} while a trigger on it is
+                      active</span
                     >
                   }
                 </p>
@@ -534,7 +565,7 @@ export function removalEffects(
                         accounts wait too.</span
                       >
                     </p>
-                  } @else if (s.kind === 'WEBHOOK') {
+                  } @else if (s.kind === 'WEBHOOK' || s.kind === 'FEED') {
                     <span [class]="dot('muted')" aria-hidden="true">
                       <ng-icon name="lucideInbox" size="15" />
                     </span>
@@ -545,6 +576,11 @@ export function removalEffects(
                             >Last delivery <app-time [value]="latest.receivedAt"
                           /></span>
                           <span class="text-muted-foreground"> · {{ deliveryLabel(latest) }}</span>
+                        } @else if (s.kind === 'FEED') {
+                          <span class="font-semibold">No new item yet</span>
+                          <span class="text-muted-foreground">
+                            · each item the feed lists after its first read will be one</span
+                          >
                         } @else {
                           <span class="font-semibold">No delivery yet</span>
                           <span class="text-muted-foreground">
@@ -654,6 +690,7 @@ export function removalEffects(
                   } @else if (
                     canManage() &&
                     testable() &&
+                    s.kind !== 'FEED' &&
                     (testResult()?.ok === false || (!testResult() && s.status === 'ERROR'))
                   ) {
                     <button
@@ -706,6 +743,74 @@ export function removalEffects(
                         >
                       }
                     </p>
+                  } @else if (s.kind === 'FEED') {
+                    @let feed = deliveries()?.feed;
+                    @if (testResult(); as result) {
+                      <span [class]="dot(result.ok ? 'success' : 'destructive')" aria-hidden="true">
+                        <ng-icon
+                          [name]="result.ok ? 'lucideCheck' : 'lucideCircleAlert'"
+                          size="16"
+                        />
+                      </span>
+                      <p
+                        class="min-w-0 text-pretty"
+                        data-testid="test-result"
+                        [attr.data-ok]="result.ok"
+                      >
+                        <span class="font-semibold" [class.text-destructive]="!result.ok"
+                          >{{ result.ok ? 'Read' : 'Read failed' }}
+                          <app-time [value]="testedAt()" /> by you</span
+                        >
+                        <span class="text-muted-foreground"> · {{ testSentence(result) }}</span>
+                      </p>
+                    } @else if (feed?.lastError) {
+                      <span [class]="dot('warning')" aria-hidden="true">
+                        <ng-icon name="lucideCircleAlert" size="16" />
+                      </span>
+                      <p class="min-w-0 text-pretty" data-testid="health-feed">
+                        <span class="text-warning font-semibold"
+                          >Last read failed
+                          @if (feed?.lastErrorAt; as at) {
+                            <app-time [value]="at" />
+                          }
+                        </span>
+                        <span class="text-muted-foreground">
+                          · {{ feed?.lastError }}{{ feedRetry(feed?.failures ?? 0) }}</span
+                        >
+                      </p>
+                    } @else {
+                      <span
+                        [class]="dot(feed?.lastReadAt ? 'success' : 'muted')"
+                        aria-hidden="true"
+                      >
+                        <ng-icon name="lucideRss" size="15" />
+                      </span>
+                      <p class="min-w-0 text-pretty" data-testid="health-feed">
+                        @if (!feed) {
+                          <span class="font-semibold">A feed</span>
+                          <span class="text-muted-foreground">
+                            · read {{ readEvery(s.pollIntervalSeconds) }} while a trigger on it is
+                            active</span
+                          >
+                        } @else {
+                          @if (feed.lastReadAt; as at) {
+                            <span class="font-semibold">Read <app-time [value]="at" /></span>
+                          } @else {
+                            <span class="font-semibold">Not read yet</span>
+                          }
+                          @if (!feed.reading) {
+                            <span class="text-muted-foreground">
+                              · not read while no trigger on it is active, or it is paused</span
+                            >
+                          } @else {
+                            <span class="text-muted-foreground">
+                              · {{ feed.items }}
+                              {{ feed.items === 1 ? 'item' : 'items' }} known</span
+                            >
+                          }
+                        }
+                      </p>
+                    }
                   } @else if (s.webhook; as w) {
                     <span [class]="dot(secretOld() ? 'warning' : 'muted')" aria-hidden="true">
                       <ng-icon name="lucideKeyRound" size="15" />
@@ -775,6 +880,20 @@ export function removalEffects(
                         (click)="setBot()"
                       >
                         Set the bot
+                      </button>
+                    }
+                  } @else if (s.kind === 'FEED') {
+                    @if (!s.paused && !testing()) {
+                      <button
+                        hlmBtn
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        class="max-sm:h-11"
+                        data-testid="health-test-feed"
+                        (click)="test()"
+                      >
+                        Read it now
                       </button>
                     }
                   } @else if (s.webhook) {
@@ -878,6 +997,13 @@ export function removalEffects(
               (rotatedSecret)="systemRes.reload()"
             />
           }
+          @if (s.kind === 'FEED') {
+            <app-feed-setup
+              [system]="s"
+              [canManage]="canManage()"
+              (changeSettings)="editOpen.set(true)"
+            />
+          }
           @if (credentialsShown()) {
             <app-system-credentials
               [companyId]="companyId()!"
@@ -942,7 +1068,13 @@ export function removalEffects(
               </app-setting-row>
             </section>
           }
-          @if (!chat() && s.kind !== 'WEBHOOK' && !kind().app && !credentialsShown()) {
+          @if (
+            !chat() &&
+            s.kind !== 'WEBHOOK' &&
+            s.kind !== 'FEED' &&
+            !kind().app &&
+            !credentialsShown()
+          ) {
             <p
               class="text-muted-foreground rounded-xl border border-dashed px-4 py-6 text-center text-sm"
             >
@@ -998,22 +1130,22 @@ export function removalEffects(
               (saved)="system.set($event)"
             />
           </div>
-          @if (canManage()) {
-            <div
-              class="focus-visible:ring-ring/50 rounded-xl outline-none focus-visible:ring-3"
-              role="tabpanel"
-              id="system-panel-deliveries"
-              aria-labelledby="system-tab-deliveries"
-              tabindex="0"
-              [hidden]="activeTab() !== 'deliveries'"
-            >
-              <app-webhook-deliveries
-                [companyId]="companyId()!"
-                [system]="s"
-                (summary)="deliveries.set($event)"
-              />
-            </div>
-          }
+        }
+        @if (((s.kind === 'WEBHOOK' && s.webhook) || s.kind === 'FEED') && canManage()) {
+          <div
+            class="focus-visible:ring-ring/50 rounded-xl outline-none focus-visible:ring-3"
+            role="tabpanel"
+            id="system-panel-deliveries"
+            aria-labelledby="system-tab-deliveries"
+            tabindex="0"
+            [hidden]="activeTab() !== 'deliveries'"
+          >
+            <app-webhook-deliveries
+              [companyId]="companyId()!"
+              [system]="s"
+              (summary)="deliveries.set($event)"
+            />
+          </div>
         }
         @if (kind().repositories) {
           <div
@@ -1480,9 +1612,11 @@ export class SystemPage {
     const wanted = this.tab() as SystemTab | undefined;
     return wanted && this.tabs().includes(wanted) ? wanted : 'overview';
   });
-  protected readonly triggerSource = computed(() =>
-    this.chat() ? 'chat' : this.system()?.kind === 'WEBHOOK' ? 'webhook' : 'tracker',
-  );
+  protected readonly triggerSource = computed(() => {
+    const kind = this.system()?.kind;
+    if (this.chat()) return 'chat';
+    return kind === 'WEBHOOK' ? 'webhook' : kind === 'FEED' ? 'feed' : 'tracker';
+  });
 
   private readonly tablist = viewChild<ElementRef<HTMLElement>>('tablist');
   private readonly appCard = viewChild(SystemApp);
@@ -1548,14 +1682,17 @@ export class SystemPage {
   protected readonly healthA = computed(() => {
     const system = this.system();
     if (!system) return false;
-    if (system.kind === 'WEBHOOK') return this.canManage() || !!system.paused;
+    if (system.kind === 'WEBHOOK' || system.kind === 'FEED') {
+      return this.canManage() || !!system.paused;
+    }
     return this.testable() || !!system.paused;
   });
-  /** Its second: how accounts connect (the app), a chat's bot, a webhook's secret. */
+  /** Its second: how accounts connect (the app), a chat's bot, a webhook's secret, a feed's reads. */
   protected readonly healthB = computed(() => {
     const system = this.system();
     if (!system) return false;
     if (system.kind === 'WEBHOOK') return !!system.webhook;
+    if (system.kind === 'FEED') return this.canManage();
     return this.chat() || this.kind().app;
   });
   /** The paused system's switch: who paused it, when and why (admins read the switches). */
@@ -1679,7 +1816,18 @@ export class SystemPage {
 
   /** The test's outcome in one sentence: who it reached it as, or why not. */
   protected testSentence(result: SystemTestResult): string {
-    return testSentence(result, this.chat());
+    // A chat system's and a feed's test say what they found in the server's own words.
+    return testSentence(result, this.chat() || this.system()?.kind === 'FEED');
+  }
+
+  /** A feed's interval: "every 5 minutes". */
+  protected readEvery(seconds: number | null | undefined): string {
+    return pollIntervalPhrase(seconds ?? FEED_POLL_DEFAULT);
+  }
+
+  /** After a feed's failed reads: how often in a row, as each waits longer. */
+  protected feedRetry(failures: number): string {
+    return failures > 1 ? ` (${failures} reads in a row; each waits longer, up to 30 minutes)` : '';
   }
 
   protected async test(): Promise<void> {
@@ -1848,6 +1996,7 @@ export class SystemPage {
   protected readonly removeHint = computed(() => {
     const system = this.system();
     if (system?.kind === 'WEBHOOK') return 'Its URL stops taking deliveries';
+    if (system?.kind === 'FEED') return 'Tinfirm stops reading it';
     if (this.chat()) return 'Deletes its bot and secrets';
     return 'Disconnects every account and credential on it';
   });

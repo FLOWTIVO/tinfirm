@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -16,10 +18,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import com.flowtivo.tinfirm.company.CompanyRunsDependents;
+import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.principal.PrincipalEvents;
 import com.flowtivo.tinfirm.principal.PrincipalSwitches;
 import com.flowtivo.tinfirm.run.RunCancellations;
 import com.flowtivo.tinfirm.run.RunGitRevocations;
+import com.flowtivo.tinfirm.run.RunStatus;
+import com.flowtivo.tinfirm.runner.RunnerProperties;
+import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
 /**
@@ -49,10 +55,19 @@ class RunSwitches implements RunCancellations, CompanyRunsDependents {
 
     private final PrincipalSwitches principals;
 
+    private final ModelRelay relay;
+
+    private final RunnerProperties runnerProperties;
+
+    private final TimeSource time;
+
     RunSwitches(RunStore runs, RunLocks locks, TurnStarter starter, RunWorkers workers,
             SystemTransactions transactions, RunGitRevocations revocations, RunPorts ports,
-            PrincipalSwitches principals) {
+            PrincipalSwitches principals, ModelRelay relay, RunnerProperties runnerProperties, TimeSource time) {
         this.principals = principals;
+        this.relay = relay;
+        this.runnerProperties = runnerProperties;
+        this.time = time;
         this.revocations = revocations;
         this.ports = ports;
         this.runs = runs;
@@ -97,10 +112,40 @@ class RunSwitches implements RunCancellations, CompanyRunsDependents {
         }
     }
 
+    /**
+     * The company's stop: what runs is cancelled, and a run lost by lease expiry whose host may still bring it back is
+     * never resumed (its cause becomes {@link LostCause#COMPANY_STOPPED}, and its model token is revoked as the end of
+     * its resume window would revoke it). The runs are read in one statement and then locked, each after its
+     * conversation, so that a resumption that commits meanwhile ({@link RunResumption}, under the same locks) is seen
+     * as RUNNING and cancelled.
+     */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<UUID> cancelRunningOfCompany(UUID companyId) {
-        return cancel(runs.runningOfCompany(companyId), COMPANY_STOPPED);
+        // A minute more than the window, so that a resumption decided at its last moment is read too.
+        Instant lostSince = time.now().minus(runnerProperties.lostResumeWindow()).minus(Duration.ofMinutes(1));
+        List<RunStore.RunRow> found = runs.stoppableOfCompany(companyId, lostSince);
+        locks.lockConversations(found);
+        List<UUID> cancelled = new ArrayList<>();
+        for (RunStore.RunRow each : found) {
+            RunStore.RunRow run = runs.lock(each.id()).orElse(null);
+            if (run == null) {
+                continue;
+            }
+            if (run.status().active()) {
+                if (starter.cancel(run, COMPANY_STOPPED)) {
+                    cancelled.add(run.id());
+                }
+            }
+            else if (run.status() == RunStatus.LOST && run.lostCause() == LostCause.LEASE_EXPIRED) {
+                runs.recordLoss(run.id(), LostCause.COMPANY_STOPPED);
+                relay.revoke(run.companyId(), run.id());
+                log.info("Run {} of conversation {} was lost and is not resumed: the company's runs were stopped",
+                        run.id(), run.conversationKey());
+                cancelled.add(run.id());
+            }
+        }
+        return cancelled;
     }
 
     @Override

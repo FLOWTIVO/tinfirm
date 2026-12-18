@@ -31,6 +31,7 @@ one of the two protocols per connection ([Protocol versions](#protocol-versions)
 | `crates/tinfirm-bridge` | The [sandbox bridge](#sandbox-bridge): one pinned TLS stream per run between this host and its sandbox |
 | `crates/tinfirm-runner-host` | The `tinfirm-runner-host` binary (and the library the tests drive) |
 | `crates/tinfirm-node-agent` | The `tinfirm-node-agent` binary of a [sandbox node](#sandbox-nodes): an unprivileged listener and a root helper that make and delete jailed Firecracker VMs ([its README](crates/tinfirm-node-agent/README.md)). It links no other crate of the workspace |
+| `crates/tinfirm-egress` | The `tinfirm-egress` binary: the HTTP proxy of a network of MCP servers, beside a VPN client, that the server reaches those servers through ([its README](crates/tinfirm-egress/README.md), [ADR-0122](../docs/adr/0122-networks-of-mcp-servers.md)). It links no other crate of the workspace |
 | `images/` | Dockerfiles of the runner images, embedded into the binary, and the recipe of the sandbox VMs' image (`images/vm`) |
 
 All of it is MIT. The binary also compiles in the paid code of elastic runners, from
@@ -1402,7 +1403,9 @@ waits for one. Every agent runs over the [sandbox bridge](#sandbox-bridge).
   hold elastic runners refuses it with `EDITION_REQUIRED`.
 - **How a run goes.** Without ready VMs, every run starts cold:
   1. The run asks for a VM, and the driver creates one from the template. Its user data names no
-     run.
+     run. This host has at most one VM per slot, VMs being created included; a run cancelled while
+     its VM is created frees its slot, but the VM's create goes on: the next run takes that VM when
+     it has the same runner image, and otherwise waits until it is gone.
   2. Once the driver reports it running, this host dials the sandbox bridge in the VM, which listens
      on `--vm-port`, and passes the connection to the VM's [front](#the-reader-and-the-front),
      which holds the VM's bridge from its create; it dials again only while the bridge's link is
@@ -1563,6 +1566,7 @@ creates, probes, hands to runs and deletes ([ADR-0098](../docs/adr/0098-ready-vm
   `--pool-lead-time-max`). `--pool-headroom N` keeps one ready VM per N busy ones. The operator's
   `--pool-max-ready` is the ceiling of both, and 0, the default, turns ready VMs off. Ready VMs
   count against `--max-concurrent-runs` (and the server's lower value, if any): with all slots busy, none waits.
+  A VM still being created for a run that was cancelled counts too, until it is gone.
   While this host drains, after 15 minutes without the server, and when it stops, it keeps none.
 - **What Tinfirm sees.** This host reports its ready, starting and busy VMs, its cold start and the
   runs of the last 24 hours that took a ready VM or started cold (`host.pool.status`), at most every 10
@@ -2176,7 +2180,7 @@ SIGTERM and `Ctrl-C` cancel the active runs (they push their work in progress an
    slots), and refuses every new run with the code `DRAINING`. The UI shows the host as
    draining, and queued runs wait for another host or for the restart.
 3. The active runs go on as usual, with events, heartbeats, platform tools and reconnects,
-   until they finish.
+   until they finish. One that has no sandbox yet (with a VM per run, its VM) still gets it.
 4. When no run is active and the server has every message (after reconnects if needed),
    `run` closes the connection with 1000 and exits with status 0.
 
@@ -2756,9 +2760,12 @@ new session (`resumeOutcome` `NO_SESSION`).
    `TINFIRM_RUN_MAX_WALL_CLOCK`) the host stops the run (`session/cancel`) with `TIME_LIMIT`
    under protocol v2 (`GUARD_STOPPED` under v1) and the message `the run reached its time
    limit (60 min)`; its work is pushed as for any stop and its session kept, so the server
-   lets a retry go on from where it stopped. Guards stop the run (`session/cancel`, then
-   `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the same tool call 5 times in
-   a row, or when the agent sends no ACP message at all for
+   lets a retry go on from where it stopped. The limit counts from the run's start: a clone
+   that is still waiting for its remote then (or for its mirror's lock) is ended, its git
+   killed and the lock released, and the run fails the same way with `the run reached its
+   time limit (60 min) while its repositories were cloned`. Guards stop the run
+   (`session/cancel`, then `GUARD_STOPPED`) after more than `maxTurns` tool calls, after the
+   same tool call 5 times in a row, or when the agent sends no ACP message at all for
    `TINFIRM_RUNNER_INACTIVITY_TIMEOUT` seconds (default 1200; a long tool call that still
    reports progress keeps the run alive). A model refusal
    (`stopReason: refusal`) finishes `FAILED` / `MODEL_REFUSED` and never pauses the

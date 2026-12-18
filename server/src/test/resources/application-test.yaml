@@ -68,6 +68,10 @@ tinfirm:
   retention:
     # The tests sweep on demand, as of a time they choose; the job itself does not run during a test run.
     sweep-initial-delay: PT2H
+  run-review:
+    # The tests review a company's runs on demand (RunReviewIntegrationTest); the worker itself does not run during a
+    # test run.
+    initial-delay: PT2H
   conversation:
     change-requests:
       # The tests read the states of change requests on demand; the watch itself does not run during a test run.
@@ -85,6 +89,7 @@ tinfirm:
     # The tests run polls and schedules on demand; the ticks themselves do not run during a test run.
     poll-tick: PT1H
     schedule-tick: PT1H
+    feed-tick: PT1H
   run:
     # An idle event stream gets its keep-alive comment within a test's patience (15 s in production).
     stream-keep-alive: PT1S
@@ -100,6 +105,13 @@ tinfirm:
     # A rotated-out key is deleted an hour after its block (a minute in production), so that no in-process wake runs a
     # rotation's step while a test drives it: the tests move the row's times back instead (ModelKeyRotationTest).
     key-rotation-settle: PT1H
+  assistant:
+    # The tests make the Setup assistant and sweep its drafts on demand; the jobs themselves do not run during a test
+    # run.
+    reconcile-interval: PT1H
+    reconcile-initial-delay: PT1H
+    sweep-interval: PT1H
+    sweep-initial-delay: PT1H
   spend:
     # The tests settle spend on demand (SpendSync.syncDue); the job itself does not run during a test run.
     sync-interval: PT1H

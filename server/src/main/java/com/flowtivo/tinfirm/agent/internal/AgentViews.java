@@ -116,7 +116,7 @@ class AgentViews {
             .collect(Collectors.toSet()));
         // Updates of skills are the editors' to take (ADR-0064): counted for the agents the caller edits.
         List<UUID> edited = rows.stream()
-            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(),
+            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
                     shares.getOrDefault(row.id(), AgentStore.Shares.NONE)).edits())
             .map(AgentStore.AgentRow::id)
             .toList();
@@ -124,13 +124,14 @@ class AgentViews {
         List<AgentSummary> summaries = new ArrayList<>();
         for (AgentStore.AgentRow row : rows) {
             AgentStore.Shares shared = shares.getOrDefault(row.id(), AgentStore.Shares.NONE);
-            AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), shared);
+            AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), shared);
             int acceptedVersion = accepted.getOrDefault(row.id(), row.version());
             boolean pending = access.uses() && acceptedVersion < row.version()
                     && versions.effective(row, acceptedVersion).wideningPending();
             summaries.add(new AgentSummary(row.id(), row.name(), row.handle(), runtimes(row), status(row),
                     row.version(), access.uses(), access.edits(), pending, updates.getOrDefault(row.id(), 0),
                     ts(row.createdAt()), ts(row.updatedAt()))
+                .builtIn(row.builtIn() ? Boolean.TRUE : null)
                 .description(row.description())
                 .ownerPrincipalId(row.ownerPrincipalId())
                 .ownerName(row.ownerPrincipalId() != null ? owners.get(row.ownerPrincipalId()) : null)
@@ -148,7 +149,7 @@ class AgentViews {
     Agent agent(AgentCallers.Caller caller, AgentStore.AgentRow row) {
         UUID companyId = row.companyId();
         AgentStore.Shares shared = store.shares(companyId, row.id());
-        AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), shared);
+        AgentAccess access = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), shared);
         AgentDefinition definition = store.definition(companyId, row.id());
         Map<UUID, SystemInfo> systemInfos = systems.findAll(companyId,
                 definition.systems().stream().map(AgentDefinition.SystemEntry::systemId).toList());
@@ -169,7 +170,8 @@ class AgentViews {
                 tools.add(new AgentTool(tool.name(), toolMode(tool.mode()),
                         AgentTool.ChosenForEffectEnum.fromValue(tool.chosenForEffect().name()), offered)
                     .title(toolInfo != null ? toolInfo.title() : null)
-                    .effect(toolInfo != null ? ToolEffect.fromValue(toolInfo.effect().name()) : null));
+                    .effect(toolInfo != null ? ToolEffect.fromValue(toolInfo.effect().name()) : null)
+                    .twoApprovers(tool.twoApprovers()));
             }
             systemViews.add(new AgentSystem(info.id(), info.name(), info.handle(),
                     SystemKind.fromValue(info.kind().name()), tools));
@@ -212,6 +214,7 @@ class AgentViews {
                 skills.views(companyId, row.id()), runtimes(row), status(row),
                 row.version(), access.uses(), access.edits(), false, systemViews, repositories, new ArrayList<>(hosts),
                 new ArrayList<>(shares), new ArrayList<>(memberShares), ts(row.createdAt()), ts(row.updatedAt()))
+            .builtIn(row.builtIn() ? Boolean.TRUE : null)
             .description(row.description())
             .turnTimeLimitMinutes(row.turnTimeLimitMinutes())
             .defaultTurnTimeLimitMinutes(defaultTurnTimeLimitMinutes)
@@ -251,7 +254,8 @@ class AgentViews {
                 effective.toolOverrides()
                     .stream()
                     .map(override -> new AgentSettingsToolMode(override.systemId(), override.tool(),
-                            AgentSettingsToolMode.ModeEnum.fromValue(override.mode().name())))
+                            AgentSettingsToolMode.ModeEnum.fromValue(override.mode().name()))
+                        .twoApprovers(override.twoApprovers()))
                     .collect(Collectors.toCollection(ArrayList::new)),
                 effective.ownServers()
                     .stream()
@@ -299,8 +303,9 @@ class AgentViews {
                     .stream()
                     .map(tool -> new AgentWidenedTool(tool.systemId(), tool.tool().name(), toolMode(tool.tool().mode()))
                         .was(tool.was() == null ? null
-                                : tool.was().mode() == ToolMode.ASK ? AgentWidenedTool.WasEnum.ASK
-                                        : AgentWidenedTool.WasEnum.ALLOW_FOR_READS))
+                                : tool.was().twoApprovers() ? AgentWidenedTool.WasEnum.ASK_TWO_APPROVERS
+                                        : tool.was().mode() == ToolMode.ASK ? AgentWidenedTool.WasEnum.ASK
+                                                : AgentWidenedTool.WasEnum.ALLOW_FOR_READS))
                     .collect(Collectors.toCollection(ArrayList::new)),
                 widening.repositories()
                     .stream()

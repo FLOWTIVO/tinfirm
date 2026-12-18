@@ -136,7 +136,23 @@ runs:
         printf '%s' "$REGISTRY_PASSWORD" | helm registry login "$host" -u "$REGISTRY_USER" --password-stdin
         pushed=()
         for i in "${!packages[@]}"; do
-          out="$(helm push "${packages[$i]}" "$REGISTRY" 2>&1)" || { printf '%s\n' "$out"; exit 1; }
+          # Helm 4 pushes the manifest by digest, then reads it back by digest to tag it.
+          # GHCR can answer that read with "not found" for a few seconds after the push
+          # (CI run 422 of ed35d3f). A retry pushes the same bytes, since helm takes the
+          # manifest's creation time from the package file, so it only tags again. Any
+          # other failure fails at once.
+          attempt=1
+          until out="$(helm push "${packages[$i]}" "$REGISTRY" 2>&1)"; do
+            if [ "$attempt" -ge 5 ] \
+              || [[ "$out" != *'failed to perform "Tag" on destination: '*'not found'* ]]; then
+              printf '%s\n' "$out"
+              exit 1
+            fi
+            printf '%s\n' "$out"
+            echo "::warning::${refs[$i]}: the registry did not have the manifest it had just taken; pushing again in $((attempt * 5)) s."
+            sleep "$((attempt * 5))"
+            attempt=$((attempt + 1))
+          done
           printf '%s\n' "$out"
           digest="$(printf '%s\n' "$out" | sed -n 's/^Digest: *//p' | head -n 1)"
           pushed+=("${refs[$i]}${digest:+@$digest}")

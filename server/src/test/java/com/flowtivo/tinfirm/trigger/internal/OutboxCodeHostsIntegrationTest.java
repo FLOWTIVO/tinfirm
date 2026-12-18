@@ -12,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -94,6 +95,60 @@ class OutboxCodeHostsIntegrationTest extends OutboxTestSupport {
         Map<String, Object> snapshot = snapshotOf(bench.id(), poll, "I_57");
         assertThat(String.valueOf(snapshot.get("labels"))).contains("ready", "web").doesNotContain("triage");
         assertThat(snapshot.get("open")).isEqualTo(false);
+    }
+
+    @Test
+    void anAmbiguousCommentIsNotWrittenAgainWhileTheIssuesCommentsCannotBeRead() throws Exception {
+        Bench bench = bench("Hub");
+        GitHubStub.Issues issues = GitHubStub.newIssues();
+        UUID system = createSystem(bench.owner(), bench.company(), unique("GitHub"), "GITHUB", issues.baseUrl(),
+                false);
+        String token = "test-github-" + unique("alice");
+        issues.user(token, "alice-gh");
+        UUID account = account(bench, system, token);
+        UUID triggerId = trigger(bench.alice(), bench, system, "acme/shop", account, bench.alicePrincipal(),
+                bench.team(), results(true, false, List.of(), List.of()));
+        snapshot(bench.id(), system, account, bench.alicePrincipal(), "I_58", "acme/shop#58", null, "[]");
+        issues.writes("acme/shop", 58, 4343, false);
+        String comments = issues.url("/repos/acme/shop/issues/58/comments");
+        // The comment's answer is lost: a 503, which may have written it.
+        GitHubStub.server().stubFor(post(urlEqualTo(comments)).willReturn(aResponse().withStatus(503)));
+
+        try (FakeRunner runner = runner(bench)) {
+            UUID conversationId = start(bench, triggerId, system, "I_58", "acme/shop#58",
+                    "https://github.com/acme/shop/issues/58").conversation().id();
+            Turn turn = take(runner);
+            runner.send(completed(turn, "Looked into it.", List.of()));
+            List<Map<String, Object>> first = awaitOutbox(bench.id(), conversationId, now -> now.size() == 1
+                    && ((Number) now.getFirst().get("attempts")).intValue() == 1);
+            String posted = JSON.readTree(GitHubStub.server().findAll(postRequestedFor(urlEqualTo(comments)))
+                .getFirst().getBodyAsString()).get("body").asString();
+
+            // The issue answers with two comments, but its comments cannot be listed now: whether the comment is
+            // there is unknown, so nothing is written and the row waits.
+            GitHubStub.server().stubFor(get(urlEqualTo(issues.url("/repos/acme/shop/issues/58")))
+                .willReturn(GitHubStub.json(200, GitHubStub.issue(9058, 58, "acme/shop", "Checkout fails", "",
+                        List.of("alice-gh"), List.of(), "2026-10-12T10:00:00Z", 2))));
+            GitHubStub.server().stubFor(get(urlPathEqualTo(comments))
+                .willReturn(aResponse().withStatus(503).withBody("{\"message\":\"Unavailable\"}")));
+            dueNow(bench.id(), conversationId);
+            delivery.deliverDue();
+            List<Map<String, Object>> waiting = awaitOutbox(bench.id(), conversationId,
+                    now -> ((Number) now.getFirst().get("attempts")).intValue() == 2);
+            assertThat(waiting.getFirst().get("status")).isEqualTo("PENDING");
+            assertThat(waiting.getFirst().get("ambiguous")).isEqualTo(true);
+            GitHubStub.server().verify(1, postRequestedFor(urlEqualTo(comments)));
+
+            // Once they can be read, the comment is found by its marker, and taken as written.
+            issues.comments("acme/shop", 58, List.of(GitHubStub.comment(4342, "carol", "Looks odd.",
+                    "2026-10-12T09:00:00Z"), GitHubStub.comment(4343, "alice-gh", posted, "2026-10-12T10:00:00Z")));
+            dueNow(bench.id(), conversationId);
+            delivery.deliverDue();
+            List<Map<String, Object>> rows = awaitOutbox(bench.id(), conversationId, now -> allDelivered(now, 1));
+            assertThat(rows.getFirst().get("external_id")).isEqualTo("4343");
+            runner.assertFramesValid();
+        }
+        GitHubStub.server().verify(1, postRequestedFor(urlEqualTo(comments)));
     }
 
     @Test

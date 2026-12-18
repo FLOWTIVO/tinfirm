@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/tinfirm-bridge",
+    "crates/tinfirm-egress",
     "crates/tinfirm-node-agent",
     "crates/tinfirm-protocol",
     "crates/tinfirm-runner-host",

@@ -66,6 +66,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.skill.SkillInfo;
 import com.flowtivo.tinfirm.skill.Skills;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
@@ -187,11 +188,12 @@ class AgentService {
         if (scope == AgentStore.Scope.USABLE && caller.principalId() == null) {
             return new AgentPage(new ArrayList<>());
         }
+        Set<String> switchedOff = callers.switchedOff(companyId);
         List<AgentStore.AgentRow> rows = request.firstPage()
-                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), null, null,
-                        request.fetchSize())
-                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), request.key(0, 2),
-                        request.uuidKey(1, 2), request.fetchSize());
+                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        null, null, request.fetchSize())
+                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        request.key(0, 2), request.uuidKey(1, 2), request.fetchSize());
         Page<AgentStore.AgentRow> page = Page.of(rows, request, row -> List.of(row.name(), row.id().toString()));
         return new AgentPage(new ArrayList<>(views.summaries(caller, page.items()))).nextCursor(page.nextCursor());
     }
@@ -202,7 +204,8 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        if (!AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId)).sees()) {
+        if (!AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), store.shares(companyId, agentId))
+            .sees()) {
             throw notFound();
         }
         return views.agent(caller, row);
@@ -216,7 +219,8 @@ class AgentService {
         String wanted = handle.strip();
         wanted = wanted.startsWith("@") ? wanted.substring(1) : wanted;
         return store.findLiveByHandle(companyId, wanted.toLowerCase(Locale.ROOT))
-            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, row.id()))
+            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                    store.shares(companyId, row.id()))
                 .sees())
             .map(AgentStore.AgentRow::id);
     }
@@ -433,6 +437,63 @@ class AgentService {
     }
 
     /**
+     * Removes one thing the agent can reach (ADR-0128): a narrowing by the writes of the three replacements above, under
+     * the agent's lock, so a new version audited as theirs, which reaches everyone at once. It can only remove: 404 for
+     * an item the agent does not list.
+     */
+    @Transactional
+    public void removeAccess(UUID companyId, UUID agentId, AccessRemoval removal) {
+        Edit edit = requireEditable(companyId, agentId);
+        AgentDefinition before = store.definition(companyId, agentId);
+        switch (removal) {
+            case AccessRemoval.Tool tool -> {
+                AgentDefinition.SystemEntry system = before.system(tool.systemId())
+                    .filter(entry -> entry.tool(tool.tool()).isPresent())
+                    .orElseThrow(AgentService::noSuchAccess);
+                Map<UUID, List<AgentDefinition.ToolEntry>> kept = tools(before);
+                kept.put(system.systemId(),
+                        system.tools().stream().filter(entry -> !entry.name().equals(tool.tool())).toList());
+                writeSystems(edit.row(), before, kept);
+                changed(edit, before, AuditAction.AGENT_TOOLS_CHANGED, null);
+            }
+            case AccessRemoval.WholeSystem system -> {
+                before.system(system.systemId()).orElseThrow(AgentService::noSuchAccess);
+                Map<UUID, List<AgentDefinition.ToolEntry>> kept = tools(before);
+                kept.remove(system.systemId());
+                writeSystems(edit.row(), before, kept);
+                changed(edit, before, AuditAction.AGENT_TOOLS_CHANGED, null);
+            }
+            case AccessRemoval.Repository repository -> {
+                before.repository(repository.repositoryId()).orElseThrow(AgentService::noSuchAccess);
+                writeRepositories(edit.row(), before.repositories()
+                    .stream()
+                    .filter(entry -> !entry.repositoryId().equals(repository.repositoryId()))
+                    .toList());
+                changed(edit, before, AuditAction.AGENT_REPOSITORIES_CHANGED, null);
+            }
+            case AccessRemoval.Host host -> {
+                AgentStore.HostRow row = store.hosts(companyId, agentId)
+                    .stream()
+                    .filter(entry -> entry.host().equals(host.host()))
+                    .findFirst()
+                    .orElseThrow(AgentService::noSuchAccess);
+                store.deleteHosts(companyId, List.of(row.id()));
+                changed(edit, before, AuditAction.AGENT_HOSTS_CHANGED, null);
+            }
+        }
+    }
+
+    private static Map<UUID, List<AgentDefinition.ToolEntry>> tools(AgentDefinition definition) {
+        Map<UUID, List<AgentDefinition.ToolEntry>> tools = new LinkedHashMap<>();
+        definition.systems().forEach(system -> tools.put(system.systemId(), system.tools()));
+        return tools;
+    }
+
+    private static ApiException noSuchAccess() {
+        return ApiException.notFound("The agent does not list this");
+    }
+
+    /**
      * Replaces the groups whose members may use the agent and, unless {@code principalIds} is null, the members who may
      * use it on their own; not a change of the definition, so no version.
      */
@@ -493,7 +554,8 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        if (!AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId)).sees()) {
+        if (!AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), store.shares(companyId, agentId))
+            .sees()) {
             throw notFound();
         }
         Integer version = skills.pinnedVersion(companyId, agentId, skillId);
@@ -512,7 +574,7 @@ class AgentService {
     /** Pauses the agent (the kill switch); with {@code stopRunning} its running turns are cancelled too. */
     @Transactional
     public Agent pause(UUID companyId, UUID agentId, boolean stopRunning) {
-        Edit edit = requireEditable(companyId, agentId);
+        Edit edit = requirePausable(companyId, agentId);
         if (edit.row().status() == AgentStatus.PAUSED) {
             return views.agent(edit.caller(), edit.row());
         }
@@ -543,6 +605,9 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.MANAGE_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
+        if (row.builtIn()) {
+            throw notEditable(row);
+        }
         PrincipalInfo owner = principals.find(companyId, ownerPrincipalId)
             .filter(PrincipalInfo::member)
             .filter(PrincipalInfo::active)
@@ -563,7 +628,7 @@ class AgentService {
     /** Resumes a paused agent. */
     @Transactional
     public Agent resume(UUID companyId, UUID agentId) {
-        Edit edit = requireEditable(companyId, agentId);
+        Edit edit = requirePausable(companyId, agentId);
         if (edit.row().status() == AgentStatus.ACTIVE) {
             return views.agent(edit.caller(), edit.row());
         }
@@ -669,15 +734,43 @@ class AgentService {
         AgentCallers.Caller caller = callers.current(access);
         first.run();
         AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId));
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(companyId, agentId));
         if (!rights.sees()) {
             throw notFound();
         }
         if (!rights.edits()) {
-            throw ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,
-                    "Only the agent's owner and the company's admins edit it");
+            throw notEditable(row);
         }
         return new Edit(caller, row);
+    }
+
+    /**
+     * A caller who may pause or resume the agent: whoever edits it, and for a built-in agent, which nobody edits,
+     * OWNER and ADMIN (ADR-0127).
+     */
+    private Edit requirePausable(UUID companyId, UUID agentId) {
+        CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
+        AgentCallers.Caller caller = callers.current(access);
+        AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(companyId, agentId));
+        if (!rights.sees()) {
+            throw notFound();
+        }
+        if (!rights.edits() && !(row.builtIn() && caller.admin())) {
+            throw notEditable(row);
+        }
+        return new Edit(caller, row);
+    }
+
+    private static ApiException notEditable(AgentStore.AgentRow row) {
+        if (row.builtIn()) {
+            return ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE, "The Setup assistant ships with Tinfirm: "
+                    + "nobody edits it, and the company's admins pause it or switch it off in its settings");
+        }
+        return ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,
+                "Only the agent's owner and the company's admins edit it");
     }
 
     /** After a change of the ceiling: a version when it changed, audited with the whole list, and announced. */
@@ -696,6 +789,11 @@ class AgentService {
         AgentVersions.Versioned versioned = versions.next(row, before, row.name(), row.handle(), row.runtimes(),
                 decisionId, time.now());
         AgentDefinition after = store.definition(companyId, row.id());
+        if (!AccessReviewService.reaches(before) && AccessReviewService.reaches(after)) {
+            // An agent that reached nothing has nothing to review: its interval starts with its first access, and
+            // again when an emptied agent gets some (ADR-0128).
+            store.startAccessReview(companyId, row.id(), time.now());
+        }
         Actor actor = CurrentActor.actor();
         AuditRecord.Builder audit = switch (action) {
             case AGENT_TOOLS_CHANGED -> toolsAudit(companyId, row.id(), actor, after, versioned.version(),
@@ -776,13 +874,16 @@ class AgentService {
                     AgentDefinition.ToolEntry was = existing.flatMap(e -> e.tool(tool.getName())).orElse(null);
                     ToolInfo info = served.get(tool.getName());
                     boolean offered = info != null && info.enabled();
+                    boolean twoApprovers = twoApprovers(tool, mode, was);
                     if (was != null && was.mode() == mode && (sent == null || !offered)) {
                         // Kept as it was chosen: saving another part of the agent never confirms it anew (I19).
-                        tools.add(was);
+                        tools.add(was.twoApprovers() == twoApprovers ? was
+                                : new AgentDefinition.ToolEntry(was.name(), was.mode(), was.chosenForEffect(),
+                                        twoApprovers));
                     }
                     else if (offered) {
                         tools.add(new AgentDefinition.ToolEntry(tool.getName(), mode,
-                                AgentDefinition.ToolEntry.chosenFor(sent, info.effect())));
+                                AgentDefinition.ToolEntry.chosenFor(sent, info.effect()), twoApprovers));
                     }
                     else {
                         throw unknownTool(system.id(), tool.getName(), "The system " + system.name()
@@ -793,6 +894,31 @@ class AgentService {
             requested.put(systemId, tools);
         }
         return requested;
+    }
+
+    /**
+     * Whether the tool is to need two approvers (ADR-0124): only beside {@code ASK}, and only on a tool the agent
+     * calls, which {@code open_change_request} is not. Absent, a tool that stays {@code ASK} keeps what it had.
+     */
+    private static boolean twoApprovers(AgentToolInput tool, ToolMode mode,
+            AgentDefinition.@Nullable ToolEntry was) {
+        if (tool.getTwoApprovers() == null) {
+            // Not sent: a tool that stays ASK keeps what it has, so that a request from before the setting existed
+            // never takes it off. Only an explicit false does, and that is a widening.
+            return mode == ToolMode.ASK && was != null && was.mode() == ToolMode.ASK && was.twoApprovers();
+        }
+        if (!tool.getTwoApprovers()) {
+            return false;
+        }
+        if (mode != ToolMode.ASK) {
+            throw ApiException.validation("Two approvers are a setting of ASK: the tool " + tool.getName()
+                    + " is ALLOW");
+        }
+        if (FixedTools.OPEN_CHANGE_REQUEST.equals(tool.getName())) {
+            throw ApiException.validation("open_change_request takes one approver: Tinfirm opens the change request "
+                    + "itself");
+        }
+        return true;
     }
 
     /** Writes the systems and their tools; a removed system takes its tools and repositories, and people's switches. */

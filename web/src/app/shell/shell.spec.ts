@@ -43,7 +43,7 @@ describe('Shell', () => {
 
   afterEach(() => http.verify());
 
-  it('shows a member six items, and the inbox badge of what needs them', async () => {
+  it('shows a member seven items, and the inbox badge of what needs them', async () => {
     const el = await render(aCurrentUser());
     expect(items(el, 'work')).toEqual([
       'inbox',
@@ -52,6 +52,7 @@ describe('Shell', () => {
       'skills',
       'triggers',
       'accounts',
+      'assistant',
     ]);
     expect(el.querySelector('[data-nav-group=company]')).toBeNull();
     expect(el.querySelector('a[data-nav=agents]')?.getAttribute('href')).toBe('/c/c1/agents');
@@ -73,6 +74,7 @@ describe('Shell', () => {
       'members',
       'kill-switches',
       'audit',
+      'findings',
       'retention',
       'settings',
     ]);

@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -264,10 +267,134 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
 
         // An erasure of a conversation reaches the merged note it went into.
         long erased = SystemContext.callInCompany(memory.company().id(), () -> transactions.inCompany(
-                memory.company().id(), () -> agentMemory.eraseLearnedIn(memory.company().id(), List.of(second))));
+                memory.company().id(), () -> agentMemory.erase(memory.company().id(),
+                        agentMemory.lockLearnedIn(memory.company().id(), List.of(second)))));
         assertThat(erased).isEqualTo(2);
         assertThat(notes(memory)).extracting(row -> row.get("body"))
             .containsExactly("Use the staging database for tests.");
+    }
+
+    @Test
+    void anErasureIsRefusedWhileAHoldCoversAnotherConversationAMergedNoteWasLearnedIn() throws Exception {
+        Memory memory = memory();
+        ApiClient owner = memory.owner();
+        TestCompany company = memory.company();
+        UUID erased = conversation(memory);
+        UUID held = conversation(memory);
+        TestConversations.end(company.id(), erased);
+        TestConversations.end(company.id(), held);
+        Instant now = Instant.now();
+        note(memory, 1, "Tests run with make test.", erased, now);
+        note(memory, 2, "Alice reviews on Fridays.", erased, now);
+        // Note 1 was merged with a note learned in the held conversation, as a compaction merges them.
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.update("UPDATE agent_memory_note SET learned_in = ARRAY[?, ?]::uuid[] WHERE settings_id = ?"
+                    + " AND number = 1", erased, held, memory.settingsId());
+            sql.commit();
+        }
+        String holdId = HoldTest.hold(owner, company, Map.of("conversationId", held.toString(), "reason", "Matter"));
+        String erase = company.path("/principals/" + memory.personPrincipalId() + "/erase");
+        Map<String, Object> body = Map.of("conversationIds", List.of(erased.toString()));
+
+        // The preview names the hold, and the erasure is refused before it deletes anything.
+        ApiResponse preview = owner.post(erase + "/preview", body);
+        assertThat(preview.status()).as("%s", preview).isEqualTo(200);
+        assertThat(preview.json().get("holds")).extracting(hold -> hold.get("id").asString())
+            .containsExactly(holdId);
+        ApiResponse refused = owner.post(erase, body);
+        assertThat(refused.status()).as("%s", refused).isEqualTo(409);
+        assertThat(refused.problemCode()).isEqualTo("ON_HOLD");
+        assertThat(refused.json().get("holdIds")).extracting(JsonNode::asString).containsExactly(holdId);
+        assertThat(notes(memory)).hasSize(2);
+
+        // Once the hold is lifted, both notes learned in the erased conversation go.
+        assertThat(owner.delete(company.path("/holds/" + holdId)).status()).isEqualTo(204);
+        assertThat(owner.post(erase + "/preview", body).json().get("holds")).isEmpty();
+        ApiResponse done = owner.post(erase, body);
+        assertThat(done.status()).as("%s", done).isEqualTo(200);
+        assertThat(done.json().get("erased").get("other").get("memoryNotes").asLong()).isEqualTo(2);
+        assertThat(notes(memory)).isEmpty();
+    }
+
+    @Test
+    void anErasureWaitingOnACompactionThatMergesItsNoteIntoAHeldOneIsRefused() throws Exception {
+        Memory memory = memory();
+        ApiClient owner = memory.owner();
+        TestCompany company = memory.company();
+        UUID erased = conversation(memory);
+        UUID held = conversation(memory);
+        TestConversations.end(company.id(), erased);
+        TestConversations.end(company.id(), held);
+        Instant now = Instant.now();
+        // The same note twice: the older learned in the erased conversation, the newer in the held one. The
+        // compaction keeps the newer and merges the older into it.
+        note(memory, 1, "Tests run with make test.", erased, now.minus(Duration.ofDays(2)));
+        note(memory, 2, "tests run with `make test`", held, now.minus(Duration.ofDays(1)));
+        String holdId = HoldTest.hold(owner, company, Map.of("conversationId", held.toString(), "reason", "Matter"));
+        String erase = company.path("/principals/" + memory.personPrincipalId() + "/erase");
+        Map<String, Object> body = Map.of("conversationIds", List.of(erased.toString()));
+
+        CompletableFuture<AgentMemory.Compaction> compaction;
+        CompletableFuture<ApiResponse> erasure;
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            // The older note locked, so that the compaction merges it and then waits to delete it.
+            sql.rows("SELECT id FROM agent_memory_note WHERE settings_id = ? AND number = 1 FOR UPDATE",
+                    memory.settingsId());
+            compaction = CompletableFuture.supplyAsync(() -> agentMemory.compact(company.id(), now));
+            await().atMost(ModelGateways.WAIT).until(() -> waitingOnMe(sql) == 1);
+            // The erasure starts while the compaction has not committed: it reads only the older note as learned in
+            // the erased conversation, until it waits for the compaction.
+            erasure = CompletableFuture.supplyAsync(() -> owner.post(erase, body));
+            await().atMost(ModelGateways.WAIT).until(() -> waitingOnMe(sql) == 2);
+            sql.commit();
+        }
+        assertThat(compaction.get(30, TimeUnit.SECONDS).duplicates()).isEqualTo(1);
+        ApiResponse refused = erasure.get(30, TimeUnit.SECONDS);
+        assertThat(refused.status()).as("%s", refused).isEqualTo(409);
+        assertThat(refused.problemCode()).isEqualTo("ON_HOLD");
+        assertThat(refused.json().get("holdIds")).extracting(JsonNode::asString).containsExactly(holdId);
+        // The held note stays, with the source the compaction merged into it.
+        List<Map<String, Object>> notes = notes(memory);
+        assertThat(notes).extracting(row -> row.get("body")).containsExactly("tests run with `make test`");
+        assertThat(String.valueOf(notes.getFirst().get("learned"))).contains(erased.toString());
+    }
+
+    @Test
+    void theCompanysErasuresTakeTheirMemoriesOneAtATime() throws Exception {
+        Memory memory = memory();
+        ApiClient owner = memory.owner();
+        TestCompany company = memory.company();
+        UUID erased = conversation(memory);
+        TestConversations.end(company.id(), erased);
+        note(memory, 1, "Tests run with make test.", erased, Instant.now().minus(Duration.ofDays(1)));
+        String erase = company.path("/principals/" + memory.personPrincipalId() + "/erase");
+        Map<String, Object> body = Map.of("conversationIds", List.of(erased.toString()));
+
+        // Another erasure of the company holds its memories: one that locks a memory found late, before the ones it
+        // holds in the order of ids, could otherwise wait on this one while this one waits on it.
+        CompletableFuture<ApiResponse> erasure;
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.rows("SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(?, 0))) l",
+                    "memory_erasure:" + company.id());
+            erasure = CompletableFuture.supplyAsync(() -> owner.post(erase, body));
+            await().atMost(ModelGateways.WAIT).until(() -> waitingOnMe(sql) == 1);
+            assertThat(erasure).isNotDone();
+            sql.commit();
+        }
+        ApiResponse done = erasure.get(30, TimeUnit.SECONDS);
+        assertThat(done.status()).as("%s", done).isEqualTo(200);
+        assertThat(done.json().get("erased").get("other").get("memoryNotes").asLong()).isEqualTo(1);
+        assertThat(notes(memory)).isEmpty();
+    }
+
+    /** The other sessions that wait on this one's locks, or on a session that waits on them. */
+    private static long waitingOnMe(TenantSql sql) throws SQLException {
+        return sql.count("""
+                SELECT count(DISTINCT w.pid) FROM pg_locks w
+                 WHERE NOT w.granted
+                   AND (pg_backend_pid() = ANY(pg_blocking_pids(w.pid))
+                        OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(w.pid)) AS b(pid)
+                                    WHERE pg_backend_pid() = ANY(pg_blocking_pids(b.pid))))""");
     }
 
     @Test

@@ -286,17 +286,27 @@ class WebhookFirings {
     /** The first turn's request, or the next turn's: what the sender sent, as its words. */
     static String request(Delivery delivery) {
         WebhookMapping.Mapped mapped = delivery.mapped();
-        StringBuilder text = new StringBuilder(delivery.system().name()).append(" sent ")
-            .append(mapped.event() != null ? mapped.event() : "a delivery");
+        boolean feed = delivery.system().feed();
+        StringBuilder text = new StringBuilder(delivery.system().name());
+        if (feed) {
+            // ADR-0129: a feed's delivery is a new item Tinfirm read.
+            text.append(" has a new item");
+            if (mapped.event() != null) {
+                text.append(" (").append(mapped.event()).append(')');
+            }
+        }
+        else {
+            text.append(" sent ").append(mapped.event() != null ? mapped.event() : "a delivery");
+        }
         if (mapped.subjectKey() != null) {
-            text.append(" about ").append(mapped.subjectKey());
+            text.append(feed ? " " : " about ").append(mapped.subjectKey());
             if (mapped.subjectTitle() != null) {
                 text.append(": ").append(mapped.subjectTitle());
             }
         }
         if (mapped.actorName() != null || mapped.actorId() != null) {
             text.append(", by ").append(mapped.actorName() != null ? mapped.actorName() : mapped.actorId())
-                .append(" (as the sender says, unverified)");
+                .append(feed ? " (as the feed says, unverified)" : " (as the sender says, unverified)");
         }
         text.append(", at ").append(CLOCK.format(delivery.receivedAt())).append('.');
         if (mapped.text() != null) {

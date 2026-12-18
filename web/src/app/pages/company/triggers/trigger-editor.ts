@@ -61,6 +61,7 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
+import { isRetryable } from '../../../core/submission-key';
 import { AgentSettingsForm } from '../../../shared/agent-settings-form';
 import {
   askOnEveryWrite,
@@ -790,6 +791,7 @@ function capitalised(text: string): string {
                             [kind]="sourceKind()"
                             [limits]="limits()"
                             [error]="sectionError('results')"
+                            [creating]="!saved()"
                           />
                         }
                       }
@@ -1181,6 +1183,12 @@ export class TriggerEditor {
 
   /** The draft as saved, for "what changed"; null for a new trigger. */
   private readonly baseline = signal<TriggerDraft | null>(null);
+  /**
+   * A write's answer was lost on the way (no answer, a timeout or a 5xx): the trigger may hold it
+   * or not, so the baseline is unknown until the trigger is read again (`reread`), and a save
+   * is not held for "No changes" meanwhile.
+   */
+  private readonly unsettled = signal(false);
   protected readonly askPrefilled = signal(false);
   /** Set once the author changed the settings by hand: the prefill then stays away. */
   private settingsTouched = false;
@@ -1308,7 +1316,7 @@ export class TriggerEditor {
       return `Tick “I understand” in the warning to ${this.triggerId() ? 'save' : 'create it'}.`;
     }
     const change = this.change();
-    if (change && !changed(change)) return 'No changes';
+    if (change && !changed(change) && !this.unsettled()) return 'No changes';
     return null;
   });
   protected readonly canSave = computed(() => !this.busy() && !this.holdReason());
@@ -1528,6 +1536,11 @@ export class TriggerEditor {
         return system
           ? `${system} · ${d.webhookEvents.trim() || 'every delivery'}`
           : 'Pick the webhook';
+      case 'FEED': {
+        if (!system) return 'Pick the feed';
+        const conditions = d.webhookConditions.length;
+        return `${system} · ${conditions ? `${conditions} condition${conditions > 1 ? 's' : ''}` : 'every new item'}`;
+      }
       case 'SCHEDULE':
         return `Schedule · ${d.schedule.cron.trim() || 'no schedule yet'} · ${d.schedule.zone.trim()}`;
     }
@@ -1736,10 +1749,10 @@ export class TriggerEditor {
     const companyId = this.current.id();
     if (!companyId || !this.canSave()) return;
     const draft = this.draft();
+    const triggerId = this.triggerId();
     this.busy.set(true);
     this.failure.set(null);
     try {
-      const triggerId = this.triggerId();
       if (!triggerId) {
         const trigger = await this.api.invoke(createTrigger, {
           companyId,
@@ -1749,9 +1762,24 @@ export class TriggerEditor {
         void this.router.navigate(['/c', companyId, 'triggers', trigger.id]);
         return;
       }
+      // Each step that is written moves the baseline: when a later one fails, a save again
+      // compares the draft with what the trigger now holds, not with what the page loaded. After
+      // an answer that was lost, the trigger is read first: only then is what it holds known.
+      if (this.unsettled()) await this.reread(companyId, triggerId);
       const change = this.change();
       if (change?.definition) {
         await this.api.invoke(updateTrigger, { companyId, triggerId, body: updateRequest(draft) });
+        this.baseline.update((b) =>
+          b
+            ? {
+                ...draft,
+                choice: b.choice,
+                accounts: b.accounts,
+                payerPrincipalId: b.payerPrincipalId,
+                settings: b.settings,
+              }
+            : b,
+        );
       }
       if (change?.accounts) {
         await this.api.invoke(replaceTriggerAccounts, {
@@ -1763,6 +1791,16 @@ export class TriggerEditor {
             acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
           },
         });
+        this.baseline.update((b) =>
+          b
+            ? {
+                ...b,
+                choice: draft.choice,
+                accounts: draft.accounts,
+                payerPrincipalId: draft.payerPrincipalId,
+              }
+            : b,
+        );
       }
       if (change?.settings && draft.settings) {
         await this.api.invoke(saveTriggerSettings, {
@@ -1770,6 +1808,7 @@ export class TriggerEditor {
           triggerId,
           body: settingsRequest(draft.settings),
         });
+        this.baseline.update((b) => (b ? { ...b, settings: draft.settings } : b));
       }
       this.notify.success(
         'Trigger saved',
@@ -1780,9 +1819,28 @@ export class TriggerEditor {
       const failure = triggerFailure(error);
       this.failure.set(failure);
       this.showFailure(failure);
+      if (triggerId && isRetryable(error)) {
+        this.unsettled.set(true);
+        // What the trigger holds now, if it can be read: "what changed" then counts from it.
+        await this.reread(companyId, triggerId).catch(() => undefined);
+      }
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /**
+   * After a write whose answer was lost: what the trigger and its settings hold now becomes the
+   * baseline, so that the next save writes every part where the draft differs from it, a part the
+   * draft set back to what the page loaded too. The draft stays as the author left it.
+   */
+  private async reread(companyId: string, triggerId: string): Promise<void> {
+    const [trigger, settings] = await Promise.all([
+      this.api.invoke(getTrigger, { companyId, triggerId }),
+      this.api.invoke(getTriggerSettings, { companyId, triggerId }),
+    ]);
+    this.baseline.set(draftOf(trigger, settings));
+    this.unsettled.set(false);
   }
 
   /**

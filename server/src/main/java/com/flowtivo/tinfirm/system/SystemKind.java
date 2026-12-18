@@ -3,23 +3,26 @@ package com.flowtivo.tinfirm.system;
 /**
  * What a system is (the package 1 contract, §3.3); what it offers follows from it. Never changes for a system.
  * {@code SLACK} and {@code TEAMS} are registered from package 5 (its contract, §5.1), each with its bot (I9), and
- * {@code WEBHOOK} from package 5b (§5.12); {@code BUZZ} is parked ({@link #registrable}).
+ * {@code WEBHOOK} from package 5b (§5.12), {@code FEED} from ADR-0129; {@code BUZZ} is parked ({@link #registrable}).
  */
 public enum SystemKind {
-    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK;
+    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED;
 
     /**
      * Whether systems of this kind are registered: the trackers, the code hosts and MCP servers (package 1), Slack,
-     * Teams and the generic webhook (package 5). Buzz is parked.
+     * Teams and the generic webhook (package 5), feeds (ADR-0129). Buzz is parked.
      */
     public boolean registrable() {
         return switch (this) {
-            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK -> true;
+            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED -> true;
             case BUZZ -> false;
         };
     }
 
-    /** Whether it has a base URL: every kind but {@code GIT} (repositories by URL) and {@code WEBHOOK} (Tinfirm is it). */
+    /**
+     * Whether it has a base URL: every kind but {@code GIT} (repositories by URL) and {@code WEBHOOK} (Tinfirm is it).
+     * A {@code FEED}'s is the feed's own URL, which Tinfirm reads (ADR-0129).
+     */
     public boolean hasBaseUrl() {
         return this != GIT && this != WEBHOOK;
     }
@@ -48,7 +51,7 @@ public enum SystemKind {
      * server's own ({@link #hasCatalogue}: MCP). What a conversation read elsewhere may reach such a system, as the
      * arguments of a READ tool too (the security review of 2026-10-27, D3, an accepted risk with a cap of
      * {@link SystemTools#MAX_ARGUMENT_BYTES} per call); its page says so. {@code GIT}, {@code TEAMS} and
-     * {@code WEBHOOK} have no tool.
+     * {@code WEBHOOK} and {@code FEED} have no tool.
      */
     public boolean receivesData() {
         return hasFixedTools() || hasCatalogue();
@@ -76,6 +79,14 @@ public enum SystemKind {
         return this == JIRA_CLOUD;
     }
 
+    /**
+     * Whether its triggers fire on its deliveries (ADR-0129): a {@code WEBHOOK}'s, which senders post, and a
+     * {@code FEED}'s, the new items Tinfirm reads. Both are received, stored, listed and fired by the same code.
+     */
+    public boolean delivers() {
+        return this == WEBHOOK || this == FEED;
+    }
+
     /** A chat system, which may have a bot (I9). */
     public boolean chat() {
         return this == SLACK || this == TEAMS || this == BUZZ;
@@ -94,6 +105,7 @@ public enum SystemKind {
             case TEAMS -> "Microsoft Teams";
             case BUZZ -> "Buzz";
             case WEBHOOK -> "Webhook";
+            case FEED -> "Feed";
         };
     }
 }

@@ -169,7 +169,7 @@ class AccountCredentials {
         AccountStore.AccountRow account = read.account();
         if (account.kind() == AccountInfo.Kind.TOKEN) {
             return new Accounts.RevealedCredential(new SystemCalls.Credential(read.value(), false),
-                    account.apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                    account.apiBaseUrl(), CallCredential.Endpoint.of(read.system()), account.externalId());
         }
         if (account.kind() == AccountInfo.Kind.CLIENT) {
             ClientCredentials client = ClientCredentials.fromJson(read.value());
@@ -203,7 +203,9 @@ class AccountCredentials {
     /**
      * Under the account's refresh lock: the credential, refreshed first when its access token expires within the
      * margin. A refusal turns the account {@code RECONNECT} unless it changed since it was read, when it is read again
-     * once ({@code mayReadAgain}).
+     * once ({@code mayReadAgain}). The system is called outside any transaction, so the account may be disconnected or
+     * connected again meanwhile: a refreshed token whose store finds the account changed, and the grant read before a
+     * refresh that failed for a passing reason, are never answered for it; the account is read again once instead.
      */
     private Optional<Accounts.RevealedCredential> refreshed(@Nullable Read read, UUID companyId, UUID accountId,
             @Nullable UUID actingPrincipalId, String purpose, boolean mayReadAgain) {
@@ -242,7 +244,18 @@ class AccountCredentials {
         CallResult<OAuthTokens> fresh = calls.refresh(system, refreshToken);
         if (fresh.failure() != null) {
             if (fresh.failure().kind() != CallResult.Kind.UNAUTHORIZED) {
-                return expired ? Optional.empty() : Optional.of(oauth(tokens, read));
+                if (expired) {
+                    return Optional.empty();
+                }
+                // The grant read before the refresh, only while the account still holds it: one disconnected or
+                // connected again meanwhile is read again once, never used with its earlier grant.
+                if (!sameCredential(account)) {
+                    return mayReadAgain
+                            ? refreshed(readInTransaction(companyId, accountId, actingPrincipalId, purpose), companyId,
+                                    accountId, actingPrincipalId, purpose, false)
+                            : Optional.empty();
+                }
+                return Optional.of(oauth(tokens, read));
             }
             boolean marked = inTransaction(() -> needsReconnectUnlessChanged(account,
                     "The system refused to refresh the grant: " + fresh.failureMessage()));
@@ -252,7 +265,14 @@ class AccountCredentials {
                     : Optional.empty();
         }
         OAuthTokens next = tokens.refreshedBy(Objects.requireNonNull(fresh.value()));
-        inTransaction(() -> storeRefreshed(read, system, next.json(), next));
+        if (!inTransaction(() -> storeRefreshed(read, system, next.json(), next))) {
+            // Disconnected or connected again during the refresh: the token is the earlier grant's, so it is let go
+            // unused, and the account as it is now is read again once.
+            return mayReadAgain
+                    ? refreshed(readInTransaction(companyId, accountId, actingPrincipalId, purpose), companyId,
+                            accountId, actingPrincipalId, purpose, false)
+                    : Optional.empty();
+        }
         return Optional.of(oauth(next, read));
     }
 
@@ -336,7 +356,9 @@ class AccountCredentials {
                         + "installation: " + fresh.failureMessage()));
                 return Optional.empty();
             }
-            return app.usable(time.now(), Duration.ZERO) ? Optional.of(bearer(app.accessToken(), read))
+            // The token minted last only while the credential is still the installation it was minted for.
+            return app.usable(time.now(), Duration.ZERO) && sameCredential(account)
+                    ? Optional.of(bearer(app.accessToken(), read))
                     : Optional.empty();
         }
         GitHubApps.InstallationToken token = Objects.requireNonNull(fresh.value());
@@ -461,7 +483,7 @@ class AccountCredentials {
                 names, permissions, purpose);
         if (minted.failure() == null) {
             GitHubApps.InstallationToken token = Objects.requireNonNull(minted.value());
-            return new Accounts.RunGitToken.Minted(token.token(), token.expiresAt());
+            return new Accounts.RunGitToken.Minted(token.token(), token.expiresAt(), account.externalId());
         }
         return switch (minted.failure().kind()) {
             case INVALID, NOT_FOUND -> new Accounts.RunGitToken.NotCovered("The GitHub App's installation on "
@@ -654,12 +676,14 @@ class AccountCredentials {
     /** An installation token, sent as a bearer token. */
     private static Accounts.RevealedCredential bearer(@Nullable String token, Read read) {
         return new Accounts.RevealedCredential(new SystemCalls.Credential(Objects.requireNonNull(token), true),
-                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()),
+                read.account().externalId());
     }
 
     private static Accounts.RevealedCredential oauth(OAuthTokens tokens, Read read) {
         return new Accounts.RevealedCredential(new SystemCalls.Credential(tokens.accessToken(), true),
-                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()));
+                read.account().apiBaseUrl(), CallCredential.Endpoint.of(read.system()),
+                read.account().externalId());
     }
 
     private <T> T inTransaction(Supplier<T> work) {

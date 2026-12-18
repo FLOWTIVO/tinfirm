@@ -23,9 +23,9 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * Q4).
  * <p>
  * The order of what widens, per entry: a system or a repository is there or not; a repository is {@code READ} below
- * {@code WRITE}; a tool is absent, then {@code ASK}, then {@code ALLOW} chosen for a read (which counts as {@code ASK}
- * once the tool writes, I19), then {@code ALLOW} chosen for a write; a host is covered by another host or not
- * ({@link NetworkHosts#covers}).
+ * {@code WRITE}; a tool is absent, then {@code ASK} with two approvers (ADR-0124), then {@code ASK}, then {@code ALLOW}
+ * chosen for a read (which counts as {@code ASK} once the tool writes, I19), then {@code ALLOW} chosen for a write; a
+ * host is covered by another host or not ({@link NetworkHosts#covers}).
  *
  * @param systems      by system, each with its tools by name
  * @param repositories by repository
@@ -61,13 +61,22 @@ public record AgentDefinition(List<SystemEntry> systems, List<RepositoryEntry> r
      * A tool of a system of the agent.
      *
      * @param chosenForEffect the tool's effect when the mode was chosen, {@code READ} or {@code WRITE}
+     * @param twoApprovers    whether each call needs two approvers (ADR-0124); only beside {@code ASK}
      */
-    public record ToolEntry(String name, ToolMode mode, ToolEffect chosenForEffect) {
+    public record ToolEntry(String name, ToolMode mode, ToolEffect chosenForEffect, boolean twoApprovers) {
 
         public ToolEntry {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(mode, "mode");
             chosenForEffect = chosenForEffect.effective();
+            if (twoApprovers && mode != ToolMode.ASK) {
+                throw new IllegalArgumentException("Two approvers are a setting of ASK");
+            }
+        }
+
+        /** A tool that one approver decides. */
+        public ToolEntry(String name, ToolMode mode, ToolEffect chosenForEffect) {
+            this(name, mode, chosenForEffect, false);
         }
 
         /**
@@ -96,13 +105,17 @@ public record AgentDefinition(List<SystemEntry> systems, List<RepositoryEntry> r
                     : ToolEffect.WRITE;
         }
 
-        /** 0: {@code ASK}; 1: {@code ALLOW} chosen for a read; 2: {@code ALLOW} chosen for a write. */
+        /**
+         * -1: {@code ASK} with two approvers; 0: {@code ASK}; 1: {@code ALLOW} chosen for a read; 2: {@code ALLOW}
+         * chosen for a write.
+         */
         int rank() {
-            return mode == ToolMode.ASK ? 0 : chosenForEffect == ToolEffect.READ ? 1 : 2;
+            return mode == ToolMode.ASK ? (twoApprovers ? -1 : 0) : chosenForEffect == ToolEffect.READ ? 1 : 2;
         }
 
         ToolEntry withRank(int rank) {
             return switch (rank) {
+                case -1 -> new ToolEntry(name, ToolMode.ASK, chosenForEffect, true);
                 case 0 -> new ToolEntry(name, ToolMode.ASK, chosenForEffect);
                 case 1 -> new ToolEntry(name, ToolMode.ALLOW, ToolEffect.READ);
                 default -> new ToolEntry(name, ToolMode.ALLOW, ToolEffect.WRITE);
@@ -287,7 +300,7 @@ public record AgentDefinition(List<SystemEntry> systems, List<RepositoryEntry> r
             details.put("systems", systems.stream().map(UUID::toString).toList());
             details.put("tools", tools.stream()
                 .map(tool -> Map.of("systemId", tool.systemId().toString(), "tool", tool.tool().name(), "mode",
-                        tool.tool().mode().name()))
+                        tool.tool().mode().name(), "twoApprovers", tool.tool().twoApprovers()))
                 .toList());
             details.put("repositories", repositories.stream()
                 .map(entry -> Map.of("repositoryId", entry.repository().repositoryId().toString(), "access",

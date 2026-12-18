@@ -37,7 +37,7 @@ class InboxStore {
     /** A person's open conversation whose latest turn failed, or that waits on a runner or a budget. */
     record ConversationRow(UUID id, String key, String title, UUID agentId, @Nullable String turnStatus,
             @Nullable String waitingReason, Instant since, @Nullable UUID lastRunId, @Nullable UUID activeRunId,
-            @Nullable String failureClass, @Nullable String failureCause) {
+            @Nullable String failureClass, @Nullable String failureCause, boolean shadow) {
     }
 
     /** An account, or a system's granted accounts, that keep conversations waiting for an admin. */
@@ -116,7 +116,7 @@ class InboxStore {
         return jdbc.sql("""
                 SELECT id, key, coalesce(title, key) AS title, agent_id, turn_status, waiting_reason,
                        coalesce(waiting_since, last_turn_at, updated_at) AS since, last_run_id, active_run_id,
-                       failure_class, failure_cause
+                       failure_class, failure_cause, shadow
                   FROM conversation WHERE id = ?""")
             .param(conversationId)
             .query(InboxStore::conversationRow)
@@ -128,7 +128,7 @@ class InboxStore {
                 rs.getObject("agent_id", UUID.class), rs.getString("turn_status"), rs.getString("waiting_reason"),
                 DecisionStore.instant(rs, "since"), rs.getObject("last_run_id", UUID.class),
                 rs.getObject("active_run_id", UUID.class), rs.getString("failure_class"),
-                rs.getString("failure_cause"));
+                rs.getString("failure_cause"), rs.getBoolean("shadow"));
     }
 
     private List<ConversationRow> conversations(String condition, UUID personPrincipalId,
@@ -136,7 +136,7 @@ class InboxStore {
         return jdbc.sql("""
                 SELECT id, key, coalesce(title, key) AS title, agent_id, turn_status, waiting_reason,
                        coalesce(waiting_since, last_turn_at, updated_at) AS since, last_run_id, active_run_id,
-                       failure_class, failure_cause
+                       failure_class, failure_cause, shadow
                   FROM conversation
                  WHERE (person_principal_id = ? OR trigger_id = ANY (CAST(? AS uuid[]))) AND state = 'OPEN'"""
                 + " AND " + condition + " " + """
@@ -146,7 +146,7 @@ class InboxStore {
                     rs.getString("title"), rs.getObject("agent_id", UUID.class), rs.getString("turn_status"),
                     rs.getString("waiting_reason"), DecisionStore.instant(rs, "since"),
                     rs.getObject("last_run_id", UUID.class), rs.getObject("active_run_id", UUID.class),
-                    rs.getString("failure_class"), rs.getString("failure_cause")))
+                    rs.getString("failure_class"), rs.getString("failure_cause"), rs.getBoolean("shadow")))
             .list();
     }
 

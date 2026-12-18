@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.run.ConversationLock;
 import com.flowtivo.tinfirm.system.SystemPolls;
@@ -31,7 +33,9 @@ import com.flowtivo.tinfirm.trigger.TriggerRepeat;
 /**
  * One subject of a poll's pass, in a transaction of its own (the package 4 contract, §5.4 step 4, §5.5, §5.6 and
  * §5.8): its snapshot row locked (inserted when the poll had none), Tinfirm's own writes looked up, the events detected,
- * the triggers evaluated, their rows locked in the order of their ids, the conversations open on the subject locked by
+ * the triggers evaluated, their rows locked in the order of their ids and evaluated again as locked (the pass read them
+ * when it started: a definition changed since, or a trigger armed again, as the lift of the company's stop arms them,
+ * is what fires, so that a change older than its arming never does), the conversations open on the subject locked by
  * id, the firings fired, the new comments stored as {@code EXTERNAL} messages of the open conversations (the first one
  * answering their open questions, §11 point 4), the conversations of a closed subject ended, and the snapshot updated.
  * A failure rolls back this subject only.
@@ -51,8 +55,16 @@ class SubjectHandling {
 
     private final ConversationLock conversationLock;
 
+    private final ShadowConversations shadows;
+
+    /** The edges stored as a shadow conversation's observations; a comment is its message already (§5.8). */
+    private static final Set<TriggerEvent> OBSERVED = Set.of(TriggerEvent.UPDATED, TriggerEvent.STATUS_ENTERED,
+            TriggerEvent.LABEL_ADDED, TriggerEvent.LABEL_REMOVED, TriggerEvent.ASSIGNED,
+            TriggerEvent.CHANGE_REQUEST_OPENED, TriggerEvent.CHANGE_REQUEST_UPDATED, TriggerEvent.CLOSED);
+
     SubjectHandling(PollStore store, TriggerLocks locks, Firings firings, TriggerConversations conversations,
-            ConversationLock conversationLock) {
+            ConversationLock conversationLock, ShadowConversations shadows) {
+        this.shadows = shadows;
         this.store = store;
         this.locks = locks;
         this.firings = firings;
@@ -114,11 +126,32 @@ class SubjectHandling {
         if (closed || commented) {
             pass.triggers().forEach(trigger -> touched.put(trigger.id(), trigger));
         }
+        // ADR-0126, decision 8: what else happened to the subject is stored in the open conversations of the triggers
+        // in shadow mode, whether or not it fires them.
+        List<ShadowConversations.Observation> observations = detection.events().stream()
+            .filter(event -> OBSERVED.contains(event.event()))
+            .map(event -> new ShadowConversations.Observation(event.event().name(), event.value(),
+                    event.changedAt()))
+            .toList();
+        if (!observations.isEmpty()) {
+            pass.triggers().stream().filter(TriggerInfo::shadow)
+                .forEach(trigger -> touched.put(trigger.id(), trigger));
+        }
         Map<UUID, TriggerInfo> locked = new LinkedHashMap<>();
         for (UUID triggerId : new TreeSet<>(touched.keySet())) {
             locks.lock(companyId, triggerId).filter(TriggerInfo::live).ifPresent(trigger -> locked.put(triggerId,
                     trigger));
         }
+        // The matches again, of the triggers as locked, in the pass's order: only what holds now fires or is missed.
+        List<TriggerInfo> current = pass.triggers().stream()
+            .map(trigger -> locked.get(trigger.id()))
+            .filter(Objects::nonNull)
+            .toList();
+        Set<UUID> currentOnce = new LinkedHashSet<>();
+        current.stream().filter(trigger -> trigger.repeat() == TriggerRepeat.ONCE)
+            .forEach(trigger -> currentOnce.add(trigger.id()));
+        outcome = TriggerEvaluator.evaluate(current, subject, detection.events(), facts,
+                store.onceFired(currentOnce, subject.id()), pass.now(), pass.catchUp());
         Set<UUID> conversationIds = new TreeSet<>();
         Map<UUID, UUID> openOf = new LinkedHashMap<>();
         for (TriggerInfo trigger : locked.values()) {
@@ -177,6 +210,13 @@ class SubjectHandling {
                 for (SystemPolls.Comment comment : comments) {
                     conversations.external(companyId, open.get().id(), Firings.external(comment, true));
                 }
+            }
+        }
+        // Beside people's comments, in the shadow conversations open on the subject before this pass, so that their
+        // proposals stand beside what people did; before a close ends them.
+        if (!observations.isEmpty()) {
+            for (UUID conversationId : new TreeSet<>(openOf.values())) {
+                shadows.observed(companyId, conversationId, observations);
             }
         }
         if (closed) {

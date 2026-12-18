@@ -114,6 +114,11 @@ export interface TriggerDraft {
   /** Empty: the company's default. */
   readonly maxFiringsPerHour: string;
   readonly acknowledgeOpenEvents: boolean;
+  /**
+   * Start in shadow mode (ADR-0126): a new trigger's choice only. Afterwards it is a switch of its
+   * own on the trigger's page, never part of a change.
+   */
+  readonly shadow: boolean;
 }
 
 export function emptyConditionGroup(): DraftConditionGroup {
@@ -153,6 +158,7 @@ export function emptyDraft(zone = 'UTC'): TriggerDraft {
     results: { comment: true, review: false, onSuccess: [], onFailure: [] },
     maxFiringsPerHour: '',
     acknowledgeOpenEvents: false,
+    shadow: false,
   };
 }
 
@@ -160,13 +166,18 @@ function joinList(values: readonly string[] | null | undefined): string {
   return (values ?? []).join(', ');
 }
 
-/** A comma-separated list: trimmed, without empty entries and without duplicates ignoring case. */
-export function parseList(text: string): string[] {
+/**
+ * A comma-separated list: trimmed, without empty entries and without duplicates ignoring case,
+ * as a tracker compares its statuses, labels and types. `exact` keeps entries that differ in case
+ * only: a webhook's events and condition values are compared exactly, so `Deploy` and `deploy`
+ * are two of them.
+ */
+export function parseList(text: string, exact = false): string[] {
   const seen = new Set<string>();
   const entries: string[] = [];
   for (const part of text.split(',')) {
     const entry = part.trim();
-    const key = entry.toLowerCase();
+    const key = exact ? entry : entry.toLowerCase();
     if (entry && !seen.has(key)) {
       seen.add(key);
       entries.push(entry);
@@ -241,6 +252,7 @@ export function draftOf(trigger: Trigger, settings: AgentSettings | null): Trigg
     },
     maxFiringsPerHour: String(trigger.maxFiringsPerHour),
     acknowledgeOpenEvents: false,
+    shadow: trigger.shadow ?? false,
   };
 }
 
@@ -275,11 +287,21 @@ function conditionsOf(draft: TriggerDraft): TriggerConditionGroup[] {
     );
 }
 
+/**
+ * Whether a source's triggers fire on deliveries (ADR-0129): a webhook's, which its sender posts,
+ * and a feed's, each new item Tinfirm reads. Both take conditions on the delivery's body.
+ */
+export function delivered(source: TriggerSource): boolean {
+  return source === 'WEBHOOK' || source === 'FEED';
+}
+
 function eventsOf(draft: TriggerDraft) {
   if (draft.source === 'SCHEDULE') return [];
   if (draft.source === 'CHANNEL') return [{ event: 'MENTIONED' as const, value: null }];
+  // A feed's one event: each new item, which its conditions choose among.
+  if (draft.source === 'FEED') return [{ event: 'DELIVERED' as const, value: null }];
   if (draft.source === 'WEBHOOK') {
-    const values = parseList(draft.webhookEvents);
+    const values = parseList(draft.webhookEvents, true);
     return values.length
       ? values.map((value) => ({ event: 'DELIVERED' as const, value }))
       : [{ event: 'DELIVERED' as const, value: null }];
@@ -291,11 +313,11 @@ function eventsOf(draft: TriggerDraft) {
 }
 
 function webhookConditionsOf(draft: TriggerDraft): WebhookCondition[] {
-  if (draft.source !== 'WEBHOOK') return [];
+  if (!delivered(draft.source)) return [];
   return draft.webhookConditions.map((c) => ({
     pointer: c.pointer.trim(),
     op: c.op,
-    values: c.op === 'PRESENT' || c.op === 'ABSENT' ? [] : parseList(c.values),
+    values: c.op === 'PRESENT' || c.op === 'ABSENT' ? [] : parseList(c.values, true),
   }));
 }
 
@@ -355,6 +377,8 @@ export function createRequest(draft: TriggerDraft): TriggerCreateRequest {
     results: tracker ? results : { ...results, comment: false, onSuccess: [], onFailure: [] },
     maxFiringsPerHour: firingsOf(draft),
     acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
+    // A chat thread is a dialogue: a channel trigger is never in shadow mode (ADR-0126).
+    shadow: draft.source !== 'CHANNEL' && draft.shadow,
   };
 }
 
@@ -372,18 +396,20 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
   return {
     name: body.name,
     instruction: body.instruction,
-    events: draft.source === 'TRACKER' || draft.source === 'WEBHOOK' ? body.events : null,
+    events: draft.source === 'TRACKER' || delivered(draft.source) ? body.events : null,
     subject: draft.source === 'TRACKER' ? body.subject : null,
     scope: draft.source === 'TRACKER' ? (body.scope ?? '') : null,
     conditions: draft.source === 'TRACKER' ? body.conditions : null,
     repeat: draft.source === 'TRACKER' ? body.repeat : null,
     schedule: body.schedule,
     channels: draft.source === 'CHANNEL' ? body.channels : null,
-    webhookConditions: draft.source === 'WEBHOOK' ? body.webhookConditions : null,
+    webhookConditions: delivered(draft.source) ? body.webhookConditions : null,
     teamGroupId: draft.teamGroupId,
     clearTeam: draft.teamGroupId === null,
     results: body.results,
     maxFiringsPerHour: body.maxFiringsPerHour,
+    // Empty is the company's default, which the server takes; left out, it would keep the old one.
+    clearMaxFiringsPerHour: !draft.maxFiringsPerHour.trim(),
     acknowledgeOpenEvents: draft.acknowledgeOpenEvents,
   };
 }
@@ -561,18 +587,23 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
     else if (draft.channels.length === 0) errors.when = 'Pick at least one channel.';
     else if (draft.channels.length > MAX_CHANNELS)
       errors.when = `At most ${MAX_CHANNELS} channels.`;
-  } else if (draft.source === 'WEBHOOK') {
-    if (!draft.systemId) errors.when = 'Pick the webhook that starts it.';
+  } else if (delivered(draft.source)) {
+    if (!draft.systemId)
+      errors.when =
+        draft.source === 'FEED'
+          ? 'Pick the feed that starts it.'
+          : 'Pick the webhook that starts it.';
     else {
       const bad = draft.webhookConditions.find(
         (c) =>
           !c.pointer.trim().startsWith('/') ||
-          (c.op === 'EQUALS' && parseList(c.values).length !== 1) ||
-          (c.op === 'IN' && parseList(c.values).length === 0),
+          (c.op === 'EQUALS' && parseList(c.values, true).length !== 1) ||
+          (c.op === 'IN' && parseList(c.values, true).length === 0),
       );
       if (bad)
-        errors.when =
-          'Each condition reads a JSON Pointer such as /issue/key, and is one value or one of several.';
+        errors.when = `Each condition reads a JSON Pointer such as ${
+          draft.source === 'FEED' ? '/category' : '/issue/key'
+        }, and is one value or one of several.`;
     }
   } else {
     const parsed = parseCron(draft.schedule.cron);

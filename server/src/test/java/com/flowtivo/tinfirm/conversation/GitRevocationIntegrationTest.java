@@ -1500,6 +1500,90 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         }
     }
 
+    // ---- ADR-0126: a trigger that enters shadow mode while a turn runs -------------------------------------------------
+
+    @Test
+    void enteringShadowModeRevokesTheRunningTurnsGitTokenAndItsUnpushedCommitsAreAProposal() throws SQLException {
+        Bench bench = bench(false);
+        UUID[] git = gitHost(bench, "Shop");
+        UUID agentId = TestRuns.agent(bench.id());
+        UUID author = bench.memberPrincipal();
+        UUID account = connectOwn(bench.member(), bench, git[0], "test-own-token");
+        UUID triggerId = TestTriggers.schedule(bench.id(), agentId, author, author);
+        UUID conversationId = UUID.randomUUID();
+        String key = "shadow-" + conversationId.toString().substring(0, 8);
+        TestTriggers.conversation(bench.id(), conversationId, key, triggerId, agentId, author, author);
+        RunnerHostRef ref = hostRef(bench);
+        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
+            UUID runId = UUID.randomUUID();
+            UUID bindingId = UUID.randomUUID();
+            try (TenantSql sql = TenantSql.in(bench.id())) {
+                sql.update("""
+                        INSERT INTO conversation_binding (id, company_id, conversation_id, system_id, state, how,
+                                                          account_id, holder_principal_id, bound_at, created_at,
+                                                          updated_at)
+                        VALUES (?, ?, ?, ?, 'BOUND', 'FIXED', ?, ?, now(), now(), now())""", bindingId, bench.id(),
+                        conversationId, git[0], account, author);
+                sql.commit();
+            }
+            // The turn started live: its workspace is writable, and its host holds a token that pushes.
+            triggerRun(bench, runId, conversationId, key, agentId, triggerId, author, ref);
+            repository(bench, runId, 1, git, bindingId);
+            sql(bench, "UPDATE conversation SET active_run_id = ?, last_run_id = ? WHERE id = ?", runId, runId,
+                    conversationId);
+
+            ApiResponse entered = bench.owner().post(bench.path("/triggers/" + triggerId + "/shadow"), null);
+            assertThat(entered.status()).as("%s", entered).isEqualTo(200);
+
+            // The switch reaches the turn under way: its host is told to drop the token, with the reason.
+            JsonNode revoke = runner.expect(REVOKE);
+            assertThat(revoke.get("runId").asString()).isEqualTo(runId.toString());
+            assertThat(revoke.get("epoch").asLong()).isEqualTo(1);
+            assertThat(revoke.get("reason").asString()).isEqualTo("SHADOW_MODE");
+            assertThat(revoke.get("componentIds").get(0).asString()).isEqualTo(git[1].toString());
+            assertThat(revoke.get("message").asString()).contains("shadow mode").doesNotContain("test-own-token");
+            JsonNode audit = revocations(bench, runId.toString()).getFirst();
+            assertThat(audit.get("details").get("reason").asString()).isEqualTo("SHADOW_MODE");
+            assertThat(audit.get("details").get("bindingId").asString()).isEqualTo(bindingId.toString());
+            assertThat(audit.get("details").get("delivery").asString()).isEqualTo("SENT");
+            try (TenantSql sql = TenantSql.in(bench.id())) {
+                assertThat(sql.column("SELECT shadow FROM conversation WHERE id = ?", conversationId))
+                    .containsExactly(true);
+            }
+
+            // The host does what the runner host does: it pushes nothing of that repository and says so. The commits
+            // the turn would have pushed are the conversation's proposal.
+            Map<String, Object> finished = new LinkedHashMap<>();
+            finished.put("type", "run.finished");
+            finished.put("runId", runId.toString());
+            finished.put("epoch", 1);
+            finished.put("outcome", "FAILED");
+            finished.put("lastSeq", 0);
+            finished.put("failureClass", "GIT_ERROR");
+            finished.put("failureMessage", "git failed in acme/shop: acme/shop: not pushed: "
+                    + revoke.get("message").asString());
+            finished.put("git", List.of(Map.of("componentId", git[1].toString(), "branch", "agent/" + key, "pushed",
+                    false, "commits", 2)));
+            runner.send(finished);
+            await().atMost(WAIT).untilAsserted(() -> {
+                try (TenantSql sql = TenantSql.in(bench.id())) {
+                    assertThat(sql.rows("""
+                            SELECT origin, tool, target, run_id, arguments ->> 'commits' AS commits
+                              FROM conversation_proposal WHERE conversation_id = ?""", conversationId))
+                        .singleElement()
+                        .satisfies(proposal -> {
+                            assertThat(proposal.get("origin")).isEqualTo("PUSH");
+                            assertThat(proposal.get("tool")).isEqualTo("push");
+                            assertThat(proposal.get("target")).isEqualTo("acme/shop@agent/" + key);
+                            assertThat(proposal.get("run_id")).isEqualTo(runId);
+                            assertThat(proposal.get("commits")).isEqualTo("2");
+                        });
+                }
+            });
+            runner.assertFramesValid();
+        }
+    }
+
     // ---- Kill switches that hold revoke nothing ----------------------------------------------------------------------
 
     @Test

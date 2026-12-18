@@ -67,6 +67,7 @@ import {
 } from './trigger-labels';
 import { TriggerStateChips } from './trigger-state-chips';
 import { fromTrigger } from './trigger-view';
+import { TriggerShadowCard } from './trigger-shadow-card';
 import { TriggerWideningCard } from './trigger-widening-card';
 
 /**
@@ -100,6 +101,7 @@ import { TriggerWideningCard } from './trigger-widening-card';
     Time,
     TriggerFirings,
     TriggerStateChips,
+    TriggerShadowCard,
     TriggerWideningCard,
     WhoActsWhoPays,
   ],
@@ -150,6 +152,7 @@ import { TriggerWideningCard } from './trigger-widening-card';
                     [status]="t.status"
                     [pausedReason]="t.pausedReason ?? null"
                     [waitingReason]="t.waitingReason ?? null"
+                    [shadow]="t.shadow ?? false"
                   />
                 </div>
                 <p class="text-sm text-pretty" data-testid="trigger-sentence">{{ t.sentence }}</p>
@@ -404,6 +407,14 @@ import { TriggerWideningCard } from './trigger-widening-card';
             />
           }
 
+          @if (companyId) {
+            <app-trigger-shadow-card
+              [companyId]="companyId"
+              [trigger]="t"
+              (changed)="onShadowChanged($event)"
+            />
+          }
+
           <div class="grid min-w-0 gap-5 lg:grid-cols-2">
             <app-who-acts-who-pays
               heading="Who acts and who pays"
@@ -462,17 +473,23 @@ import { TriggerWideningCard } from './trigger-widening-card';
                       }
                     </dd>
                   </div>
-                } @else if (t.source === 'WEBHOOK') {
+                } @else if (t.source === 'WEBHOOK' || t.source === 'FEED') {
                   <div class="flex flex-col gap-0.5">
                     <dt class="text-muted-foreground text-xs font-semibold">When</dt>
-                    <dd data-testid="trigger-webhook-events">
-                      {{ t.systemName ?? 'Its webhook' }} delivers
-                      @if (webhookEvents(t); as events) {
-                        <span class="font-mono text-xs">{{ events }}</span>
-                      } @else {
-                        anything
-                      }
-                    </dd>
+                    @if (t.source === 'FEED') {
+                      <dd data-testid="trigger-feed-items">
+                        {{ t.systemName ?? 'Its feed' }} has a new item
+                      </dd>
+                    } @else {
+                      <dd data-testid="trigger-webhook-events">
+                        {{ t.systemName ?? 'Its webhook' }} delivers
+                        @if (webhookEvents(t); as events) {
+                          <span class="font-mono text-xs">{{ events }}</span>
+                        } @else {
+                          anything
+                        }
+                      </dd>
+                    }
                   </div>
                   @if (t.webhookConditions?.length) {
                     <div class="flex flex-col gap-0.5">
@@ -949,6 +966,23 @@ export class TriggerPage {
   protected onAccepted(t: Trigger): void {
     this.trigger.set(t);
     this.notify.success('Version accepted', 'The trigger’s runs use it from their next turn.');
+  }
+
+  protected onShadowChanged(t: Trigger): void {
+    const entered = !!t.shadow;
+    this.trigger.set(t);
+    this.firingsRevision.update((n) => n + 1);
+    if (entered) {
+      this.notify.success(
+        'Shadow mode is on',
+        'Its conversations write nothing outside Tinfirm; each write is recorded as a proposal.',
+      );
+    } else {
+      this.notify.success(
+        'Shadow mode is off',
+        'The conversations it starts from now on act with its accounts.',
+      );
+    }
   }
 
   protected onReassigned(t: Trigger): void {

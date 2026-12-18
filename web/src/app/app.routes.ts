@@ -22,6 +22,13 @@ export const companyRoutes: Routes = [
       import('./pages/company/conversations/conversations').then((m) => m.Conversations),
   },
   {
+    path: 'assistant',
+    title: 'Setup assistant',
+    canActivate: [companyWorkerGuard],
+    loadComponent: () =>
+      import('./pages/company/assistant/assistant-entry').then((m) => m.AssistantEntry),
+  },
+  {
     path: 'conversations/new',
     title: 'New conversation',
     canActivate: [companyWorkerGuard],
@@ -182,6 +189,19 @@ export const companyRoutes: Routes = [
     canActivate: [companyAdminGuard],
     loadComponent: () => import('./pages/company/company-audit').then((m) => m.CompanyAudit),
   },
+  // The security review of runs (ADR-0125): whoever reads the audit log reads its findings.
+  {
+    path: 'findings',
+    title: 'Findings',
+    canActivate: [companyAdminGuard],
+    loadComponent: () => import('./pages/company/findings/findings').then((m) => m.Findings),
+  },
+  {
+    path: 'findings/:findingId',
+    title: 'Finding',
+    canActivate: [companyAdminGuard],
+    loadComponent: () => import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+  },
   // Every member reads the company's stop and their own suspension here; admins see every switch.
   {
     path: 'kill-switches',
@@ -225,6 +245,14 @@ export const companyRoutes: Routes = [
         title: 'Memory settings',
         loadComponent: () =>
           import('./pages/company/settings/memory-settings').then((m) => m.MemorySettingsSection),
+      },
+      {
+        path: 'assistant',
+        title: 'Setup assistant settings',
+        loadComponent: () =>
+          import('./pages/company/settings/assistant-settings').then(
+            (m) => m.AssistantSettingsSection,
+          ),
       },
       {
         path: 'secrets',

@@ -301,6 +301,10 @@ async function startServer(webRoot: string | null): Promise<void> {
     TINFIRM_RUN_DISPATCH_INTERVAL: 'PT1S',
     TINFIRM_MODEL_RECONCILE_INTERVAL: 'PT1H',
     TINFIRM_MODEL_RECONCILE_INITIAL_DELAY: 'PT1H',
+    // The worker's visit that provisions each company's Setup assistant (ADR-0127) would add an agent to the lists
+    // at a moment no spec chooses; a run gets none.
+    TINFIRM_ASSISTANT_RECONCILE_INTERVAL: 'PT1H',
+    TINFIRM_ASSISTANT_RECONCILE_INITIAL_DELAY: 'PT1H',
     // Slack is the stub's (slack-stub.ts): the chat systems' fixed endpoints, for tests only (§15.16).
     TINFIRM_CHAT_ENDPOINTS_SLACKAPI: `${urls.stubs}/slack/api`,
     TINFIRM_CHAT_ENDPOINTS_SLACKFILES: `${urls.stubs}/slack/files`,
@@ -310,6 +314,10 @@ async function startServer(webRoot: string | null): Promise<void> {
     TINFIRM_TRIGGER_SCHEDULE_TICK: 'PT2S',
     TINFIRM_TRIGGER_SETTLE: 'PT3S',
     TINFIRM_TRIGGER_OUTBOX_TICK: 'PT2S',
+    // The security review of runs (ADR-0125): its worker looks every two seconds, so that a spec sees a finding
+    // soon after its run ended.
+    TINFIRM_RUN_REVIEW_TICK: 'PT2S',
+    TINFIRM_RUN_REVIEW_INITIAL_DELAY: 'PT2S',
     // The licence (ADR-0077): the server trusts the run's own key pair, and the seed enters an Enterprise key, so
     // that every paid feature is in force. Never outside the e2e profile.
     SPRING_PROFILES_ACTIVE: 'e2e',

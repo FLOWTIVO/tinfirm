@@ -15,6 +15,7 @@ Owners and Admins see a second section in the sidebar, **Company**:
 | **Members** | The people of the company, their roles, and the groups they form. |
 | **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
 | **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
+| **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
 | **Retention** | How long this company keeps what its conversations said and made. The audit log is kept for good. |
 | **Settings** | How the company is named, what may arrive from outside, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
 
@@ -54,6 +55,7 @@ Members can then make agents, connect their own accounts and start conversations
 - [Give agents the tools of an MCP server](mcp-servers.md): connect MCP servers and confirm what each of their tools does.
 - [Set up Slack and Microsoft Teams](chat-systems.md): the Tinfirm bot in your workspace or tenant.
 - [Receive webhooks](webhooks.md): let any software start agents.
+- [Read a feed](feeds.md): start an agent for each new item of an RSS, Atom or JSON feed, such as a CVE feed.
 - [Start an agent from an alert](alerts.md): an agent that looks into each alert from Alertmanager or another alerting tool.
 
 ### Add-ins
@@ -64,4 +66,5 @@ Members can then make agents, connect their own accounts and start conversations
 
 - [Kill switches](kill-switches.md): stop the company's runs, pause a system, an agent or a trigger, suspend an account.
 - [The audit log](audit-log.md): every change, chained so that it cannot be rewritten.
+- [Findings](findings.md): the runs that look as if an agent did what its work does not need, found by rules after each run.
 - [Retention, legal holds and erasure](retention.md): how long the company keeps what its conversations said and made.

@@ -25,7 +25,7 @@ import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
 /** The inbox's three groups (plan §5): what needs the reader, the turns that stopped, notices. */
-export type InboxGroup = 'needs' | 'turns' | 'notices';
+export type InboxGroup = 'needs' | 'turns' | 'given' | 'notices';
 
 /** Every kind the API has, with its group: a kind the API adds breaks the build here. */
 export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
@@ -46,6 +46,9 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   SEAT_FALLBACK: 'notices',
   LICENCE: 'notices',
   SCIM_LAST_OWNER: 'notices',
+  // A call the reader approved, which waits for its second approver: it needs nothing from them.
+  APPROVAL_GIVEN: 'given',
+  ACCESS_REVIEW: 'notices',
 };
 
 export interface InboxGroupView {
@@ -57,6 +60,8 @@ export interface InboxGroupView {
   readonly empty: string;
   /** Its pill's value in the URL (`?show=`). */
   readonly param: string;
+  /** Whether its pill shows only while it holds something or is the one picked. */
+  readonly rare?: boolean;
 }
 
 export const INBOX_GROUPS: readonly InboxGroupView[] = [
@@ -73,6 +78,16 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
     hint: 'Turns that failed or wait. Nothing here needs a decision.',
     empty: 'No turn stopped.',
     param: 'stopped',
+  },
+  {
+    // ADR-0124: the calls that need two approvers which the reader approved, while each waits for
+    // its second approver. None needs the reader; each is where they take their approval back.
+    key: 'given',
+    title: 'You approved',
+    hint: 'Waiting for a second approver. Nothing here needs you; open one to take your approval back.',
+    empty: 'No approval of yours waits for a second approver.',
+    param: 'approved',
+    rare: true,
   },
   {
     key: 'notices',
@@ -273,8 +288,25 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       return {
         kind: decisionKindLabel(d),
         title: question || decisionTitle(d),
-        body: null,
+        // An approver of a call that needs two approvers may not read its conversation (ADR-0124).
+        body:
+          d.twoApprovers && !item.conversation
+            ? `Two approvers${d.conversationKey ? ` · conversation ${d.conversationKey}` : ''}`
+            : null,
         tone: d.mayDecide ? 'human' : 'muted',
+        link: conversationLink(item),
+        action: null,
+      };
+    }
+    case 'APPROVAL_GIVEN': {
+      // ADR-0124: the reader approved it; it waits for a second approver, and they may take it back.
+      const d = item.decision;
+      if (!d) break;
+      return {
+        kind: '1 of 2',
+        title: `${decisionTitle(d)}: it waits for a second approver`,
+        body: !item.conversation && d.conversationKey ? `Conversation ${d.conversationKey}` : null,
+        tone: 'muted',
         link: conversationLink(item),
         action: null,
       };
@@ -516,6 +548,19 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: null,
       };
     }
+    case 'ACCESS_REVIEW': {
+      // An agent whose access review is due (ADR-0128): the reader owns it, or it has no owner.
+      const r = item.accessReview!;
+      const last = formatDay(r.lastReviewedAt);
+      return {
+        kind: 'Access review',
+        title: `Review what ${r.agentName} can reach`,
+        body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
+        tone: 'human',
+        link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
+        action: null,
+      };
+    }
     case 'DEPARTURE': {
       const d = item.departure!;
       return {
@@ -645,6 +690,12 @@ export function waitedText(since: string, now = Date.now()): string {
   return `waiting ${plural(Math.floor(hours / 24), 'day')}`;
 }
 
+/** Since when a call waits on the reader's own approval, for its meta line: "approved 12 min ago". */
+export function approvedText(since: string, now = Date.now()): string {
+  const waited = waitedText(since, now);
+  return waited === 'waiting' ? 'approved' : `${waited.replace(/^waiting/, 'approved')} ago`;
+}
+
 /** What a row collapses to once the reader acted on it: "Answered · 2.4 · Analyst goes on". */
 export interface InboxDoneView {
   readonly label: string;
@@ -652,6 +703,18 @@ export interface InboxDoneView {
   readonly detail: string;
   /** What happens next. */
   readonly after: string;
+}
+
+/**
+ * A call that needs two approvers once the reader took their approval back (ADR-0124): denied for
+ * everyone, from the server's answer.
+ */
+export function takenBackView(d: Decision): InboxDoneView {
+  return {
+    label: 'Approval taken back',
+    detail: d.subject?.type === 'TOOL_CALL' ? toolCallWhat(d.subject) : decisionTitle(d),
+    after: `The call is denied and does not run; ${d.agentName ?? 'the agent'} is told`,
+  };
 }
 
 /** A decision as the reader decided it, from the server's answer. */
@@ -678,6 +741,23 @@ export function decidedView(d: Decision): InboxDoneView {
             : s?.type === 'RESULT'
               ? 'Its result'
               : decisionTitle(d);
+  if (d.status === 'CANCELLED' && d.cancelCause === 'SHADOW_MODE') {
+    // ADR-0126: an approval in a shadow conversation releases nothing; of a call that needs two
+    // approvers, the first approval settles it so, and no second approver is waited for.
+    return {
+      label: 'Kept as a proposal',
+      detail,
+      after: 'Its conversation is in shadow mode: nothing ran',
+    };
+  }
+  if (d.twoApprovers && d.status === 'OPEN') {
+    // ADR-0124: the first of two approvals. The decision stays open for a second person.
+    return {
+      label: 'Approved, 1 of 2',
+      detail,
+      after: 'It runs once a second person approves it',
+    };
+  }
   if (s?.type === 'RESULT') {
     return {
       label,

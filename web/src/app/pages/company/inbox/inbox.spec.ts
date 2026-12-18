@@ -39,6 +39,7 @@ const NO_COUNTS = { decisions: 0, bindings: 0, failed: 0, waiting: 0, accounts: 
 /** Where each kind shows: an orange row of what needs the reader, a stopped turn, or a notice. */
 const SHOWN_AS: Record<InboxItemKind, string> = {
   DECISION: '[data-testid=inbox-need][data-kind=DECISION]',
+  APPROVAL_GIVEN: '[data-testid=inbox-given] [data-testid=inbox-need][data-kind=APPROVAL_GIVEN]',
   BINDING: '[data-testid=inbox-need][data-kind=BINDING]',
   ACCOUNT: '[data-testid=inbox-need][data-kind=ACCOUNT]',
   AUDIT_CHECK: '[data-testid=inbox-need][data-kind=AUDIT_CHECK]',
@@ -55,6 +56,7 @@ const SHOWN_AS: Record<InboxItemKind, string> = {
   SEAT_FALLBACK: '[data-testid=inbox-notice][data-kind=SEAT_FALLBACK]',
   LICENCE: '[data-testid=inbox-notice][data-kind=LICENCE]',
   SCIM_LAST_OWNER: '[data-testid=inbox-notice][data-kind=SCIM_LAST_OWNER]',
+  ACCESS_REVIEW: '[data-testid=inbox-notice][data-kind=ACCESS_REVIEW]',
 };
 
 describe('Inbox (plan §5)', () => {
@@ -185,23 +187,28 @@ describe('Inbox (plan §5)', () => {
     },
   );
 
-  it('groups every kind: needs you, stopped, notices; with their counts on the pills', async () => {
+  it('groups every kind: needs you, stopped, approved by the reader, notices; with their counts on the pills', async () => {
     await render(aFullInbox());
     expect(all('section h2').map((h) => h.textContent?.trim())).toEqual([
       'Needs you',
       'Stopped',
+      'You approved',
       'Notices',
     ]);
     expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(4);
     expect(q('[data-testid=inbox-turns]')?.querySelectorAll('app-inbox-row')).toHaveLength(2);
-    // Ten notices, and the trigger's own (W5).
-    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(11);
+    // Eleven notices, and the trigger's own (W5).
+    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(12);
     expect(
       q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-trigger-item'),
     ).toHaveLength(1);
     expect(pillCount('needs')).toBe('4');
     expect(pillCount('turns')).toBe('2');
-    expect(pillCount('notices')).toBe('11');
+    // An approval the reader gave is in a group of its own: not what needs them, and no notice.
+    expect(q('[data-testid=inbox-given]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
+    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-need')).toHaveLength(0);
+    expect(pillCount('given')).toBe('1');
+    expect(pillCount('notices')).toBe('12');
     expect(q('[data-filter=needs] span')?.className).toContain('text-human');
     expect(q('[data-filter=turns] span')?.className).not.toContain('text-human');
     expect(q('[data-testid=inbox-truncated]')).toBeNull();
@@ -217,7 +224,7 @@ describe('Inbox (plan §5)', () => {
     expect(TestBed.inject(Router).url).toBe('/c/c1/inbox?show=stopped');
     q('[data-filter=all]')!.click();
     await answerReads();
-    expect(all('section h2')).toHaveLength(3);
+    expect(all('section h2')).toHaveLength(4);
   });
 
   it('says a group is empty while its pill shows it alone', async () => {
@@ -238,6 +245,7 @@ describe('Inbox (plan §5)', () => {
     expect(q('[data-testid=inbox-row-conversation]')?.getAttribute('href')).toBe(
       `/c/c1/conversations/${IDS.conversation}`,
     );
+    expect(q('[data-testid=shadow-badge]')).toBeNull();
     expect(row.textContent).toContain('waiting');
     expect(button('Add a note', row)).toBeDefined();
     q('[data-testid=inbox-quick-APPROVED]')!.click();
@@ -368,6 +376,117 @@ describe('Inbox (plan §5)', () => {
     await reread(anInbox({ items: [], counts: NO_COUNTS }));
   });
 
+  it('keeps a call the reader approved out of what needs them, and takes the approval back in place', async () => {
+    await render(anInbox({ items: [INBOX_ITEMS.APPROVAL_GIVEN()], counts: NO_COUNTS }));
+    expect(all('section h2').map((h) => h.textContent?.trim())).toEqual(['You approved']);
+    expect(pillCount('needs')).toBe('0');
+    expect(pillCount('notices')).toBe('0');
+    expect(pillCount('given')).toBe('1');
+    expect(q('[data-testid=inbox-given]')?.textContent).toContain(
+      'Nothing here needs you; open one to take your approval back.',
+    );
+    expect(q('[data-testid=inbox-given]')?.textContent).not.toContain('Dismiss');
+    expect(q('[data-filter=needs] span')?.className).not.toContain('text-human');
+    const row = q('[data-testid=inbox-need][data-kind=APPROVAL_GIVEN]')!;
+    expect(row.textContent).toContain('1 of 2');
+    expect(row.textContent).toContain(
+      'Business analyst wants to comment on SHOP-241: it waits for a second approver',
+    );
+    // Since the reader's approval, not since the agent asked.
+    expect(row.textContent).toMatch(/approved .* ago/);
+    expect(row.textContent).not.toContain('waiting');
+    // The row itself sends nothing: no Approve, no Deny.
+    expect(row.querySelector('[data-testid^=inbox-quick-]')).toBeNull();
+    button('Open', row)!.click();
+    await fixture.whenStable();
+    const open = q('[data-testid=inbox-need][data-open=true]')!;
+    expect(open.className).not.toContain('border-human');
+    expect(text('[data-testid=decision-own-approval]')).toContain('You approved this call');
+    q('[data-testid=take-back-open]')!.click();
+    await fixture.whenStable();
+    typeInto(el.querySelector('textarea'), 'Wrong issue.');
+    q('[data-testid=decide-TAKE_BACK]')!.click();
+    await settle();
+    const req = http.expectOne({
+      method: 'POST',
+      url: '/api/companies/c1/decisions/d-given/decide',
+    });
+    expect(req.request.body).toEqual({ outcome: 'DENIED', note: 'Wrong issue.' });
+    // As the server answers: denied, the approval that released nothing still named.
+    req.flush({
+      ...INBOX_ITEMS.APPROVAL_GIVEN().decision!,
+      status: 'DECIDED',
+      outcome: 'DENIED',
+      mayTakeBack: false,
+    });
+    await settle();
+    expect(text('[data-testid=inbox-done]')).toContain('Approval taken back');
+    expect(text('[data-testid=inbox-done]')).toContain('The call is denied and does not run');
+    await reread(anInbox({ items: [], counts: NO_COUNTS }));
+  });
+
+  it('has no pill for the reader’s own approvals while there is none', async () => {
+    await render(anInbox({ items: [INBOX_ITEMS.DECISION()] }));
+    expect(q('[data-filter=given]')).toBeNull();
+    expect(q('[data-filter=notices]')).not.toBeNull();
+  });
+
+  it('approves and then takes the approval back on one visit, and says only what is true', async () => {
+    const asked = anInboxItem({
+      decision: anApproval({ id: 'd-given', twoApprovers: true, approvals: [] }),
+    });
+    await render(anInbox({ items: [asked], counts: { ...NO_COUNTS, decisions: 1 } }));
+    q('[data-testid=inbox-quick-APPROVED]')!.click();
+    await settle();
+    const given = INBOX_ITEMS.APPROVAL_GIVEN();
+    http
+      .expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d-given/decide' })
+      .flush(given.decision!);
+    await settle();
+    expect(text('[data-testid=inbox-done]')).toContain('Approved, 1 of 2');
+    // Read again, the same call is back as the approval the reader gave.
+    await reread(anInbox({ items: [given], counts: NO_COUNTS }));
+    expect(all('[data-testid=inbox-done]')).toHaveLength(1);
+    button('Open', q('[data-testid=inbox-given]')!)!.click();
+    await fixture.whenStable();
+    q('[data-testid=take-back-open]')!.click();
+    await fixture.whenStable();
+    q('[data-testid=decide-TAKE_BACK]')!.click();
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d-given/decide' })
+      .flush({ ...given.decision!, status: 'DECIDED', outcome: 'DENIED', mayTakeBack: false });
+    await settle();
+    // One line is left, and it is the take-back: "runs once a second person approves it" is gone.
+    const lines = all('[data-testid=inbox-done]').map((l) => l.textContent ?? '');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Approval taken back');
+    expect(el.textContent).not.toContain('Approved, 1 of 2');
+    expect(el.textContent).not.toContain('It runs once a second person approves it');
+    await reread(anInbox({ items: [], counts: NO_COUNTS }));
+  });
+
+  it('reads the inbox again when a take-back is refused because the reader is no longer an approver', async () => {
+    await render(anInbox({ items: [INBOX_ITEMS.APPROVAL_GIVEN()], counts: NO_COUNTS }));
+    button('Open', q('[data-testid=inbox-given]')!)!.click();
+    await fixture.whenStable();
+    q('[data-testid=take-back-open]')!.click();
+    await fixture.whenStable();
+    q('[data-testid=decide-TAKE_BACK]')!.click();
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d-given/decide' })
+      .flush(problem(409, 'CONVERSATION_BOUND', 'You are not one of its approvers.'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+    await settle();
+    // The server no longer lists it: the row and its action go.
+    await reread(anInbox({ items: [], counts: NO_COUNTS }));
+    expect(q('[data-testid=inbox-need][data-kind=APPROVAL_GIVEN]')).toBeNull();
+    expect(q('[data-testid=inbox-done]')).toBeNull();
+  });
+
   it('folds an open item back to its row', async () => {
     await render(anInbox({ items: [INBOX_ITEMS.DECISION()] }));
     q('[data-testid=inbox-need-ask]')!.click();
@@ -398,6 +517,29 @@ describe('Inbox (plan §5)', () => {
     await fixture.whenStable();
     expect(q('[data-testid=decide-APPROVED-CONVERSATION]')).not.toBeNull();
     expect(q('[data-testid=decide-APPROVED-AGENT]')).toBeNull();
+  });
+
+  it("marks a row of a shadow conversation, by its conversation or by its decision's", async () => {
+    const waits = INBOX_ITEMS.BINDING();
+    await render(
+      anInbox({ items: [{ ...waits, conversation: { ...waits.conversation!, shadow: true } }] }),
+    );
+    expect(text('[data-testid=inbox-need] [data-testid=shadow-badge]')).toBe('Shadow');
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    const asked = INBOX_ITEMS.DECISION();
+    await render(
+      anInbox({
+        items: [
+          {
+            ...asked,
+            conversation: null,
+            decision: { ...asked.decision!, conversationShadow: true },
+          },
+        ],
+      }),
+    );
+    expect(text('[data-testid=inbox-need] [data-testid=shadow-badge]')).toBe('Shadow');
   });
 
   it('connects an account in place: the token the system takes', async () => {

@@ -18,6 +18,14 @@ import { SettingsLayout } from './settings-layout';
 class SectionStub {}
 
 const MEMORY = '/api/companies/c1/memory-settings';
+const ASSISTANT = '/api/companies/c1/assistant';
+const ASSISTANT_ON = {
+  enabled: true,
+  dailyCapUsd: 2,
+  spentTodayUsd: 0,
+  state: 'READY',
+  agentId: 'setup1',
+};
 const secret = (id: string, managed: boolean) =>
   ({ id, name: `S_${id}`, version: 1, managed }) as SecretMeta;
 
@@ -69,6 +77,7 @@ describe('SettingsLayout', () => {
     http
       .expectOne(MEMORY)
       .flush({ compactionModel: 'claude-haiku-4-5', compactionModelAllowed: true });
+    http.expectOne(ASSISTANT).flush(ASSISTANT_ON);
     await settle();
     h.detectChanges();
 
@@ -76,6 +85,7 @@ describe('SettingsLayout', () => {
       'General',
       'Chats and webhooks',
       'Memory',
+      'Setup assistant',
       'Secrets',
       'Sign-in',
       'Licence',
@@ -84,18 +94,21 @@ describe('SettingsLayout', () => {
       '/c/c1/settings',
       '/c/c1/settings/limits',
       '/c/c1/settings/memory',
+      '/c/c1/settings/assistant',
       '/c/c1/settings/secrets',
       '/c/c1/settings/sign-in',
       '/c/c1/settings/licence',
     ]);
     expect(sections(h)[0].getAttribute('aria-current')).toBe('page');
     expect(detail(h, 'memory')).toBe('Tidied by claude-haiku-4-5');
+    expect(detail(h, 'assistant')).toBe('On · 2.00 USD a day per member');
     expect(detail(h, 'secrets')).toBe('3 stored · 1 managed');
     expect(detail(h, 'sign-in')).toBe('SCIM provisioning');
     expect(detail(h, 'licence')).toBe('Pro · 12 of 20 seats used');
 
     await h.navigateByUrl('/c/c1/settings/secrets');
     expect(sections(h).map((a) => a.getAttribute('aria-current'))).toEqual([
+      null,
       null,
       null,
       null,
@@ -109,17 +122,20 @@ describe('SettingsLayout', () => {
     const h = await open('OWNER');
     http.expectOne((r) => r.url === '/api/companies/c1/secrets').flush({ items: [] });
     http.expectOne(MEMORY).flush({ compactionModelAllowed: false });
+    http.expectOne(ASSISTANT).flush({ ...ASSISTANT_ON, enabled: false });
     await settle();
     h.detectChanges();
 
     expect(detail(h, 'memory')).toBe('Duplicates only');
     expect(detail(h, 'secrets')).toBe('None yet');
+    expect(detail(h, 'assistant')).toBe('Off');
   });
 
   it('names the memory model an admin chose that is not allowed', async () => {
     const h = await open('ADMIN');
     http.expectOne((r) => r.url === '/api/companies/c1/secrets').flush({ items: [] });
     http.expectOne(MEMORY).flush({ compactionModel: 'gpt-5.4', compactionModelAllowed: false });
+    http.expectOne(ASSISTANT).flush(ASSISTANT_ON);
     await settle();
     h.detectChanges();
 

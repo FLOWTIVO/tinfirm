@@ -55,10 +55,14 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * what its account sees (T8). An account that cannot be used makes the poll {@code WAITING}, its window held;</li>
  * <li><b>lists</b> the subjects changed since the window, over the union of its triggers' scopes, oldest change first,
  * {@link SystemPolls#PAGE_SIZE} a page, at most {@code tinfirm.trigger.max-per-pass} a pass; GitHub's listings
- * conditional on their ETags. A subject changed within the settle time is left for the next pass; one read again
- * unchanged is skipped;</li>
+ * conditional on their ETags. A page's ETag is kept only once every subject it lists was handled: a page that left a
+ * subject for the settle time, or failed one, is read in full again, so that a {@code 304} never hides a subject that
+ * was not handled. A subject changed within the settle time is left for the next pass; one read again unchanged is
+ * skipped;</li>
  * <li><b>handles each subject</b> that changed in a transaction of its own ({@link SubjectHandling}), with its newest
- * comments and a change request's head commit; a failure is named in {@code last_error};</li>
+ * comments and a change request's head commit; a failure is named in {@code last_error}, and holds the window at the
+ * subject's change, so that the next pass reads it again, until its change is older than
+ * {@code tinfirm.trigger.catch-up}, when reading it again would fire nothing;</li>
  * <li><b>moves the window</b> ({@link PollWindow}) and sets the next pass after the system's interval, doubled while
  * less than a tenth of the rate limit is left.</li>
  * </ol>
@@ -81,6 +85,12 @@ class TriggerPolls {
 
     /** The longest wait for a rate limit's reset. */
     static final Duration MAX_RATE_WAIT = Duration.ofHours(1);
+
+    /**
+     * The prefix of a listing's validator's key in {@code trigger_poll.etags}: only a listing read whole in one page
+     * keeps one. Keys without it, saved before, are dropped unread.
+     */
+    static final String ETAG_KEY = "one-page:";
 
     /** How long a snapshot and a record of a write are kept unread. */
     static final Duration KEPT = Duration.ofDays(90);
@@ -321,6 +331,9 @@ class TriggerPolls {
 
         boolean failed;
 
+        /** The earliest change of a subject the pass read but could not handle, to be read again. */
+        @Nullable Instant held;
+
         final List<String> keys = new ArrayList<>();
 
         @Nullable String cursor;
@@ -329,9 +342,13 @@ class TriggerPolls {
             this.listing = listing;
         }
 
+        void hold(Instant changed) {
+            held = held == null || changed.isBefore(held) ? changed : held;
+        }
+
         PollWindow.Seen seen() {
             return failed && last == null ? PollWindow.Seen.failure()
-                    : new PollWindow.Seen(newest, cut || failed ? last : null, false, keys, cursor);
+                    : new PollWindow.Seen(newest, cut || failed ? last : null, false, keys, cursor, held);
         }
     }
 
@@ -339,10 +356,7 @@ class TriggerPolls {
         PollStore.PollRow poll = claim.poll();
         Instant startedAt = claim.startedAt();
         Instant cutoff = startedAt.minus(properties.settle());
-        Instant armed = claim.triggers().stream().map(TriggerInfo::armedAt).min(Instant::compareTo)
-            .orElse(startedAt);
-        PollWindow window = poll.since() != null ? new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor())
-                : PollWindow.first(armed, properties.overlap());
+        PollWindow window = window(poll, claim.triggers(), startedAt);
         boolean unscoped = claim.triggers().stream().anyMatch(trigger -> trigger.scope() == null);
         Set<String> scopes = new LinkedHashSet<>();
         if (!unscoped) {
@@ -359,7 +373,14 @@ class TriggerPolls {
         SubjectHandling.Pass pass = new SubjectHandling.Pass(companyId, poll.id(), poll.systemId(), claim.triggers(),
                 identity, accountName, window.since(), startedAt, startedAt, properties.catchUp(),
                 properties.overlap());
-        Map<String, String> etags = new LinkedHashMap<>(poll.etags());
+        // Only validators of whole one-page listings: those saved under other keys (before 2026-12) may be of a
+        // listing's first page alone, whose 304 hid its later pages, and are never sent again.
+        Map<String, String> etags = new LinkedHashMap<>();
+        poll.etags().forEach((key, value) -> {
+            if (key.startsWith(ETAG_KEY)) {
+                etags.put(key, value);
+            }
+        });
         List<Listed> read = new ArrayList<>();
         Set<String> unreadable = new LinkedHashSet<>();
         Set<String> unchanged = new LinkedHashSet<>();
@@ -376,11 +397,15 @@ class TriggerPolls {
             SystemPolls.Position position = single ? new SystemPolls.Position(window.offset(), window.cursor())
                     : SystemPolls.Position.START;
             int readHere = 0;
+            // The first page's ETag, kept once the listing was read to its end in that one page and its every
+            // subject handled: a 304 to it then says the whole listing is unchanged.
+            @Nullable String readEtag = null;
+            boolean whole = true;
+            int pagesRead = 0;
             pages:
             while (true) {
                 int limit = Math.min(SystemPolls.PAGE_SIZE, budget - readHere);
-                String etagKey = listing.id();
-                String etag = position.offset() == 0 ? etags.get(etagKey) : null;
+                String etag = position.offset() == 0 ? etags.get(ETAG_KEY + listing.id()) : null;
                 Instant readAt = time.now();
                 CallResult<SystemPolls.Page> page = session.list(listing, window.since(), position, limit, etag);
                 if (page.value() == null) {
@@ -427,8 +452,9 @@ class TriggerPolls {
                 if (got.notModified()) {
                     break;
                 }
-                if (got.etag() != null) {
-                    etags.put(etagKey, got.etag());
+                pagesRead++;
+                if (position.offset() == 0) {
+                    readEtag = got.etag();
                 }
                 Map<String, SubjectSnapshot> known = transactions.inCompany(companyId, () -> store.snapshots(poll.id(),
                         got.subjects().stream().map(SystemPolls.Subject::id).toList()));
@@ -436,6 +462,7 @@ class TriggerPolls {
                 for (SystemPolls.Subject subject : got.subjects()) {
                     if (subject.updated().isAfter(cutoff)) {
                         settled = true;
+                        whole = false;
                         break;
                     }
                     subjects++;
@@ -463,6 +490,8 @@ class TriggerPolls {
                                     session);
                         }
                         problems.add(subject.key() + ": " + failure.message());
+                        whole = false;
+                        hold(listed, subject, startedAt);
                         continue;
                     }
                     SubjectHandling.Pass at = new SubjectHandling.Pass(pass.companyId(), pass.pollId(),
@@ -479,6 +508,8 @@ class TriggerPolls {
                     catch (RuntimeException ex) {
                         log.warn("Poll {}: handling {} failed", poll.id(), subject.key(), ex);
                         problems.add(subject.key() + ": " + ex.getClass().getSimpleName());
+                        whole = false;
+                        hold(listed, subject, startedAt);
                     }
                 }
                 readHere += got.count();
@@ -495,6 +526,16 @@ class TriggerPolls {
             if (listed != null) {
                 remaining = Math.max(0, remaining - readHere);
                 read.add(listed);
+                // A 304 to a first page says nothing of the pages after it: only a listing read whole in one page
+                // keeps its validator; one cut at the pass's budget, one that failed and one of several pages do not.
+                // A page answered without an ETag drops the one kept: it named what the listing was before.
+                boolean onePage = whole && !listed.cut && !listed.failed && pagesRead == 1;
+                if (onePage && readEtag != null) {
+                    etags.put(ETAG_KEY + listing.id(), readEtag);
+                }
+                else if (pagesRead > 0 || !whole || listed.cut || listed.failed) {
+                    etags.remove(ETAG_KEY + listing.id());
+                }
             }
         }
         PollWindow next = PollWindow.next(window, read.stream().map(Listed::seen).toList(), cutoff,
@@ -521,6 +562,17 @@ class TriggerPolls {
             }
         });
         return new Outcome("ACTIVE", subjectCount, handledCount, firedCount, error);
+    }
+
+    /**
+     * A subject the pass could not handle holds the listing's window at its change, so that the next pass reads it
+     * again, while that change is within the catch-up: an older one fires nothing when read again
+     * ({@link TriggerEvaluator}), and holding the window for it would hold the poll back for nothing.
+     */
+    private void hold(Listed listed, SystemPolls.Subject subject, Instant startedAt) {
+        if (subject.updated().isAfter(startedAt.minus(properties.catchUp()))) {
+            listed.hold(subject.updated());
+        }
     }
 
     /**
@@ -568,8 +620,20 @@ class TriggerPolls {
     }
 
     /**
+     * Where a pass of the poll reads from: its saved window, or for its first pass from when the earliest of its
+     * triggers was armed, minus the overlap (the pass's start when none is).
+     */
+    private PollWindow window(PollStore.PollRow poll, List<TriggerInfo> serving, Instant startedAt) {
+        if (poll.since() != null) {
+            return new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor());
+        }
+        Instant armed = serving.stream().map(TriggerInfo::armedAt).min(Instant::compareTo).orElse(startedAt);
+        return PollWindow.first(armed, properties.overlap());
+    }
+
+    /**
      * A pass that failed: backs off 1, 2, 4… minutes up to 30; after an hour of failures the triggers wait
-     * {@code SYSTEM_UNREACHABLE}. The window holds.
+     * {@code SYSTEM_UNREACHABLE}. The window holds; a first pass's is the one it would have read ({@link #window}).
      */
     private void failed(PollStore.PollRow poll, Instant startedAt, String message,
             @Nullable List<TriggerInfo> serving) {
@@ -578,8 +642,13 @@ class TriggerPolls {
         Duration backoff = Duration.ofMinutes(1L << Math.min(failures - 1, 5));
         backoff = backoff.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : backoff;
         Instant failingSince = poll.failingSince() != null ? poll.failingSince() : startedAt;
-        PollWindow window = poll.since() != null ? new PollWindow(poll.since(), poll.offsetKeys(), poll.cursor())
-                : PollWindow.first(startedAt, properties.overlap());
+        // A first pass that failed keeps the window it would have read: from when its triggers were armed, not from
+        // when it ran, so that the next pass still reads what changed in between.
+        PollWindow window = window(poll, serving != null ? serving
+                : triggers.onSourceAccount(poll.companyId(), poll.systemId(), poll.accountId())
+                    .stream()
+                    .filter(TriggerInfo::active)
+                    .toList(), startedAt);
         store.finish(poll.id(), window, poll.etags(), startedAt, now.plus(backoff), failures, now.plus(backoff),
                 failingSince, message, null, now);
         if (serving != null && !failingSince.isAfter(now.minus(properties.unreachableAfter()))) {

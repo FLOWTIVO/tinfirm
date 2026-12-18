@@ -15,21 +15,31 @@ import org.jspecify.annotations.Nullable;
  *                         nothing, its tools are not listed, and a turn needing its repositories waits
  * @param accountsRequired whether a conversation needs an account on it (ADR-0071): false only for an MCP server its
  *                         admin set so, which runs call without a credential and nobody connects an account to
+ * @param network          the key of the operator's network a company MCP server is reached through (ADR-0122); null
+ *                         for one reached directly, and for every other system
  */
 public record SystemInfo(UUID id, UUID companyId, String name, String handle, SystemKind kind,
         @Nullable String baseUrl, @Nullable UUID ownerPrincipalId, @Nullable String authHeader, boolean oauthApp,
-        boolean paused, boolean accountsRequired) {
+        boolean paused, boolean accountsRequired, @Nullable String network) {
+
+    /** A system reached directly. */
+    public SystemInfo(UUID id, UUID companyId, String name, String handle, SystemKind kind, @Nullable String baseUrl,
+            @Nullable UUID ownerPrincipalId, @Nullable String authHeader, boolean oauthApp, boolean paused,
+            boolean accountsRequired) {
+        this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader, oauthApp, paused,
+                accountsRequired, null);
+    }
 
     /** A system that needs accounts. */
     public SystemInfo(UUID id, UUID companyId, String name, String handle, SystemKind kind, @Nullable String baseUrl,
             @Nullable UUID ownerPrincipalId, @Nullable String authHeader, boolean oauthApp, boolean paused) {
-        this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader, oauthApp, paused, true);
+        this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader, oauthApp, paused, true, null);
     }
 
     /** A system that is not paused and needs accounts. */
     public SystemInfo(UUID id, UUID companyId, String name, String handle, SystemKind kind, @Nullable String baseUrl,
             @Nullable UUID ownerPrincipalId, @Nullable String authHeader, boolean oauthApp) {
-        this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader, oauthApp, false, true);
+        this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader, oauthApp, false, true, null);
     }
 
     /** A personal MCP server (I6). */

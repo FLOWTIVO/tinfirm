@@ -36,6 +36,7 @@ import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.company.CompanyDirectory;
 import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.model.RunModelAccess;
@@ -73,6 +74,7 @@ import com.flowtivo.tinfirm.shared.api.model.TriggerPreview;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPreviewAccount;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPreviewRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerReassignRequest;
+import com.flowtivo.tinfirm.shared.api.model.TriggerProposalCounts;
 import com.flowtivo.tinfirm.shared.api.model.TriggerRights;
 import com.flowtivo.tinfirm.shared.api.model.TriggerSubjectHit;
 import com.flowtivo.tinfirm.shared.api.model.TriggerSubjectList;
@@ -185,6 +187,8 @@ class TriggerService {
 
     private final TriggerExposures exposures;
 
+    private final ShadowConversations shadows;
+
     TriggerService(TriggerStore store, TriggerEditor editor, TriggerCallers callers, TriggerStates states,
             TriggerGateImpl gate, TriggerSettings triggerSettings, TriggerConversations conversations,
             FiringConversations firings, ObjectProvider<ManualFirings> manualFirings,
@@ -193,7 +197,8 @@ class TriggerService {
             ApplicationEventPublisher events, TriggerProperties properties, TimeSource time,
             PlatformTransactionManager transactionManager, ObjectProvider<ChannelSources> channelSources,
             WebhookLimitsImpl webhookLimits, WebhookSystems webhookSystems, CompanyDirectory companies,
-            TriggerExposures exposures) {
+            TriggerExposures exposures, ShadowConversations shadows) {
+        this.shadows = shadows;
         this.companies = companies;
         this.exposures = exposures;
         this.channelSources = channelSources;
@@ -350,6 +355,7 @@ class TriggerService {
                 .systemId(trigger.systemId())
                 .systemName(names.system(trigger.systemId()))
                 .agentName(names.agent(trigger.agentId()))
+                .shadow(trigger.shadow())
                 .pausedReason(trigger.pausedReason() != null
                         ? TriggerPausedReason.fromValue(trigger.pausedReason().name()) : null)
                 .waitingReason(trigger.waitingReason() != null
@@ -432,7 +438,10 @@ class TriggerService {
                 com.flowtivo.tinfirm.shared.api.model.TriggerStatus.fromValue(trigger.status().name()),
                 TriggerViews.ts(trigger.armedAt()), trigger.missedCount(), trigger.rateSkippedCount(), accountViews,
                 unavailable, noAccount, new TriggerRights(rights.edits(), rights.runs(), rights.pauses(),
-                        rights.resumes(), rights.deletes(), rights.reassigns()), TriggerViews.ts(trigger.createdAt()),
+                        rights.resumes(), rights.deletes(), rights.reassigns())
+                    // ADR-0126: whoever edits it enters shadow mode; only its author leaves it (decision 10).
+                    .entersShadow(rights.edits() && trigger.source() != TriggerSource.CHANNEL)
+                    .leavesShadow(caller.author(trigger)), TriggerViews.ts(trigger.createdAt()),
                 TriggerViews.ts(trigger.updatedAt()))
             .systemId(trigger.systemId())
             .systemName(names.system(trigger.systemId()))
@@ -449,6 +458,8 @@ class TriggerService {
             .waitingSince(TriggerViews.ts(trigger.waitingSince()))
             .openEventsAcknowledgedAt(TriggerViews.ts(trigger.openEventsAcknowledgedAt()))
             .openConversations(conversations.openOf(companyId, trigger.id()).size())
+            .shadow(trigger.shadow())
+            .proposals(proposalCounts(shadows.counts(companyId, trigger.id())))
             .deletedAt(TriggerViews.ts(trigger.deletedAt()));
         if (trigger.source() == TriggerSource.CHANNEL && trigger.systemId() != null) {
             List<TriggerStore.ChannelRow> channels = store.channels(companyId, trigger.id());
@@ -470,7 +481,7 @@ class TriggerService {
                     .name(channelNames.get(channel.channelId())))
                 .toList()));
         }
-        if (trigger.source() == TriggerSource.WEBHOOK) {
+        if (trigger.source().delivered()) {
             view.webhookConditions(savedWebhookConditions(trigger));
         }
         TriggerSchedule schedule = trigger.schedule();
@@ -672,7 +683,7 @@ class TriggerService {
             author = new TriggerEditor.Author(member.id(), Objects.requireNonNull(member.userId()));
             agent = agents.find(companyId, agentId).filter(AgentInfo::live)
                 .orElseThrow(() -> ApiException.notFound("Agent not found"));
-            if (!agents.access(companyId, agent.id(), author.userId()).uses()) {
+            if (!agents.access(companyId, agent.id(), author.userId()).uses() || agent.builtIn()) {
                 throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, member.name() + " may not use the agent "
                         + agent.name());
             }
@@ -797,7 +808,7 @@ class TriggerService {
         }
         if (!checked.openWrites().isEmpty() || checked.definition().source() == TriggerSource.TRACKER
                 || checked.definition().source() == TriggerSource.CHANNEL
-                || checked.definition().source() == TriggerSource.WEBHOOK) {
+                || checked.definition().source().delivered()) {
             String drivers = TriggerEditor.drivers(checked.definition());
             preview.openToAnyone(new TriggerOpenToAnyone(Character.toLowerCase(drivers.charAt(0))
                     + drivers.substring(1), new ArrayList<>(checked.openWrites().stream()
@@ -980,7 +991,9 @@ class TriggerService {
                 existing != null ? existing.armedAt() : now, existing != null ? existing.missedCount() : 0,
                 existing != null ? existing.rateSkippedCount() : 0,
                 checked.acknowledgementNeeded() ? now : existing != null ? existing.openEventsAcknowledgedAt() : null,
-                null, null, existing != null ? existing.createdAt() : now, now);
+                null, null, existing != null ? existing.createdAt() : now, now)
+            // Shadow mode is a switch of its own (ADR-0126), never part of a definition's change.
+            .withShadow(existing != null && existing.shadow());
     }
 
     private AgentInfo usableAgent(UUID companyId, UUID agentId, UUID userId) {
@@ -992,6 +1005,11 @@ class TriggerService {
         }
         if (!access.uses()) {
             throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, "You may not use the agent " + agent.name());
+        }
+        if (agent.builtIn()) {
+            // The Setup assistant talks with a person (ADR-0127): no trigger starts it.
+            throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, agent.name() + " ships with Tinfirm to help "
+                    + "people set it up; no trigger starts it");
         }
         return agent;
     }
@@ -1044,6 +1062,11 @@ class TriggerService {
         if (!checked.acknowledgementNeeded() || !Boolean.TRUE.equals(request.getAcknowledgeOpenEvents())) {
             trigger = withAcknowledged(trigger, null);
         }
+        if (Boolean.TRUE.equals(request.getShadow())) {
+            // ADR-0126: it starts in shadow mode, so that it never acts before its team has seen its proposals.
+            requireShadowable(trigger);
+            trigger = trigger.withShadow(true);
+        }
         try {
             store.insert(trigger, caller.userId(),
                     trigger.openEventsAcknowledgedAt() != null ? caller.userId() : null);
@@ -1060,7 +1083,7 @@ class TriggerService {
             replaceChannels(companyId, trigger.id(), Objects.requireNonNull(trigger.systemId()), trigger.agentId(),
                     definition.channels(), caller.userId(), now);
         }
-        if (definition.source() == TriggerSource.WEBHOOK) {
+        if (definition.source().delivered()) {
             store.saveWebhookConditions(companyId, trigger.id(), definition.webhookConditions());
         }
         Map<String, Object> settings = triggerSettings.create(companyId, trigger.agentId(),
@@ -1077,6 +1100,9 @@ class TriggerService {
         if (trigger.openEventsAcknowledgedAt() != null) {
             auditAcknowledged(trigger, checked);
         }
+        if (trigger.shadow()) {
+            auditShadowEntered(trigger, caller.userId(), true, 0);
+        }
         events.publishEvent(new TriggerEvents.TriggerCreated(companyId, trigger.id(), trigger.source(),
                 trigger.systemId()));
         // A row that needs signing in again pauses it at once (ACCOUNT_BROKEN, §11).
@@ -1091,7 +1117,8 @@ class TriggerService {
                 trigger.teamGroupId(), trigger.payerPrincipalId(), trigger.results(), trigger.maxFiringsPerHour(),
                 trigger.status(), trigger.pausedReason(), trigger.pausedAt(), trigger.waitingReason(),
                 trigger.waitingSince(), trigger.armedAt(), trigger.missedCount(), trigger.rateSkippedCount(), at,
-                trigger.deletedAt(), trigger.deletedCause(), trigger.createdAt(), trigger.updatedAt());
+                trigger.deletedAt(), trigger.deletedCause(), trigger.createdAt(), trigger.updatedAt(),
+                trigger.shadow());
     }
 
     private TriggerSettings.Owner owner(TriggerInfo trigger, TriggerEditor.Checked checked) {
@@ -1178,7 +1205,8 @@ class TriggerService {
         if (store.nameTaken(companyId, definition.name(), existing.id())) {
             throw duplicateName(definition.name());
         }
-        if (request.getMaxFiringsPerHour() != null && request.getMaxFiringsPerHour() > limits(companyId)[1]) {
+        if (!Boolean.TRUE.equals(request.getClearMaxFiringsPerHour()) && request.getMaxFiringsPerHour() != null
+                && request.getMaxFiringsPerHour() > limits(companyId)[1]) {
             throw tooHigh(limits(companyId)[1]);
         }
         TriggerInfo changed = shape(companyId, existing, checked, existing.authorPrincipalId(), merged);
@@ -1196,7 +1224,7 @@ class TriggerService {
                 fields.add("channels");
             }
         }
-        if (existing.source() == TriggerSource.WEBHOOK
+        if (existing.source().delivered()
                 && !store.webhookConditions(companyId, existing.id()).equals(definition.webhookConditions())) {
             fields.add("webhookConditions");
         }
@@ -1206,7 +1234,7 @@ class TriggerService {
         catch (DataIntegrityViolationException ex) {
             throw nameTakenMeanwhile(ex, changed.name());
         }
-        if (existing.source() == TriggerSource.WEBHOOK) {
+        if (existing.source().delivered()) {
             store.saveWebhookConditions(companyId, existing.id(), definition.webhookConditions());
         }
         if (existing.source() == TriggerSource.CHANNEL && request.getChannels() != null) {
@@ -1258,14 +1286,16 @@ class TriggerService {
             .teamGroupId(Boolean.TRUE.equals(request.getClearTeam()) ? null
                     : request.getTeamGroupId() != null ? request.getTeamGroupId() : existing.teamGroupId())
             .results(request.getResults() != null ? request.getResults() : TriggerViews.results(existing.results()))
-            .maxFiringsPerHour(request.getMaxFiringsPerHour() != null ? request.getMaxFiringsPerHour()
-                    : existing.maxFiringsPerHour())
+            .maxFiringsPerHour(Boolean.TRUE.equals(request.getClearMaxFiringsPerHour())
+                    ? Integer.valueOf(limits(existing.companyId())[0])
+                    : request.getMaxFiringsPerHour() != null ? request.getMaxFiringsPerHour()
+                            : existing.maxFiringsPerHour())
             .acknowledgeOpenEvents(request.getAcknowledgeOpenEvents());
         if (existing.source() == TriggerSource.CHANNEL) {
             merged.channels(request.getChannels() != null ? new ArrayList<>(request.getChannels())
                     : savedChannels(existing));
         }
-        if (existing.source() == TriggerSource.WEBHOOK) {
+        if (existing.source().delivered()) {
             merged.webhookConditions(request.getWebhookConditions() != null
                     ? new ArrayList<>(request.getWebhookConditions()) : savedWebhookConditions(existing));
         }
@@ -1457,6 +1487,73 @@ class TriggerService {
             .detail("openEventsAcknowledged", checked.acknowledgementNeeded())
             .build());
         resumeThroughGate(seen.caller(), store.find(companyId, existing.id()).orElseThrow());
+    }
+
+    // ---- shadow mode (ADR-0126) ------------------------------------------------------------------------------------
+
+    /**
+     * {@code POST /triggers/{id}/shadow}: whoever may edit the trigger puts it in shadow mode. A narrowing: it needs no
+     * acceptance, and reaches the trigger's open conversations at once ({@code ShadowConversations.enter}).
+     */
+    @Transactional
+    public Trigger enterShadow(UUID companyId, UUID triggerId) {
+        Seen seen = editable(companyId, triggerId);
+        TriggerInfo trigger = seen.trigger();
+        requireShadowable(trigger);
+        if (store.setShadow(companyId, triggerId, true, time.now())) {
+            int marked = shadows.enter(companyId, triggerId);
+            auditShadowEntered(trigger, seen.caller().userId(), false, marked);
+        }
+        return view(seen.caller(), store.find(companyId, triggerId).orElseThrow());
+    }
+
+    /**
+     * {@code POST /triggers/{id}/shadow/leave}: a widening in the sense of ADR-0058 and ADR-0103, since the trigger's
+     * new conversations act with the accounts its author chose. Only its author accepts a widening on a trigger, and
+     * this switch is that acceptance: never an admin on the author's behalf (decision 10). Conversations that started
+     * in shadow mode stay shadow conversations.
+     */
+    @Transactional
+    public Trigger leaveShadow(UUID companyId, UUID triggerId) {
+        Seen seen = seen(companyId, triggerId, true);
+        if (!seen.caller().author(seen.trigger())) {
+            throw ApiException.forbidden(ProblemCode.TRIGGER_NOT_EDITABLE, "Only the trigger's author takes it out of "
+                    + "shadow mode: from then on it acts with the accounts its author chose");
+        }
+        if (store.setShadow(companyId, triggerId, false, time.now())) {
+            ShadowConversations.Counts counts = shadows.counts(companyId, triggerId);
+            auditLog.record(AuditRecord.company(companyId, AuditAction.TRIGGER_SHADOW_LEFT, CurrentActor.actor())
+                .target(TriggerStates.TARGET, triggerId)
+                .detail("by", seen.caller().userId().toString())
+                .detail("proposals", counts.total())
+                .detail("marked", counts.marked())
+                .detail("matched", counts.matched())
+                .build());
+        }
+        return view(seen.caller(), store.find(companyId, triggerId).orElseThrow());
+    }
+
+    /** A channel trigger is never in shadow mode (decision 11): a chat thread is a dialogue. */
+    private static void requireShadowable(TriggerInfo trigger) {
+        if (trigger.source() == TriggerSource.CHANNEL) {
+            throw ApiException.badRequest(ProblemCode.INVALID_TRIGGER, "A channel trigger cannot run in shadow mode: "
+                    + "its agent answers people in a chat thread, and a bot that says nothing looks broken");
+        }
+    }
+
+    private void auditShadowEntered(TriggerInfo trigger, UUID by, boolean created, int conversationsMarked) {
+        auditLog.record(AuditRecord.company(trigger.companyId(), AuditAction.TRIGGER_SHADOW_ENTERED,
+                CurrentActor.actor())
+            .target(TriggerStates.TARGET, trigger.id())
+            .detail("by", by.toString())
+            .detail("created", created)
+            .detail("conversationsMarked", conversationsMarked)
+            .build());
+    }
+
+    private static @Nullable TriggerProposalCounts proposalCounts(ShadowConversations.Counts counts) {
+        return counts.total() == 0 ? null
+                : new TriggerProposalCounts(counts.total(), counts.marked(), counts.matched());
     }
 
     // ---- pause, resume, run, reassign ------------------------------------------------------------------------------

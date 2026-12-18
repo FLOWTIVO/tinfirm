@@ -51,8 +51,10 @@ import com.flowtivo.tinfirm.system.Systems;
  * <li>an outside identity's words, through the content modules that hold them ({@link IdentityContent}), in open
  * conversations too, and the events of the runs whose prompts quoted them.</li>
  * </ul>
- * Refused while an open legal hold covers any of it ({@code 409 ON_HOLD}, naming the holds; G16). The conversations
- * are locked first, in the order of their ids, then the company's hold lock is taken shared and the holds read under
+ * Refused while an open legal hold covers any of it ({@code 409 ON_HOLD}, naming the holds; G16), a memory note it would
+ * delete included: a note merged from notes learned in several conversations is held when any of them is (ADR-0063,
+ * decision 9), so the holds on all of its sources are checked. The conversations are locked first, in the order of
+ * their ids, then the company's hold lock is taken shared, the notes it deletes are locked and the holds read under
  * it, then the rows are purged, and the audit records last (the lock order). The answer counts what went and says what
  * remains, where, and who can remove it. Audited {@code principal.erased} or {@code identity.erased} with the counts;
  * the chain holds ids only and is never touched (G11).
@@ -131,7 +133,11 @@ class ErasureService {
         long systemTests = scope.left() ? systems.forgetTester(companyId, principalId) : 0;
         conversations.lock(scope.all());
         store.lockHolds(companyId, false);
-        refuseHeld(companyId, scope.all(), Set.of(principalId));
+        // The notes it deletes, merged notes' other sources included: a hold on any of them keeps the note, so it
+        // refuses the erasure as a hold on its own conversations does (ADR-0063, decision 9). Their memories are locked
+        // first, so a compaction merging one into another note has committed, and that note is read with its sources.
+        AgentMemory.LearnedIn notes = memory.lockLearnedIn(companyId, scope.targets());
+        refuseHeld(companyId, union(scope.all(), notes.sources()), Set.of(principalId));
 
         Instant now = time.now();
         ConversationPurge.Purged purged = ConversationPurge.Purged.NONE;
@@ -146,12 +152,20 @@ class ErasureService {
             purged = purged.plus(conversations.eraseAuthored(principalId, scope.userId(), scope.targets(), now));
         }
         // The notes the agents kept of what they learned in those conversations (ADR-0063).
-        long memoryNotes = memory.eraseLearnedIn(companyId, scope.targets());
+        long memoryNotes = memory.erase(companyId, notes);
         // What they put away in their inbox (§15.7) goes with them; a member who left has none left.
         long dismissals = conversations.eraseDismissals(principalId);
 
-        List<ErasureRemains> remains = personRemains(scope);
-        ErasureCounts counts = counts(purged, runTexts, runEvents, other(memoryNotes, dismissals, systemTests));
+        // The admins' notes on the findings of the security review of those conversations' runs (ADR-0125): free text
+        // that may name the person, in their own conversations and in the others they took part in.
+        long findingNotes = store.eraseFindingNotes(scope.all());
+
+        List<ErasureRemains> remains = withFindings(personRemains(scope), scope.all());
+        Map<String, Long> other = other(memoryNotes, dismissals, systemTests);
+        if (findingNotes > 0) {
+            other.put("findingNotes", findingNotes);
+        }
+        ErasureCounts counts = counts(purged, runTexts, runEvents, other);
         AuditRecord.Builder record = AuditRecord
             .company(companyId, AuditAction.PRINCIPAL_ERASED, CurrentActor.actor())
             .target("principal", principalId)
@@ -167,7 +181,9 @@ class ErasureService {
     public ErasurePreview previewPrincipal(UUID companyId, UUID principalId, @Nullable List<UUID> conversationIds) {
         companyAccess.require(companyId, CompanyPermission.MANAGE_RETENTION);
         PersonScope scope = personScope(companyId, principalId, conversationIds);
-        List<RetentionStore.HoldRow> covering = covering(companyId, scope.all(), Set.of(principalId))
+        Set<UUID> sources = memory.sourcesOfLearnedIn(companyId, scope.targets());
+        List<RetentionStore.HoldRow> covering = covering(companyId, union(scope.all(), sources),
+                Set.of(principalId))
             .orElse(List.of());
         ConversationPurge.Purged purged = conversations.countErase(scope.targets());
         long runTexts = runs.countTextsOf(scope.targets());
@@ -178,8 +194,13 @@ class ErasureService {
         long memoryNotes = memory.countLearnedIn(companyId, scope.targets());
         long dismissals = conversations.countDismissals(principalId);
         long systemTests = scope.left() ? systems.countTester(companyId, principalId) : 0;
-        return new ErasurePreview(counts(purged, runTexts, runEvents, other(memoryNotes, dismissals, systemTests)),
-                personRemains(scope), holds.dtos(companyId, covering));
+        Map<String, Long> other = other(memoryNotes, dismissals, systemTests);
+        long findingNotes = store.countFindingNotes(scope.all());
+        if (findingNotes > 0) {
+            other.put("findingNotes", findingNotes);
+        }
+        return new ErasurePreview(counts(purged, runTexts, runEvents, other),
+                withFindings(personRemains(scope), scope.all()), holds.dtos(companyId, covering));
     }
 
     /**
@@ -269,9 +290,18 @@ class ErasureService {
         }
         // The runs' tool calls' journal rows go with their events (package R).
         conversations.purgeToolCalls(quoted);
+        // And what a shadow conversation's agent would have written in those runs (ADR-0126), which may quote them.
+        int proposals = conversations.purgeProposals(quoted);
+        if (proposals > 0) {
+            other.merge("proposals", (long) proposals, Long::sum);
+        }
         long runEvents = runs.purgeEvents(quoted, now);
+        long findingNotes = store.eraseFindingNotes(scope.reached());
+        if (findingNotes > 0) {
+            other.merge("findingNotes", findingNotes, Long::sum);
+        }
 
-        List<ErasureRemains> remains = identityRemains();
+        List<ErasureRemains> remains = withFindings(identityRemains(), scope.reached());
         ErasureCounts counts = counts(ConversationPurge.Purged.NONE, 0, runEvents, other);
         AuditRecord.Builder record = AuditRecord
             .company(companyId, AuditAction.IDENTITY_ERASED, CurrentActor.actor())
@@ -296,8 +326,12 @@ class ErasureService {
             counted.counts().forEach((kind, count) -> other.merge(kind, count, Long::sum));
             quoted.addAll(counted.runIds());
         }
+        long findingNotes = store.countFindingNotes(scope.reached());
+        if (findingNotes > 0) {
+            other.merge("findingNotes", findingNotes, Long::sum);
+        }
         return new ErasurePreview(counts(ConversationPurge.Purged.NONE, 0, runs.countEvents(quoted), other),
-                identityRemains(), holds.dtos(companyId, covering));
+                withFindings(identityRemains(), scope.reached()), holds.dtos(companyId, covering));
     }
 
     /** What an outside identity's erasure reaches, or its refusal: {@code 404} for an unknown system. */
@@ -316,12 +350,34 @@ class ErasureService {
     }
 
     /** What remains after an outside identity's erasure, and who removes it. */
+    /**
+     * The remains, with the findings of the security review on the conversations reached (ADR-0125), when there are
+     * any: they stay, with their ids, facts, status and who set it; only their notes go.
+     */
+    private List<ErasureRemains> withFindings(List<ErasureRemains> remains, Set<UUID> conversationIds) {
+        long findings = store.countFindings(conversationIds);
+        if (findings > 0) {
+            remains.add(new ErasureRemains("FINDINGS",
+                    "The findings of the security review on these conversations' runs: ids, tool names and counts, "
+                            + "their status and who set it. Their notes were cleared",
+                    "Nobody: they hold no content").count(findings));
+        }
+        return remains;
+    }
+
     private static List<ErasureRemains> identityRemains() {
         List<ErasureRemains> remains = commonRemains();
         remains.add(new ErasureRemains("AGENT_TEXTS",
                 "The agents' messages, outputs and decisions' texts, which may quote the words",
                 "Retention, once each conversation ended (the content period), or a conversation's erasure"));
         return remains;
+    }
+
+    /** The conversations an erasure reaches, with those its memory notes were also learned in, in id order. */
+    private static Set<UUID> union(Set<UUID> reached, Set<UUID> sources) {
+        Set<UUID> all = new TreeSet<>(reached);
+        all.addAll(sources);
+        return all;
     }
 
     /** {@code 409 ON_HOLD} when an open hold covers one of the conversations or one of the principals. */

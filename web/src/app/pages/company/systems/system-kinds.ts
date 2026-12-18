@@ -3,6 +3,7 @@ import {
   lucideFolderGit2,
   lucideMessagesSquare,
   lucidePlug,
+  lucideRss,
   lucideTicket,
 } from '@ng-icons/lucide';
 import type { ExternalSystem, SystemKind } from '../../../api/generated/models';
@@ -59,7 +60,7 @@ export const SYSTEM_GROUP_LABELS: Record<SystemGroup, string> = {
   code: 'Code hosts',
   mcp: 'MCP servers',
   chat: 'Chats',
-  webhook: 'Webhooks',
+  webhook: 'Webhooks and feeds',
   other: 'Other',
 };
 
@@ -232,6 +233,20 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
   },
   {
     ...NOT_YET,
+    value: 'FEED',
+    label: SYSTEM_KIND_LABELS.FEED,
+    description:
+      'An RSS, Atom or JSON feed Tinfirm reads, such as CVEs or advisories; each new item starts a feed trigger’s agent.',
+    group: 'webhook',
+    baseUrl: {
+      label: 'Feed URL',
+      placeholder: 'https://example.com/feed.xml',
+      hint: 'A public RSS, Atom or JSON Feed document, as you would give a feed reader. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
+    },
+    registrable: true,
+  },
+  {
+    ...NOT_YET,
     value: 'BUZZ',
     label: SYSTEM_KIND_LABELS.BUZZ,
     description: 'Parked.',
@@ -292,6 +307,8 @@ export function systemKindIcon(kind: SystemKind): string {
     case 'SLACK':
     case 'TEAMS':
       return 'lucideMessagesSquare';
+    case 'FEED':
+      return 'lucideRss';
     default:
       return 'lucidePlug';
   }
@@ -303,11 +320,18 @@ export const SYSTEM_KIND_ICONS = {
   lucideFolderGit2,
   lucideMessagesSquare,
   lucidePlug,
+  lucideRss,
   lucideTicket,
 };
 
 /** A base URL the form accepts before the server's outbound guard decides. */
 export const BASE_URL_PATTERN = /^https?:\/\/[^\s/@?#]+(\/[^\s?#]*)?$/;
+
+/**
+ * A feed's URL (ADR-0129): a base URL that may also have a query, kept as typed; never credentials
+ * or a fragment. The server's outbound guard decides the rest.
+ */
+export const FEED_URL_PATTERN = /^https?:\/\/[^\s/@?#]+([/?][^\s#]*)?$/;
 
 /** A header name: printable ASCII without whitespace or a colon. */
 export const HEADER_NAME_PATTERN = /^[!-9;-~]{1,64}$/;
@@ -361,8 +385,24 @@ export function pollsIssues(kind: SystemKind | ''): boolean {
   return kind !== '' && POLLED_KINDS.has(kind);
 }
 
+/**
+ * Whether Tinfirm reads the system on an interval its admins set: a tracker's issues, and a feed
+ * (ADR-0129), which Tinfirm reads while a trigger on it is active.
+ */
+export function readsOnInterval(kind: SystemKind | ''): boolean {
+  return pollsIssues(kind) || kind === 'FEED';
+}
+
 /** How often a tracker is polled, in seconds: the server's range and default. */
 export const POLL_INTERVAL = { min: 30, max: 3600, default: 60 } as const;
+
+/** How often a feed is read unless set, in seconds (ADR-0129): within the tracker's range. */
+export const FEED_POLL_DEFAULT = 300;
+
+/** The interval a system of the kind is read at unless set. */
+export function pollDefault(kind: SystemKind | ''): number {
+  return kind === 'FEED' ? FEED_POLL_DEFAULT : POLL_INTERVAL.default;
+}
 
 /** "every minute", "every 30 seconds", "every 5 minutes", "every hour", "every 90 seconds". */
 export function pollIntervalPhrase(seconds: number): string {
@@ -386,16 +426,16 @@ export function pollIntervalError(text: string): string | null {
  * What a system receives from agents, one sentence under its name (the threat model's accepted
  * risk for tools as data sinks): every system an agent may call tools on gets what the agent passes
  * as their arguments, a read tool's too, so what a conversation read elsewhere may reach it. An MCP
- * server not on one of the operator's internal hosts, a personal one included, is a third-party
- * server. Null for a system without tools (git, Teams, a webhook). Information only: nothing asks
+ * server neither on one of the operator's internal hosts nor behind one of the operator's networks
+ * (ADR-0122), a personal one included, is a third-party server. Null for a system without tools (git, Teams, a webhook, a feed). Information only: nothing asks
  * before a call because of it.
  */
 export function receivesDataSentence(
-  system: Pick<ExternalSystem, 'kind' | 'receivesData' | 'internalHost'>,
+  system: Pick<ExternalSystem, 'kind' | 'receivesData' | 'internalHost' | 'network'>,
 ): string | null {
   if (!system.receivesData) return null;
   const which =
-    system.kind === 'MCP' && !system.internalHost
+    system.kind === 'MCP' && !system.internalHost && !system.network
       ? 'this system (a third-party server)'
       : 'this system';
   return `Agents send ${which} what they pass to its tools, which can include what they read elsewhere in the conversation.`;

@@ -298,29 +298,204 @@ async fn a_run_of_another_runtime_starts_cold_and_the_ready_vm_makes_room() {
     .await;
 }
 
-/// The most VMs the host held at once, from the driver's calls in their order. The fake driver
-/// names its VMs `vm-1`, `vm-2` and so on as it creates them, and the host holds a VM from its
-/// `create` until it asks for its `delete`.
-fn most_vms_held(calls: &[Value]) -> usize {
-    let mut created = 0;
-    let mut held = std::collections::BTreeSet::new();
-    let mut most = 0;
-    for call in calls {
-        match call["method"].as_str() {
-            Some("create") => {
-                created += 1;
-                held.insert(format!("vm-{created}"));
-            }
-            Some("delete") => {
-                if let Some(id) = call["params"]["id"].as_str() {
-                    held.remove(id);
+/// On a one-slot host whose ready VM is still starting, a run of another runtime does not start
+/// a second VM beside it: its VM starts once the ready one is up and has gone to make room.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_of_another_runtime_waits_for_room_while_the_ready_vm_starts() {
+    with_timeout(120, async {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("driver.log");
+        let mut server = FakeServer::start().await;
+        let setup = HostSetup {
+            max_concurrent_runs: 1,
+            ..pool_host(vm_options(&log, &[("FAKE_VM_BOOT_MS", "3000")]), quick())
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let pool = pool_of(&host);
+        pool.set_scheduled(1);
+        until("one VM starting", 30, || pool.status().starting == 1).await;
+
+        // The pool's VMs run Claude Code; a Codex run needs a VM of its own image.
+        let mut spec = AssignSpec::new("bridge-env", None);
+        spec.runtime = "CODEX";
+        spec.credential = "openai-test";
+        conn.send(spec.to_json());
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let calls = vm_driver_calls(&log);
+        let creates = calls_of(&calls, "create");
+        assert!(
+            creates[0]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("claude")
+        );
+        assert!(
+            creates[1]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("codex")
+        );
+        // Never two VMs at once on the host of one slot, at any call of the driver.
+        assert_eq!(most_vms_held(&calls), 1, "{calls:#?}");
+    })
+    .await;
+}
+
+/// A run of another runtime cancelled while its VM boots frees its slot at once, but the VM's
+/// create goes on: on a host of one slot, a ready VM that Tinfirm asks for meanwhile starts
+/// only once that VM is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_ready_vm_starts_only_once_the_vm_of_a_cancelled_run_is_gone() {
+    with_timeout(120, async {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("driver.log");
+        let mut server = FakeServer::start().await;
+        let setup = HostSetup {
+            max_concurrent_runs: 1,
+            ..pool_host(vm_options(&log, &[("FAKE_VM_BOOT_MS", "3000")]), quick())
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+        let pool = pool_of(&host);
+
+        // The pool's VMs run Claude Code; a Codex run starts cold, and is cancelled while its
+        // VM boots.
+        let mut spec = AssignSpec::new("bridge-env", None);
+        spec.runtime = "CODEX";
+        spec.credential = "openai-test";
+        conn.send(spec.to_json());
+        until("the run's VM starting", 30, || pool.status().starting == 1).await;
+        conn.send(serde_json::json!({"type": "run.cancel", "runId": spec.run_id, "epoch": 1}));
+        let t = conn.until_finished(spec.run_id).await;
+        assert_eq!(t.finished()["outcome"], "CANCELLED", "{}", t.text());
+        assert_eq!(host.host.active_run_count(), 0);
+        assert_eq!(pool.status().starting, 1, "the run's VM still boots");
+
+        pool.set_scheduled(1);
+        until("one VM ready", 30, || pool.status().ready == 1).await;
+        host.shutdown.cancel();
+        host.handle.await.unwrap().unwrap();
+
+        let calls = vm_driver_calls(&log);
+        let creates = calls_of(&calls, "create");
+        assert_eq!(creates.len(), 2, "{calls:#?}");
+        assert!(
+            creates[1]["params"]["userData"]["image"]
+                .as_str()
+                .unwrap()
+                .contains("claude"),
+            "{calls:#?}"
+        );
+        // Never two VMs at once on the host of one slot, at any call of the driver.
+        assert_eq!(most_vms_held(&calls), 1, "{calls:#?}");
+    })
+    .await;
+}
+
+/// A TCP proxy to `upstream` (`http://<address>`) that holds each connection until
+/// [`HeldRemote::open`]: a remote that answers late.
+struct HeldRemote {
+    url: String,
+    reached: Arc<std::sync::atomic::AtomicBool>,
+    open: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldRemote {
+    async fn start(upstream: &str) -> HeldRemote {
+        let upstream = upstream.trim_start_matches("http://").to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (open, opened) = tokio::sync::watch::channel(false);
+        tokio::spawn({
+            let reached = reached.clone();
+            async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    reached.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let mut opened = opened.clone();
+                    let upstream = upstream.clone();
+                    tokio::spawn(async move {
+                        if opened.wait_for(|open| *open).await.is_err() {
+                            return;
+                        }
+                        if let Ok(mut remote) = tokio::net::TcpStream::connect(&upstream).await {
+                            let _ = tokio::io::copy_bidirectional(&mut socket, &mut remote).await;
+                        }
+                    });
                 }
             }
-            _ => {}
-        }
-        most = most.max(held.len());
+        });
+        HeldRemote { url, reached, open }
     }
-    most
+
+    fn reached(&self) -> bool {
+        self.reached.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn open(&self) {
+        self.open.send_replace(true);
+    }
+}
+
+/// A drain refuses new runs and lets those that the host accepted finish (README, Drain and
+/// upgrades), also one that asks for its VM only after the drain began: on a host of two slots
+/// with one run in its VM, the second run, still cloning when the drain begins, gets its VM.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_accepted_before_a_drain_gets_its_vm_during_the_drain() {
+    with_timeout(120, async {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("driver.log");
+        let repo = TestRepo::new();
+        let git = common::git_http::GitHttpServer::start(repo.dir.path(), None).await;
+        let remote = HeldRemote::start(&git.url).await;
+        let mut options = vm_options(&log, &[]);
+        options.start_timeout = Duration::from_secs(10);
+        let mut server = FakeServer::start().await;
+        let setup = HostSetup {
+            max_concurrent_runs: 2,
+            ..pool_host(options, quick())
+        };
+        let host = start_host(&server.url, setup).await;
+        let mut conn = server.accept().await;
+        conn.handshake(1).await;
+
+        let busy = AssignSpec::new("gate", None);
+        conn.send(busy.to_json());
+        conn.wait_running(busy.run_id).await;
+        let url = format!("{}/origin.git", remote.url);
+        let cloning = AssignSpec::new("bridge-env", Some(&url));
+        conn.send(cloning.to_json());
+        until("the second run's clone at the remote", 30, || {
+            remote.reached()
+        })
+        .await;
+
+        assert!(host.host.request_drain());
+        // The ready VMs see the drain at their next pass.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        remote.open();
+        let t = conn.until_finished(cloning.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        release(&host.paths, busy.run_id);
+        let t = conn.until_finished(busy.run_id).await;
+        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        tokio::time::timeout(Duration::from_secs(30), host.handle)
+            .await
+            .expect("the drain ends once both runs have")
+            .unwrap()
+            .unwrap();
+        let calls = vm_driver_calls(&log);
+        assert_eq!(calls_of(&calls, "create").len(), 2, "{calls:#?}");
+        assert_eq!(most_vms_held(&calls), 2, "{calls:#?}");
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
