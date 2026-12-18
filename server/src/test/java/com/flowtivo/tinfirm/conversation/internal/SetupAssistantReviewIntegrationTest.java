@@ -198,6 +198,16 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
                 100)));
         assertThat(on).contains("[101").doesNotContain("The first step.").contains("goes on after");
 
+        // A secret pasted into a conversation's title is withheld from the list of runs too.
+        update(bench.companyId(), "UPDATE conversation SET title = ? WHERE id = ?", "Deploy with " + vaultValue,
+                reviewed.id());
+        String listed = resultText(call(assistant, "runs", Map.of("agentId", bench.agentId().toString())));
+        assertThat(listed).contains(reviewed.id().toString()).contains("withheld").doesNotContain(vaultValue);
+        update(bench.companyId(), "UPDATE conversation SET title = ? WHERE id = ?", "Push with " + TOKEN,
+                reviewed.id());
+        assertThat(resultText(call(assistant, "runs", Map.of("agentId", bench.agentId().toString()))))
+            .contains(reviewed.id().toString()).contains("withheld").doesNotContain(TOKEN);
+
         // A transcript removed under retention: the run's end is left.
         update(bench.companyId(), "UPDATE run SET events_purged_at = now() WHERE id = ?", reviewed.runId());
         assertThat(resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString()))))

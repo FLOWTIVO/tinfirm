@@ -57,7 +57,10 @@ public interface VaultService {
      */
     ContentScanner scanner(UUID companyId);
 
-    /** One scan of content that streams in ({@link VaultService#scanner}). */
+    /**
+     * Scans of content that streams in ({@link VaultService#scanner}): one content, or several one after another, all
+     * against the values read when it was made, until it is closed.
+     */
     interface ContentScanner extends AutoCloseable {
 
         /**
