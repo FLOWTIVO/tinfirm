@@ -118,6 +118,7 @@ export function aConversationSummary(
     agentName: 'Business analyst',
     personPrincipalId: IDS.alice,
     personName: 'Alice Novak',
+    securityLevel: 'STANDARD',
     state: 'OPEN',
     subject: {
       key: 'SHOP-241',
@@ -148,6 +149,7 @@ export function aConversation(overrides: Partial<Conversation> = {}): Conversati
     agentName: summary.agentName,
     personPrincipalId: summary.personPrincipalId,
     personName: summary.personName,
+    securityLevel: summary.securityLevel,
     state: summary.state,
     subject: summary.subject,
     turnCount: summary.turnCount,

@@ -25,6 +25,7 @@ import {
   lucideLock,
   lucidePlugZap,
   lucideReceipt,
+  lucideServer,
   lucideUsers,
   lucideWallet,
 } from '@ng-icons/lucide';
@@ -76,6 +77,7 @@ import {
   shownRow,
 } from './budget-rows';
 import { MembersBudgets } from './members-budgets';
+import { ModelHostingView } from './model-hosting';
 import {
   adminKeyRequired,
   budgetPhrase,
@@ -117,12 +119,13 @@ const FORBIDDEN = { 'status:403': 'Only owners and admins set up model access.' 
 const READS_AT_A_TIME = 6;
 
 /** A section of the page: the page shows one at a time. */
-type SectionId = 'gateway' | 'defaults' | 'budgets' | 'spend';
+type SectionId = 'gateway' | 'defaults' | 'budgets' | 'hosting' | 'spend';
 
 const SECTIONS: readonly { id: SectionId; label: string; icon: string }[] = [
   { id: 'gateway', label: 'Gateway', icon: 'lucidePlugZap' },
   { id: 'defaults', label: 'Default budget', icon: 'lucideWallet' },
   { id: 'budgets', label: 'Members’ budgets', icon: 'lucideUsers' },
+  { id: 'hosting', label: 'Where models run', icon: 'lucideServer' },
   { id: 'spend', label: 'Spend', icon: 'lucideReceipt' },
 ];
 
@@ -162,7 +165,8 @@ function saveMessage(error: unknown): string {
  * Model access (plan §5), the company admin's, one section at a time: the Gateway (the bundled
  * LiteLLM or the company's own, its status and its test), the Default budget (the budget, period
  * and models of every key, and the budget alerts), Members' budgets (each member's and service
- * identity's, the default or their own) and the Spend. The rail at the left says how each stands,
+ * identity's, the default or their own), Where models run (the hosting an admin confirms for each
+ * model, ADR-0131) and the Spend. The rail at the left says how each stands,
  * and marks one with unsaved changes; on a phone it is a row of pills. One unsaved-changes bar
  * saves the gateway, the defaults and the alerts together. Until the gateway is set up and tested,
  * every new conversation is refused, and the Gateway says so in three steps. `?tab=` names the
@@ -186,6 +190,7 @@ function saveMessage(error: unknown): string {
     CopyButton,
     ErrorState,
     MembersBudgets,
+    ModelHostingView,
     PageHeader,
     PrincipalBudgetDialog,
     Segmented,
@@ -206,6 +211,7 @@ function saveMessage(error: unknown): string {
       lucideLock,
       lucidePlugZap,
       lucideReceipt,
+      lucideServer,
       lucideUsers,
       lucideWallet,
     }),
@@ -226,6 +232,11 @@ export class ModelAccess {
   protected readonly spendOpened = linkedSignal<SectionId, boolean>({
     source: this.section,
     computation: (section, previous) => section === 'spend' || (previous?.value ?? false),
+  });
+  /** Where models run is read once its section is first opened (ADR-0131). */
+  protected readonly hostingOpened = linkedSignal<SectionId, boolean>({
+    source: this.section,
+    computation: (section, previous) => section === 'hosting' || (previous?.value ?? false),
   });
 
   protected readonly companyId = this.current.id;
@@ -743,6 +754,7 @@ export class ModelAccess {
           : loadedBudgets
             ? budgetsRailDetail(budgetCounts(this.budgetRows()))
             : '',
+      hosting: 'For Confidential and Restricted systems',
       spend:
         spent === null
           ? ''

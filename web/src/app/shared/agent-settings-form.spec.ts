@@ -41,6 +41,7 @@ function agentWith(tool: Partial<AgentTool>): Agent {
         name: 'Jira',
         handle: 'jira',
         kind: 'JIRA_CLOUD',
+        securityLevel: 'STANDARD',
         tools: [
           {
             name: 'comment',
@@ -263,6 +264,25 @@ describe('models and who pays', () => {
       { value: 'old-model', label: 'old-model (not offered now)' },
       { value: 'claude-sonnet', label: 'claude-sonnet' },
     ]);
+  });
+
+  it('marks where a model runs, and one that may not read the agent’s systems (ADR-0131)', () => {
+    const hosting = { llama: 'SELF_HOSTED', 'gpt-azure': 'PRIVATE_CLOUD' } as const;
+    expect(modelChoices(['claude-sonnet', 'gpt-azure', 'llama'], [], '', hosting)).toEqual([
+      { value: 'claude-sonnet', label: 'claude-sonnet' },
+      { value: 'gpt-azure', label: 'gpt-azure · Private cloud' },
+      { value: 'llama', label: 'llama · Self-hosted' },
+    ]);
+    expect(
+      modelChoices(['claude-sonnet', 'gpt-azure', 'llama'], [], '', hosting, 'RESTRICTED'),
+    ).toEqual([
+      { value: 'claude-sonnet', label: 'claude-sonnet (not for Restricted systems)' },
+      { value: 'gpt-azure', label: 'gpt-azure · Private cloud (not for Restricted systems)' },
+      { value: 'llama', label: 'llama · Self-hosted' },
+    ]);
+    expect(
+      modelChoices(['claude-sonnet', 'gpt-azure'], [], '', hosting, 'CONFIDENTIAL')[1].label,
+    ).toBe('gpt-azure · Private cloud');
   });
 
   it('offers the subscriptions that serve the runtime, and says when the saved one is gone', () => {

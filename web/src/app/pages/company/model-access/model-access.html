@@ -776,7 +776,7 @@
           (retryMembers)="members.reload()"
           (retryIdentities)="identities.reload()"
         />
-      } @else if (section() !== 'spend') {
+      } @else if (section() !== 'spend' && section() !== 'hosting') {
         @if (settings.error()) {
           <app-error-state
             [error]="settings.error()"
@@ -791,6 +791,11 @@
             <hlm-skeleton class="h-56 w-full rounded-xl" />
           </div>
         }
+      }
+
+      <!-- Where models run (ADR-0131): read once the section is first opened -->
+      @if (hostingOpened()) {
+        <app-model-hosting data-panel="hosting" [hidden]="section() !== 'hosting'" />
       }
 
       <!-- Spend: read once the section is first opened -->

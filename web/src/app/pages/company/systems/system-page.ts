@@ -91,6 +91,7 @@ import {
   systemKindIcon,
 } from './system-kinds';
 import { SystemRepositories } from './system-repositories';
+import { SecurityLevelChip } from '../../../shared/security-level-chip';
 import { SystemStatusChip } from './system-status-chip';
 import { SystemTools, type ToolsSummary } from './system-tools';
 import {
@@ -282,6 +283,7 @@ export function removalEffects(
   imports: [
     RouterLink,
     NgIcon,
+    SecurityLevelChip,
     HlmAlertImports,
     HlmAlertDialogImports,
     HlmButton,
@@ -367,6 +369,7 @@ export function removalEffects(
                     {{ s.name }}
                   </h1>
                   <app-system-status-chip [system]="s" [page]="true" />
+                  <app-security-level-chip [level]="s.securityLevel" />
                 </div>
                 <p
                   class="text-muted-foreground flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm"

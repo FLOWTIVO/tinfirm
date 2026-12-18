@@ -107,6 +107,10 @@ const START_REASONS: Record<string, string> = {
 /** A refused start in words: the reason of `MODEL_ACCESS_UNAVAILABLE` or `NO_HOST_FOR_CONVERSATION`. */
 export function startProblem(error: unknown): string {
   const problem = toProblem(error);
+  if (problem.code === 'MODEL_HOSTING_REQUIRED') {
+    // ADR-0131: the server's words name the model, its hosting and what the level needs.
+    return problemMessage(error);
+  }
   if (problem.code === 'MODEL_ACCESS_UNAVAILABLE' || problem.code === 'NO_HOST_FOR_CONVERSATION') {
     const reason = problemReason(error);
     if (reason && START_REASONS[reason]) return START_REASONS[reason];

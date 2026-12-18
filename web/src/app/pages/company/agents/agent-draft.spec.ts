@@ -419,6 +419,7 @@ describe('a mode the owner picks (chosenForEffect, I19)', () => {
         name: 'GitHub',
         handle: 'github',
         kind: 'GITHUB',
+        securityLevel: 'STANDARD',
         tools: [
           {
             name: 'get_file_contents',
