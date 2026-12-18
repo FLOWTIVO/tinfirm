@@ -37,7 +37,7 @@ Tinfirm sees two things that bear on it. The company's gateway serves every mode
 
 ## For the owner to confirm
 
-1. **Three hostings and three levels.** The middle one, a model in a cloud account the company controls, is what most companies with data residency rules use (Bedrock or Azure OpenAI in their region). Two (cloud, self-hosted) would be simpler to explain.
+1. **Three hostings and three levels.** The middle one, a model in a cloud account the company controls, is what most companies with data residency rules use (Bedrock or Azure OpenAI in their region). Two (cloud, self-hosted) would be simpler to explain. **The owner confirmed three on 2026-12-18.**
 2. **Unconfirmed is cloud.** A new model, or a gateway's new deployment behind a known name, counts as the vendor's cloud until an admin confirms it. A Confidential or Restricted agent stops at its next turn when nobody confirmed its model, and says why.
 3. **A conversation never comes down.** Switching the restricted system off does not let the same conversation go back to a cloud model; a new conversation does.
 4. **An AI client is cloud.** A company that runs its own client on its own model still sees conversations above `STANDARD` withheld there. A per-client hosting would need the OAuth client's identity to mean the model, which it does not.
