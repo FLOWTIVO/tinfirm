@@ -1048,6 +1048,10 @@ class SystemService {
         }
         String feedUrl = FeedsImpl.feedUrl(system);
         if (feedUrl != null) {
+            if (credentialId != null) {
+                // A feed holds no credential (ADR-0129): none named is of the system.
+                throw ApiException.notFound("Credential not found");
+            }
             return testFeed(caller, system, feedUrl);
         }
         if (system.baseUrl() == null) {

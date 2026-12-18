@@ -89,6 +89,8 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             JsonNode tested = bench.admin().post(bench.path("/systems/" + systemId + "/test"), Map.of()).json();
             assertThat(tested.get("ok").asBoolean()).as("%s", tested).isTrue();
             assertThat(tested.get("message").asString()).isEqualTo("Read 1 item of \"CVE feed\" (RSS 2.0)");
+            assertThat(bench.admin().post(bench.path("/systems/" + systemId + "/test?credentialId=" + UUID.randomUUID()),
+                    Map.of()).status()).as("a feed holds no credential").isEqualTo(404);
             assertThat(bench.admin().post(bench.path("/systems/" + systemId + "/webhook/rotate"), Map.of())
                 .problemCode()).isEqualTo("SYSTEM_KIND_INVALID");
             assertThat(post(systemId, "{\"id\":\"forged\"}")).isEqualTo(404);
