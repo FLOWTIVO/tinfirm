@@ -1,7 +1,8 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { Draft } from '../../../api/generated/models';
+import type { Agent, Draft, Trigger } from '../../../api/generated/models';
+import { anAgent, aTrigger, IDS } from '../../../testing/fixtures';
 import { fakeNotify, problem, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import {
@@ -59,6 +60,19 @@ const TRIGGER = aDraft({
   dependsOn: ['d1'],
 });
 
+/** A change of an agent the person has (ADR-0130): its instructions. */
+const CHANGE = aDraft({
+  id: 'd6',
+  kind: 'AGENT_CHANGE',
+  operation: 'updateAgent',
+  title: 'Tell it to run the tests first',
+  note: 'The run pushed before the tests ran.',
+  body: { instructions: 'Run the tests first.\nRead the issue and the code, then write a brief.' },
+  targetId: IDS.agent,
+  targetVersion: 4,
+});
+const EDITABLE = anAgent({ editableByMe: true });
+
 const ACCOUNT = aDraft({
   id: 'd3',
   kind: 'CONNECT_ACCOUNT',
@@ -74,18 +88,19 @@ describe('SetupDrafts', () => {
   let el: HTMLElement;
   let notify: ReturnType<typeof fakeNotify>['notify'];
 
-  async function open(drafts: Draft[]) {
+  /** `read` answers what the cards read before the page is stable: what a change changes. */
+  async function open(drafts: Draft[], read?: () => Promise<void>) {
     const notifier = fakeNotify();
     notify = notifier.notify;
     TestBed.configureTestingModule({
       providers: [provideRouter([]), ...provideTestHttp(), notifier.provider],
     });
     http = TestBed.inject(HttpTestingController);
-    await mount(drafts);
+    await mount(drafts, read);
   }
 
   /** Shows the card anew, as when the person comes back to the conversation. */
-  async function mount(drafts: Draft[]) {
+  async function mount(drafts: Draft[], read?: () => Promise<void>) {
     fixture = TestBed.createComponent(SetupDrafts);
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('conversationId', 'conv1');
@@ -94,6 +109,7 @@ describe('SetupDrafts', () => {
     http.expectOne(`${BASE}/conversations/conv1/drafts`).flush({ items: drafts });
     await settle();
     await names();
+    await read?.();
     await fixture.whenStable();
   }
 
@@ -109,6 +125,13 @@ describe('SetupDrafts', () => {
     }
   }
 
+  /** Answers the read of what a change changes, as the card shows it. */
+  async function target(found: Agent | Trigger) {
+    const path = 'version' in found ? `/agents/${found.id}` : `/triggers/${found.id}`;
+    http.expectOne({ method: 'GET', url: `${BASE}${path}` }).flush(found);
+    await settle();
+  }
+
   const card = (id: string) => el.querySelector<HTMLElement>(`[data-draft="${id}"]`)!;
   const click = async (element: Element | null) => {
     (element as HTMLElement).click();
@@ -122,7 +145,7 @@ describe('SetupDrafts', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    for (const id of ['d1', 'd2', 'd3', 'd4']) madeObjects().delete(id);
+    for (const id of ['d1', 'd2', 'd3', 'd4', 'd6', 'd7']) madeObjects().delete(id);
   });
   afterEach(() => http.verify());
 
@@ -497,6 +520,141 @@ describe('SetupDrafts', () => {
     expect(field('d1', 'shareGroupIds')).toBe('Product, g-hidden');
     expect(field('d2', 'source')).toBe('A schedule');
     expect(field('d2', 'schedule')).toBe('0 9 1 * * (Europe/Prague)');
+  });
+
+  it('shows a change against the agent as it is now, and applies it while it is so', async () => {
+    await open([CHANGE], async () => {
+      fixture.detectChanges();
+      expect(card('d6').querySelector('[data-testid=change-reading]')).not.toBeNull();
+      expect(
+        card('d6').querySelector<HTMLButtonElement>('[data-testid=draft-apply]')!.disabled,
+      ).toBe(true);
+      await target(EDITABLE);
+    });
+    expect(words(card('d6'))).toContain('Change an agent');
+    expect(words(card('d6').querySelector('[data-testid=change-target]')!)).toBe(
+      'Changes Business analyst',
+    );
+    expect(card('d6').querySelector('[data-testid=change-target] a')?.getAttribute('href')).toBe(
+      '/c/c1/agents/a-ba',
+    );
+    const added = card('d6').querySelectorAll('[data-testid=instructions-diff] [data-type=add]');
+    expect([...added].map((row) => words(row))).toEqual(['+ added: Run the tests first.']);
+    // It can act (a network host, a write allowed): new instructions widen it, and the card says so.
+    expect(words(card('d6').querySelector('[data-testid=change-widens]')!)).toContain(
+      'Its instructions, changed',
+    );
+
+    await click(card('d6').querySelector('[data-testid=draft-apply]'));
+    // Read again first: it is applied only as the card showed it.
+    http.expectOne({ method: 'GET', url: `${BASE}/agents/a-ba` }).flush(EDITABLE);
+    await settle();
+    const patch = http.expectOne({ method: 'PATCH', url: `${BASE}/agents/a-ba` });
+    expect(patch.request.body).toEqual(CHANGE.body);
+    patch.flush({ ...EDITABLE, version: 5 });
+    await settle();
+    const mark = http.expectOne({ method: 'POST', url: `${BASE}/drafts/d6/applied` });
+    expect(mark.request.body).toEqual({ objectId: 'a-ba' });
+    mark.flush({ ...CHANGE, state: 'APPLIED', objectId: 'a-ba' });
+    await settle();
+    await reloaded([{ ...CHANGE, state: 'APPLIED', objectId: 'a-ba' }]);
+    expect(notify.success).toHaveBeenCalledWith('Applied', 'Tell it to run the tests first');
+    const link = card('d6').querySelector('[data-testid=draft-open]')!;
+    expect(words(link)).toBe('Open the agent');
+    expect(link.getAttribute('href')).toBe('/c/c1/agents/a-ba');
+  });
+
+  it('refuses a change whose agent changed while the card showed it, and shows it anew', async () => {
+    await open([CHANGE], () => target(EDITABLE));
+    await click(card('d6').querySelector('[data-testid=draft-apply]'));
+    http
+      .expectOne({ method: 'GET', url: `${BASE}/agents/a-ba` })
+      .flush({ ...EDITABLE, version: 5 });
+    await settle();
+    http.expectNone({ method: 'PATCH', url: `${BASE}/agents/a-ba` });
+    // Read again as it is now, with the drafts.
+    await target({ ...EDITABLE, version: 5 });
+    await reloaded([CHANGE]);
+    expect(words(card('d6').querySelector('[data-testid=draft-error]')!)).toBe(
+      'It changed while you read this card, which now shows it as it is. Read the change again, then apply it.',
+    );
+    expect(words(card('d6').querySelector('[data-testid=change-moved]')!)).toBe(
+      'Business analyst changed after this was drafted (version 4, now 5). This compares the change with it as it is now.',
+    );
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it('holds a change the person may not edit, and leaves changes out of Apply all', async () => {
+    const other = aDraft({ id: 'd7', title: 'Another agent' });
+    await open([aDraft(), CHANGE, other], () => target(anAgent()));
+    expect(words(card('d6').querySelector('[data-testid=change-blocked]')!)).toBe(
+      'You may not edit Business analyst. Ask its owner, Bob Svoboda, to make this change.',
+    );
+    expect(card('d6').querySelector<HTMLButtonElement>('[data-testid=draft-apply]')!.disabled).toBe(
+      true,
+    );
+    expect(words(el.querySelector('[data-testid=apply-all]')!)).toBe('Apply all (2)');
+    expect(applicableDrafts([aDraft(), CHANGE, other]).map((d) => d.id)).toEqual(['d1', 'd7']);
+  });
+
+  it('says when what a change changes is gone', async () => {
+    await open([CHANGE], async () => {
+      http
+        .expectOne({ method: 'GET', url: `${BASE}/agents/a-ba` })
+        .flush(problem(404), { status: 404, statusText: 'Not Found' });
+      await settle();
+    });
+    expect(words(card('d6').querySelector('[data-testid=change-blocked]')!)).toBe(
+      'The agent it changes is gone, or you may no longer see it.',
+    );
+  });
+
+  it('changes a trigger, asking before it fires on open events', async () => {
+    const change = aDraft({
+      id: 'd7',
+      kind: 'TRIGGER_CHANGE',
+      operation: 'updateTrigger',
+      title: 'Narrow it to SHOP-2',
+      note: null,
+      body: { scope: 'SHOP-2', maxFiringsPerHour: 10 },
+      targetId: 't1',
+      targetVersion: null,
+    });
+    const trigger = aTrigger({ id: 't1' });
+    await open([change], () => target(trigger));
+    expect(words(card('d7').querySelector('[data-change=scope]')!)).toBe(
+      'Now: SHOP →, would be: SHOP-2',
+    );
+    await click(card('d7').querySelector('[data-testid=draft-apply]'));
+    http.expectOne({ method: 'GET', url: `${BASE}/triggers/t1` }).flush(trigger);
+    await settle();
+    const first = http.expectOne({ method: 'PATCH', url: `${BASE}/triggers/t1` });
+    expect(first.request.body).toEqual(change.body);
+    first.flush(problem(400, 'OPEN_EVENTS_NOT_ACKNOWLEDGED', '3 issues match now.'), {
+      status: 400,
+      statusText: 'Bad Request',
+    });
+    await settle();
+    await target(trigger);
+    await reloaded([change]);
+    const apply = card('d7').querySelector('[data-testid=draft-apply]')!;
+    expect(words(apply)).toBe('Apply, open events included');
+
+    await click(apply);
+    http.expectOne({ method: 'GET', url: `${BASE}/triggers/t1` }).flush(trigger);
+    await settle();
+    const second = http.expectOne({ method: 'PATCH', url: `${BASE}/triggers/t1` });
+    expect(second.request.body).toEqual({ ...change.body, acknowledgeOpenEvents: true });
+    second.flush(trigger);
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: `${BASE}/drafts/d7/applied` })
+      .flush({ ...change, state: 'APPLIED', objectId: 't1' });
+    await settle();
+    await reloaded([{ ...change, state: 'APPLIED', objectId: 't1' }]);
+    expect(card('d7').querySelector('[data-testid=draft-open]')?.getAttribute('href')).toBe(
+      '/c/c1/triggers/t1',
+    );
   });
 
   it('reads a body’s fields in a few words', () => {

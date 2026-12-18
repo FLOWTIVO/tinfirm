@@ -18,25 +18,47 @@ import {
   createSystem,
   createTrigger,
   discardDraft,
+  getAgent,
+  getTrigger,
   listConversationDrafts,
   listGroups,
   listMyAccounts,
   listSystemRepositories,
   listSystems,
   markDraftApplied,
+  replaceAgentHosts,
+  replaceAgentSystems,
+  updateAgent,
+  updateTrigger,
 } from '../../../api/generated/functions';
 import type {
   AgentCreateRequest,
+  AgentHostsRequest,
+  AgentSystemsRequest,
+  AgentUpdateRequest,
   Draft,
   DraftKind,
   SystemCreateRequest,
   TriggerCreateRequest,
+  TriggerUpdateRequest,
 } from '../../../api/generated/models';
 import { hasProblemCode, problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { Notify } from '../../../core/notify';
 import { RUNTIME_LABELS } from '../../../shared/labels';
 import { CODE_HOST_KINDS } from '../agents/agent-draft';
+import {
+  type ChangeTarget,
+  type ChangeView,
+  changeView,
+  isChange,
+  SetupChange,
+  targetKey,
+  targetStamp,
+} from './setup-change';
+import { type DraftNames, fieldText, NO_NAMES } from './setup-drafts-text';
+
+export { type DraftNames, fieldText } from './setup-drafts-text';
 
 /** What each kind of draft makes, as its card names it. */
 export const DRAFT_KIND_LABELS: Record<DraftKind, string> = {
@@ -44,6 +66,10 @@ export const DRAFT_KIND_LABELS: Record<DraftKind, string> = {
   TRIGGER: 'New trigger',
   PERSONAL_SERVER: 'Your own MCP server',
   CONNECT_ACCOUNT: 'Connect your account',
+  AGENT_CHANGE: 'Change an agent',
+  AGENT_SYSTEMS: 'Change an agent’s systems and tools',
+  AGENT_HOSTS: 'Change an agent’s network hosts',
+  TRIGGER_CHANGE: 'Change a trigger',
 };
 
 const DRAFT_PREFIX = 'draft:';
@@ -73,33 +99,12 @@ const SHOWN_FIELDS: Record<DraftKind, readonly { key: string; label: string }[]>
     { key: 'baseUrl', label: 'Address' },
   ],
   CONNECT_ACCOUNT: [],
+  // A change shows what it changes against the agent or trigger as it is now (SetupChange).
+  AGENT_CHANGE: [],
+  AGENT_SYSTEMS: [],
+  AGENT_HOSTS: [],
+  TRIGGER_CHANGE: [],
 };
-
-/** The names of what a body names by id (systems, repositories, groups), as the person may see them. */
-export type DraftNames = ReadonlyMap<string, string>;
-
-const NO_NAMES: DraftNames = new Map();
-
-/** An id by its name when the person may see it, else the id itself. */
-function named(id: unknown, names: DraftNames): string {
-  const text = String(id);
-  return names.get(text) ?? text;
-}
-
-/** One item of a list in a body: a name, a host, or the system or repository it names, with a repository's access. */
-function itemText(item: unknown, names: DraftNames): string {
-  if (typeof item !== 'object' || item === null) return named(item, names);
-  const record = item as Record<string, unknown>;
-  if (record['name'] !== undefined) return String(record['name']);
-  if (record['host'] !== undefined) return String(record['host']);
-  if (record['repositoryId'] !== undefined) {
-    const access =
-      typeof record['access'] === 'string' ? ` (${record['access'].toLowerCase()})` : '';
-    return named(record['repositoryId'], names) + access;
-  }
-  if (record['systemId'] !== undefined) return named(record['systemId'], names);
-  return JSON.stringify(item);
-}
 
 /** What starts a trigger, as its editor names it. */
 const SOURCE_LABELS: Record<string, string> = {
@@ -116,25 +121,6 @@ function shownText(key: string, value: unknown, names: DraftNames): string | nul
     return fieldText(value.map((r) => RUNTIME_LABELS[r as keyof typeof RUNTIME_LABELS] ?? r));
   }
   return fieldText(value, names);
-}
-
-/** A short, readable value of a body's field: a list's names, an object's text, an id by its name. */
-export function fieldText(value: unknown, names: DraftNames = NO_NAMES): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'string') return named(value, names);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) {
-    if (value.length === 0) return null;
-    return value.map((item) => itemText(item, names)).join(', ');
-  }
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (typeof record['cron'] === 'string') {
-      return `${record['cron']}${record['zone'] ? ` (${String(record['zone'])})` : ''}`;
-    }
-    return JSON.stringify(value);
-  }
-  return String(value);
 }
 
 /**
@@ -170,15 +156,23 @@ export function bodyToSend(draft: Draft, drafts: readonly Draft[]): Record<strin
 
 /**
  * The proposed drafts that Apply all applies, in the list's order (oldest first, so that a draft
- * comes after what it needs): each one but an account to connect, whose every prerequisite is
- * applied already or is one of these before it.
+ * comes after what it needs): each one that makes something but an account to connect, whose every
+ * prerequisite is applied already or is one of these before it. A change of an agent or a trigger
+ * that is there already is never one: each is read and applied on its own (ADR-0130).
  */
 export function applicableDrafts(drafts: readonly Draft[]): Draft[] {
   const chosen = new Set<string>();
   for (let grew = true; grew;) {
     grew = false;
     for (const d of drafts) {
-      if (chosen.has(d.id) || d.state !== 'PROPOSED' || d.kind === 'CONNECT_ACCOUNT') continue;
+      if (
+        chosen.has(d.id) ||
+        d.state !== 'PROPOSED' ||
+        d.kind === 'CONNECT_ACCOUNT' ||
+        isChange(d)
+      ) {
+        continue;
+      }
       const ready = d.dependsOn.every((id) => {
         const needed = drafts.find((n) => n.id === id);
         return !!needed && (needed.state === 'APPLIED' || chosen.has(id));
@@ -209,6 +203,12 @@ interface DraftView {
   /** The drafts it needs that were discarded or are gone: it can no longer be applied. */
   readonly lost: readonly string[];
   readonly link: readonly string[] | null;
+  /** "Open what it made", or the agent or trigger it changed. */
+  readonly linkText: string;
+  /** A change's card, against what it changes as read now; null for a draft that makes something, and while it is read. */
+  readonly change: ChangeView | null;
+  /** A change whose agent or trigger is still being read: Apply waits. */
+  readonly reading: boolean;
 }
 
 /**
@@ -218,11 +218,13 @@ interface DraftView {
  * records it, or **Discard**. A trigger on an agent drafted before it waits until that agent is
  * applied. An account is connected on the Accounts page, where the person types any secret; the
  * card then records it. **Apply all** applies the proposed agents, triggers and servers in order
- * and stops at the first refusal. The list is read again whenever `revision` changes.
+ * and stops at the first refusal. A change of an agent or a trigger the person has (ADR-0130) shows
+ * it as it is now against what the change makes it, and is applied on its own, only while it is
+ * as the card showed it. The list is read again whenever `revision` changes.
  */
 @Component({
   selector: 'app-setup-drafts',
-  imports: [RouterLink, NgIcon, HlmButton, HlmSpinner],
+  imports: [RouterLink, NgIcon, HlmButton, HlmSpinner, SetupChange],
   providers: [provideIcons({ lucideCircleCheck, lucideCircleX, lucideWandSparkles })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
@@ -302,17 +304,39 @@ interface DraftView {
               <p class="text-pretty" data-testid="draft-note">{{ v.draft.note }}</p>
             }
 
-            @if (v.draft.state === 'PROPOSED' && v.fields.length > 0) {
-              <dl class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[9rem_minmax(0,1fr)]">
-                @for (f of v.fields; track f.key) {
-                  <dt class="text-muted-foreground text-xs font-semibold sm:pt-0.5">
-                    {{ f.label }}
-                  </dt>
-                  <dd class="break-words whitespace-pre-line" [attr.data-field]="f.key">
-                    {{ f.text }}
-                  </dd>
+            @if (v.draft.state === 'PROPOSED' && v.change; as change) {
+              <p class="text-xs" data-testid="change-target">
+                <span class="text-muted-foreground font-semibold">Changes</span>
+                @if (v.link) {
+                  <a
+                    class="text-primary font-semibold underline underline-offset-4"
+                    [routerLink]="v.link"
+                    >{{ change.targetName }}</a
+                  >
+                } @else {
+                  <span class="font-semibold">{{ change.targetName }}</span>
                 }
-              </dl>
+              </p>
+              <app-setup-change [change]="change" />
+            } @else if (v.reading) {
+              <p class="text-muted-foreground text-xs" data-testid="change-reading">
+                Reading what it changes…
+              </p>
+            }
+
+            @if (v.draft.state === 'PROPOSED' && (v.fields.length > 0 || v.change)) {
+              @if (v.fields.length > 0) {
+                <dl class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                  @for (f of v.fields; track f.key) {
+                    <dt class="text-muted-foreground text-xs font-semibold sm:pt-0.5">
+                      {{ f.label }}
+                    </dt>
+                    <dd class="break-words whitespace-pre-line" [attr.data-field]="f.key">
+                      {{ f.text }}
+                    </dd>
+                  }
+                </dl>
+              }
               <details class="text-xs">
                 <summary class="text-muted-foreground cursor-pointer font-semibold">
                   The whole request
@@ -324,6 +348,11 @@ interface DraftView {
             }
 
             @if (v.draft.state === 'PROPOSED') {
+              @if (v.change?.blocked; as blocked) {
+                <p class="text-destructive text-xs text-pretty" data-testid="change-blocked">
+                  {{ blocked }}
+                </p>
+              }
               @if (v.lost.length > 0) {
                 <p class="text-destructive text-xs text-pretty" data-testid="draft-lost">
                   It needs {{ quoted(v.lost) }}, which was discarded, so it cannot be applied. Ask
@@ -369,7 +398,13 @@ interface DraftView {
                     size="sm"
                     type="button"
                     data-testid="draft-apply"
-                    [disabled]="busy() !== null || v.waitsFor.length > 0 || v.lost.length > 0"
+                    [disabled]="
+                      busy() !== null ||
+                      v.waitsFor.length > 0 ||
+                      v.lost.length > 0 ||
+                      v.reading ||
+                      !!v.change?.blocked
+                    "
                     (click)="apply(v.draft, acknowledging() === v.draft.id)"
                   >
                     @if (busy() === v.draft.id) {
@@ -395,7 +430,7 @@ interface DraftView {
                 class="text-primary self-start text-xs font-semibold underline underline-offset-4"
                 data-testid="draft-open"
                 [routerLink]="v.link"
-                >Open what it made</a
+                >{{ v.linkText }}</a
               >
             }
 
@@ -450,7 +485,8 @@ export class SetupDrafts {
   /** What the names of the drafts' ids need: read again only when that changes, not with each reload. */
   private readonly namesWanted = computed(() => {
     const drafts = this.items();
-    if (!drafts.some((d) => d.kind === 'AGENT' || d.kind === 'TRIGGER')) return null;
+    const naming: readonly DraftKind[] = ['AGENT', 'TRIGGER', 'AGENT_SYSTEMS', 'TRIGGER_CHANGE'];
+    if (!drafts.some((d) => naming.includes(d.kind))) return null;
     const listed = (d: Draft, key: string) =>
       Array.isArray(d.body[key]) && (d.body[key] as unknown[]).length > 0;
     return [
@@ -498,23 +534,66 @@ export class SetupDrafts {
     },
   });
 
+  /** Counts the changes applied here: what they changed is read again. */
+  private readonly changed = signal(0);
+
+  /** The agents and triggers the proposed changes change, by {@link targetKey}: read again only when that set changes. */
+  private readonly targetsWanted = computed(() => {
+    const keys = [
+      ...new Set(
+        this.items()
+          .filter((d) => d.state === 'PROPOSED')
+          .map(targetKey)
+          .filter((k): k is string => k !== null),
+      ),
+    ].sort();
+    return keys.length > 0 ? `${this.companyId()}|${this.changed()}|${keys.join(',')}` : null;
+  });
+
+  /**
+   * What each proposed change changes, read now as the person may read it: the card compares the
+   * change with it. One that cannot be read says why, and cannot be applied.
+   */
+  private readonly targets = resource({
+    params: () => this.targetsWanted() ?? undefined,
+    loader: async ({ params }): Promise<ReadonlyMap<string, ChangeTarget>> => {
+      const [companyId, , keys] = params.split('|');
+      const read = await Promise.all(
+        keys!.split(',').map(async (key) => [key, await this.readTarget(companyId!, key)] as const),
+      );
+      return new Map(read);
+    },
+  });
+
   protected readonly views = computed<readonly DraftView[]>(() => {
     const drafts = this.items();
     const companyId = this.companyId();
     const names = this.names.hasValue() ? this.names.value() : NO_NAMES;
-    return drafts.map((draft) => ({
-      draft,
-      label: DRAFT_KIND_LABELS[draft.kind],
-      fields: SHOWN_FIELDS[draft.kind]
-        .map((f) => ({ ...f, text: shownText(f.key, draft.body[f.key], names) }))
-        .filter((f): f is { key: string; label: string; text: string } => f.text !== null),
-      waitsFor: draft.dependsOn
-        .map((id) => drafts.find((d) => d.id === id))
-        .filter((d): d is Draft => !!d && d.state === 'PROPOSED')
-        .map((d) => d.title),
-      lost: lostDependencies(draft, drafts),
-      link: linkTo(companyId, draft),
-    }));
+    const targets = this.targets.hasValue() ? this.targets.value() : undefined;
+    return drafts.map((draft) => {
+      const key = draft.state === 'PROPOSED' ? targetKey(draft) : null;
+      const change = key ? changeView(draft, targets?.get(key), names) : null;
+      return {
+        draft,
+        label: DRAFT_KIND_LABELS[draft.kind],
+        fields: SHOWN_FIELDS[draft.kind]
+          .map((f) => ({ ...f, text: shownText(f.key, draft.body[f.key], names) }))
+          .filter((f): f is { key: string; label: string; text: string } => f.text !== null),
+        waitsFor: draft.dependsOn
+          .map((id) => drafts.find((d) => d.id === id))
+          .filter((d): d is Draft => !!d && d.state === 'PROPOSED')
+          .map((d) => d.title),
+        lost: lostDependencies(draft, drafts),
+        link: linkTo(companyId, draft),
+        linkText: !isChange(draft)
+          ? 'Open what it made'
+          : draft.kind === 'TRIGGER_CHANGE'
+            ? 'Open the trigger'
+            : 'Open the agent',
+        change,
+        reading: key !== null && change === null,
+      };
+    });
   });
 
   /**
@@ -551,6 +630,8 @@ export class SetupDrafts {
       // The card says why.
     } finally {
       this.busy.set(null);
+      // What a change changes is read again, applied or refused: another card compares with it as it is now.
+      if (isChange(draft)) this.changed.update((n) => n + 1);
       this.drafts.reload();
     }
   }
@@ -669,11 +750,18 @@ export class SetupDrafts {
             })
           ).id;
           break;
+        case 'AGENT_CHANGE':
+        case 'AGENT_SYSTEMS':
+        case 'AGENT_HOSTS':
+        case 'TRIGGER_CHANGE':
+          objectId = await this.applyChange(draft, body, acknowledge);
+          break;
         default:
           throw new Error('Connect the account on Accounts.');
       }
     } catch (error) {
-      if (draft.kind === 'TRIGGER' && hasProblemCode(error, 'OPEN_EVENTS_NOT_ACKNOWLEDGED')) {
+      const opensEvents = draft.kind === 'TRIGGER' || draft.kind === 'TRIGGER_CHANGE';
+      if (opensEvents && hasProblemCode(error, 'OPEN_EVENTS_NOT_ACKNOWLEDGED')) {
         this.acknowledging.set(draft.id);
         this.openEventsNote.set(problemMessage(error));
         this.setError(draft.id, null);
@@ -703,6 +791,78 @@ export class SetupDrafts {
       );
       throw error;
     }
+  }
+
+  /** An agent or a trigger by {@link targetKey}, or why the person cannot read it. */
+  private async readTarget(companyId: string, key: string): Promise<ChangeTarget> {
+    const [kind, id] = key.split(':') as [string, string];
+    try {
+      return kind === 'trigger'
+        ? { trigger: await this.api.invoke(getTrigger, { companyId, triggerId: id }) }
+        : { agent: await this.api.invoke(getAgent, { companyId, agentId: id }) };
+    } catch (error) {
+      return {
+        error: problemMessage(error, {
+          'status:404': `The ${kind} it changes is gone, or you may no longer see it.`,
+        }),
+      };
+    }
+  }
+
+  /**
+   * Sends a change as the person, only while what it changes is as the card showed it: read again
+   * first, and refused when it moved, so that the person applies the change they read. Returns the
+   * agent's or trigger's id, which the draft is recorded on.
+   */
+  private async applyChange(
+    draft: Draft,
+    body: Record<string, unknown>,
+    acknowledge: boolean,
+  ): Promise<string> {
+    const companyId = this.companyId();
+    const key = targetKey(draft);
+    const targetId = draft.targetId;
+    if (!key || !targetId) throw new Error('It names nothing to change. Discard it.');
+    const shown = this.targets.hasValue() ? this.targets.value()?.get(key) : undefined;
+    const now = await this.readTarget(companyId, key);
+    if ('error' in now) throw new Error(now.error);
+    if (targetStamp(now) !== targetStamp(shown)) {
+      throw new Error(
+        'It changed while you read this card, which now shows it as it is. Read the change again, then apply it.',
+      );
+    }
+    switch (draft.kind) {
+      case 'AGENT_CHANGE':
+        await this.api.invoke(updateAgent, {
+          companyId,
+          agentId: targetId,
+          body: body as AgentUpdateRequest,
+        });
+        break;
+      case 'AGENT_SYSTEMS':
+        await this.api.invoke(replaceAgentSystems, {
+          companyId,
+          agentId: targetId,
+          body: body as unknown as AgentSystemsRequest,
+        });
+        break;
+      case 'AGENT_HOSTS':
+        await this.api.invoke(replaceAgentHosts, {
+          companyId,
+          agentId: targetId,
+          body: body as unknown as AgentHostsRequest,
+        });
+        break;
+      case 'TRIGGER_CHANGE':
+        if (acknowledge) body['acknowledgeOpenEvents'] = true;
+        await this.api.invoke(updateTrigger, {
+          companyId,
+          triggerId: targetId,
+          body: body as TriggerUpdateRequest,
+        });
+        break;
+    }
+    return targetId;
   }
 
   private setError(id: string, message: string | null): void {
@@ -752,8 +912,20 @@ function ownMessage(error: unknown): string | null {
   return error instanceof Error && !('status' in error) ? error.message : null;
 }
 
-/** Where an applied draft's object is: its agent's or trigger's page, the person's accounts. */
+/**
+ * Where an applied draft's object is: its agent's or trigger's page, the person's accounts; for a
+ * change, the agent or trigger it changes, applied or not.
+ */
 function linkTo(companyId: string, draft: Draft): readonly string[] | null {
+  if (isChange(draft)) {
+    if (!draft.targetId) return null;
+    return [
+      '/c',
+      companyId,
+      draft.kind === 'TRIGGER_CHANGE' ? 'triggers' : 'agents',
+      draft.targetId,
+    ];
+  }
   if (draft.state !== 'APPLIED' || !draft.objectId) return null;
   switch (draft.kind) {
     case 'AGENT':

@@ -159,6 +159,15 @@ describe('NewConversation', () => {
     expect(el.querySelector('[data-testid=subject-open]')).toBeNull();
   });
 
+  it('starts with the first message from the query, which the person may change', async () => {
+    await open({ query: { agentId: IDS.agent, prompt: 'Review the run run1.' } });
+    const box = el.querySelector<HTMLTextAreaElement>('[data-testid=first-message]')!;
+    expect(box.value).toBe('Review the run run1.');
+    expect(el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.disabled).toBe(
+      false,
+    );
+  });
+
   it('opens what it is about from its chip, and clears it again', async () => {
     await open();
     expect(el.querySelector('[data-testid=subject]')).toBeNull();
@@ -336,9 +345,7 @@ describe('NewConversation', () => {
     box.click();
     await settle();
     expect(el.querySelector('[data-testid=repositories-from-settings]')).toBeNull();
-    expect(el.querySelector('[data-testid=no-repository]')?.textContent).toContain(
-      'No repository',
-    );
+    expect(el.querySelector('[data-testid=no-repository]')?.textContent).toContain('No repository');
     el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.click();
     await settle();
     const req = http.expectOne(`${API}/conversations`);
