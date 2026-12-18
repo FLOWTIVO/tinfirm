@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -20,17 +21,24 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
+import com.flowtivo.tinfirm.shared.api.model.Agent;
 import com.flowtivo.tinfirm.shared.api.model.AgentCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentHostsRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSystemsRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemKind;
+import com.flowtivo.tinfirm.shared.api.model.Trigger;
 import com.flowtivo.tinfirm.shared.api.model.TriggerCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.TriggerUpdateRequest;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemReads;
 import com.flowtivo.tinfirm.system.Systems;
+import com.flowtivo.tinfirm.trigger.TriggerReads;
 import com.flowtivo.tinfirm.vault.ScanReport;
 import com.flowtivo.tinfirm.vault.VaultService;
 
@@ -45,9 +53,9 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The check of a draft's body before it is stored (ADR-0127): its shape only, as the REST API reads it (no field it
  * does not know, the bean constraints of the request's DTO), the ids it names as far as the person sees them, no
- * secret, at most 64 KiB, and the drafts it depends on among the conversation's. The operation's own rules run once,
- * when the person applies it, as for any request of theirs. Runs as the conversation's person, in the caller's tenant
- * context.
+ * secret, at most 64 KiB, and the drafts it depends on among the conversation's. A change (ADR-0130) names an agent or
+ * a trigger that the person sees and may edit, and changes something. The operation's own rules run once, when the
+ * person applies it, as for any request of theirs. Runs as the conversation's person, in the caller's tenant context.
  */
 @Component
 class DraftChecks {
@@ -67,8 +75,8 @@ class DraftChecks {
         }
     }
 
-    /** A checked body, as stored, and every draft it depends on. */
-    record Checked(String body, List<UUID> dependsOn) {
+    /** A checked body, as stored, every draft it depends on, and for an agent's change the version it was read at. */
+    record Checked(String body, List<UUID> dependsOn, @Nullable Integer targetVersion) {
     }
 
     private final JsonMapper strict;
@@ -89,8 +97,10 @@ class DraftChecks {
 
     private final DraftStore store;
 
+    private final TriggerReads triggers;
+
     DraftChecks(JsonMapper json, Validator validator, VaultService vault, SystemReads systems, AgentReads agents,
-            Systems catalog, GroupMembership groups, Principals principals, DraftStore store) {
+            Systems catalog, GroupMembership groups, Principals principals, DraftStore store, TriggerReads triggers) {
         this.strict = json.rebuild().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
         this.validator = validator;
         this.vault = vault;
@@ -100,15 +110,22 @@ class DraftChecks {
         this.groups = groups;
         this.principals = principals;
         this.store = store;
+        this.triggers = triggers;
     }
 
     /**
      * Checks the body of a draft of the kind; throws {@link Refused} with what to change.
      *
-     * @param draftOf the conversation's draft of an id, if any
+     * @param targetId what a change changes: an agent, or a trigger; null for a draft that creates
+     * @param draftOf  the conversation's draft of an id, if any
      */
-    Checked check(ConversationInfo conversation, DraftStore.Kind kind, String title, @Nullable String note,
-            ObjectNode body, List<UUID> dependsOn, Function<UUID, Optional<DraftStore.Row>> draftOf) {
+    Checked check(ConversationInfo conversation, DraftStore.Kind kind, @Nullable UUID targetId, String title,
+            @Nullable String note, ObjectNode body, List<UUID> dependsOn,
+            Function<UUID, Optional<DraftStore.Row>> draftOf) {
+        if (kind.changes() != (targetId != null)) {
+            throw new Refused(kind.changes() ? "Give targetId: the id of the " + (kind.changesAgent() ? "agent"
+                    : "trigger") + " the draft changes." : "Leave targetId out: a " + kind + " draft makes something new.");
+        }
         String text = strict.writeValueAsString(body);
         // As stored: the table measures the jsonb text, which spaces its separators, so a compact body may fit and
         // its stored form not.
@@ -126,11 +143,15 @@ class DraftChecks {
         }
         Set<UUID> depends = new LinkedHashSet<>(dependsOn);
         UUID companyId = conversation.companyId();
+        Integer targetVersion = null;
         switch (kind) {
             case AGENT -> agent(companyId, body);
             case TRIGGER -> trigger(companyId, body, depends, draftOf);
             case PERSONAL_SERVER -> personalServer(body);
             case CONNECT_ACCOUNT -> connectAccount(companyId, body);
+            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS -> targetVersion = agentChange(companyId, kind,
+                    Objects.requireNonNull(targetId), body);
+            case TRIGGER_CHANGE -> triggerChange(companyId, Objects.requireNonNull(targetId), body);
         }
         if (depends.size() > MAX_DEPENDS) {
             throw new Refused("A draft depends on at most " + MAX_DEPENDS + " others.");
@@ -142,7 +163,74 @@ class DraftChecks {
                 throw new Refused("The draft " + id + " was discarded: draft again what it did first.");
             }
         }
-        return new Checked(text, List.copyOf(depends));
+        return new Checked(text, List.copyOf(depends), targetVersion);
+    }
+
+    /**
+     * A change of an agent the person sees and may edit, never the Setup assistant itself; answers the version it
+     * changes, which the card compares with the agent's when the person applies it.
+     */
+    private int agentChange(UUID companyId, DraftStore.Kind kind, UUID agentId, ObjectNode body) {
+        Agent agent;
+        try {
+            agent = agents.get(companyId, agentId);
+        }
+        catch (ApiException ex) {
+            throw new Refused("The person does not see the agent " + agentId + ".");
+        }
+        if (Boolean.TRUE.equals(agent.getBuiltIn())) {
+            throw new Refused("The agent " + agent.getName() + " is built into Tinfirm: nobody changes it.");
+        }
+        if (!Boolean.TRUE.equals(agent.getEditableByMe())) {
+            throw new Refused("The person may not edit the agent " + agent.getName() + (agent.getOwnerName() != null
+                    ? "; its owner, " + agent.getOwnerName() + ", may" : "") + ". Tell the person what you would "
+                    + "change and who can change it, instead of a draft.");
+        }
+        switch (kind) {
+            case AGENT_CHANGE -> {
+                if (body.isEmpty()) {
+                    throw new Refused("The body changes nothing: give the fields of updateAgent's request to change.");
+                }
+                parse(body, AgentUpdateRequest.class, "updateAgent");
+            }
+            case AGENT_SYSTEMS -> {
+                AgentSystemsRequest request = parse(body, AgentSystemsRequest.class, "replaceAgentSystems");
+                for (AgentSystemInput system : request.getSystems()) {
+                    visibleSystem(companyId, system.getSystemId());
+                }
+            }
+            default -> parse(body, AgentHostsRequest.class, "replaceAgentHosts");
+        }
+        return agent.getVersion();
+    }
+
+    /** A change of a trigger the person sees and may edit, which changes something and acknowledges nothing. */
+    private void triggerChange(UUID companyId, UUID triggerId, ObjectNode body) {
+        Trigger trigger;
+        try {
+            trigger = triggers.get(companyId, triggerId);
+        }
+        catch (ApiException ex) {
+            throw new Refused("The person does not see the trigger " + triggerId + ".");
+        }
+        if (!Boolean.TRUE.equals(trigger.getRights().getEdits())) {
+            throw new Refused("The person may not edit the trigger " + trigger.getName() + "; its author, "
+                    + Objects.requireNonNullElse(trigger.getAuthorName(), "another member") + ", or an admin may. Tell "
+                    + "the person what you would change and who can change it, instead of a draft.");
+        }
+        if (body.isEmpty()) {
+            throw new Refused("The body changes nothing: give the fields of updateTrigger's request to change.");
+        }
+        TriggerUpdateRequest request = parse(body, TriggerUpdateRequest.class, "updateTrigger");
+        if (Boolean.TRUE.equals(request.getAcknowledgeOpenEvents())) {
+            throw new Refused("Leave acknowledgeOpenEvents out: only the person acknowledges that the trigger fires "
+                    + "on events that are open already, in the app, when they apply the draft.");
+        }
+        if (request.getTeamGroupId() != null
+                && !groups.groupNames(companyId, List.of(request.getTeamGroupId())).containsKey(
+                        request.getTeamGroupId())) {
+            throw new Refused("The group " + request.getTeamGroupId() + " is not a group of this company.");
+        }
     }
 
     private void agent(UUID companyId, ObjectNode body) {

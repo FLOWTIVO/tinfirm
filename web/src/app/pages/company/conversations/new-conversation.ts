@@ -681,10 +681,12 @@ export class NewConversation {
   protected readonly current = inject(CurrentCompany);
   protected readonly caller = inject(CallerPrincipal);
 
-  /** From the query (`?agentId=&subjectSystemId=&subjectKey=`). */
+  /** From the query (`?agentId=&subjectSystemId=&subjectKey=&prompt=`). */
   readonly agentId = input<string | undefined>();
   readonly subjectSystemId = input<string | undefined>();
   readonly subjectKey = input<string | undefined>();
+  /** The first message to start with, which the person reads and may change before Start. */
+  readonly prompt = input<string | undefined>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -814,7 +816,7 @@ export class NewConversation {
   protected readonly subjectKeyText = linkedSignal(() => this.subjectKey() ?? '');
   protected readonly subjectUrl = signal('');
   protected readonly subjectTitle = signal('');
-  protected readonly message = signal('');
+  protected readonly message = linkedSignal(() => (this.prompt() ?? '').slice(0, MAX_MESSAGE));
   protected readonly title = computed(() => conversationTitle(this.message()));
   /** "About" is open: by the chip, or with a subject from the query. */
   protected readonly aboutOpen = linkedSignal(

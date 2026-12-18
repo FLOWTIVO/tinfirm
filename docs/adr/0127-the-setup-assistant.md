@@ -43,7 +43,7 @@ An agent that changes Tinfirm acts with someone's authority. Three ways were wei
 
 ## Not decided here
 
-- Drafts of changes to existing objects (an agent's new version, a trigger's edit). Phase 1 drafts what is created; the assistant links the editor for the rest.
+- Drafts of changes to existing objects (an agent's new version, a trigger's edit). Phase 1 drafts what is created; the assistant links the editor for the rest. Decided since by [ADR-0130](0130-the-setup-assistant-reviews-runs.md) for an agent's fields, systems and hosts and a trigger's settings, with the review of a run.
 - A request to the company's admins for a step only they may take, in their inbox.
 - The admins' own instructions for the assistant, added to its own.
 - The assistant inside the MCP endpoint, the chats, or the Gmail add-on.

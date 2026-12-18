@@ -5,7 +5,7 @@ import type { MockInstance } from 'vitest';
 import type { AssistantSettings } from '../../../api/generated/models';
 import { fakeCurrentCompany, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { AssistantEntry } from './assistant-entry';
+import { AssistantEntry, reviewMessage } from './assistant-entry';
 
 const READY: AssistantSettings = {
   enabled: true,
@@ -19,13 +19,14 @@ describe('AssistantEntry', () => {
   let http: HttpTestingController;
   let navigate: MockInstance<Router['navigate']>;
 
-  async function open(settings: AssistantSettings): Promise<HTMLElement> {
+  async function open(settings: AssistantSettings, review?: string): Promise<HTMLElement> {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), ...provideTestHttp(), fakeCurrentCompany('MEMBER').provider],
     });
     http = TestBed.inject(HttpTestingController);
     navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(AssistantEntry);
+    if (review) fixture.componentRef.setInput('review', review);
     await settle();
     http.expectOne('/api/companies/c1/assistant').flush(settings);
     await settle();
@@ -41,6 +42,17 @@ describe('AssistantEntry', () => {
       queryParams: { agentId: 'setup1' },
       replaceUrl: true,
     });
+  });
+
+  it('starts it with a request to review a run, from the run’s page (ADR-0130)', async () => {
+    await open(READY, 'run2');
+    expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'conversations', 'new'], {
+      queryParams: { agentId: 'setup1', prompt: reviewMessage('run2') },
+      replaceUrl: true,
+    });
+    expect(reviewMessage('run2')).toBe(
+      'Review the run run2 and suggest how to improve its agent or trigger.',
+    );
   });
 
   it.each([

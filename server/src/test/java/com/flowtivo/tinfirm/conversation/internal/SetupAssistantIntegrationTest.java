@@ -50,8 +50,8 @@ class SetupAssistantIntegrationTest extends ConversationBench {
 
     private static final int MAX_PROPOSED = 100;
 
-    private static final List<String> TOOLS = List.of("overview", "find", "inspect", "readiness", "docs", "draft",
-            "discard");
+    private static final List<String> TOOLS = List.of("overview", "find", "inspect", "readiness", "docs", "runs",
+            "review", "draft", "discard");
 
     @Autowired
     BuiltInAgents builtIns;

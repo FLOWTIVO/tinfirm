@@ -240,6 +240,29 @@ describe('RunPage', () => {
     expect(result.querySelector('a')?.getAttribute('href')).toBe('/c/c1/conversations/cv1');
   });
 
+  it('asks the Setup assistant to review a finished run, for whoever may work (ADR-0130)', async () => {
+    await open(RUNNING);
+    // Not while it runs: the Cancel button is there.
+    expect(el.querySelector('[data-testid=run-ask-assistant]')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const failed = run({ ...RUNNING, status: 'FAILED', finishedAt: '2026-10-05T08:20:00Z' });
+    await open(failed, 'MEMBER');
+    http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
+    http.expectOne({ method: 'GET', url: URL }).flush(failed);
+    await settle();
+    const ask = el.querySelector('[data-testid=run-ask-assistant]');
+    expect(ask?.textContent?.trim()).toBe('Ask the Setup assistant');
+    expect(ask?.getAttribute('href')).toBe('/c/c1/assistant?review=run2');
+
+    TestBed.resetTestingModule();
+    await open(failed, 'VIEWER');
+    http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
+    http.expectOne({ method: 'GET', url: URL }).flush(failed);
+    await settle();
+    expect(el.querySelector('[data-testid=run-ask-assistant]')).toBeNull();
+  });
+
   it('shows the cache reads and writes of the run apart from its input', async () => {
     await open(
       run({

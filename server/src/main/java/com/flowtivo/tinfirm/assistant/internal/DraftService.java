@@ -41,11 +41,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The Setup assistant's drafts (ADR-0127): proposed by its tool in a conversation, read, applied and discarded by the
- * conversation's person only, whom every other caller is {@code 404} to. A draft never changes: the assistant
+ * The Setup assistant's drafts (ADR-0127, ADR-0130): proposed by its tool in a conversation, read, applied and discarded
+ * by the conversation's person only, whom every other caller is {@code 404} to. A draft never changes: the assistant
  * discards one and proposes another. Applying is the app's: it sends the draft's body through the usual operation, as
- * the person, then records here the object it made ({@code draft.applied}); this module writes no agent, trigger,
- * system or account.
+ * the person, then records here the object it made, or for a change the object it changed ({@code draft.applied});
+ * this module writes no agent, trigger, system or account.
  */
 @Service
 class DraftService {
@@ -124,11 +124,24 @@ class DraftService {
     /**
      * The object recorded as the draft's is of the draft's kind, live and the person's own: an agent they own, a
      * trigger they author, a personal server of theirs, their account on the draft's system. Else {@code 400}: a
-     * person records only what their own request made, and a trigger drafted on this draft's agent then names that.
+     * person records only what their own request made, and a trigger drafted on this draft's agent then names that. A
+     * change (ADR-0130) is recorded on its own target only, while that agent or trigger is not deleted: the mark decides
+     * nothing, and its audit names what the draft named when it was checked.
      */
     private void requireMade(DraftStore.Row row, UUID objectId) {
         UUID companyId = row.companyId();
         UUID person = row.principalId();
+        if (row.kind().changes()) {
+            // A change made nothing: it is recorded on what it changed, which must still be there.
+            boolean live = objectId.equals(row.targetId()) && (row.kind().changesAgent()
+                    ? agents.find(companyId, objectId).filter(agent -> agent.deletedAt() == null).isPresent()
+                    : triggers.find(companyId, objectId).filter(trigger -> trigger.deletedAt() == null).isPresent());
+            if (!live) {
+                throw ApiException.invalid("objectId is not the " + (row.kind().changesAgent() ? "agent" : "trigger")
+                        + " the draft changes, or it was deleted: record the draft's own targetId", "objectId");
+            }
+            return;
+        }
         boolean made = switch (row.kind()) {
             case AGENT -> agents.find(companyId, objectId)
                 .filter(agent -> agent.deletedAt() == null && person.equals(agent.ownerPrincipalId()))
@@ -143,6 +156,7 @@ class DraftService {
                 .filter(account -> person.equals(account.principalId())
                         && account.systemId().toString().equals(systemIdOf(row)))
                 .isPresent();
+            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE -> false;
         };
         if (!made) {
             throw ApiException.invalid("objectId names no " + switch (row.kind()) {
@@ -150,6 +164,7 @@ class DraftService {
                 case TRIGGER -> "trigger you author";
                 case PERSONAL_SERVER -> "personal MCP server of yours";
                 case CONNECT_ACCOUNT -> "account of yours on the draft's system";
+                case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE -> "object the draft changes";
             } + ": record the object your own request made for this draft", "objectId");
         }
     }
@@ -177,8 +192,16 @@ class DraftService {
 
     // ---- the assistant's tools, as the person --------------------------------------------------------------------
 
-    /** What a proposal stores. */
-    record Proposal(DraftStore.Kind kind, String title, @Nullable String note, String body, List<UUID> dependsOn) {
+    /**
+     * What a proposal stores: for a change, its target and the agent's version it was drafted against (ADR-0130).
+     */
+    record Proposal(DraftStore.Kind kind, String title, @Nullable String note, String body, List<UUID> dependsOn,
+            @Nullable UUID targetId, @Nullable Integer targetVersion) {
+
+        /** A draft that creates. */
+        Proposal(DraftStore.Kind kind, String title, @Nullable String note, String body, List<UUID> dependsOn) {
+            this(kind, title, note, body, dependsOn, null, null);
+        }
     }
 
     /** What a proposal answered: the draft, and whether this request stored it (false: it was sent again). */
@@ -212,13 +235,17 @@ class DraftService {
         }
         DraftStore.Row row = new DraftStore.Row(Ids.newId(), conversation.companyId(), conversation.id(),
                 conversation.actingPrincipalId(), runId, requestId, proposal.kind(), proposal.title(), proposal.note(),
-                proposal.body(), proposal.dependsOn(), DraftStore.State.PROPOSED, null, time.now(), null, null);
+                proposal.body(), proposal.dependsOn(), DraftStore.State.PROPOSED, null, time.now(), null, null,
+                proposal.targetId(), proposal.targetVersion());
         if (!store.insert(row)) {
             return new Proposed(store.ofRequest(runId, requestId).orElseThrow(), false);
         }
-        auditLog.record(audit(AuditAction.DRAFT_CREATED, Actor.agent(conversation.agentId()), row)
-            .detail("operation", row.kind().operation())
-            .build());
+        AuditRecord.Builder created = audit(AuditAction.DRAFT_CREATED, Actor.agent(conversation.agentId()), row)
+            .detail("operation", row.kind().operation());
+        if (row.targetId() != null) {
+            created.detail("targetId", row.targetId().toString());
+        }
+        auditLog.record(created.build());
         return new Proposed(row, true);
     }
 
@@ -298,6 +325,8 @@ class DraftService {
                 DraftState.valueOf(row.state().name()), row.createdAt().atOffset(ZoneOffset.UTC))
             .note(row.note())
             .objectId(row.objectId())
+            .targetId(row.targetId())
+            .targetVersion(row.targetVersion())
             .decidedAt(row.decidedAt() != null ? row.decidedAt().atOffset(ZoneOffset.UTC) : null);
     }
 

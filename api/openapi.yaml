@@ -5606,12 +5606,13 @@ paths:
       summary: Record that the person applied the draft (its conversation's person)
       description: |
         After the app sent the draft's request through its usual operation (`createAgent`, `createTrigger`,
-        `createSystem`) and it succeeded, or after the person connected the account a `CONNECT_ACCOUNT` draft names:
-        `objectId` the agent, trigger, system or account it made. The assistant's next turn reads the outcome. Audited
-        as `draft.applied`. 400 VALIDATION_FAILED when `objectId` names no live object of the draft's kind that is
-        the caller's own (an agent they own, a trigger they author, a personal server of theirs, their account on the
-        draft's system). 409 DRAFT_NOT_OPEN for a draft already applied or discarded; the same `objectId` again
-        answers the draft as it is.
+        `createSystem`, and for a change `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts` or `updateTrigger`)
+        and it succeeded, or after the person connected the account a `CONNECT_ACCOUNT` draft names: `objectId` the
+        agent, trigger, system or account it made, or for a change its `targetId`. The assistant's next turn reads the
+        outcome. Audited as `draft.applied`. 400 VALIDATION_FAILED when `objectId` names no live object of the
+        draft's kind that is the caller's own (an agent they own, a trigger they author, a personal server of theirs,
+        their account on the draft's system), or for a change is not its live `targetId`. 409 DRAFT_NOT_OPEN for a
+        draft already applied or discarded; the same `objectId` again answers the draft as it is.
       requestBody:
         required: true
         content:
@@ -11712,11 +11713,14 @@ components:
           description: What each member may spend on it per day (UTC), in USD
     DraftKind:
       type: string
-      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT]
+      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE]
       description: |
         AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name a draft of the same
         conversation as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
-        `{systemId}`, an account the person connects on the Accounts page
+        `{systemId}`, an account the person connects on the Accounts page. A change of what exists (ADR-0130), of the
+        draft's `targetId`: AGENT_CHANGE, `updateAgent`'s body; AGENT_SYSTEMS, `replaceAgentSystems`' body, the
+        agent's systems and tools as a whole; AGENT_HOSTS, `replaceAgentHosts`' body, its network hosts as a whole;
+        TRIGGER_CHANGE, `updateTrigger`'s body
     DraftState:
       type: string
       enum: [PROPOSED, APPLIED, DISCARDED]
@@ -11732,7 +11736,21 @@ components:
         kind: { $ref: '#/components/schemas/DraftKind' }
         operation:
           type: string
-          description: The operation that applies it (`createAgent`, `createTrigger`, `createSystem`, `connectAccount`)
+          description: |
+            The operation that applies it (`createAgent`, `createTrigger`, `createSystem`, `connectAccount`,
+            `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts`, `updateTrigger`)
+        targetId:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            What a change draft changes (ADR-0130): the agent of AGENT_CHANGE, AGENT_SYSTEMS and AGENT_HOSTS, the
+            trigger of TRIGGER_CHANGE, as the operation's path names it; null for a draft that creates
+        targetVersion:
+          type: integer
+          format: int32
+          nullable: true
+          description: The agent's version the change was drafted against; null for a trigger's change and for a draft that creates
         title: { type: string, maxLength: 200, description: "The assistant's short name for it" }
         note:
           type: string
@@ -11752,7 +11770,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: What applying it made (an agent, trigger, system or account); null until applied
+          description: What applying it made (an agent, trigger, system or account), or changed (its `targetId`); null until applied
         createdAt: { type: string, format: date-time }
         decidedAt: { type: string, format: date-time, nullable: true }
     DraftList:
@@ -11766,7 +11784,7 @@ components:
       type: object
       required: [objectId]
       properties:
-        objectId: { type: string, format: uuid, description: What applying the draft made }
+        objectId: { type: string, format: uuid, description: "What applying the draft made; a change draft's own `targetId`" }
     ModelSettings:
       type: object
       description: |

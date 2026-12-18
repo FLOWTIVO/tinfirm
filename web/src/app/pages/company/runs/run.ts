@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronLeft, lucideClock, lucideSquare } from '@ng-icons/lucide';
+import { lucideChevronLeft, lucideClock, lucideSquare, lucideWandSparkles } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -20,7 +20,7 @@ import { toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
-import { managesCompany } from '../../../core/permissions';
+import { managesCompany, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { Markdown } from '../../../shared/markdown';
@@ -67,7 +67,7 @@ import { Transcript } from './transcript';
     Transcript,
     WhoActsWhoPays,
   ],
-  providers: [provideIcons({ lucideChevronLeft, lucideClock, lucideSquare })],
+  providers: [provideIcons({ lucideChevronLeft, lucideClock, lucideSquare, lucideWandSparkles })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (runRes.error() && !run()) {
@@ -98,6 +98,21 @@ import { Transcript } from './transcript';
               {{ agentName() ?? 'Turn ' + r.turnNumber }}
             </h1>
             <app-run-status-badge [status]="r.status" />
+            @if (canAskAssistant()) {
+              <a
+                hlmBtn
+                variant="outline"
+                size="sm"
+                class="ms-auto"
+                data-testid="run-ask-assistant"
+                title="It reads this run as you may, and drafts changes you apply yourself"
+                [routerLink]="['/c', companyId(), 'assistant']"
+                [queryParams]="{ review: r.id }"
+              >
+                <ng-icon name="lucideWandSparkles" aria-hidden="true" />
+                Ask the Setup assistant
+              </a>
+            }
             @if (canCancel()) {
               <button
                 hlmBtn
@@ -397,6 +412,13 @@ export class RunPage {
   protected readonly active = computed(() => isRunActive(this.run()?.status));
   /** Whoever sees a run may cancel it (CONVENTIONS §6: `mayCancel` is `maySee`). */
   protected readonly canCancel = this.active;
+  /**
+   * A finished run can be reviewed by the Setup assistant (ADR-0130), which reads it as the person
+   * may: by anyone who may work, not a Viewer, who cannot use it.
+   */
+  protected readonly canAskAssistant = computed(
+    () => !!this.run() && !this.active() && mayWork(this.current.access()),
+  );
   protected readonly initials = computed(() => initials(this.agentName()));
   protected readonly reason = computed(() => turnReasonPhrase(this.run()?.turnReason));
   protected readonly duration = computed(() => {
