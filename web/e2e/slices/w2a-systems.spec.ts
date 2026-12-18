@@ -50,7 +50,7 @@ async function check(
 async function register(
   page: Page,
   kind: string,
-  fields: { name: string; baseUrl?: string; pollIntervalSeconds?: string },
+  fields: { name: string; baseUrl?: string; pollIntervalSeconds?: string; securityLevel?: string },
 ): Promise<void> {
   await page.getByTestId('register-system').click();
   const dialog = page.getByRole('dialog', { name: 'Register a system' });
@@ -61,6 +61,9 @@ async function register(
   await dialog.getByTestId('system-next').click();
   await expect(dialog.getByTestId('system-step-count')).toHaveText('Step 2 of 3');
   await dialog.getByLabel('Name').fill(fields.name);
+  if (fields.securityLevel !== undefined) {
+    await dialog.getByLabel('Security level').selectOption(fields.securityLevel);
+  }
   // No handle to type: Tinfirm makes it from the name (CONVENTIONS §15.2).
   await expect(dialog.getByLabel('Handle')).toHaveCount(0);
   if (fields.baseUrl !== undefined)
@@ -197,6 +200,55 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await expect(page.getByTestId('app-client-secret')).toContainText('Stored');
     await check(page, testInfo, 'system-registered');
 
+    await removeSystem(page, name);
+  });
+
+  test('an admin marks a system Restricted and confirms where a model runs (ADR-0131)', async ({
+    page,
+    appPath,
+  }, testInfo) => {
+    const suffix = unique(testInfo);
+    const name = `HR Jira ${suffix}`;
+    await page.goto(appPath('/systems'));
+    await register(page, 'Jira Data Center', {
+      name,
+      baseUrl: `${urls.stubs}/jira`,
+      securityLevel: 'RESTRICTED',
+    });
+    await expect(page.getByTestId('security-level').first()).toHaveText('Restricted');
+    await systemAction(page, 'edit-system');
+    const change = page.getByRole('dialog', { name: `Change ${name}` });
+    await expect(change.getByLabel('Security level')).toHaveValue('RESTRICTED');
+    await expect(change).toContainText('Only a model an admin confirmed as self-hosted.');
+    await check(page, testInfo, 'system-security-level', { dialog: true });
+    await change.getByRole('button', { name: 'Cancel' }).click();
+    await expect(change).toBeHidden();
+
+    // Where models run: the gateway's deployments suggest, and nothing counts until an admin confirms.
+    await page.goto(appPath('/model-access?tab=hosting'));
+    const hosting = page.getByTestId('model-hosting');
+    const qwen = hosting.locator('[data-model="qwen3-coder"]');
+    await expect(qwen.getByTestId('hosting-detail')).toContainText(
+      'suggested Self-hosted (hosted_vllm at vllm.internal: Self-hosted)',
+    );
+    await expect(
+      hosting.locator('[data-model="claude-sonnet-4-5"]').getByTestId('hosting-detail'),
+    ).toHaveText('Counts as Cloud · suggested Cloud (anthropic: Cloud)');
+    await check(page, testInfo, 'model-hosting');
+
+    // A prefix of this test's own, confirmed and forgotten, so that the seeded models stay as they are.
+    const prefix = `e2e-${suffix}/*`;
+    await hosting.getByLabel('A model or a prefix').fill(prefix);
+    await hosting.getByLabel('Where it runs').selectOption('SELF_HOSTED');
+    await hosting.getByRole('button', { name: 'Confirm' }).click();
+    const row = hosting.locator(`[data-model="${prefix}"]`);
+    await expect(row.getByTestId('hosting-detail')).toHaveText('Confirmed Self-hosted');
+    await row.getByLabel(`Where ${prefix} runs`).selectOption('');
+    await expect(row).toHaveCount(0);
+
+    await page.goto(appPath('/systems'));
+    await page.getByText(name, { exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     await removeSystem(page, name);
   });
 

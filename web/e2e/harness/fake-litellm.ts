@@ -1,7 +1,8 @@
 /**
  * A LiteLLM for the e2e runs: a Node port of the server's test fake (server/src/test/java/.../support/FakeLiteLlm.java).
  * It serves the admin API Tinfirm uses as LiteLLM v1.105.1 does (`/key/generate`, `/key/update`, `/key/block`,
- * `/key/unblock`, `/key/delete`, `/key/info`, `/key/list`, `/team/info`, `/team/new`, `/team/update`, `/v1/models`)
+ * `/key/unblock`, `/key/delete`, `/key/info`, `/key/list`, `/team/info`, `/team/new`, `/team/update`, `/v1/models`,
+ * `/model/info`: each model's deployment, without prices, from which Tinfirm suggests where it runs, ADR-0131)
  * with its master key, keeps the keys and teams it was asked for, and records every request. The model routes
  * (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, ...) take a virtual key, refuse a blocked one (401), a
  * spent budget (429 `budget_exceeded`) and a model the key does not allow (401), answer a canned completion, and add
@@ -38,7 +39,17 @@ export interface RecordedRequest {
   status: number;
 }
 
-const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'gpt-5.4'];
+const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder'];
+
+/** Each model's deployment as `/model/info` lists it: two in Anthropic's cloud, one on a server of the company's own. */
+const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
+  'claude-sonnet-4-5': { model: 'anthropic/claude-sonnet-4-5' },
+  'claude-haiku-4-5': { model: 'anthropic/claude-haiku-4-5' },
+  'qwen3-coder': {
+    model: 'hosted_vllm/Qwen/Qwen3-Coder-30B-A3B-Instruct',
+    api_base: 'http://vllm.internal:8000/v1',
+  },
+};
 
 const MODEL_ROUTES = new Set([
   '/v1/messages',
@@ -301,6 +312,14 @@ export class FakeLiteLlm {
         return this.ok(request, response, {
           object: 'list',
           data: MODELS.map((id) => ({ id, object: 'model' })),
+        });
+      case 'GET /model/info':
+        return this.ok(request, response, {
+          data: MODELS.map((id) => ({
+            model_name: id,
+            litellm_params: DEPLOYMENTS[id],
+            model_info: {},
+          })),
         });
       default:
         return this.error(request, response, 404, 'not_found', `No route ${route}`);
