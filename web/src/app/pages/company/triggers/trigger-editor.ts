@@ -1536,6 +1536,11 @@ export class TriggerEditor {
         return system
           ? `${system} · ${d.webhookEvents.trim() || 'every delivery'}`
           : 'Pick the webhook';
+      case 'FEED': {
+        if (!system) return 'Pick the feed';
+        const conditions = d.webhookConditions.length;
+        return `${system} · ${conditions ? `${conditions} condition${conditions > 1 ? 's' : ''}` : 'every new item'}`;
+      }
       case 'SCHEDULE':
         return `Schedule · ${d.schedule.cron.trim() || 'no schedule yet'} · ${d.schedule.zone.trim()}`;
     }

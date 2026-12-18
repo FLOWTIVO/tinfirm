@@ -63,6 +63,21 @@ class WebhookReceiver {
      */
     Received receive(WebhookSystems.WebhookSystem system, WebhookMapping.Result mapping, String deliveryId,
             @Nullable Instant signedAt, Instant receivedAt, String raw, int bytes, JsonNode body) {
+        return receive(system, mapping, deliveryId, signedAt, receivedAt, raw, bytes, body, null);
+    }
+
+    /**
+     * Stores, maps and fires the delivery, as {@link #receive(WebhookSystems.WebhookSystem, WebhookMapping.Result,
+     * String, Instant, Instant, String, int, JsonNode)}, for the triggers armed by then.
+     *
+     * @param armedBy a feed's item (ADR-0129): the read before the one that found it, since when the item may have
+     *                been in the feed. A trigger armed after it (created, resumed, or its company's stop lifted
+     *                meanwhile: T16) does not fire, as a tracker's change before {@code armed_at} does not. Null for
+     *                a posted delivery, which happens as it arrives.
+     */
+    Received receive(WebhookSystems.WebhookSystem system, WebhookMapping.Result mapping, String deliveryId,
+            @Nullable Instant signedAt, Instant receivedAt, String raw, int bytes, JsonNode body,
+            @Nullable Instant armedBy) {
         UUID companyId = system.companyId();
         return transactions.inCompany(companyId, () -> {
             UUID id = store.insert(Ids.newId(), companyId, system.id(), deliveryId, signedAt, receivedAt, raw, bytes)
@@ -79,6 +94,9 @@ class WebhookReceiver {
                     raw);
             int took = 0;
             for (TriggerInfo trigger : webhookTriggers(companyId, system.id())) {
+                if (armedBy != null && trigger.armedAt().isAfter(armedBy)) {
+                    continue;
+                }
                 List<WebhookCondition> conditions = triggers.webhookConditions(companyId, trigger.id());
                 if (WebhookMapping.matches(trigger, conditions, mapped, body)
                         && firings.fire(trigger, delivery).took()) {
@@ -91,10 +109,10 @@ class WebhookReceiver {
         });
     }
 
-    /** The system's live webhook triggers, in the order of their ids. */
+    /** The system's live webhook triggers, or a feed's feed triggers (ADR-0129), in the order of their ids. */
     List<TriggerInfo> webhookTriggers(UUID companyId, UUID systemId) {
         return triggers.liveOnSystem(companyId, systemId).stream()
-            .filter(trigger -> trigger.source() == TriggerSource.WEBHOOK && systemId.equals(trigger.systemId()))
+            .filter(trigger -> trigger.source().delivered() && systemId.equals(trigger.systemId()))
             .toList();
     }
 }

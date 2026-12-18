@@ -4,6 +4,8 @@ A webhook system lets other software start agents: a monitoring tool, a form, a 
 
 A webhook system holds no account and no credential, and is never tested: its health is its deliveries.
 
+Software that cannot post, such as a CVE or security advisory feed, a project's releases or a provider's status page, can still start agents: register a system of the kind **Feed** instead ([Read a feed](feeds.md)).
+
 ## How it works
 
 | Step | What happens |

@@ -225,7 +225,8 @@ tags:
   - name: Triggers
     description: |
       Triggers (the package 4 contract; the package 5 contract for chat channels and webhooks): a company tracker's
-      events, a schedule, mentions of a chat system's bot in its channels, or a `WEBHOOK` system's deliveries,
+      events, a schedule, mentions of a chat system's bot in its channels, a `WEBHOOK` system's deliveries, or a
+      `FEED` system's new items (ADR-0129),
       starting conversations with an agent that act for the trigger's author with the accounts of its table and are
       paid by its payer, all fixed when it is saved and checked again at every use (`TriggerGate`). A row of the table
       names the author's own account, or a service account the author may use with the credential it borrows, and
@@ -1657,19 +1658,24 @@ paths:
         handle fits 20 characters.
         Registrations of a company take their handles one at a time, so two never take one; the handle never changes
         afterwards. A `SLACK` or `TEAMS` system's base URL is fixed (package 5). A `WEBHOOK` system has no base URL:
-        Tinfirm generates its secret and answers it once, in `webhook.secret` (package 5, §5.12). Audited as
-        `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB) takes `pollIntervalSeconds`, how often its
-        triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
+        Tinfirm generates its secret and answers it once, in `webhook.secret` (package 5, §5.12). A `FEED` system
+        (ADR-0129) names an RSS, Atom or JSON feed by its URL, `baseUrl`, which Tinfirm reads every
+        `pollIntervalSeconds` (300 unless set) while a `FEED` trigger on it is active: each new item is a delivery
+        that fires its `FEED` triggers. Its URL is kept as given (a query, a trailing slash), without credentials or a
+        fragment, and passes the outbound guard; it has no secret, no account, and nothing posted to Tinfirm reaches
+        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB) takes
+        `pollIntervalSeconds`, how often its triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
         deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
         network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
         resolves; it is audited with the system.
         Problems: 400 NETWORK_INVALID (a network the deployment does not declare for the company, or one for a personal
         server); 400 VALIDATION_FAILED (a `handle`, which is never chosen; a chat or webhook system without its
-        settings, or settings of another kind; `pollIntervalSeconds` for another kind than a tracker, or outside 30 to
-        3600);
+        settings, or settings of another kind; `pollIntervalSeconds` for another kind than a tracker or a feed, or
+        outside 30 to 3600);
         400 MAPPING_INVALID (a mapping's pointer that is not RFC 6901); 400 WEBHOOK_LIMIT_TOO_HIGH (`maxPerMinute` above
-        the company's maximum); 400 INVALID_BASE_URL; 400 SYSTEM_KIND_INVALID (BUZZ is not registered; a base URL for
-        GIT, SLACK, TEAMS or WEBHOOK, none for another kind); 400
+        the company's maximum); 400 INVALID_BASE_URL (for a `FEED` also a URL that cannot be read as a feed, with
+        why); 400 SYSTEM_KIND_INVALID (BUZZ is not registered; a base URL for GIT, SLACK, TEAMS or WEBHOOK, none for
+        another kind); 400
         PERSONAL_SYSTEM (a personal system that is not MCP); 403 (a company system by a MEMBER); 409
         DUPLICATE_SYSTEM_NAME; 409 PERSONAL_SYSTEMS_OFF; 409 CHAT_WORKSPACE_TAKEN (a Teams tenant the company has a
         system of already).
@@ -1784,7 +1790,7 @@ paths:
         changes; with `confirmEndpointsChange` the save removes them in its transaction, each audited as
         `account.disconnected` with the cause `system.app_endpoints_changed`, with the pending sign-ins, and the audit's
         `system.app_changed` names the endpoints before and after and `accountsRemoved`. Problems: 400
-        VALIDATION_FAILED; 400 SYSTEM_KIND_INVALID (GIT, TEAMS, WEBHOOK); 409 OAUTH_NOT_AVAILABLE (an MCP server that
+        VALIDATION_FAILED; 400 SYSTEM_KIND_INVALID (GIT, TEAMS, WEBHOOK, FEED); 409 OAUTH_NOT_AVAILABLE (an MCP server that
         needs no token, or whose discovery failed, with the reason); 409 SYSTEM_APP_ENDPOINTS_CHANGED.
       requestBody:
         required: true
@@ -1964,8 +1970,10 @@ paths:
         "who am I" to a user's token only, and `login` is then the account the installation is on, where it covers a
         repository. The outcome is the system's status, and is kept as its `lastTest`: when it ended, whether it
         passed and why not, who ran it (their principal, never their name) and the account or credential it used,
-        replacing the test before. Not audited.
-        Problems: 400 SYSTEM_KIND_INVALID (GIT, which has nothing to reach); 404 for a credential not of the system.
+        replacing the test before. Not audited. A `FEED` system (ADR-0129) is read at its URL, without a credential,
+        and the message says how many items it found.
+        Problems: 400 SYSTEM_KIND_INVALID (GIT and WEBHOOK, which have nothing to reach); 404 for a credential not of
+        the system.
       parameters:
         - $ref: '#/components/parameters/ReachCredentialId'
       responses:
@@ -2162,7 +2170,8 @@ paths:
         The package 5 contract, §5.12: the body as a delivery's, mapped without storing or firing anything; with the
         live webhook triggers of the system, whether their events and conditions match it, their state, and for each
         that does not match the first event or condition the body fails (`mismatch`). A body the mapping cannot read
-        answers its failure. Problems: 400 SYSTEM_KIND_INVALID (not a webhook system).
+        answers its failure. A `FEED` system (ADR-0129) takes an item as its deliveries hold it, read by the feed's
+        fixed mapping, with its `FEED` triggers. Problems: 400 SYSTEM_KIND_INVALID (not a webhook or feed system).
       requestBody:
         required: true
         content:
@@ -2188,11 +2197,12 @@ paths:
     get:
       tags: [Webhooks]
       operationId: listWebhookDeliveries
-      summary: A webhook system's deliveries, newest first (OWNER, ADMIN)
+      summary: A webhook or a feed system's deliveries, newest first (OWNER, ADMIN)
       description: |
         The package 5 contract, §3.12: each verified delivery once, kept 7 days, its body for 24 hours. A refused
         delivery is not stored (`webhook.refused` in the audit log counts them). Keyset pages; the first one also
-        counts the last 7 days' deliveries, those that failed and those refused (`lastSevenDays`).
+        counts the last 7 days' deliveries, those that failed and those refused (`lastSevenDays`). A `FEED` system's
+        deliveries are its new items (ADR-0129), and its first page also says how Tinfirm reads it (`feed`).
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -2633,7 +2643,7 @@ paths:
         package 5 contract, open point 13) it signs in to Slack through the app's user scopes `channels:history` and
         `groups:history`, for Slack's `history` tool: the `OAUTH` account is also the member's link to that Slack user,
         and replaces their `LINK` of the same user only (`already_linked` otherwise). Problems: 400 VALIDATION_FAILED
-        (a `returnTo` that is not a path of this site); 400 SYSTEM_KIND_INVALID (TEAMS, WEBHOOK); 409
+        (a `returnTo` that is not a path of this site); 400 SYSTEM_KIND_INVALID (TEAMS, WEBHOOK, FEED); 409
         OAUTH_NOT_AVAILABLE; 409 PERSONAL_SYSTEMS_OFF.
       requestBody:
         required: true
@@ -3214,7 +3224,7 @@ paths:
         confirmed for writes included); audited as `agent.tools_changed` with the whole list after the change, and
         `agent.widened`. A `SLACK` system serves Slack's `history` (`READ`, the package 5 contract, open point 13).
         Problems: 400 VALIDATION_FAILED (an unknown system); 400 PERSONAL_SYSTEM (a personal MCP server),
-        SYSTEM_KIND_INVALID (a system without tools or repositories: TEAMS, WEBHOOK), UNKNOWN_TOOL (a tool its system
+        SYSTEM_KIND_INVALID (a system without tools or repositories: TEAMS, WEBHOOK, FEED), UNKNOWN_TOOL (a tool its system
         does not serve, or switched off, with `details.systemId` and `details.tool`); 403 AGENT_NOT_EDITABLE.
       requestBody:
         required: true
@@ -8757,10 +8767,11 @@ components:
 
     SystemKind:
       type: string
-      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK]
+      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED]
       description: |
         Trackers (`JIRA_DC`, `JIRA_CLOUD`), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
-        `TEAMS`) and the generic `WEBHOOK` from package 5; `BUZZ` is parked
+        `TEAMS`) and the generic `WEBHOOK` from package 5; `FEED`, an RSS, Atom or JSON feed Tinfirm reads (ADR-0129);
+        `BUZZ` is parked
     ToolEffect:
       type: string
       enum: [READ, WRITE, UNKNOWN]
@@ -8833,7 +8844,7 @@ components:
             Read-only: whether agents may call tools on it, and so send it what they pass as the tools' arguments,
             which can include what they read elsewhere in the conversation, through a read tool too (the threat
             model's accepted risk for tools as data sinks). True for every kind with tools: `JIRA_DC`, `JIRA_CLOUD`,
-            `GITHUB`, `GITLAB`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS` and `WEBHOOK`. A tool
+            `GITHUB`, `GITLAB`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and `FEED`. A tool
             call's arguments are at most 64 KiB as JSON in UTF-8 (`INVALID_REQUEST` beyond). Information only:
             nothing asks before a call because of it
         internalHost:
@@ -8854,7 +8865,7 @@ components:
           type: integer
           format: int32
           nullable: true
-          description: "A tracker's poll interval in seconds (30 to 3600; 60 unless set): how often its triggers' polls read it; null for another kind"
+          description: "A tracker's or a FEED's poll interval in seconds (30 to 3600; 60 for a tracker and 300 for a feed unless set): how often its triggers' polls, or Tinfirm, read it; null for another kind"
         chat:
           allOf: [{ $ref: '#/components/schemas/ChatSystemDetails' }]
           nullable: true
@@ -8949,6 +8960,30 @@ components:
           allOf: [{ $ref: '#/components/schemas/WebhookDeliveryCounts' }]
           nullable: true
           description: The system's deliveries over the last 7 days, on the first page only (no cursor); null on the next pages
+        feed:
+          allOf: [{ $ref: '#/components/schemas/WebhookFeedState' }]
+          nullable: true
+          description: A FEED system's reads (ADR-0129), on the first page only; null for a WEBHOOK system
+    WebhookFeedState:
+      type: object
+      required: [reading, failures, items]
+      description: |
+        How Tinfirm reads a feed (ADR-0129). It reads it while a FEED trigger on it is active and the system is not
+        paused. The first read, and the first after a pause, after no trigger was active or after its URL changed,
+        records the items it finds without delivering them: only items that appear after it are delivered, each once.
+      properties:
+        reading: { type: boolean, description: 'Whether Tinfirm reads it now: an active trigger on it, the system not paused' }
+        lastReadAt: { type: string, format: date-time, nullable: true, description: 'The last read the feed answered' }
+        nextReadAt: { type: string, format: date-time, nullable: true, description: 'When it is read next, while it is read' }
+        seededAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a read last recorded the feed's items without delivering them; null until the next such read
+        lastError: { type: string, nullable: true, maxLength: 500, description: "The last read's failure, until a read succeeds" }
+        lastErrorAt: { type: string, format: date-time, nullable: true }
+        failures: { type: integer, format: int32, description: 'The reads that failed in a row; each waits longer, up to 30 minutes' }
+        items: { type: integer, format: int32, description: 'The items Tinfirm remembers having read, each for 90 days after it was last in the feed' }
     WebhookDeliveryCounts:
       type: object
       required: [since, deliveries, failed, refused]
@@ -9311,8 +9346,8 @@ components:
           maxLength: 500
           description: |
             The API root: Jira's root, a Jira Cloud site (`https://acme.atlassian.net`), GitHub's API
-            (`https://api.github.com`, `https://<host>/api/v3`), a GitLab instance, an MCP server's endpoint; none for
-            GIT
+            (`https://api.github.com`, `https://<host>/api/v3`), a GitLab instance, an MCP server's endpoint, a FEED's
+            feed (ADR-0129: `https://example.com/feed.xml`, kept as given); none for GIT and WEBHOOK
         personal:
           type: boolean
           default: false
@@ -9332,7 +9367,7 @@ components:
           format: int32
           minimum: 30
           maximum: 3600
-          description: "A tracker's only: how often its triggers' polls read it, in seconds; absent: 60"
+          description: "A tracker's or a FEED's only: how often its triggers' polls read it, or Tinfirm reads the feed, in seconds; absent: 60 for a tracker, 300 for a feed"
         slack:
           allOf: [{ $ref: '#/components/schemas/SlackSystemSettings' }]
           description: 'SLACK only, required: how its events arrive. Its base URL is fixed (https://slack.com/api)'
@@ -9352,7 +9387,8 @@ components:
           maxLength: 500
           description: |
             MCP only (ADR-0079): the server's new endpoint, checked as at registration (`400 INVALID_BASE_URL`).
-            Different from the current one, it removes every account and credential on the server, and its app
+            Different from the current one, it removes every account and credential on the server, and its app. A
+            FEED's new URL (ADR-0129), checked as at registration: another feed, whose first read only records its items
         handle:
           type: string
           deprecated: true
@@ -9376,7 +9412,7 @@ components:
           format: int32
           minimum: 30
           maximum: 3600
-          description: "A tracker's only: how often its triggers' polls read it, in seconds, from each poll's next pass"
+          description: "A tracker's or a FEED's only: how often its triggers' polls, or Tinfirm, read it, in seconds, from the next pass"
         slack:
           allOf: [{ $ref: '#/components/schemas/SlackSystemSettings' }]
           description: 'SLACK only: another transport'
@@ -13280,7 +13316,7 @@ components:
       description: |
         What the conversation is about, a reference and not a copy (the package 3 contract, §3.8); a WEBHOOK
         conversation's from its place: the mapped subject's key, with its link (http(s) only) and title where the
-        mapping read them, and the webhook system
+        mapping read them, and the webhook or feed system (a `FEED` trigger's conversations have place `WEBHOOK` too)
       required: [key]
       properties:
         systemId: { type: string, format: uuid, nullable: true, description: Null once the system was removed }
@@ -13851,8 +13887,8 @@ components:
         nextCursor: { type: string, nullable: true }
     TriggerSource:
       type: string
-      enum: [TRACKER, SCHEDULE, CHANNEL, WEBHOOK]
-      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB or GITLAB, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5)"
+      enum: [TRACKER, SCHEDULE, CHANNEL, WEBHOOK, FEED]
+      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB or GITLAB, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
     TriggerEvent:
       type: string
       enum: [CREATED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, MENTIONED, COMMENTED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED, SCHEDULE, DELIVERED]
@@ -14116,7 +14152,7 @@ components:
         webhookConditions:
           type: array
           items: { $ref: '#/components/schemas/WebhookCondition' }
-          description: "A WEBHOOK trigger's conditions on the raw body, all of which hold; none for another source"
+          description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which hold; none for another source"
         unavailableSystems:
           type: array
           items: { $ref: '#/components/schemas/TriggerSystemRef' }
@@ -14190,7 +14226,7 @@ components:
       properties:
         name: { type: string, maxLength: 100 }
         source: { $ref: '#/components/schemas/TriggerSource' }
-        systemId: { type: string, format: uuid, nullable: true, description: "A TRACKER's, CHANNEL's or WEBHOOK's system" }
+        systemId: { type: string, format: uuid, nullable: true, description: "A TRACKER's, CHANNEL's, WEBHOOK's or FEED's system" }
         channels:
           type: array
           maxItems: 20
@@ -14200,7 +14236,7 @@ components:
           type: array
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
-          description: "A WEBHOOK trigger's conditions on the raw body, all of which must hold"
+          description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which must hold"
         events:
           type: array
           maxItems: 5
@@ -14272,7 +14308,7 @@ components:
           nullable: true
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
-          description: "A WEBHOOK trigger's conditions, replaced as a whole; absent: they stay"
+          description: "A WEBHOOK or FEED trigger's conditions, replaced as a whole; absent: they stay"
         results:
           allOf: [{ $ref: '#/components/schemas/TriggerResults' }]
           nullable: true

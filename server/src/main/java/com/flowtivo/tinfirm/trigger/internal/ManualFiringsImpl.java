@@ -100,11 +100,15 @@ class ManualFiringsImpl implements ManualFirings, SubjectSearch {
         if (trigger.source() == TriggerSource.SCHEDULE) {
             return transactions.inCompany(companyId, () -> runSchedule(companyId, triggerId, userId));
         }
-        if (trigger.source() == TriggerSource.CHANNEL || trigger.source() == TriggerSource.WEBHOOK) {
-            // A mention or a delivery is what fires it (the package 5 contract, §5.7, §5.12): nothing to run now.
+        if (trigger.source() == TriggerSource.CHANNEL || trigger.source().delivered()) {
+            // A mention or a delivery is what fires it (the package 5 contract, §5.7, §5.12; ADR-0129): nothing to run
+            // now.
             throw ApiException.validation("A " + trigger.source() + " trigger fires on "
-                    + (trigger.source() == TriggerSource.CHANNEL ? "a mention of the bot" : "its webhook's deliveries")
-                    + ": it cannot run now");
+                    + switch (trigger.source()) {
+                        case CHANNEL -> "a mention of the bot";
+                        case FEED -> "its feed's new items";
+                        default -> "its webhook's deliveries";
+                    } + ": it cannot run now");
         }
         if (subjectKey == null || subjectKey.isBlank()) {
             throw ApiException.validation("subjectKey is required to run a tracker trigger now");

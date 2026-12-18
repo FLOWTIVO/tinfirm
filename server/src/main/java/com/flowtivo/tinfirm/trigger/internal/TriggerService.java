@@ -481,7 +481,7 @@ class TriggerService {
                     .name(channelNames.get(channel.channelId())))
                 .toList()));
         }
-        if (trigger.source() == TriggerSource.WEBHOOK) {
+        if (trigger.source().delivered()) {
             view.webhookConditions(savedWebhookConditions(trigger));
         }
         TriggerSchedule schedule = trigger.schedule();
@@ -808,7 +808,7 @@ class TriggerService {
         }
         if (!checked.openWrites().isEmpty() || checked.definition().source() == TriggerSource.TRACKER
                 || checked.definition().source() == TriggerSource.CHANNEL
-                || checked.definition().source() == TriggerSource.WEBHOOK) {
+                || checked.definition().source().delivered()) {
             String drivers = TriggerEditor.drivers(checked.definition());
             preview.openToAnyone(new TriggerOpenToAnyone(Character.toLowerCase(drivers.charAt(0))
                     + drivers.substring(1), new ArrayList<>(checked.openWrites().stream()
@@ -1083,7 +1083,7 @@ class TriggerService {
             replaceChannels(companyId, trigger.id(), Objects.requireNonNull(trigger.systemId()), trigger.agentId(),
                     definition.channels(), caller.userId(), now);
         }
-        if (definition.source() == TriggerSource.WEBHOOK) {
+        if (definition.source().delivered()) {
             store.saveWebhookConditions(companyId, trigger.id(), definition.webhookConditions());
         }
         Map<String, Object> settings = triggerSettings.create(companyId, trigger.agentId(),
@@ -1224,7 +1224,7 @@ class TriggerService {
                 fields.add("channels");
             }
         }
-        if (existing.source() == TriggerSource.WEBHOOK
+        if (existing.source().delivered()
                 && !store.webhookConditions(companyId, existing.id()).equals(definition.webhookConditions())) {
             fields.add("webhookConditions");
         }
@@ -1234,7 +1234,7 @@ class TriggerService {
         catch (DataIntegrityViolationException ex) {
             throw nameTakenMeanwhile(ex, changed.name());
         }
-        if (existing.source() == TriggerSource.WEBHOOK) {
+        if (existing.source().delivered()) {
             store.saveWebhookConditions(companyId, existing.id(), definition.webhookConditions());
         }
         if (existing.source() == TriggerSource.CHANNEL && request.getChannels() != null) {
@@ -1295,7 +1295,7 @@ class TriggerService {
             merged.channels(request.getChannels() != null ? new ArrayList<>(request.getChannels())
                     : savedChannels(existing));
         }
-        if (existing.source() == TriggerSource.WEBHOOK) {
+        if (existing.source().delivered()) {
             merged.webhookConditions(request.getWebhookConditions() != null
                     ? new ArrayList<>(request.getWebhookConditions()) : savedWebhookConditions(existing));
         }

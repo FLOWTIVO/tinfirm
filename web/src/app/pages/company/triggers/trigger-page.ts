@@ -473,17 +473,23 @@ import { TriggerWideningCard } from './trigger-widening-card';
                       }
                     </dd>
                   </div>
-                } @else if (t.source === 'WEBHOOK') {
+                } @else if (t.source === 'WEBHOOK' || t.source === 'FEED') {
                   <div class="flex flex-col gap-0.5">
                     <dt class="text-muted-foreground text-xs font-semibold">When</dt>
-                    <dd data-testid="trigger-webhook-events">
-                      {{ t.systemName ?? 'Its webhook' }} delivers
-                      @if (webhookEvents(t); as events) {
-                        <span class="font-mono text-xs">{{ events }}</span>
-                      } @else {
-                        anything
-                      }
-                    </dd>
+                    @if (t.source === 'FEED') {
+                      <dd data-testid="trigger-feed-items">
+                        {{ t.systemName ?? 'Its feed' }} has a new item
+                      </dd>
+                    } @else {
+                      <dd data-testid="trigger-webhook-events">
+                        {{ t.systemName ?? 'Its webhook' }} delivers
+                        @if (webhookEvents(t); as events) {
+                          <span class="font-mono text-xs">{{ events }}</span>
+                        } @else {
+                          anything
+                        }
+                      </dd>
+                    }
                   </div>
                   @if (t.webhookConditions?.length) {
                     <div class="flex flex-col gap-0.5">

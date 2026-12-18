@@ -65,6 +65,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
 import com.flowtivo.tinfirm.system.ChatSystemTests;
+import com.flowtivo.tinfirm.system.Feeds;
 import com.flowtivo.tinfirm.system.SystemAccounts;
 import com.flowtivo.tinfirm.system.SystemCalls;
 import com.flowtivo.tinfirm.system.SystemEvents;
@@ -345,6 +346,10 @@ class SystemService {
         if (pollInterval != null) {
             audit.detail(POLL_INTERVAL, pollInterval);
         }
+        if (kind == SystemKind.FEED) {
+            // ADR-0129: the address Tinfirm will read on its own, without a person, on a schedule.
+            audit.detail("baseUrl", Objects.requireNonNull(baseUrl));
+        }
         if (personal) {
             audit.detail("ownerPrincipalId", Objects.requireNonNull(caller.principalId()).toString());
         }
@@ -403,7 +408,9 @@ class SystemService {
                 continue;
             }
             SystemStore.SystemRow moved = changed.moved();
-            return moved != null ? setUpApp(changed.caller(), moved).orElse(changed.view()) : changed.view();
+            // A feed that moved is only read at its new URL (ADR-0129): nothing looks for an app there.
+            return moved != null && moved.kind() == SystemKind.MCP
+                    ? setUpApp(changed.caller(), moved).orElse(changed.view()) : changed.view();
         }
     }
 
@@ -432,6 +439,10 @@ class SystemService {
             @Nullable String network) {
         if (requested == null && Objects.equals(network, system.network())) {
             return system.baseUrl();
+        }
+        if (system.kind() == SystemKind.FEED && requested != null) {
+            // ADR-0129: another URL is another feed, whose first read only records its items; no account or token.
+            return requireBaseUrl(SystemKind.FEED, false, null, requested);
         }
         if (system.kind() != SystemKind.MCP) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + system.kind().label()
@@ -1035,6 +1046,14 @@ class SystemService {
         if (system.kind().chat()) {
             return testChat(caller, system);
         }
+        String feedUrl = FeedsImpl.feedUrl(system);
+        if (feedUrl != null) {
+            if (credentialId != null) {
+                // A feed holds no credential (ADR-0129): none named is of the system.
+                throw ApiException.notFound("Credential not found");
+            }
+            return testFeed(caller, system, feedUrl);
+        }
         if (system.baseUrl() == null) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, system.name() + " is a "
                     + system.kind().label() + " system, which has nothing to reach");
@@ -1074,6 +1093,25 @@ class SystemService {
                     || accounts.credentialOf(companyId, systemId, revealed)) ? revealed : null;
             recordTest(caller, systemId, outcome.getOk(), outcome.getMessage(), outcome.getWithAccount(), accountId);
             return outcome;
+        });
+    }
+
+    /**
+     * A feed's test (ADR-0129): its URL read as its poll reads it, without the validators of the last read, outside any
+     * transaction; what it found, or why it could not, becomes the system's status and last test.
+     */
+    private SystemTestResult testFeed(SystemAccess.Caller caller, SystemStore.SystemRow system, String feedUrl) {
+        CallResult<Feeds.Read> read = FeedsImpl.read(clients.http(system), feedUrl, null, null);
+        SystemTestResult result = !read.succeeded()
+                ? new SystemTestResult(false, false, false, Objects.requireNonNullElse(read.failureMessage(),
+                        "The feed could not be read"))
+                : read.value() instanceof Feeds.Read.Changed changed
+                        ? new SystemTestResult(true, false, false, FeedsImpl.said(changed.feed()))
+                        : new SystemTestResult(true, false, false, "The feed answered that nothing changed");
+        return inTransaction(() -> {
+            access.relocked(caller, system.id());
+            recordTest(caller, system.id(), result.getOk(), result.getMessage(), false, null);
+            return result;
         });
     }
 
@@ -1335,6 +1373,16 @@ class SystemService {
         if (requested == null || requested.isBlank()) {
             throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "A " + kind + " system needs a base URL");
         }
+        if (kind == SystemKind.FEED) {
+            // ADR-0129: the feed's own URL, read as it is (a query, a trailing slash), never a credential in it.
+            String url = requested.strip();
+            String problem = FeedsImpl.problem(clients.http(false), url);
+            if (problem != null) {
+                throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "The feed's URL cannot be read: "
+                        + problem);
+            }
+            return url;
+        }
         String url = requested.strip();
         while (url.endsWith("/")) {
             url = url.substring(0, url.length() - 1);
@@ -1564,8 +1612,7 @@ class SystemService {
             .webhook(webhook)
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()
                     ? gitHubApps.getObject().has(system.companyId(), system.id()) : null)
-            .pollIntervalSeconds(system.kind().tracker()
-                    ? (int) SystemPollsImpl.interval(system.settings()).toSeconds() : null)
+            .pollIntervalSeconds(pollIntervalSeconds(system))
             .lastTest(lastTest(system, manages, testers));
     }
 
@@ -1583,17 +1630,29 @@ class SystemService {
         return new SystemNetwork(key, declared.isPresent()).name(declared.map(Networks.Network::name).orElse(null));
     }
 
+    /** How often a tracker's triggers' polls read it, or Tinfirm reads a feed; null for any other system. */
+    private static @Nullable Integer pollIntervalSeconds(SystemStore.SystemRow system) {
+        if (system.kind().tracker()) {
+            return (int) SystemPollsImpl.interval(system.settings()).toSeconds();
+        }
+        if (system.kind() == SystemKind.FEED) {
+            return (int) WebhookSystemsImpl.feedInterval(system.settings()).toSeconds();
+        }
+        return null;
+    }
+
     /**
      * A tracker's poll interval as requested (the package 4 contract, §5.4): how often its triggers' polls read it,
-     * {@code 30} to {@code 3600} seconds; null when the request names none.
+     * {@code 30} to {@code 3600} seconds; null when the request names none. A feed's too (ADR-0129): how often
+     * Tinfirm reads it.
      */
     private static @Nullable Integer pollInterval(SystemKind kind, @Nullable Integer seconds) {
         if (seconds == null) {
             return null;
         }
-        if (!kind.tracker()) {
-            throw ApiException.invalid("pollIntervalSeconds is a tracker's only: Jira, GitHub or GitLab",
-                    POLL_INTERVAL);
+        if (!kind.tracker() && kind != SystemKind.FEED) {
+            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab or a "
+                    + "FEED", POLL_INTERVAL);
         }
         if (seconds < SystemPollsImpl.MIN_INTERVAL.toSeconds() || seconds > SystemPollsImpl.MAX_INTERVAL.toSeconds()) {
             throw ApiException.invalid("pollIntervalSeconds is " + SystemPollsImpl.MIN_INTERVAL.toSeconds() + " to "

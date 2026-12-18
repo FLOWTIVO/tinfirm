@@ -213,8 +213,7 @@ class TriggerGateImpl implements TriggerGate {
             return new Verdict.Pause(PausedReason.NOT_ENTITLED, "The author may no longer use " + agent.name(), null);
         }
         List<TriggerAccount> rows = store.accounts(companyId, trigger.id());
-        boolean sourceWithoutRow = trigger.source() == TriggerSource.CHANNEL
-                || trigger.source() == TriggerSource.WEBHOOK;
+        boolean sourceWithoutRow = trigger.source() == TriggerSource.CHANNEL || trigger.source().delivered();
         if (sourceWithoutRow && trigger.systemId() != null) {
             SystemInfo source = systems.find(companyId, trigger.systemId()).orElse(null);
             if (source == null) {

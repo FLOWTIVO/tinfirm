@@ -1,9 +1,12 @@
 import type { SystemKind } from '../../../api/generated/models';
 import { aSystem } from '../../../testing/fixtures';
 import {
+  FEED_URL_PATTERN,
+  pollDefault,
   pollIntervalError,
   pollIntervalPhrase,
   pollsIssues,
+  readsOnInterval,
   callbackUrlFor,
   isChatKind,
   managesSystem,
@@ -25,6 +28,7 @@ describe('system kinds', () => {
     ${'SLACK'}      | ${null}           | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
     ${'TEAMS'}      | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
     ${'WEBHOOK'}    | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'FEED'}       | ${'Feed URL'}     | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
     ${'BUZZ'}       | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
   `(
     '$kind takes base URL $baseUrl, repositories $repositories, tools $tools, an app $app, accounts $accounts',
@@ -53,17 +57,18 @@ describe('system kinds', () => {
       'TEAMS',
       'BUZZ',
       'WEBHOOK',
+      'FEED',
     ];
     expect(SYSTEM_KINDS.map((k) => k.value).sort()).toEqual([...kinds].sort());
   });
 
-  it('offers the registrable kinds by group: trackers, code hosts, MCP servers, chats, webhooks', () => {
+  it('offers the registrable kinds by group: trackers, code hosts, MCP servers, chats, webhooks and feeds', () => {
     expect(registrableKinds().map((g) => [g.label, g.kinds.map((k) => k.value)])).toEqual([
       ['Trackers', ['JIRA_DC', 'JIRA_CLOUD']],
       ['Code hosts', ['GITHUB', 'GITLAB', 'GIT']],
       ['MCP servers', ['MCP']],
       ['Chats', ['SLACK', 'TEAMS']],
-      ['Webhooks', ['WEBHOOK']],
+      ['Webhooks and feeds', ['WEBHOOK', 'FEED']],
     ]);
   });
 
@@ -120,9 +125,21 @@ describe('a tracker’s poll interval', () => {
     ['MCP', false],
     ['SLACK', false],
     ['WEBHOOK', false],
+    ['FEED', false],
     ['', false],
   ])('is asked of %s: %s', (kind, polled) => {
     expect(pollsIssues(kind)).toBe(polled);
+  });
+
+  it.each<[SystemKind | '', boolean, number]>([
+    ['JIRA_DC', true, 60],
+    ['GITHUB', true, 60],
+    ['FEED', true, 300],
+    ['WEBHOOK', false, 60],
+    ['MCP', false, 60],
+  ])('a %s is read on an interval: %s, every %i seconds unless set', (kind, read, seconds) => {
+    expect(readsOnInterval(kind)).toBe(read);
+    expect(pollDefault(kind)).toBe(seconds);
   });
 
   it.each<[number, string]>([
@@ -145,5 +162,20 @@ describe('a tracker’s poll interval', () => {
     ['a minute', false],
   ])('checks “%s”: %s', (typed, valid) => {
     expect(pollIntervalError(typed) === null).toBe(valid);
+  });
+});
+
+describe('a feed’s URL', () => {
+  it.each<[string, boolean]>([
+    ['https://example.com/feed.xml', true],
+    ['https://nvd.example.com/rss?lang=en&max=50', true],
+    ['https://example.com/feed/', true],
+    ['https://example.com?format=rss', true],
+    ['http://user:secret@example.com/feed', false],
+    ['https://example.com/feed#top', false],
+    ['ftp://example.com/feed', false],
+    ['example.com/feed', false],
+  ])('takes “%s”: %s', (url, valid) => {
+    expect(FEED_URL_PATTERN.test(url)).toBe(valid);
   });
 });

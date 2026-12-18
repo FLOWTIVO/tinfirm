@@ -272,6 +272,9 @@ tinfirm:
     settle: ${TINFIRM_TRIGGER_SETTLE:PT90S}
     catch-up: ${TINFIRM_TRIGGER_CATCH_UP:PT24H}
     missed-after: ${TINFIRM_TRIGGER_MISSED_AFTER:PT1H}
+    # Feeds (ADR-0129), on worker replicas: how often the feeds due for a read are looked for (each feed at its
+    # system's pollIntervalSeconds, 300 unless set).
+    feed-tick: ${TINFIRM_TRIGGER_FEED_TICK:PT30S}
   webhook:
     # The instance's deliveries a minute per webhook system (the package 5 contract, §5.12): a system's when it names
     # none, and the most one may name, until a company's admins set their own (PUT /settings).

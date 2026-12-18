@@ -70,7 +70,8 @@ class MyAccounts {
             .orElseThrow(() -> ApiException.notFound("Only members hold accounts"));
         List<MyAccount> items = new ArrayList<>();
         for (SystemInfo system : systems.visibleTo(companyId, member.id())) {
-            if (system.kind() == SystemKind.WEBHOOK) {
+            if (system.kind().delivers()) {
+                // A webhook's and a feed's deliveries need no account (ADR-0129).
                 continue;
             }
             List<AccountsImpl.Candidate> usable = system.personal() ? List.of()

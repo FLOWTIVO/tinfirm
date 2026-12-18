@@ -270,6 +270,7 @@ describe('TriggerEditor', () => {
       'Something happens on an issue In Jira, GitHub or GitLab',
       'Someone mentions it in a channel In Slack or Teams',
       'A webhook is delivered Any other software calls Tinfirm',
+      'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
       'On a schedule Every day, week or month',
     ]);
     expect(options.map((o) => o.getAttribute('aria-checked'))).toEqual([
@@ -277,9 +278,10 @@ describe('TriggerEditor', () => {
       'false',
       'false',
       'false',
+      'false',
     ]);
 
-    options[3].click();
+    options[4].click();
     await answer();
     expect(document.querySelector('[role=menuitemradio]')).toBeNull();
     expect(words(field)).toBe('On a schedule');
@@ -543,7 +545,7 @@ describe('TriggerEditor', () => {
     }
   });
 
-  it('on a phone, picks how it starts from a sheet of the four ways', async () => {
+  it('on a phone, picks how it starts from a sheet of the five ways', async () => {
     const restore = onAPhone();
     try {
       await open();
@@ -558,6 +560,7 @@ describe('TriggerEditor', () => {
         'Something happens on an issue In Jira, GitHub or GitLab',
         'Someone mentions it in a channel In Slack or Teams',
         'A webhook is delivered Any other software calls Tinfirm',
+        'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
         'On a schedule Every day, week or month',
       ]);
       expect(options[0].getAttribute('aria-checked')).toBe('true');
@@ -566,12 +569,12 @@ describe('TriggerEditor', () => {
       key(options[0], 'ArrowDown');
       expect(document.activeElement).toBe(options[1]);
       key(options[1], 'End');
-      expect(document.activeElement).toBe(options[3]);
-      options[2].click();
+      expect(document.activeElement).toBe(options[4]);
+      options[3].click();
       await answer();
       expect(document.querySelector('[role=radio][data-source]')).toBeNull();
-      expect(words(field)).toBe('A webhook is delivered');
-      expect(words($('label[for=trigger-system]'))).toBe('Webhook');
+      expect(words(field)).toBe('A feed has a new item');
+      expect(words($('label[for=trigger-system]'))).toBe('Feed');
     } finally {
       restore();
     }

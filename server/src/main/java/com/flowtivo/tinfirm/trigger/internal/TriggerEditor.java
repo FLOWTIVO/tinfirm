@@ -471,8 +471,8 @@ class TriggerEditor {
         if (draft.schedule() != null) {
             throw TriggerRules.invalid("only a SCHEDULE trigger takes a schedule");
         }
-        if (draft.source() != TriggerSource.WEBHOOK && !draft.webhookConditions().isEmpty()) {
-            throw TriggerRules.invalid("only a WEBHOOK trigger takes webhookConditions");
+        if (!draft.source().delivered() && !draft.webhookConditions().isEmpty()) {
+            throw TriggerRules.invalid("only a WEBHOOK or FEED trigger takes webhookConditions");
         }
         if (draft.source() == TriggerSource.CHANNEL) {
             return channelDefinition(companyId, draft, name, instruction, results);
@@ -480,7 +480,7 @@ class TriggerEditor {
         if (!draft.channels().isEmpty()) {
             throw TriggerRules.invalid("only a CHANNEL trigger takes channels");
         }
-        if (draft.source() == TriggerSource.WEBHOOK) {
+        if (draft.source().delivered()) {
             return webhookDefinition(companyId, draft, name, instruction, results);
         }
         if (draft.systemId() == null) {
@@ -827,21 +827,34 @@ class TriggerEditor {
      * A webhook trigger's source: a company {@code WEBHOOK} system; its events {@code DELIVERED}, 1 to 20 mapped event
      * names, or one without a value for any (none given: any); its conditions on the raw body (at most 5); its results,
      * {@code review} only. It needs no row on its source, and is open to anyone who can make the sender call it.
+     * A feed trigger's (ADR-0129) is the same on a company {@code FEED} system, whose deliveries are its new items:
+     * its one event is {@code DELIVERED} without a value, as a feed's items have no mapped event, and it is open to
+     * anyone who can publish to the feed.
      */
     private Definition webhookDefinition(UUID companyId, Draft draft, String name, String instruction,
             TriggerResults results) {
+        TriggerSource source = draft.source();
+        SystemKind kind = source == TriggerSource.FEED ? SystemKind.FEED : SystemKind.WEBHOOK;
+        String label = source == TriggerSource.FEED ? "feed" : "webhook";
         if (draft.systemId() == null) {
-            throw ApiException.validation("A WEBHOOK trigger names its systemId, a webhook system");
+            throw ApiException.validation("A " + source + " trigger names its systemId, a " + label + " system");
         }
         SystemInfo system = systems.find(companyId, draft.systemId())
             .filter(found -> !found.personal())
             .orElseThrow(() -> ApiException.validation("systemId is not a company system"));
-        if (system.kind() != SystemKind.WEBHOOK) {
-            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A webhook trigger belongs to a WEBHOOK "
-                    + "system, not " + system.kind().label());
+        if (system.kind() != kind) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + label + " trigger belongs to a "
+                    + kind + " system, not " + system.kind().label());
         }
         if (draft.scope() != null || !draft.conditions().isEmpty()) {
-            throw TriggerRules.invalid("a webhook trigger has no scope, and its conditions are webhookConditions");
+            throw TriggerRules.invalid("a " + label + " trigger has no scope, and its conditions are "
+                    + "webhookConditions");
+        }
+        if (source == TriggerSource.FEED && draft.events().stream()
+            .anyMatch(event -> event.event() != TriggerEvent.DELIVERED || event.value() != null
+                    && !event.value().isBlank())) {
+            throw TriggerRules.invalid("a feed trigger fires on DELIVERED, each new item, without a value: its "
+                    + "conditions choose the items");
         }
         List<TriggerEventSpec> events = new ArrayList<>();
         Set<String> values = new LinkedHashSet<>();
@@ -872,7 +885,7 @@ class TriggerEditor {
         }
         List<WebhookCondition> conditions = draft.webhookConditions();
         if (conditions.size() > WebhookCondition.MAX) {
-            throw TriggerRules.invalid("a webhook trigger has at most " + WebhookCondition.MAX + " conditions");
+            throw TriggerRules.invalid("a " + label + " trigger has at most " + WebhookCondition.MAX + " conditions");
         }
         for (WebhookCondition condition : conditions) {
             if (!pointer(condition.pointer())) {
@@ -889,9 +902,10 @@ class TriggerEditor {
             }
         }
         TriggerResults checked = new TriggerResults(false, results.review(), List.of(), List.of());
-        return new Definition(name, TriggerSource.WEBHOOK, system, List.copyOf(events), TriggerSubject.ANY, null,
+        return new Definition(name, source, system, List.copyOf(events), TriggerSubject.ANY, null,
                 List.of(), TriggerRepeat.EVERY_TIME, null, null, instruction, checked, List.of(),
-                "anyone who can make " + system.name() + " call its webhook", conditions);
+                source == TriggerSource.FEED ? "anyone who can publish to the feed " + system.name() + " reads"
+                        : "anyone who can make " + system.name() + " call its webhook", conditions);
     }
 
     /** Whether the text is a JSON Pointer (RFC 6901) of at most 500 characters. */

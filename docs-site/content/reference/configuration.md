@@ -203,6 +203,7 @@ The limits marked "seed" are the instance's starting values: each company's admi
 | `TINFIRM_TRIGGER_SETTLE` | `PT90S` | A change newer than this waits for the next poll | `extraConfig` |
 | `TINFIRM_TRIGGER_CATCH_UP` | `PT24H` | A change older than this when first read fires nothing | `extraConfig` |
 | `TINFIRM_TRIGGER_MISSED_AFTER` | `PT1H` | A schedule's firing due longer ago than this was missed; the trigger's catch-up decides | `extraConfig` |
+| `TINFIRM_TRIGGER_FEED_TICK` | `PT30S` | How often the server looks for feeds due for a read; each is read at its system's own interval | `extraConfig` |
 | `TINFIRM_WEBHOOK_DELIVERIES_PER_MINUTE_DEFAULT` | `60` | Seed: a webhook system's deliveries a minute, 1 to 6000 | `extraConfig` |
 | `TINFIRM_WEBHOOK_DELIVERIES_PER_MINUTE_MAX` | `600` | Seed: the most a webhook system may set, 1 to 6000 | `extraConfig` |
 | `TINFIRM_CHAT_MAX_BODY` | `1MB` | The largest request Slack or Teams may send; beyond, `413` | `extraConfig` |
