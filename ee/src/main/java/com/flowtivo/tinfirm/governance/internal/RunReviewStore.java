@@ -257,18 +257,22 @@ class RunReviewStore {
     }
 
     /**
-     * Records a batch of a running job: where it is, and what it added to its counts; a batch that was read ends the
-     * count of failed passes. Answers false when the job waits or runs no longer: an admin cancelled it.
+     * Records a batch of a running job: where it is, and the runs it added to its count; a batch that was read ends
+     * the count of failed passes. The findings raised are counted again from the findings that carry the job's id,
+     * never added up: a run evaluated again after a pass stopped between its findings and this record (a restart, a
+     * lost lease) finds its findings stored already, and they are counted once. Answers false when the job waits or
+     * runs no longer: an admin cancelled it.
      */
-    boolean progress(UUID jobId, long cursorSeq, long runsChecked, long findingsRaised) {
+    boolean progress(UUID jobId, long cursorSeq, long runsChecked) {
         return jdbc.sql("""
                 UPDATE run_review_job
                    SET status = 'RUNNING', cursor_seq = greatest(cursor_seq, ?), runs_checked = runs_checked + ?,
-                       findings_raised = findings_raised + ?, read_failures = 0,
+                       findings_raised = (SELECT count(*) FROM run_finding f WHERE f.job_id = run_review_job.id),
+                       read_failures = 0,
                        failing_attempts = CASE WHEN failing_seq <= ? THEN 0 ELSE failing_attempts END,
                        failing_seq = CASE WHEN failing_seq <= ? THEN NULL ELSE failing_seq END
                  WHERE id = ? AND status IN ('QUEUED', 'RUNNING')""")
-            .params(cursorSeq, runsChecked, findingsRaised, cursorSeq, cursorSeq, jobId)
+            .params(cursorSeq, runsChecked, cursorSeq, cursorSeq, jobId)
             .update() == 1;
     }
 

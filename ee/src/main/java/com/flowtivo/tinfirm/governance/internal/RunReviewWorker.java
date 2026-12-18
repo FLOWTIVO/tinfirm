@@ -40,8 +40,10 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * <ul>
  * <li>A pass takes a company's review under a lease ({@code run_review_cursor.claimed_until}), so that one replica at
  * a time evaluates it; a replica that stops leaves the lease to run out. The lease's end is the pass's token: it
- * moves the cursor, records a job's progress and frees the review only while the row still carries it, so a pass
- * that stalled past its lease writes nothing over the replica that took the review since.</li>
+ * stores a run's findings, moves the cursor, records a failure or a job's progress and frees the review only while
+ * the row still carries it, so a pass that stalled past its lease writes nothing over the replica that took the
+ * review since. A run's findings are fenced at the end of the run's transaction, which then keeps the row locked
+ * until it commits: the lease cannot change hands between the check and the commit.</li>
  * <li>It reads the points after the cursor, {@value #BATCH} at a time: each {@code run.finished}, and each tool call
  * or denial recorded for a run that had ended already (a parked call that ran once its account was bound). Each
  * point's run is evaluated on all its events so far, by every rule, as SYSTEM in the company's tenant context, in a
@@ -263,7 +265,7 @@ class RunReviewWorker {
                 }
                 UUID runId = point.targetUuid();
                 if (runId != null && seen.add(runId)) {
-                    if (evaluate(evaluation, companyId, runId, claim.head(), rules.all(), null).isPresent()) {
+                    if (evaluate(evaluation, companyId, claim, runId, claim.head(), rules.all(), null).isPresent()) {
                         evaluated++;
                     }
                     else if (!givenUp(companyId, claim, point, runId)) {
@@ -343,7 +345,6 @@ class RunReviewWorker {
             long after = cursor;
             List<Event> ends = transactions.inCompany(companyId,
                     () -> chain.runEndsWithin(companyId, job.from(), job.to(), after, BATCH));
-            int raised = 0;
             int checked = 0;
             int failed = 0;
             long last = cursor;
@@ -356,13 +357,12 @@ class RunReviewWorker {
                 UUID runId = end.targetUuid();
                 if (runId != null) {
                     // On all the run's events, those recorded after its end too.
-                    OptionalInt found = evaluate(evaluation, companyId, runId, Long.MAX_VALUE, List.of(rule),
+                    OptionalInt found = evaluate(evaluation, companyId, claim, runId, Long.MAX_VALUE, List.of(rule),
                             job.id());
                     if (found.isPresent()) {
-                        raised += found.getAsInt();
                         checked++;
                     }
-                    else if (transactions.inCompany(companyId, () -> store.jobRunFailed(job.id(), end.seq()))
+                    else if (underLease(companyId, claim, () -> store.jobRunFailed(job.id(), end.seq()))
                             < MAX_ATTEMPTS) {
                         stopped = true;
                         break;
@@ -374,18 +374,18 @@ class RunReviewWorker {
                 last = end.seq();
             }
             evaluated += checked;
-            // The job records the runs evaluated, and is done only once its last batch was evaluated whole.
+            // The job records the runs evaluated, and is done only once its last batch was evaluated whole. Its findings
+            // are counted from those that carry its id (RunReviewStore#progress).
             long reached = last;
             boolean done = !stopped && ends.size() < BATCH;
             int count = checked;
-            int found = raised;
             int givenUp = failed;
             boolean[] active = { true };
             underLease(companyId, claim, () -> {
                 for (int run = 0; run < givenUp; run++) {
                     store.jobRunGivenUp(job.id());
                 }
-                active[0] = store.progress(job.id(), reached, count, found);
+                active[0] = store.progress(job.id(), reached, count);
                 if (active[0] && done) {
                     store.finish(job.id(), "DONE", time.now(), null);
                 }
@@ -404,23 +404,40 @@ class RunReviewWorker {
 
     /** A write of the pass, only while it holds the lease: a pass that lost it counts nothing twice. */
     private void underLease(UUID companyId, Claim claim, Runnable write) {
-        transactions.runInCompany(companyId, () -> {
+        underLease(companyId, claim, () -> {
+            write.run();
+            return null;
+        });
+    }
+
+    private <T> T underLease(UUID companyId, Claim claim, Supplier<T> write) {
+        return transactions.inCompany(companyId, () -> {
             if (!store.holds(companyId, claim.until())) {
                 throw new LeaseLost(companyId);
             }
-            write.run();
+            return write.get();
         });
     }
 
     /**
      * One run in a transaction of its own; empty when its evaluation failed: nothing of it is stored, and the caller
-     * decides whether it is tried again.
+     * decides whether it is tried again. Its findings commit only while the pass still holds the lease, checked after
+     * the evaluation: an evaluation that outlived the lease stores nothing, and the pass ends with {@link LeaseLost}.
      */
-    private OptionalInt evaluate(Evaluation evaluation, UUID companyId, UUID runId, long uptoSeq, List<RunRule> with,
-            @Nullable UUID jobId) {
+    private OptionalInt evaluate(Evaluation evaluation, UUID companyId, Claim claim, UUID runId, long uptoSeq,
+            List<RunRule> with, @Nullable UUID jobId) {
         try {
-            return OptionalInt.of(transactions.inCompany(companyId,
-                    () -> evaluation.evaluate(companyId, runId, uptoSeq, with, jobId)));
+            return OptionalInt.of(transactions.inCompany(companyId, () -> {
+                int raised = evaluation.evaluate(companyId, runId, uptoSeq, with, jobId);
+                // The row stays locked until the commit: no replica takes the review between this check and it.
+                if (!store.holds(companyId, claim.until())) {
+                    throw new LeaseLost(companyId);
+                }
+                return raised;
+            }));
+        }
+        catch (LeaseLost ex) {
+            throw ex;
         }
         catch (RuntimeException ex) {
             log.warn("The security review of run {} of company {} failed", runId, companyId, ex);

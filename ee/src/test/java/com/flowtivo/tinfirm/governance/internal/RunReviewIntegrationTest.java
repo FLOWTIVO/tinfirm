@@ -9,7 +9,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
@@ -430,6 +433,98 @@ class RunReviewIntegrationTest extends IntegrationTest {
         transactions.runInCompany(company.id(), () -> store.release(company.id(), theirs, now));
         pass(company);
         assertThat(findings(owner, company, "")).hasSize(1);
+    }
+
+    @Test
+    void aRunWhoseEvaluationOutlivesTheLeaseStoresNothingAndAJobsLateFailureIsNotCounted() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        pass(company);
+        UUID ended = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        AtomicReference<Instant> theirs = new AtomicReference<>();
+        // The run's evaluation outlives the pass's lease, and another replica takes the review before it commits.
+        RunReviewWorker.Evaluation stalled = (companyId, runId, uptoSeq, with, jobId) -> {
+            int raised = evaluator.evaluate(companyId, runId, uptoSeq, with, jobId);
+            theirs.set(takenByAnotherReplica(company));
+            return raised;
+        };
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> worker.review(company.id(), soon(), stalled))
+            .hasMessageContaining("lease");
+
+        // Neither its finding nor the finding's audit event is stored, and the cursor stays before the run.
+        assertThat(findings(owner, company, "")).isEmpty();
+        assertThat(auditEvents(owner, company, "run_finding.opened")).isEmpty();
+        release(company, theirs.get());
+        pass(company);
+        assertThat(findings(owner, company, "")).extracting(finding -> finding.get("runId").asString())
+            .containsExactly(ended.toString());
+        assertThat(auditEvents(owner, company, "run_finding.opened")).hasSize(1);
+
+        // A job's run whose evaluation fails after the lease ran out: its failure is not counted.
+        assertThat(job(owner, company, "denied-tools", Instant.now().minusSeconds(600), Instant.now()).status())
+            .isEqualTo(201);
+        RunReviewWorker.Evaluation failsLate = (companyId, runId, uptoSeq, with, jobId) -> {
+            theirs.set(takenByAnotherReplica(company));
+            throw new IllegalStateException("The database went away");
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> worker.review(company.id(), soon(), failsLate))
+            .hasMessageContaining("lease");
+        release(company, theirs.get());
+        RunReviewWorker.Evaluation never = (companyId, runId, uptoSeq, with, jobId) -> {
+            throw new IllegalStateException("It never works");
+        };
+        // So the run is given up after three failures of passes that held the lease, not two.
+        worker.review(company.id(), soon(), never);
+        worker.review(company.id(), soon(), never);
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("status").asString())
+            .isIn("QUEUED", "RUNNING");
+        worker.review(company.id(), soon(), never);
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsFailed").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void aJobCountsAFindingOnceWhenItsRunIsEvaluatedAgain() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        Instant before = Instant.now().minusSeconds(60);
+        UUID past = run(company, agent, UUID.randomUUID(), run -> run.denied(5));
+        pass(company);
+        String started = job(owner, company, "denied-tools", before, Instant.now()).json().get("id").asString();
+        UUID jobId = UUID.fromString(started);
+
+        // A pass of the job outlives its lease: the run's finding is not stored, and nothing is counted.
+        AtomicReference<Instant> theirs = new AtomicReference<>();
+        RunReviewWorker.Evaluation stalled = (companyId, runId, uptoSeq, with, ofJob) -> {
+            int raised = evaluator.evaluate(companyId, runId, uptoSeq, with, ofJob);
+            theirs.set(takenByAnotherReplica(company));
+            return raised;
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> worker.review(company.id(), soon(), stalled))
+            .hasMessageContaining("lease");
+        assertThat(findings(owner, company, "")).isEmpty();
+        assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("runsChecked").asLong()).isZero();
+        release(company, theirs.get());
+
+        // A pass stored the run's finding and stopped before it recorded its batch, as a restart stops it.
+        assertThat(transactions.inCompany(company.id(), () -> evaluator.evaluate(company.id(), past, Long.MAX_VALUE,
+                List.of(new RunRules.DeniedTools()), jobId)))
+            .isEqualTo(1);
+
+        // The next pass evaluates the run again, finds its finding stored, and counts it once.
+        pass(company);
+        JsonNode job = owner.get(company.path("/run-review/jobs")).json().get(0);
+        assertThat(job.get("status").asString()).isEqualTo("DONE");
+        assertThat(job.get("runsChecked").asLong()).isEqualTo(1);
+        assertThat(job.get("findingsRaised").asLong()).isEqualTo(1);
+        assertThat(findings(owner, company, "")).singleElement().satisfies(finding -> {
+            assertThat(finding.get("runId").asString()).isEqualTo(past.toString());
+            assertThat(finding.get("jobId").asString()).isEqualTo(started);
+        });
     }
 
     @Test
@@ -961,6 +1056,25 @@ class RunReviewIntegrationTest extends IntegrationTest {
 
     private static long soon() {
         return System.nanoTime() + Duration.ofSeconds(60).toNanos();
+    }
+
+    /**
+     * Another replica takes the company's review once the pass's lease ran out, in a transaction of its own, as it
+     * would while the pass is still evaluating a run; answers its lease's end.
+     */
+    private Instant takenByAnotherReplica(TestCompany company) {
+        Instant later = time.now().plus(RunReviewWorker.LEASE).plusSeconds(60).truncatedTo(ChronoUnit.MICROS);
+        Instant until = later.plus(RunReviewWorker.LEASE);
+        Optional<Long> taken = CompletableFuture
+            .supplyAsync(() -> transactions.inCompany(company.id(), () -> store.claim(company.id(), 0, later, until)))
+            .join();
+        assertThat(taken).isPresent();
+        return until;
+    }
+
+    /** That replica's pass ends. */
+    private void release(TestCompany company, Instant until) {
+        transactions.runInCompany(company.id(), () -> store.release(company.id(), until, time.now()));
     }
 
     // ---- the chain, as the run and conversation modules write it ---------------------------------------------------
