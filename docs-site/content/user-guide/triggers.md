@@ -157,7 +157,7 @@ Pick the feed system under **Feed**. An admin registered it with the feed's URL 
 
 An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/published`, `/updated`, `/category` (its first category), `/categories` and the feed's own ([An item's fields](../admin-guide/feeds.md#an-items-fields)).
 
-- Each new item starts a conversation of its own, once. An item the feed listed before the trigger was active never does: the first read after a new trigger, a pause or a new URL only notes what the feed lists.
+- Each new item starts a conversation of its own, once. An item the feed listed before the trigger was active never does: the first read after a new trigger, a pause or a new URL only notes what the feed lists. After you resume the trigger, the first read's items may be from the pause, so they start nothing either.
 - Anyone who can publish to the feed drives the trigger. The item's author is as the feed names them.
 - The conversation's first turn gets the whole item, its texts plain, HTML taken out.
 - Owners and Admins see the items of the last 7 days on the feed system's **Deliveries** tab, with how many triggers each started.

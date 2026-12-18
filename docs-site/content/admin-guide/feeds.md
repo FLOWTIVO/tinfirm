@@ -46,6 +46,7 @@ A feed's mapping is fixed: the item's `/id` is the subject's key, `/title` its t
 ## What to expect
 
 - **The first read fires nothing.** It notes what the feed lists, so that a new trigger does not start an agent for every old item. Only items that appear after it are delivered. The same is true after the system was paused, after a time with no active trigger on it, and after its **Feed URL** changed.
+- **A trigger starts from the read after next.** Tinfirm cannot tell when an item appeared between two reads. So a trigger that was just created or resumed, or whose system was resumed or whose company's runs were started again, does not fire on the items of the first read after that: they may be from before. The other triggers on the feed do.
 - **Each item once.** An item is delivered once, even if the feed lists it again later, for 90 days after it was last in the feed. At most 50 new items are delivered in one read; the rest come a minute later.
 - **When the company's runs are stopped**, new items are noted and never delivered, and **when the system is paused** the feed is not read: in both cases nothing of that time fires later.
 - **When a read fails**, the health strip says why (*Last read failed · The feed answered 503*), and Tinfirm waits longer after each failure in a row, up to 30 minutes, or as long as the feed asks, up to an hour.
