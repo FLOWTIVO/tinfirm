@@ -260,6 +260,9 @@ class FeedPolls {
         int delivered = 0;
         int firings = 0;
         boolean left = false;
+        // A new item may have been in the feed since the read before this one: a trigger armed since fires nothing on
+        // it (T16), so that nothing of a pause, a stop or a time before the trigger existed fires later.
+        Instant armedBy = Objects.requireNonNullElse(poll.lastReadAt(), readAt);
         if (!seeded || stopped) {
             // Recorded, never delivered: the feed's items as they are now (a first read, a new URL, the company's stop).
             transactions.runInCompany(companyId, () -> fresh.forEach(id -> store.record(companyId, systemId, id,
@@ -274,10 +277,11 @@ class FeedPolls {
                 Integer took;
                 try {
                     took = transactions.inCompany(companyId, () -> deliver(system, url, feed, id,
-                            Objects.requireNonNull(items.get(id)), readAt));
+                            Objects.requireNonNull(items.get(id)), readAt, armedBy));
                 }
-                catch (WebhookFirings.Held held) {
-                    // A stop or a pause committed after the checks above: this item waits for the next pass.
+                catch (WebhookFirings.Held | Moved held) {
+                    // A stop, a pause or a new URL committed after the checks above: this item waits for the next
+                    // pass, which reads the new URL as another feed, seeding it.
                     left = true;
                     break;
                 }
@@ -301,17 +305,36 @@ class FeedPolls {
     /**
      * One item, in its transaction: recorded once, then delivered. Null when another pass recorded it meanwhile; else
      * the triggers it started or continued a conversation of.
+     *
+     * @param armedBy the read before this one: a trigger armed after it fires nothing on the item
+     * @throws Moved when the system's URL is no longer the one read: what the old URL lists fires nothing
      */
     private @Nullable Integer deliver(WebhookSystems.WebhookSystem system, String url, Feeds.Feed feed, String id,
-            Feeds.Item item, Instant readAt) {
+            Feeds.Item item, Instant readAt, Instant armedBy) {
+        boolean same = webhookSystems.find(system.companyId(), system.id())
+            .map(now -> url.equals(now.feedUrl()))
+            .orElse(false);
+        if (!same) {
+            throw new Moved();
+        }
         if (!store.record(system.companyId(), system.id(), id, readAt, true)) {
             return null;
         }
         ObjectNode tree = body(item, feed, url);
         String raw = JSON.writeValueAsString(tree);
         WebhookReceiver.Received received = receiver.receive(system, WebhookMapping.map(system, tree), id, null, readAt,
-                raw, raw.getBytes(StandardCharsets.UTF_8).length, tree);
+                raw, raw.getBytes(StandardCharsets.UTF_8).length, tree, armedBy);
         return received instanceof WebhookReceiver.Received.Accepted accepted ? accepted.firings() : 0;
+    }
+
+    /** The system's URL changed after the read (ADR-0129): the old URL's items wait, and the next pass seeds the new. */
+    static final class Moved extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        Moved() {
+            super("The feed's URL changed during the read", null, false, false);
+        }
     }
 
     /**

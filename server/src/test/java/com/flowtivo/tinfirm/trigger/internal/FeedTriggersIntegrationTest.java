@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -41,7 +43,8 @@ import tools.jackson.databind.JsonNode;
  * its test; a first read that records the feed as it is and fires nothing, then one delivery per new item, which fires
  * the system's feed triggers as a posted delivery fires a webhook's; a {@code 304} to the last read's {@code ETag}; a
  * failure said on the deliveries' page; no read without an active trigger; a pause, the company's stop and a new URL
- * that deliver nothing of what they missed; a trigger of either source on the other's system refused. TEST FIXTURE
+ * that deliver nothing of what they missed, also when no read sees them; a trigger of either source on the other's
+ * system refused. TEST FIXTURE
  * ONLY.
  */
 class FeedTriggersIntegrationTest extends ChatTestBench {
@@ -204,20 +207,47 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             .isEqualTo(200);
         serveAtom(path, "GHSA-4", "GHSA-3", "GHSA-2", "GHSA-1");
         assertThat(read(bench, systemId)).isEqualTo(new FeedPolls.Outcome("READ", 4, 0, 0, null));
+        // The lift arms the trigger again (T16): an item the next read finds may be from the stop, so it is delivered
+        // and fires nothing; the read after it fires again.
         assertThat(bench.owner().delete(bench.path("/runs-stop")).status()).isEqualTo(200);
         serveAtom(path, "GHSA-5", "GHSA-4", "GHSA-3", "GHSA-2", "GHSA-1");
         assertThat(read(bench, systemId).delivered()).isOne();
-        assertThat(deliveries(bench.id(), systemId)).containsExactlyInAnyOrder("urn:ghsa:GHSA-3", "urn:ghsa:GHSA-5");
+        assertThat(deliveries(bench.id(), systemId)).containsExactly("urn:ghsa:GHSA-3", "urn:ghsa:GHSA-5");
+        serveAtom(path, "GHSA-6", "GHSA-5", "GHSA-4", "GHSA-3", "GHSA-2", "GHSA-1");
+        assertThat(read(bench, systemId).delivered()).isOne();
+        assertThat(fired(bench.id(), systemId)).containsExactly("urn:ghsa:GHSA-3", "urn:ghsa:GHSA-6");
 
-        // A new URL is another feed: read first as it is.
+        // A pause and a resume between two reads, which no read sees: the resume arms the trigger again, so what the
+        // next read finds fires nothing.
+        assertThat(bench.owner().post(bench.path("/systems/" + systemId + "/pause"), Map.of("reason", "Noise",
+                "stopRunning", false)).status()).isEqualTo(200);
+        assertThat(bench.owner().post(bench.path("/systems/" + systemId + "/resume"), Map.of()).status())
+            .isEqualTo(200);
+        serveAtom(path, "GHSA-7", "GHSA-6", "GHSA-5", "GHSA-4", "GHSA-3", "GHSA-2", "GHSA-1");
+        assertThat(read(bench, systemId).delivered()).isOne();
+        serveAtom(path, "GHSA-8", "GHSA-7", "GHSA-6", "GHSA-5", "GHSA-4", "GHSA-3", "GHSA-2", "GHSA-1");
+        assertThat(read(bench, systemId).delivered()).isOne();
+        assertThat(fired(bench.id(), systemId)).containsExactly("urn:ghsa:GHSA-3", "urn:ghsa:GHSA-6",
+                "urn:ghsa:GHSA-8");
+
+        // A new URL is another feed, read first as it is; one changed while a read of the old URL waits for its answer
+        // delivers nothing of the old URL's.
         String otherPath = "/" + unique("other") + "/feed.atom";
-        serveAtom(otherPath, "GHSA-9");
+        serveAtom(otherPath, "GHSA-90");
+        FEEDS.stubFor(get(urlPathEqualTo(path)).atPriority(1).willReturn(aResponse().withStatus(200)
+            .withFixedDelay(3000)
+            .withHeader("Content-Type", "application/atom+xml")
+            .withBody(atom("GHSA-9", "GHSA-8"))));
+        long before = requests(path);
+        CompletableFuture<FeedPolls.Outcome> slow = CompletableFuture.supplyAsync(() -> read(bench, systemId));
+        await(() -> requests(path) > before);
         ApiResponse moved = bench.admin().patch(bench.path("/systems/" + systemId), Map.of("baseUrl",
                 "http://localhost:" + FEEDS.port() + otherPath));
         assertThat(moved.status()).as("%s", moved).isEqualTo(200);
         assertThat(moved.json().get("baseUrl").asString()).endsWith(otherPath);
+        assertThat(slow.join().delivered()).isZero();
         assertThat(read(bench, systemId).status()).isEqualTo("SEEDED");
-        assertThat(deliveries(bench.id(), systemId)).hasSize(2);
+        assertThat(deliveries(bench.id(), systemId)).hasSize(5).doesNotContain("urn:ghsa:GHSA-9", "urn:ghsa:GHSA-90");
     }
 
     @Test
@@ -302,17 +332,39 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
 
     /** An Atom feed of the advisories, newest first, without an ETag; the newest entry for a read without one. */
     private static void serveAtom(String path, String... ids) {
+        FEEDS.stubFor(get(urlPathEqualTo(path)).withHeader("If-None-Match", absent())
+            .willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Type", "application/atom+xml")
+                .withBody(atom(ids))));
+    }
+
+    private static String atom(String... ids) {
         StringBuilder document = new StringBuilder("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Advisories"
                 + "</title>");
         for (String id : ids) {
             document.append("<entry><id>urn:ghsa:").append(id).append("</id><title>").append(id)
                 .append("</title><link href=\"https://advisories.example/").append(id).append("\"/></entry>");
         }
-        document.append("</feed>");
-        FEEDS.stubFor(get(urlPathEqualTo(path)).withHeader("If-None-Match", absent())
-            .willReturn(aResponse().withStatus(200)
-                .withHeader("Content-Type", "application/atom+xml")
-                .withBody(document.toString())));
+        return document.append("</feed>").toString();
+    }
+
+    /** The feed's requests the stub server has received. */
+    private static long requests(String path) {
+        return FEEDS.countRequestsMatching(getRequestedFor(urlPathEqualTo(path)).build()).getCount();
+    }
+
+    private static void await(BooleanSupplier condition) {
+        long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("waited 10 seconds").isLessThan(until);
+            try {
+                Thread.sleep(20);
+            }
+            catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(ex);
+            }
+        }
     }
 
     private static String rss(String... items) {
@@ -398,6 +450,14 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
     private static List<Object> deliveries(UUID companyId, UUID systemId) {
         return rows(companyId, "SELECT delivery_id FROM webhook_delivery WHERE system_id = ? ORDER BY received_at",
                 systemId).stream()
+            .map(row -> row.get("delivery_id"))
+            .toList();
+    }
+
+    /** The deliveries that fired a trigger. */
+    private static List<Object> fired(UUID companyId, UUID systemId) {
+        return rows(companyId, "SELECT delivery_id FROM webhook_delivery WHERE system_id = ? AND status = 'FIRED'"
+                + " ORDER BY received_at", systemId).stream()
             .map(row -> row.get("delivery_id"))
             .toList();
     }
