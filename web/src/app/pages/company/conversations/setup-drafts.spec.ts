@@ -4,7 +4,14 @@ import { provideRouter } from '@angular/router';
 import type { Draft } from '../../../api/generated/models';
 import { fakeNotify, problem, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { bodyToSend, fieldText, lostDependencies, madeObjects, SetupDrafts } from './setup-drafts';
+import {
+  applicableDrafts,
+  bodyToSend,
+  fieldText,
+  lostDependencies,
+  madeObjects,
+  SetupDrafts,
+} from './setup-drafts';
 
 const BASE = '/api/companies/c1';
 
@@ -192,6 +199,51 @@ describe('SetupDrafts', () => {
       { ...TRIGGER, state: 'APPLIED', objectId: 't1' },
     ]);
     expect(notify.success).toHaveBeenCalledWith('Applied', '2 drafts');
+  });
+
+  it('leaves out of Apply all what waits on an account to connect, and applies the rest', async () => {
+    const server = aDraft({
+      id: 'd4',
+      kind: 'PERSONAL_SERVER',
+      operation: 'createSystem',
+      title: 'Your Jira tools',
+      body: { name: 'Jira tools', baseUrl: 'https://jira.example.com/mcp' },
+      dependsOn: ['d3'],
+    });
+    await open([aDraft(), ACCOUNT, server, TRIGGER]);
+    const all = el.querySelector('[data-testid=apply-all]');
+    expect(words(all!)).toBe('Apply all (2)');
+    await click(all);
+    http.expectOne({ method: 'POST', url: `${BASE}/agents` }).flush({ id: 'a9' });
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: `${BASE}/drafts/d1/applied` })
+      .flush(aDraft({ state: 'APPLIED', objectId: 'a9' }));
+    await settle();
+    http.expectOne({ method: 'POST', url: `${BASE}/triggers` }).flush({ id: 't1' });
+    await settle();
+    http.expectOne({ method: 'POST', url: `${BASE}/drafts/d2/applied` }).flush({
+      ...TRIGGER,
+      state: 'APPLIED',
+      objectId: 't1',
+    });
+    await settle();
+    http.expectNone({ method: 'POST', url: `${BASE}/systems` });
+    await reloaded([
+      aDraft({ state: 'APPLIED', objectId: 'a9' }),
+      ACCOUNT,
+      server,
+      { ...TRIGGER, state: 'APPLIED', objectId: 't1' },
+    ]);
+    expect(notify.success).toHaveBeenCalledWith('Applied', '2 drafts');
+    // Through a chain too; and once the account is recorded, what waited on it is applied.
+    const next = aDraft({ id: 'd5', title: 'After the server', dependsOn: ['d4'] });
+    expect(applicableDrafts([ACCOUNT, server, next])).toEqual([]);
+    expect(
+      applicableDrafts([{ ...ACCOUNT, state: 'APPLIED', objectId: 'acc1' }, server, next]).map(
+        (d) => d.id,
+      ),
+    ).toEqual(['d4', 'd5']);
   });
 
   it('stops Apply all at the first refusal, which its card shows', async () => {

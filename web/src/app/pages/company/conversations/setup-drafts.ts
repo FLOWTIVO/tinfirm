@@ -168,6 +168,30 @@ export function bodyToSend(draft: Draft, drafts: readonly Draft[]): Record<strin
   return body;
 }
 
+/**
+ * The proposed drafts that Apply all applies, in the list's order (oldest first, so that a draft
+ * comes after what it needs): each one but an account to connect, whose every prerequisite is
+ * applied already or is one of these before it.
+ */
+export function applicableDrafts(drafts: readonly Draft[]): Draft[] {
+  const chosen = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const d of drafts) {
+      if (chosen.has(d.id) || d.state !== 'PROPOSED' || d.kind === 'CONNECT_ACCOUNT') continue;
+      const ready = d.dependsOn.every((id) => {
+        const needed = drafts.find((n) => n.id === id);
+        return !!needed && (needed.state === 'APPLIED' || chosen.has(id));
+      });
+      if (ready) {
+        chosen.add(d.id);
+        grew = true;
+      }
+    }
+  }
+  return drafts.filter((d) => chosen.has(d.id));
+}
+
 /** The titles of the drafts a draft needs that were discarded or are gone (by id when gone). */
 export function lostDependencies(draft: Draft, drafts: readonly Draft[]): string[] {
   return draft.dependsOn
@@ -494,18 +518,12 @@ export class SetupDrafts {
   });
 
   /**
-   * The proposed drafts Apply all applies, in order: every one but an account, which the person
-   * connects, and one that needs a discarded draft.
+   * The proposed drafts Apply all applies, in order: every one whose prerequisites are applied or
+   * applied before it by Apply all. Not an account, which the person connects, nor what needs one
+   * that waits, nor one that needs a discarded draft: so that a draft that cannot be applied yet
+   * never stops Apply all before the drafts that can.
    */
-  protected readonly applicable = computed(() => {
-    const drafts = this.items();
-    return drafts.filter(
-      (d) =>
-        d.state === 'PROPOSED' &&
-        d.kind !== 'CONNECT_ACCOUNT' &&
-        lostDependencies(d, drafts).length === 0,
-    );
-  });
+  protected readonly applicable = computed(() => applicableDrafts(this.items()));
 
   /**
    * What applying a draft made while recording it failed, kept in the browser's storage so that a reload or

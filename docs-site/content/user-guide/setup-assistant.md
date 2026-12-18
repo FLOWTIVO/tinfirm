@@ -41,7 +41,7 @@ Each card shows what the draft makes, the assistant's note on why, and the field
 
 - **Apply** sends the request as you, exactly as if you had filled in the form and saved it. Every rule of that form applies: what you may not do in the editor, you may not do with a draft either, and the card says why. Once applied, **Open what it made** goes to the new agent or trigger.
 - **Discard** drops the draft. The assistant may also withdraw one of its drafts, for example to offer a better one. A draft never changes once it is offered: a corrected draft is a new one.
-- **Apply all** applies the agents, triggers and servers that wait, in order, and stops at the first one that is refused.
+- **Apply all** applies the agents, triggers and servers that wait, in order, and stops at the first one that is refused. It leaves out an account to connect, and anything that needs an account you have not connected yet: apply those on their own cards once you have.
 
 A trigger can name an agent that a draft before it makes. That trigger waits until you apply the agent's draft (*Apply “…” first*), then uses the agent it made.
 
