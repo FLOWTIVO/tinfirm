@@ -26,7 +26,6 @@ import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.PlatformModel;
 import com.flowtivo.tinfirm.shared.id.Ids;
-import com.flowtivo.tinfirm.shared.level.ModelHosting;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
@@ -162,9 +161,6 @@ class MemoryCompaction {
                 () -> store.due(companyId, now.minus(EVERY), BATCH));
         String model = due.isEmpty() ? null
                 : transactions.inCompany(companyId, () -> settings.compactionModel(companyId).orElse(null));
-        // ADR-0131: the model reads only the notes whose level its hosting meets; the others stay as they are.
-        ModelHosting hosting = model == null ? ModelHosting.CLOUD
-                : transactions.inCompany(companyId, () -> hostings.of(companyId, model));
         Instant until = now.plus(BUDGET);
         int memories = 0;
         int duplicates = 0;
@@ -176,7 +172,7 @@ class MemoryCompaction {
                 break;
             }
             try {
-                Done done = compact(companyId, memory, model, hosting, until);
+                Done done = compact(companyId, memory, model, until);
                 memories++;
                 duplicates += done.duplicates();
                 merged += done.merged();
@@ -195,10 +191,10 @@ class MemoryCompaction {
 
     /**
      * One memory's compaction: the second step only with a model ({@code chosen}; null for none), and no request after
-     * {@code until}.
+     * {@code until}. ADR-0131: the model reads only the notes whose level its hosting meets, as an admin has it right
+     * before each request (a sweep takes minutes, and an admin may change it meanwhile); the others stay as they are.
      */
-    private Done compact(UUID companyId, MemoryStore.Due memory, @Nullable String chosen, ModelHosting hosting,
-            Instant until) {
+    private Done compact(UUID companyId, MemoryStore.Due memory, @Nullable String chosen, Instant until) {
         First first = transactions.inCompany(companyId, () -> deduplicate(companyId, memory.settingsId()));
         int merged = 0;
         int dropped = 0;
@@ -207,7 +203,8 @@ class MemoryCompaction {
         String model = null;
         boolean due = false;
         for (Group group : chosen != null ? first.groups() : List.<Group>of()) {
-            if (!hosting.satisfies(group.level())) {
+            if (group.level().above(SecurityLevel.STANDARD) && !transactions.inCompany(companyId,
+                    () -> hostings.of(companyId, chosen)).satisfies(group.level())) {
                 continue;
             }
             if (time.now().isAfter(until)) {
