@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 /**
  * A conversation as other modules and the conversation module's parts see it (the package 3 contract, §3.8): one agent,
@@ -43,6 +44,9 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  * @param shadow            whether it is a shadow conversation (ADR-0126): started by a trigger in shadow mode, or open
  *                          when its trigger entered it. Nothing it would write outside Tinfirm is written; each write
  *                          is recorded as a proposal. Once true it stays true
+ * @param securityLevel     the strictest level of what its turns have read (ADR-0131): their systems, the
+ *                          repositories of its workspace, the subject or place it began on. It never goes down, and
+ *                          the model of each turn must meet it
  */
 public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
         Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
@@ -52,7 +56,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
         @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
         @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch,
-        boolean shadow) {
+        boolean shadow, SecurityLevel securityLevel) {
 
     /** The longest key: the branch {@code agent/{key}} fits a branch name of 100 characters. */
     public static final int MAX_KEY_LENGTH = 93;
@@ -84,6 +88,22 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         if (shadow && triggerId == null) {
             throw new IllegalArgumentException("Only a trigger's conversation is a shadow conversation (ADR-0126)");
         }
+    }
+
+    /** A conversation of the level {@code STANDARD}: a new one, before its first turn. */
+    public ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
+            Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
+            UUID payerPrincipalId, @Nullable ModelAccessChoice modelAccess, @Nullable String subscriptionLabel,
+            List<WorkspaceEntry> workspace, List<String> grantedHosts, State state, @Nullable EndedReason endedReason,
+            @Nullable Instant endedAt, @Nullable TurnStatus turnStatus, WaitingOn waitingOn,
+            @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
+            @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
+            @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch,
+            boolean shadow) {
+        this(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject, runtime, payerPrincipalId,
+                modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason, endedAt, turnStatus,
+                waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId, lastTurnAt, createdAt,
+                updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, SecurityLevel.STANDARD);
     }
 
     /** A conversation that is not a shadow conversation. */
@@ -145,7 +165,15 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
                 runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
                 endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
                 lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id),
-                shadow);
+                shadow, securityLevel);
+    }
+
+    /** This conversation at the security level (ADR-0131): a new one, at its start's level. */
+    public ConversationInfo withSecurityLevel(SecurityLevel level) {
+        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
+                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
+                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
+                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, level);
     }
 
     /** This conversation as a shadow conversation, or not (ADR-0126): its trigger's setting when it starts. */
@@ -153,7 +181,8 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
                 runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
                 endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, inShadow);
+                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, inShadow,
+                securityLevel);
     }
 
     /**

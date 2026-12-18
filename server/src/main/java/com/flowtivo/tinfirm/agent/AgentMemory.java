@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.Actor;
 
 /**
@@ -60,9 +61,20 @@ public interface AgentMemory {
      * @param replaces       a proposal's: the number of the note it replaces once accepted
      * @param conversationId the conversation it was last saved in; null when written otherwise or once that one is gone
      * @param usedAt         when it was last saved, shown to an agent or recalled
+     * @param securityLevel  the level of the conversation it was learned in, the highest of its sources' for a note
+     *                       saved again or merged (ADR-0131): only a conversation of this level or a stricter one, and
+     *                       only a model whose hosting meets it, reads it
      */
     record Note(int number, State state, About about, String body, @Nullable Integer replaces,
-            @Nullable UUID conversationId, Instant createdAt, Instant updatedAt, Instant usedAt) {
+            @Nullable UUID conversationId, Instant createdAt, Instant updatedAt, Instant usedAt,
+            SecurityLevel securityLevel) {
+
+        /** A note of the level {@code STANDARD}. */
+        public Note(int number, State state, About about, String body, @Nullable Integer replaces,
+                @Nullable UUID conversationId, Instant createdAt, Instant updatedAt, Instant usedAt) {
+            this(number, state, about, body, replaces, conversationId, createdAt, updatedAt, usedAt,
+                    SecurityLevel.STANDARD);
+        }
 
         /** Its id in the prompt and the tools. */
         public String id() {
@@ -95,12 +107,13 @@ public interface AgentMemory {
     }
 
     /**
-     * Where a write of the agent comes from: its conversation's settings in effect and the run. A write is not
-     * idempotent here: the caller keeps the outcome of the run's request apart from the notes, so that a request sent
-     * again writes nothing, whatever became of its note since (the conversation module's call journal, CONVENTIONS
-     * §15.14, §15.18).
+     * Where a write of the agent comes from: its conversation's settings in effect, the run, and the conversation's
+     * security level (ADR-0131), which the note keeps. A write is not idempotent here: the caller keeps the outcome of
+     * the run's request apart from the notes, so that a request sent again writes nothing, whatever became of its note
+     * since (the conversation module's call journal, CONVENTIONS §15.14, §15.18).
      */
-    record Source(EffectiveSettings settings, UUID companyId, UUID conversationId, UUID runId) {
+    record Source(EffectiveSettings settings, UUID companyId, UUID conversationId, UUID runId,
+            SecurityLevel securityLevel) {
     }
 
     /** The answer to a write of the agent. */
@@ -145,17 +158,27 @@ public interface AgentMemory {
     Forgotten forget(Source source, int number);
 
     /**
-     * The tiers of a session's first prompt; nothing when memory is not in effect. Marks the notes shown as used.
+     * The tiers of a session's first prompt; nothing when memory is not in effect. Marks the notes shown as used. Each
+     * tier shows only notes the conversation's level covers (ADR-0131).
      *
      * @param repositoryIds the workspace's repositories, in their order; the first three count
+     * @param level         the conversation's security level
      */
-    PromptNotes forPrompt(EffectiveSettings settings, UUID companyId, List<UUID> repositoryIds, Instant now);
+    PromptNotes forPrompt(EffectiveSettings settings, UUID companyId, List<UUID> repositoryIds, SecurityLevel level,
+            Instant now);
 
-    /** The active notes about a system, within their budget, most recently used first; marks them used. */
-    List<Note> aboutSystem(EffectiveSettings settings, UUID companyId, UUID systemId, Instant now);
+    /**
+     * The active notes about a system that the conversation's level covers, within their budget, most recently used
+     * first; marks them used.
+     */
+    List<Note> aboutSystem(EffectiveSettings settings, UUID companyId, UUID systemId, SecurityLevel level,
+            Instant now);
 
-    /** At most five active notes that match the query's words, best first; marks them used. */
-    List<Note> recall(EffectiveSettings settings, UUID companyId, String query, Instant now);
+    /**
+     * At most five active notes that match the query's words and that the conversation's level covers, best first;
+     * marks them used.
+     */
+    List<Note> recall(EffectiveSettings settings, UUID companyId, String query, SecurityLevel level, Instant now);
 
     // ---- the owner's page ---------------------------------------------------------------------------------------
 

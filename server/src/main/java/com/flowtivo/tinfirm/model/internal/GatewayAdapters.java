@@ -112,6 +112,11 @@ class GatewayAdapters implements GatewayAdapter {
     }
 
     @Override
+    public List<Deployment> deployments(Gateway gateway) {
+        return of(gateway).deployments(gateway);
+    }
+
+    @Override
     public Refused classify(Gateway gateway, int status, String body) {
         return of(gateway).classify(gateway, status, body);
     }

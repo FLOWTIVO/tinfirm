@@ -412,7 +412,8 @@ class InboxService {
 
         InboxConversation conversation(InboxStore.ConversationRow row) {
             return conversations.computeIfAbsent(row.id(), id -> new InboxConversation(row.id(), row.key(),
-                    row.title(), row.agentId()).agentName(agent(row.agentId())).shadow(row.shadow()));
+                    row.title(), row.agentId()).agentName(agent(row.agentId())).shadow(row.shadow())
+                .securityLevel(com.flowtivo.tinfirm.shared.api.model.SecurityLevel.fromValue(row.securityLevel())));
         }
 
         @Nullable InboxConversation conversation(UUID conversationId) {
@@ -426,7 +427,9 @@ class InboxService {
             InboxConversation found = store.conversation(conversationId)
                 .map(row -> new InboxConversation(row.id(), row.key(), row.title(), row.agentId())
                     .agentName(agent(row.agentId()))
-                    .shadow(row.shadow()))
+                    .shadow(row.shadow())
+                    .securityLevel(com.flowtivo.tinfirm.shared.api.model.SecurityLevel.fromValue(
+                            row.securityLevel())))
                 .orElse(null);
             if (found == null) {
                 missing.add(conversationId);

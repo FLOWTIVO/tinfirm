@@ -117,15 +117,18 @@ class ModelSettingsService {
 
     private final BudgetAlertStore alerts;
 
+    private final ModelHostingService hostings;
+
     ModelSettingsService(PlatformTransactionManager transactionManager, CompanyAccessGuard companyAccess,
             CompanyDirectory companies, ModelSettingsStore store, ModelKeyStore keys, Gateways gateways,
             GatewayHttp gatewayHttp, GatewayAdapter adapter, KeyWork work, KeyReconciliation reconciliation,
             SecretWriter secrets, AuditLog auditLog, ApplicationEventPublisher events, ModelProperties properties,
-            TinfirmProperties tinfirm, TimeSource time, BudgetAlertStore alerts) {
+            TinfirmProperties tinfirm, TimeSource time, BudgetAlertStore alerts, ModelHostingService hostings) {
         this.transactions = new TransactionTemplate(transactionManager);
         this.lookups = new TransactionTemplate(transactionManager);
         this.lookups.setName(AfterTransaction.BOOKKEEPING);
         this.alerts = alerts;
+        this.hostings = hostings;
         this.companyAccess = companyAccess;
         this.companies = companies;
         this.store = store;
@@ -419,21 +422,28 @@ class ModelSettingsService {
         }));
         if (!target.gateway().managed()) {
             // Each provided key lists its own models; the gateway's whole list is its team's.
-            return new GatewayModelList(new ArrayList<>());
+            return withHosting(companyId, new ArrayList<>());
         }
         Instant now = time.now();
         CachedModels cached = models.get(companyId);
         if (cached != null && cached.updatedAt().equals(target.updatedAt()) && now.isBefore(cached.until())) {
-            return new GatewayModelList(cached.names());
+            return withHosting(companyId, cached.names());
         }
+        List<String> names;
         try {
-            List<String> names = adapter.models(target.gateway());
-            models.put(companyId, new CachedModels(target.updatedAt(), names, now.plus(MODELS_CACHE)));
-            return new GatewayModelList(names);
+            names = adapter.models(target.gateway());
         }
         catch (LiteLlmException ex) {
             throw unreachable(ex.getMessage());
         }
+        models.put(companyId, new CachedModels(target.updatedAt(), names, now.plus(MODELS_CACHE)));
+        return withHosting(companyId, names);
+    }
+
+    /** The models with where each runs, and every hosting the company's admins confirmed (ADR-0131). */
+    private GatewayModelList withHosting(UUID companyId, List<String> names) {
+        return Objects.requireNonNull(lookups.execute(status -> new GatewayModelList(new ArrayList<>(names),
+                hostings.hostingOf(companyId, names))));
     }
 
     // ---- rules -----------------------------------------------------------------------------------------------------

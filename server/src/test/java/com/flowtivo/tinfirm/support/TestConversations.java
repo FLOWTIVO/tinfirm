@@ -169,6 +169,14 @@ public final class TestConversations {
     }
 
 
+    /** The conversation's security level (ADR-0131), set as it is: {@code STANDARD}, {@code CONFIDENTIAL}... */
+    public static void securityLevel(UUID companyId, UUID conversationId, String level) {
+        execute(companyId, "UPDATE conversation SET security_level = ? WHERE id = ?", statement -> {
+            statement.setString(1, level);
+            statement.setObject(2, conversationId);
+        });
+    }
+
     /** A member's principal of the company that has not left: the person of a bare conversation. */
     public static UUID anyMember(UUID companyId) {
         try (TenantSql sql = TenantSql.in(companyId)) {

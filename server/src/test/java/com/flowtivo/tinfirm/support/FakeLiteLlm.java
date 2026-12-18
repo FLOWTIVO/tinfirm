@@ -35,6 +35,8 @@ import java.util.regex.Pattern;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import org.jspecify.annotations.Nullable;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -369,6 +371,20 @@ public final class FakeLiteLlm implements AutoCloseable {
                 info.put(name, value.longValue());
             }
         });
+        prices.put(model, entry);
+    }
+
+    /**
+     * A deployment of the model name as {@code /model/info} names it from now on (ADR-0131): LiteLLM's
+     * {@code litellm_params.model} ({@code hosted_vllm/llama-3}) and its {@code api_base} (null: none), without prices.
+     */
+    public void deployment(String model, String upstream, @Nullable String apiBase) {
+        ObjectNode entry = JSON.createObjectNode().put("model_name", model);
+        ObjectNode params = entry.putObject("litellm_params").put("model", upstream);
+        if (apiBase != null) {
+            params.put("api_base", apiBase);
+        }
+        entry.putObject("model_info");
         prices.put(model, entry);
     }
 

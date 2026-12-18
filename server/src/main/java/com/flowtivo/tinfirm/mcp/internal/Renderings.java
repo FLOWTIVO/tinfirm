@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -141,7 +142,9 @@ final class Renderings {
 
     private static void header(ResultText text, JsonNode conversation) {
         text.line("Conversation " + s(conversation, "key") + " (id " + s(conversation, "id") + ")");
-        text.field("State", s(conversation, "state") + optional(" (", s(conversation, "endedReason"), ")"))
+        withheld(text, "", conversation);
+        text.field("Security level", s(conversation, "securityLevel"))
+            .field("State", s(conversation, "state") + optional(" (", s(conversation, "endedReason"), ")"))
             .field("Origin", s(conversation, "origin"))
             .field("Latest turn", s(conversation, "turnStatus"))
             .field("Waiting on", waiting(conversation))
@@ -168,7 +171,9 @@ final class Renderings {
     }
 
     private static void conversationLine(ResultText text, JsonNode item) {
+        String level = s(item, "securityLevel");
         text.line("- " + s(item, "key") + " (id " + s(item, "id") + ") " + s(item, "state")
+                + (level != null && !"STANDARD".equals(level) ? ", " + level : "")
                 + optional(", turn ", s(item, "turnStatus")) + optional(", waiting on ", waiting(item))
                 + (item.path("costUsd").asDouble(0) > 0 ? ", cost $" + s(item, "costUsd") : "")
                 + (tokenTotal(item.get("tokens")) > 0 ? ", " + tokenTotal(item.get("tokens")) + " tokens" : "")
@@ -236,6 +241,7 @@ final class Renderings {
         ResultText text = new ResultText();
         text.line("Decision " + s(decision, "id") + ": " + s(decision, "kind") + ", " + s(decision, "status")
                 + optional(", ", s(decision, "outcome")));
+        withheld(text, "", decision);
         text.field("Conversation", s(decision, "conversationKey") + optional(" (id ", s(decision, "conversationId"),
                 ")"))
             .field("You decide it", bool(decision, "mayDecide") ? "yes" : "no")
@@ -307,6 +313,9 @@ final class Renderings {
             String about = conversation != null && conversation.isObject() ? " in " + s(conversation, "key")
                     + " (id " + s(conversation, "id") + ") " + quoted(s(conversation, "title")) : "";
             text.line("- " + s(item, "kind") + " since " + s(item, "since") + about);
+            if (conversation != null) {
+                withheld(text, "  ", conversation);
+            }
             JsonNode decision = item.get("decision");
             if (decision != null && decision.isObject()) {
                 text.line("  Decision " + s(decision, "id") + ": " + s(decision, "kind"));
@@ -377,6 +386,12 @@ final class Renderings {
         if (notes.isEmpty()) {
             return;
         }
+        notes.stream()
+            .map(Withholding::text)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .ifPresent(withheld -> text.line("A note above Standard reads " + Withholding.WITHHELD + ": its text is "
+                    + "shown in Tinfirm, not to an AI client, whose model Tinfirm cannot know."));
         text.open("the memory's notes, as the agent wrote them");
         for (JsonNode note : notes) {
             String about = s(note, "about");
@@ -449,6 +464,14 @@ final class Renderings {
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
+
+    /** The line that says what of a conversation or a decision is withheld and why ({@link Withholding}). */
+    private static void withheld(ResultText text, String indent, JsonNode node) {
+        String withheld = Withholding.text(node);
+        if (withheld != null) {
+            text.line(indent + withheld);
+        }
+    }
 
     static void nextPage(ResultText text, JsonNode page) {
         String next = s(page, "nextCursor");

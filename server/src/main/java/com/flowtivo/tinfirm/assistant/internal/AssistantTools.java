@@ -25,11 +25,14 @@ import com.flowtivo.tinfirm.agent.AgentReads;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.BuiltInAgents;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
+import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.conversation.ServerTools;
 import com.flowtivo.tinfirm.identity.UserDirectory;
 import com.flowtivo.tinfirm.identity.UserSummary;
+import com.flowtivo.tinfirm.model.ModelHostings;
+import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.run.ActiveRun;
@@ -39,6 +42,7 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPage;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.tenant.TenantContext;
@@ -197,10 +201,20 @@ class AssistantTools implements ServerTools {
 
     private final JsonMapper json;
 
+    private final Settings settings;
+
+    private final ModelHostings hostings;
+
+    private final ModelRelay relay;
+
     AssistantTools(Conversations conversations, Principals principals, UserDirectory users, RunReads runs,
             AgentReads agents, Agents agentInfos, TriggerReads triggers, SystemReads systems, Accounts accounts, DocsIndex docs,
             RunReview reviews, DraftService drafts, DraftChecks checks, SystemTransactions transactions,
-            PlatformTransactionManager transactionManager, JsonMapper json) {
+            PlatformTransactionManager transactionManager, JsonMapper json, Settings settings,
+            ModelHostings hostings, ModelRelay relay) {
+        this.settings = settings;
+        this.hostings = hostings;
+        this.relay = relay;
         this.conversations = conversations;
         this.principals = principals;
         this.users = users;
@@ -286,7 +300,7 @@ class AssistantTools implements ServerTools {
                 case READINESS -> done(run, requestId, readiness(caller, arguments));
                 case DOCS -> done(run, requestId, docs(arguments));
                 case RUNS -> done(run, requestId, runs(caller, arguments));
-                case REVIEW -> done(run, requestId, review(caller, arguments));
+                case REVIEW -> done(run, requestId, review(run, caller, arguments));
                 case DRAFT -> draft(run, requestId, caller, arguments);
                 case DISCARD -> done(run, requestId, discard(run, caller, arguments));
                 default -> rejected(run, requestId, UNKNOWN_TOOL, "There is no tool " + name + ".");
@@ -515,10 +529,54 @@ class AssistantTools implements ServerTools {
             throw new Refusal(INVALID_REQUEST, "Give agentId or triggerId, one of them.");
         }
         return reviews.runs(caller.companyId(), agentId != null ? uuidOf(agentId, "agentId") : null,
-                triggerId != null ? uuidOf(triggerId, "triggerId") : null);
+                triggerId != null ? uuidOf(triggerId, "triggerId") : null, reader(null, caller));
     }
 
-    private String review(Caller caller, JsonNode arguments) {
+    /**
+     * The assistant's conversation as the reader of another conversation's content (ADR-0131, decision 6): its level
+     * covers it, or its model's hosting meets it, and then its conversation and the run's relay tokens are raised to
+     * that level, so that every later request of the run, and every later turn, keeps to such a model. Without the
+     * run ({@code runs}), nothing is raised.
+     */
+    private RunReview.Reader reader(@Nullable ActiveRun run, Caller caller) {
+        ConversationInfo conversation = caller.conversation();
+        UUID companyId = caller.companyId();
+        return new RunReview.Reader() {
+
+            private SecurityLevel current = conversation.securityLevel();
+
+            @Override
+            public SecurityLevel level() {
+                return current;
+            }
+
+            @Override
+            public boolean mayRead(SecurityLevel level) {
+                if (current.covers(level)) {
+                    return true;
+                }
+                if (run == null) {
+                    return false;
+                }
+                boolean meets = transactions.inCompany(companyId, () -> {
+                    EffectiveSettings effective = settings.effective(companyId, conversation.agentId(),
+                            conversation.settingsOwner());
+                    if (!hostings.ofRun(companyId, conversation.modelAccess(), effective.model()).satisfies(level)) {
+                        return false;
+                    }
+                    conversations.raiseSecurityLevel(companyId, conversation.id(), level);
+                    relay.raiseSecurityLevel(companyId, run.runId(), level);
+                    return true;
+                });
+                if (meets) {
+                    current = level;
+                }
+                return meets;
+            }
+        };
+    }
+
+    private String review(ActiveRun run, Caller caller, JsonNode arguments) {
         String runId = optional(arguments, "runId");
         String conversationId = optional(arguments, "conversationId");
         if ((runId == null) == (conversationId == null)) {
@@ -541,7 +599,8 @@ class AssistantTools implements ServerTools {
             afterSeq = after.asLong();
         }
         return reviews.review(caller.companyId(), runId != null ? uuidOf(runId, "runId") : null,
-                conversationId != null ? uuidOf(conversationId, "conversationId") : null, turn, afterSeq);
+                conversationId != null ? uuidOf(conversationId, "conversationId") : null, turn, afterSeq,
+                reader(run, caller));
     }
 
     // ---- drafts ----------------------------------------------------------------------------------------------------

@@ -40,6 +40,7 @@ import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.level.Strictest;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.FixedTools;
@@ -112,6 +113,8 @@ class TurnSourceImpl implements TurnSource {
 
     private final BindingStore bindingStore;
 
+    private final ConversationLevels levels;
+
     TurnSourceImpl(ConversationStore store, WorkspaceService workspace, ConversationBindings bindings,
             BindingTexts texts, Principals principals, Systems systems, RunReads runs,
             SystemTransactions transactions, ObjectProvider<TurnTools> tools,
@@ -119,7 +122,8 @@ class TurnSourceImpl implements TurnSource {
             ObjectProvider<PromptSection.Files> files, ObjectProvider<PromptSection.Outputs> outputs,
             DecisionStore decisions, TriggerPorts triggers,
             ObjectProvider<com.flowtivo.tinfirm.conversation.PlacePrompts> places, MemoryPrompt memory,
-            ConversationHolds holds, Accounts accounts, BindingStore bindingStore) {
+            ConversationHolds holds, Accounts accounts, BindingStore bindingStore, ConversationLevels levels) {
+        this.levels = levels;
         this.bindingStore = bindingStore;
         this.accounts = accounts;
         this.holds = holds;
@@ -147,10 +151,9 @@ class TurnSourceImpl implements TurnSource {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public TurnPlan plan(TurnRef turn, EffectiveSettings settings) {
-        ConversationInfo conversation = store.find(turn.companyId(), turn.conversationId())
-            .map(ConversationStore.ConversationRow::info)
-            .orElse(null);
-        if (conversation == null || !conversation.open()) {
+        ConversationStore.ConversationRow row = store.find(turn.companyId(), turn.conversationId()).orElse(null);
+        ConversationInfo conversation = row != null ? row.info() : null;
+        if (row == null || conversation == null || !conversation.open()) {
             return new TurnPlan.Cancel("The conversation ended.");
         }
         Optional<com.flowtivo.tinfirm.conversation.TriggerAudience.TriggerView> paused =
@@ -189,7 +192,13 @@ class TurnSourceImpl implements TurnSource {
         if (!cards.isEmpty()) {
             return new TurnPlan.AccountRequired(String.join(" ", cards));
         }
-        return new TurnPlan.Ready(holders, appTokens);
+        // ADR-0131, decision 4: the turn's level, which the conversation keeps from now on.
+        Set<UUID> reached = new LinkedHashSet<>(settings.systems());
+        repositories.forEach(repository -> reached.add(repository.systemId()));
+        Strictest level = levels.of(conversation.companyId(), conversation.subject(),
+                ConversationLevels.placeSystem(row.placeRef()), reached, conversation);
+        store.raiseSecurityLevel(conversation.companyId(), conversation.id(), level.level());
+        return new TurnPlan.Ready(holders, appTokens, level);
     }
 
     /**

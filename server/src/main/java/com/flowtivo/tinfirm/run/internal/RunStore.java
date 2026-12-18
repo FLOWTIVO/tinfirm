@@ -29,6 +29,7 @@ import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -509,6 +510,13 @@ class RunStore {
      * The prepared assignment is sent now: the accept timeout counts from here. False when the run is no longer this
      * assignment (cancelled, taken back, assigned anew).
      */
+    /** The security level the run is assigned at (ADR-0131): its conversation's with its turn's. */
+    void recordSecurityLevel(UUID runId, SecurityLevel level) {
+        jdbc.sql("UPDATE run SET security_level = ? WHERE id = ?")
+            .params(level.name(), runId)
+            .update();
+    }
+
     /** The settings' model the run is assigned with (package 6, §3.1); null for the runtime's default. */
     void recordModel(UUID runId, @Nullable String model) {
         jdbc.sql("UPDATE run SET model = ? WHERE id = ?")

@@ -226,7 +226,8 @@ class RunDelivery {
         RunnerMessages.ModelAccess modelAccess = null;
         if (assignment.access() instanceof ModelAccessChoice.Budget) {
             ModelRelay.RelayedRun relayed = new ModelRelay.RelayedRun(companyId, run.id(), assignment.epoch(),
-                    assignment.host().id(), run.payerPrincipalId(), run.conversationId(), run.agentId());
+                    assignment.host().id(), run.payerPrincipalId(), run.conversationId(), run.agentId(),
+                    assignment.securityLevel());
             try {
                 modelAccess = transactions.inCompany(companyId, () -> relay.open(relayed, format(run.runtime())));
             }

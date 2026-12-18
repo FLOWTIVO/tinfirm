@@ -51,14 +51,17 @@ class McpConversationTools implements McpToolSet {
 
     private final ToolInvoker invoker;
 
+    private final Withholding withholding;
+
     McpConversationTools(ConversationReads reads, ConversationCommands commands, McpReferences references,
-            OwnerNotices notices, McpProperties properties, ToolInvoker invoker) {
+            OwnerNotices notices, McpProperties properties, ToolInvoker invoker, Withholding withholding) {
         this.reads = reads;
         this.commands = commands;
         this.references = references;
         this.notices = notices;
         this.properties = properties;
         this.invoker = invoker;
+        this.withholding = withholding;
     }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
@@ -79,7 +82,7 @@ class McpConversationTools implements McpToolSet {
             @McpToolParam(required = false, description = "Conversations per page, 1 to 200; 50 when left out") @Nullable Integer limit) {
         return invoker.read(context, "list_conversations", companyId -> reads.list(companyId, CLIENT,
                 new ConversationReads.Filter(agentId, null, null, state(state), null, null), limit, cursor),
-                Renderings::conversations);
+                withholding::conversations, Renderings::conversations);
     }
 
     @McpTool(name = "get_conversation", title = "Read a conversation",
@@ -98,7 +101,7 @@ class McpConversationTools implements McpToolSet {
         int shown = messages == null ? Renderings.DEFAULT_MESSAGES : Math.clamp(messages, 1, 200);
         return invoker.read(context, "get_conversation",
                 companyId -> reads.get(companyId, CLIENT, references.conversation(companyId, conversation)),
-                json -> Renderings.conversation(json, shown));
+                withholding::conversation, json -> Renderings.conversation(json, shown));
     }
 
     // ---- writes ----------------------------------------------------------------------------------------------------
@@ -145,7 +148,7 @@ class McpConversationTools implements McpToolSet {
             }
             ConversationCommands.Submitted<Conversation> started = commands.startFromClient(companyId, request,
                     properties.startsPerHour(), requestId, fileIds != null ? fileIds : List.of());
-            JsonNode structured = invoker.structured(started.body());
+            JsonNode structured = withholding.conversation(companyId, invoker.structured(started.body()));
             String text = Renderings.started(structured, notices.of(companyId));
             return ToolInvoker.result(structured, started.replayed() ? ToolInvoker.REPLAYED + "\n\n" + text : text);
         });
@@ -172,7 +175,7 @@ class McpConversationTools implements McpToolSet {
         return invoker.submit(context, "send_message",
                 companyId -> commands.post(companyId, CLIENT, references.conversation(companyId, conversation), body,
                         Boolean.TRUE.equals(answersOpenQuestions), requestId),
-                json -> Renderings.written("Sent the message.", json, true));
+                withholding::conversation, json -> Renderings.written("Sent the message.", json, true));
     }
 
     @McpTool(name = "choose_account", title = "Choose an account for a conversation",
@@ -206,7 +209,7 @@ class McpConversationTools implements McpToolSet {
             @McpToolParam(description = "The conversation's id (a UUID) or key") String conversation) {
         return invoker.write(context, "cancel_turn",
                 companyId -> commands.cancel(companyId, CLIENT, references.conversation(companyId, conversation)),
-                json -> Renderings.written("Cancelled the turn.", json));
+                withholding::conversation, json -> Renderings.written("Cancelled the turn.", json));
     }
 
     @McpTool(name = "retry_turn", title = "Retry a conversation's turn",
@@ -224,7 +227,7 @@ class McpConversationTools implements McpToolSet {
         return invoker.submit(context, "retry_turn",
                 companyId -> commands.retry(companyId, CLIENT, references.conversation(companyId, conversation),
                         requestId),
-                json -> Renderings.written("Asked for the turn again.", json, true));
+                withholding::conversation, json -> Renderings.written("Asked for the turn again.", json, true));
     }
 
     @McpTool(name = "end_conversation", title = "End a conversation",
@@ -239,7 +242,7 @@ class McpConversationTools implements McpToolSet {
             @McpToolParam(description = "The conversation's id (a UUID) or key") String conversation) {
         return invoker.write(context, "end_conversation",
                 companyId -> commands.end(companyId, CLIENT, references.conversation(companyId, conversation)),
-                json -> Renderings.written("The conversation is ended.", json));
+                withholding::conversation, json -> Renderings.written("The conversation is ended.", json));
     }
 
     private static ConversationInfo.@Nullable State state(@Nullable String state) {

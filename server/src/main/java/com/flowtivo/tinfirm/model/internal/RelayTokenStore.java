@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.model.ModelRelay;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 /**
  * SQL access to {@code run_model_token} (V002), under row-level security, the cross-company lookup of a token's
@@ -37,7 +38,7 @@ class RelayTokenStore {
 
     private static final String COLUMNS = """
             token_hash, company_id, run_id, epoch, runner_host_id, paying_principal_id, format, conversation_id,
-            agent_id, revoked_at""";
+            agent_id, revoked_at, security_level""";
 
     private final JdbcClient jdbc;
 
@@ -53,7 +54,15 @@ class RelayTokenStore {
     /** A token's row. */
     record TokenRow(String tokenHash, UUID companyId, UUID runId, long epoch, UUID runnerHostId,
             UUID payingPrincipalId, RelayFormat format, @Nullable UUID conversationId, @Nullable UUID agentId,
-            @Nullable Instant revokedAt) {
+            @Nullable Instant revokedAt, SecurityLevel securityLevel) {
+
+        /** A token of the level {@code STANDARD}. */
+        TokenRow(String tokenHash, UUID companyId, UUID runId, long epoch, UUID runnerHostId,
+                UUID payingPrincipalId, RelayFormat format, @Nullable UUID conversationId, @Nullable UUID agentId,
+                @Nullable Instant revokedAt) {
+            this(tokenHash, companyId, runId, epoch, runnerHostId, payingPrincipalId, format, conversationId, agentId,
+                    revokedAt, SecurityLevel.STANDARD);
+        }
     }
 
     static String generate() {
@@ -84,10 +93,12 @@ class RelayTokenStore {
     void insert(String tokenHash, ModelRelay.RelayedRun run, RelayFormat format, Instant now) {
         jdbc.sql("""
                 INSERT INTO run_model_token (token_hash, company_id, run_id, epoch, runner_host_id,
-                                             paying_principal_id, format, conversation_id, agent_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                             paying_principal_id, format, conversation_id, agent_id, created_at,
+                                             security_level)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(tokenHash, run.companyId(), run.runId(), run.epoch(), run.runnerHostId(),
-                    run.payingPrincipalId(), format.name(), run.conversationId(), run.agentId(), ts(now))
+                    run.payingPrincipalId(), format.name(), run.conversationId(), run.agentId(), ts(now),
+                    run.securityLevel().name())
             .update();
     }
 
@@ -158,6 +169,33 @@ class RelayTokenStore {
             .update();
     }
 
+    /** Raises the level of the run's tokens that are not revoked, never lowering one (ADR-0131). */
+    int raiseSecurityLevel(UUID companyId, UUID runId, SecurityLevel level) {
+        return jdbc.sql("""
+                UPDATE run_model_token SET security_level = ?
+                 WHERE company_id = ? AND run_id = ? AND revoked_at IS NULL AND security_level = ANY (?)""")
+            .params(level.name(), companyId, runId, level.below())
+            .update();
+    }
+
+    /** Notes the model the relay refused for its hosting (ADR-0131), for a request with the token. */
+    void hostingRefused(UUID companyId, String tokenHash, String model) {
+        jdbc.sql("UPDATE run_model_token SET model_hosting_refused = ? WHERE company_id = ? AND token_hash = ?")
+            .params(model, companyId, tokenHash)
+            .update();
+    }
+
+    /** The model the relay last refused for its hosting for the run's epoch, over its tokens, the newest first. */
+    Optional<String> modelHostingRefused(UUID companyId, UUID runId, long epoch) {
+        return jdbc.sql("""
+                SELECT model_hosting_refused FROM run_model_token
+                 WHERE company_id = ? AND run_id = ? AND epoch = ? AND model_hosting_refused IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1""")
+            .params(companyId, runId, epoch)
+            .query(String.class)
+            .optional();
+    }
+
     /** The model the gateway last answered it does not serve for the run's epoch, over its tokens, the newest first. */
     Optional<String> modelNotServed(UUID companyId, UUID runId, long epoch) {
         return jdbc.sql("""
@@ -206,7 +244,7 @@ class RelayTokenStore {
                 rs.getObject("run_id", UUID.class), rs.getLong("epoch"), rs.getObject("runner_host_id", UUID.class),
                 rs.getObject("paying_principal_id", UUID.class), RelayFormat.valueOf(rs.getString("format")),
                 rs.getObject("conversation_id", UUID.class), rs.getObject("agent_id", UUID.class),
-                revoked != null ? revoked.toInstant() : null);
+                revoked != null ? revoked.toInstant() : null, SecurityLevel.valueOf(rs.getString("security_level")));
     }
 
     private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {

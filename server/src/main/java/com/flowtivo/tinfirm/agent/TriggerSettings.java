@@ -17,7 +17,9 @@ import com.flowtivo.tinfirm.shared.api.model.AgentSettingsRequest;
  * ({@code RUNTIME_NOT_LISTED}), the model among those the payer's model access allows ({@code MODEL_NOT_ALLOWED}), a
  * subscription only while the company allows one for a trigger and the payer is the author, on the author's own personal
  * host ({@code SUBSCRIPTION_NOT_SERVING}; ADR-0085, decision 7), narrowing only, and the author's own MCP servers only while the trigger allows them (T3: every row of its table the
- * author's own account; else {@code SETTINGS_WIDEN}). They add no instructions ({@code VALIDATION_FAILED}): the
+ * author's own account; else {@code SETTINGS_WIDEN}), and a model whose hosting meets the security level of the
+ * systems the settings reach and of the trigger's source system ({@code MODEL_HOSTING_REQUIRED}, ADR-0131). They add no
+ * instructions ({@code VALIDATION_FAILED}): the
  * trigger's own instruction is in every turn. Runs in the caller's transaction and tenant context.
  */
 public interface TriggerSettings {
@@ -28,9 +30,17 @@ public interface TriggerSettings {
      * @param ownServersAllowed   whether every row of the trigger's table holds the author's own account (T3)
      * @param subscriptionAllowed whether a subscription may pay: the company allows one for a trigger and the payer is
      *                            the author (ADR-0085, decision 7)
+     * @param sourceSystemId      the system whose events start its conversations (its tracker, webhook, feed or chat),
+     *                            whose security level the model must meet too (ADR-0131); null for a schedule
      */
     record Owner(UUID triggerId, UUID authorPrincipalId, UUID payerPrincipalId, boolean ownServersAllowed,
-            boolean subscriptionAllowed) {
+            boolean subscriptionAllowed, @Nullable UUID sourceSystemId) {
+
+        /** A trigger without a source system: a schedule. */
+        public Owner(UUID triggerId, UUID authorPrincipalId, UUID payerPrincipalId, boolean ownServersAllowed,
+                boolean subscriptionAllowed) {
+            this(triggerId, authorPrincipalId, payerPrincipalId, ownServersAllowed, subscriptionAllowed, null);
+        }
     }
 
     /**

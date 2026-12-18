@@ -1127,7 +1127,7 @@ class TriggerService {
         boolean subscription = store.subscriptionsOn(trigger.companyId())
                 && checked.payer().id().equals(trigger.authorPrincipalId());
         return new TriggerSettings.Owner(trigger.id(), trigger.authorPrincipalId(), checked.payer().id(), own,
-                subscription);
+                subscription, trigger.systemId());
     }
 
     /** The trigger's whole table as it is now, audited as {@code trigger.accounts_changed} for the reason. */

@@ -32,6 +32,7 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.api.model.DecideRequest;
 import com.flowtivo.tinfirm.shared.api.model.Decision;
 import com.flowtivo.tinfirm.shared.api.model.DecisionPage;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
@@ -187,6 +188,15 @@ class DecisionService {
             throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, (visible.decision().twoApprovers()
                     ? "This approval needs two approvers" : "This approval is the team's") + ": decide it in "
                     + "Tinfirm, where the call and its arguments are shown, not through an AI client",
+                    Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
+                            visible.decision().id().toString()));
+        }
+        if (view == ConversationView.CLIENT && visible.conversation().securityLevel().above(SecurityLevel.STANDARD)) {
+            // ADR-0131, decision 6: an AI client is answered as a cloud model, which is not shown the question or the
+            // call of a conversation above Standard, so the person decides it where they can read it.
+            throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, "This conversation is "
+                    + visible.conversation().securityLevel().label() + ": its questions and approvals are shown and "
+                    + "decided in Tinfirm, not through an AI client",
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
         }

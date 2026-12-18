@@ -102,6 +102,19 @@ interface GatewayAdapter {
     Map<String, SpendLogs.Price> prices(Gateway gateway);
 
     /**
+     * A deployment of one of the gateway's model names (ADR-0131), as far as the gateway shows it: its provider (the
+     * prefix of LiteLLM's {@code litellm_params.model}, or its {@code custom_llm_provider}), the host of its endpoint
+     * ({@code api_base}; null without one), and the hosting its operator declared ({@code model_info.tinfirm_hosting},
+     * as given; null without one). What Tinfirm suggests a hosting from, never what it applies.
+     */
+    record Deployment(String modelName, @Nullable String provider, @Nullable String apiHost,
+            @Nullable String declaredHosting) {
+    }
+
+    /** The gateway's deployments, each model name's in the order the gateway lists them; none when it shows none. */
+    List<Deployment> deployments(Gateway gateway);
+
+    /**
      * What the gateway's refusal of a relayed model request means: its status and its body, already
      * {@linkplain #redact redacted}.
      */
