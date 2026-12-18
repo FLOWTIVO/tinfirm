@@ -25,8 +25,8 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * The rule works on the result's JSON with an allow-list: a field of a withheld object that is not listed as
  * Tinfirm's own (ids, keys, states, times, counts, the agent's and the people's names) is emptied: a string reads
- * {@link #WITHHELD}, an array is empty, an object is null; numbers and booleans stay. A field the API adds later is so
- * withheld until it is listed here. A withheld conversation or decision gets a {@code withheld} line that says why and
+ * {@link #WITHHELD}, an array is empty, and any other value (an object, a number, a boolean) is null. A field the API
+ * adds later is so withheld until it is listed here. A withheld conversation or decision gets a {@code withheld} line that says why and
  * links the conversation in Tinfirm, where its person reads it. A decision that does not name its conversation's level
  * is withheld as one above {@code STANDARD}.
  */
@@ -183,7 +183,10 @@ class Withholding {
         }
     }
 
-    /** Empties every field not in {@code kept}: a string reads {@link #WITHHELD}, an array is empty, an object null. */
+    /**
+     * Empties every field not in {@code kept}: a string reads {@link #WITHHELD}, an array is empty, any other value
+     * (an object, a number, a boolean) is null.
+     */
     private static void keep(ObjectNode object, Set<String> kept) {
         List<String> names = new ArrayList<>();
         for (Map.Entry<String, JsonNode> field : object.properties()) {
@@ -199,7 +202,7 @@ class Withholding {
             else if (value.isArray()) {
                 object.set(name, object.arrayNode());
             }
-            else if (value.isObject()) {
+            else if (!value.isNull()) {
                 object.putNull(name);
             }
         }

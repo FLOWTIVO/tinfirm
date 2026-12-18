@@ -95,9 +95,12 @@ class WithholdingTest {
                 {"id": "d", "conversationId": "a", "conversationSecurityLevel": "RESTRICTED", "kind": "APPROVAL",
                  "status": "OPEN", "mayDecide": true, "conversationTitle": "Vault", "question": null,
                  "subject": {"arguments": {"amount": 1000}}, "reason": "Pay Jane", "options": ["a"],
-                 "approvals": [{"note": "ok"}]}"""));
+                 "approvals": [{"note": "ok"}], "amount": 1000, "urgent": true}"""));
         assertThat(decision.get("kind").asString()).isEqualTo("APPROVAL");
         assertThat(decision.get("mayDecide").asBoolean()).isTrue();
+        // A number or a boolean the allow-list does not name is withheld too.
+        assertThat(decision.get("amount").isNull()).isTrue();
+        assertThat(decision.get("urgent").isNull()).isTrue();
         assertThat(decision.get("question").isNull()).isTrue();
         assertThat(decision.get("subject").isNull()).isTrue();
         assertThat(decision.get("reason").asString()).isEqualTo(Withholding.WITHHELD);
