@@ -306,7 +306,7 @@ interface DraftView {
 
             @if (v.draft.state === 'PROPOSED' && v.change; as change) {
               <p class="text-xs" data-testid="change-target">
-                <span class="text-muted-foreground font-semibold">Changes</span>
+                <span class="text-muted-foreground font-semibold">Changes</span>&ngsp;
                 @if (v.link) {
                   <a
                     class="text-primary font-semibold underline underline-offset-4"
