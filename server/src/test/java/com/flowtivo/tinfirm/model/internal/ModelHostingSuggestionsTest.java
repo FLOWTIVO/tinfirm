@@ -113,5 +113,9 @@ class ModelHostingSuggestionsTest {
         assertThat(ModelHostingService.validName("*")).isFalse();
         assertThat(ModelHostingService.validName("a*b")).isFalse();
         assertThat(ModelHostingService.validName("two words")).isFalse();
+        assertThat(ModelHostingService.validName("two\u00a0words")).isFalse();
+        assertThat(ModelHostingService.validName("m".repeat(200))).isTrue();
+        assertThat(ModelHostingService.validName("m".repeat(199) + "*")).isTrue();
+        assertThat(ModelHostingService.validName("m".repeat(201))).isFalse();
     }
 }

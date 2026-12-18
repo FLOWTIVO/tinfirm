@@ -56,8 +56,9 @@ CREATE TABLE model_hosting (
     updated_at  timestamptz   NOT NULL,
     updated_by  uuid          REFERENCES app_user (id) ON DELETE SET NULL,
     CONSTRAINT model_hosting_pk PRIMARY KEY (company_id, model),
-    -- A model's name as the gateway lists it, without whitespace; or a prefix of one followed by '*', never '*' alone.
-    CONSTRAINT model_hosting_model_ck CHECK (model ~ '^[^\s*]{1,199}\*?$'),
+    -- A model's name as the gateway lists it, without whitespace; or a prefix of one followed by '*', never '*' alone;
+    -- at most 200 characters with its '*', as the API takes it.
+    CONSTRAINT model_hosting_model_ck CHECK (model ~ '^[^\s*]+\*?$'),
     CONSTRAINT model_hosting_hosting_ck CHECK (hosting IN ('CLOUD', 'PRIVATE_CLOUD', 'SELF_HOSTED'))
 );
 

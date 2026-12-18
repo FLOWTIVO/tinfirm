@@ -234,14 +234,19 @@ class ModelHostingService implements ModelHostings {
         }));
     }
 
-    /** A name as a key's models take it, without whitespace, with a {@code *} only at its end and never alone. */
+    /**
+     * A name as a key's models take it, without a space of any kind or a control character (more than the table's
+     * check, {@code \s}, refuses), with a {@code *} only at its end and never alone, at most {@value #MAX_MODEL_NAME}
+     * characters with it.
+     */
     static boolean validName(String model) {
         if (model.isEmpty() || model.length() > MAX_MODEL_NAME || model.equals("*")) {
             return false;
         }
         for (int i = 0; i < model.length(); i++) {
             char c = model.charAt(i);
-            if (Character.isWhitespace(c) || c == '*' && i != model.length() - 1) {
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)
+                    || c == '*' && i != model.length() - 1) {
                 return false;
             }
         }

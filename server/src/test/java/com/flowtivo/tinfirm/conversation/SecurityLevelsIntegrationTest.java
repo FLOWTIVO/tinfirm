@@ -106,6 +106,16 @@ class SecurityLevelsIntegrationTest extends ConversationTestBench {
                 assertThat(absent(change.get("details"), "previousHosting")).isTrue();
             });
         assertThat(changes).filteredOn(change -> absent(change.get("details"), "hosting")).hasSize(2);
+
+        // The longest name and prefix the API takes are stored; a longer one, or one with any space, is refused.
+        String longest = "m".repeat(200);
+        assertThat(bench.owner().put(path, Map.of("model", longest, "hosting", "CLOUD")).status()).isEqualTo(200);
+        assertThat(bench.owner().put(path, Map.of("model", "m".repeat(199) + "*", "hosting", "CLOUD")).status())
+            .isEqualTo(200);
+        assertThat(bench.owner().put(path, Map.of("model", longest + "m", "hosting", "CLOUD")).problemCode())
+            .isEqualTo("VALIDATION_FAILED");
+        assertThat(bench.owner().put(path, Map.of("model", "qwen\u00a0coder", "hosting", "CLOUD")).problemCode())
+            .isEqualTo("VALIDATION_FAILED");
     }
 
     @Test
