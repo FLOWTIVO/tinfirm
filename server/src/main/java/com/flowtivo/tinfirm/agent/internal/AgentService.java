@@ -188,11 +188,12 @@ class AgentService {
         if (scope == AgentStore.Scope.USABLE && caller.principalId() == null) {
             return new AgentPage(new ArrayList<>());
         }
+        Set<String> switchedOff = callers.switchedOff(companyId);
         List<AgentStore.AgentRow> rows = request.firstPage()
-                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), null, null,
-                        request.fetchSize())
-                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), request.key(0, 2),
-                        request.uuidKey(1, 2), request.fetchSize());
+                ? store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        null, null, request.fetchSize())
+                : store.page(companyId, scope, caller.principalId(), caller.groupIds(), caller.works(), switchedOff,
+                        request.key(0, 2), request.uuidKey(1, 2), request.fetchSize());
         Page<AgentStore.AgentRow> page = Page.of(rows, request, row -> List.of(row.name(), row.id().toString()));
         return new AgentPage(new ArrayList<>(views.summaries(caller, page.items()))).nextCursor(page.nextCursor());
     }
@@ -203,7 +204,8 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        if (!AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId)).sees()) {
+        if (!AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), store.shares(companyId, agentId))
+            .sees()) {
             throw notFound();
         }
         return views.agent(caller, row);
@@ -217,7 +219,8 @@ class AgentService {
         String wanted = handle.strip();
         wanted = wanted.startsWith("@") ? wanted.substring(1) : wanted;
         return store.findLiveByHandle(companyId, wanted.toLowerCase(Locale.ROOT))
-            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, row.id()))
+            .filter(row -> AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                    store.shares(companyId, row.id()))
                 .sees())
             .map(AgentStore.AgentRow::id);
     }
@@ -551,7 +554,8 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        if (!AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId)).sees()) {
+        if (!AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(), store.shares(companyId, agentId))
+            .sees()) {
             throw notFound();
         }
         Integer version = skills.pinnedVersion(companyId, agentId, skillId);
@@ -570,7 +574,7 @@ class AgentService {
     /** Pauses the agent (the kill switch); with {@code stopRunning} its running turns are cancelled too. */
     @Transactional
     public Agent pause(UUID companyId, UUID agentId, boolean stopRunning) {
-        Edit edit = requireEditable(companyId, agentId);
+        Edit edit = requirePausable(companyId, agentId);
         if (edit.row().status() == AgentStatus.PAUSED) {
             return views.agent(edit.caller(), edit.row());
         }
@@ -601,6 +605,9 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.MANAGE_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
+        if (row.builtIn()) {
+            throw notEditable(row);
+        }
         PrincipalInfo owner = principals.find(companyId, ownerPrincipalId)
             .filter(PrincipalInfo::member)
             .filter(PrincipalInfo::active)
@@ -621,7 +628,7 @@ class AgentService {
     /** Resumes a paused agent. */
     @Transactional
     public Agent resume(UUID companyId, UUID agentId) {
-        Edit edit = requireEditable(companyId, agentId);
+        Edit edit = requirePausable(companyId, agentId);
         if (edit.row().status() == AgentStatus.ACTIVE) {
             return views.agent(edit.caller(), edit.row());
         }
@@ -727,15 +734,43 @@ class AgentService {
         AgentCallers.Caller caller = callers.current(access);
         first.run();
         AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId));
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(companyId, agentId));
         if (!rights.sees()) {
             throw notFound();
         }
         if (!rights.edits()) {
-            throw ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,
-                    "Only the agent's owner and the company's admins edit it");
+            throw notEditable(row);
         }
         return new Edit(caller, row);
+    }
+
+    /**
+     * A caller who may pause or resume the agent: whoever edits it, and for a built-in agent, which nobody edits,
+     * OWNER and ADMIN (ADR-0127).
+     */
+    private Edit requirePausable(UUID companyId, UUID agentId) {
+        CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
+        AgentCallers.Caller caller = callers.current(access);
+        AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(companyId, agentId));
+        if (!rights.sees()) {
+            throw notFound();
+        }
+        if (!rights.edits() && !(row.builtIn() && caller.admin())) {
+            throw notEditable(row);
+        }
+        return new Edit(caller, row);
+    }
+
+    private static ApiException notEditable(AgentStore.AgentRow row) {
+        if (row.builtIn()) {
+            return ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE, "The Setup assistant ships with Tinfirm: "
+                    + "nobody edits it, and the company's admins pause it or switch it off in its settings");
+        }
+        return ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,
+                "Only the agent's owner and the company's admins edit it");
     }
 
     /** After a change of the ceiling: a version when it changed, audited with the whole list, and announced. */

@@ -76,13 +76,20 @@ class AgentsImpl implements Agents, Settings {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<AgentInfo> builtIn(UUID companyId, String key) {
+        return store.findBuiltIn(companyId, key).map(AgentStore.AgentRow::info);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public AgentAccess access(UUID companyId, UUID agentId, UUID userId) {
         Optional<AgentStore.AgentRow> row = store.findLive(companyId, agentId);
         Optional<AgentCallers.Caller> caller = callers.member(companyId, userId);
         if (row.isEmpty() || caller.isEmpty()) {
             return AgentAccess.NONE;
         }
-        return AgentCallers.access(caller.get(), row.get().ownerPrincipalId(), store.shares(companyId, agentId));
+        return AgentCallers.access(caller.get(), row.get().ownerPrincipalId(), row.get().builtIn(),
+                store.shares(companyId, agentId));
     }
 
     @Override
@@ -92,8 +99,9 @@ class AgentsImpl implements Agents, Settings {
         if (caller.isEmpty() || caller.get().principalId() == null) {
             return java.util.List.of();
         }
+        // No built-in agent: it works in the app only (ADR-0127), and a direct message's start refuses it.
         return store.page(companyId, AgentStore.Scope.USABLE, caller.get().principalId(), caller.get().groupIds(),
-                null, null, Math.max(1, limit))
+                false, callers.switchedOff(companyId), null, null, Math.max(1, limit))
             .stream()
             .map(AgentStore.AgentRow::info)
             .toList();

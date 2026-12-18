@@ -95,6 +95,7 @@ describe('the routes of the plan (§3 to §5)', () => {
       ['', 'Settings'],
       ['limits', 'Chats and webhooks'],
       ['memory', 'Memory settings'],
+      ['assistant', 'Setup assistant settings'],
       ['secrets', 'Secrets'],
       ['sign-in', 'Sign-in'],
       ['licence', 'Licence'],

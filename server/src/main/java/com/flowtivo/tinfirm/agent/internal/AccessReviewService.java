@@ -387,9 +387,14 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
         AgentCallers.Caller caller = callers.current(access);
         AgentStore.AgentRow row = (lock ? store.lockLive(companyId, agentId) : store.findLive(companyId, agentId))
             .orElseThrow(AgentService::notFound);
-        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), store.shares(companyId, agentId));
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(companyId, agentId));
         if (!rights.sees()) {
             throw AgentService.notFound();
+        }
+        if (row.builtIn()) {
+            throw ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,
+                    "Tinfirm defines this agent, and it reaches no system, repository or host to review");
         }
         if (!rights.edits()) {
             throw ApiException.forbidden(ProblemCode.AGENT_NOT_EDITABLE,

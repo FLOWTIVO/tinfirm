@@ -140,6 +140,12 @@ class ConversationsImpl implements Conversations, RunVisibility {
     }
 
     @Override
+    public Optional<UUID> turnActiveElsewhere(UUID companyId, UUID agentId, UUID personPrincipalId,
+            @Nullable UUID except) {
+        return store.turnActiveElsewhere(companyId, agentId, personPrincipalId, except);
+    }
+
+    @Override
     public boolean maySee(CompanyAccess access, UUID userId, ConversationInfo conversation) {
         return caller(access, userId).sees(conversation);
     }

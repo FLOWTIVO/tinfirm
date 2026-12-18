@@ -105,6 +105,13 @@ tinfirm:
     # A rotated-out key is deleted an hour after its block (a minute in production), so that no in-process wake runs a
     # rotation's step while a test drives it: the tests move the row's times back instead (ModelKeyRotationTest).
     key-rotation-settle: PT1H
+  assistant:
+    # The tests make the Setup assistant and sweep its drafts on demand; the jobs themselves do not run during a test
+    # run.
+    reconcile-interval: PT1H
+    reconcile-initial-delay: PT1H
+    sweep-interval: PT1H
+    sweep-initial-delay: PT1H
   spend:
     # The tests settle spend on demand (SpendSync.syncDue); the job itself does not run during a test run.
     sync-interval: PT1H

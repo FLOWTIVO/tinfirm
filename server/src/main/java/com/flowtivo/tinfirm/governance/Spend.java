@@ -23,6 +23,12 @@ public interface Spend {
     Totals paidBy(UUID companyId, UUID principalId, Instant from, Instant to);
 
     /**
+     * What the principal paid for runs of the agent that ended in {@code [from, to)}: the Setup assistant's daily cap
+     * (ADR-0127).
+     */
+    Totals paidFor(UUID companyId, UUID principalId, UUID agentId, Instant from, Instant to);
+
+    /**
      * {@code getSpend} as the caller may see it (G1), in its own transaction unless the caller has one: a member the
      * runs they paid and those of the triggers whose author or team they are; ADMIN and OWNER every run, another
      * person's personal conversations folded (ADMIN) or by key only (OWNER). Not audited, as the API's JSON read is

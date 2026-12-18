@@ -124,6 +124,18 @@ class TenantIsolationTest extends IntegrationTest {
         UUID decisionOfB = TestConversations.question(b.id(), conversationOfB, memberPrincipal(b, b.userId("MEMBER")),
                 "B only?");
         pathValues.put("{decisionId}", decisionOfB.toString());
+        // A Setup assistant's draft of that conversation (ADR-0127), stored as the assistant's tool stores one.
+        UUID draftOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.update("""
+                    INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
+                                             operation, title, body, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'CONNECT_ACCOUNT', 'connectAccount', 'B only', '{}', now())""",
+                    draftOfB, b.id(), conversationOfB, memberPrincipal(b, b.userId("MEMBER")), UUID.randomUUID(),
+                    UUID.randomUUID());
+            sql.commit();
+        }
+        pathValues.put("{draftId}", draftOfB.toString());
         // A proposal of that conversation (ADR-0126), stored as the store keeps one: a held write of company B's.
         UUID proposalOfB = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(b.id())) {

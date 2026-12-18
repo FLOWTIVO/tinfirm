@@ -55,7 +55,8 @@ class AgentConstraintTest extends IntegrationTest {
         try (TenantSql sql = TenantSql.in(company.id())) {
             // I1: the only principals an agent's tables name are the owner who edits it (and, for the checklist of a
             // member who left, the owner it passed to the admins from: package 6) and the members it is shared with;
-            // no secret, account, key, token or credential, and no principal the agent acts as.
+            // no secret, account, key, token or credential, and no principal the agent acts as. A built-in agent's key
+            // (ADR-0127) is the name of the agent Tinfirm ships, never a credential.
             List<Object> columns = sql.column("""
                     SELECT table_name || '.' || column_name FROM information_schema.columns
                      WHERE table_schema = current_schema()
@@ -63,7 +64,7 @@ class AgentConstraintTest extends IntegrationTest {
                                           'agent_host', 'agent_share', 'agent_member_share')
                        AND (column_name ~ '(secret|account|credential|token|key|password|principal|grant)')""");
             assertThat(columns).containsExactlyInAnyOrder("agent.owner_principal_id",
-                    "agent.former_owner_principal_id", "agent_member_share.principal_id",
+                    "agent.former_owner_principal_id", "agent.builtin_key", "agent_member_share.principal_id",
                     "agent_member_share.principal_kind");
         }
     }

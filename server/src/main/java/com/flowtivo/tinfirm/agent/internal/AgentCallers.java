@@ -6,9 +6,12 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentAccess;
+import com.flowtivo.tinfirm.agent.BuiltInAgents;
+import com.flowtivo.tinfirm.agent.BuiltInModel;
 import com.flowtivo.tinfirm.company.CompanyDirectory;
 import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
@@ -33,10 +36,24 @@ class AgentCallers {
 
     private final CompanyDirectory companies;
 
-    AgentCallers(Principals principals, GroupMembership groups, CompanyDirectory companies) {
+    private final ObjectProvider<BuiltInModel> builtInModels;
+
+    AgentCallers(Principals principals, GroupMembership groups, CompanyDirectory companies,
+            ObjectProvider<BuiltInModel> builtInModels) {
         this.principals = principals;
         this.groups = groups;
         this.companies = companies;
+        this.builtInModels = builtInModels;
+    }
+
+    /**
+     * The keys of the company's built-in agents that are switched off (ADR-0127: the Setup assistant's settings): in
+     * no list of agents, while the agent itself and its conversations stay readable. In the caller's transaction.
+     */
+    Set<String> switchedOff(UUID companyId) {
+        BuiltInModel offers = builtInModels.getIfAvailable();
+        return offers == null || offers.offered(companyId, BuiltInAgents.SETUP) ? Set.of()
+                : Set.of(BuiltInAgents.SETUP);
     }
 
     /**
@@ -44,9 +61,10 @@ class AgentCallers {
      *
      * @param principalId their member's principal; null for an instance admin who is not a member
      * @param admin       whether they see and edit every agent (OWNER, ADMIN, an instance admin)
+     * @param works       whether their role starts and continues work ({@link CompanyPermission#WORK}: not VIEWER)
      * @param groupIds    the groups they are a member of
      */
-    record Caller(UUID userId, @Nullable UUID principalId, boolean admin, Set<UUID> groupIds) {
+    record Caller(UUID userId, @Nullable UUID principalId, boolean admin, boolean works, Set<UUID> groupIds) {
 
         Caller {
             groupIds = Set.copyOf(groupIds);
@@ -67,7 +85,8 @@ class AgentCallers {
         UUID companyId = access.companyId();
         UUID principalId = principals.ofMember(companyId, userId).map(PrincipalInfo::id).orElse(null);
         return new Caller(userId, principalId, access.covers(CompanyPermission.MANAGE_AGENTS),
-                principalId != null ? groups.groupsOf(companyId, userId) : Set.of());
+                access.covers(CompanyPermission.WORK), principalId != null ? groups.groupsOf(companyId, userId)
+                        : Set.of());
     }
 
     /** A user of the company, as another module names them; nobody for a user who is not a member. */
@@ -78,15 +97,20 @@ class AgentCallers {
         }
         UUID principalId = principals.ofMember(companyId, userId).map(PrincipalInfo::id).orElse(null);
         return Optional.of(new Caller(userId, principalId, CompanyPermission.MANAGE_AGENTS.isGrantedTo(role.get()),
-                groups.groupsOf(companyId, userId)));
+                CompanyPermission.WORK.isGrantedTo(role.get()), groups.groupsOf(companyId, userId)));
     }
 
     /**
      * {@code Agents.access(caller, agent)}: its owner sees, uses and edits it; a member of a group it is shared with,
      * and a member it is shared with on their own, see and use it; OWNER and ADMIN see and edit every agent, and use
-     * one only as its owner or through a share.
+     * one only as its owner or through a share. A built-in agent (ADR-0127) is seen by everyone in the company, used by
+     * every member whose role works (not VIEWER) and edited by nobody: OWNER and ADMIN only pause and resume it.
      */
-    static AgentAccess access(Caller caller, @Nullable UUID ownerPrincipalId, AgentStore.Shares shares) {
+    static AgentAccess access(Caller caller, @Nullable UUID ownerPrincipalId, boolean builtIn,
+            AgentStore.Shares shares) {
+        if (builtIn) {
+            return new AgentAccess(true, caller.principalId() != null && caller.works(), false);
+        }
         boolean owner = caller.principalId() != null && caller.principalId().equals(ownerPrincipalId);
         boolean shared = caller.principalId() != null && (shares.principalIds().contains(caller.principalId())
                 || !Collections.disjoint(caller.groupIds(), shares.groupIds()));

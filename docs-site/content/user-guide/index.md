@@ -14,6 +14,7 @@ Tinfirm opens on your **Inbox**. The sidebar's **Work** section holds the pages 
 | **Skills** | The company's library of know-how that agents read when a task fits. |
 | **Triggers** | Standing rules that start an agent when something happens on a system, or on a schedule. You see the triggers you wrote and those whose team you are in. |
 | **Accounts** | Who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts. |
+| **Setup assistant** | An agent that comes with Tinfirm and helps you set it up: it drafts agents, triggers and account connections, and you apply them with one click. |
 
 Your **Profile** belongs to you rather than to a company. It holds your sign-in, the AI clients you have connected (**Connected apps**) and your **Personal access tokens**.
 
@@ -35,6 +36,7 @@ The conversation keeps the accounts it started with until it ends. [Concepts](..
 - [Talk to an agent](conversations.md): start a conversation, give it files, follow and steer a turn, cancel, retry and end.
 - [Your inbox](inbox.md): answer questions, decide approvals and reviews, connect the accounts a conversation waits for.
 - [Make and share an agent](agents.md): write an agent's instructions, choose its systems, tools, repositories and skills, and share it.
+- [The Setup assistant](setup-assistant.md): ask the built-in assistant to set things up with you, and apply its drafts.
 - [My settings for an agent](my-settings.md): choose your model, who pays, your own instructions, and the tools that ask you first.
 - [Skills](skills.md): the company's library of know-how that agents read when a task fits.
 - [Agent memory](memory.md): let an agent keep notes for you, read them and delete them.

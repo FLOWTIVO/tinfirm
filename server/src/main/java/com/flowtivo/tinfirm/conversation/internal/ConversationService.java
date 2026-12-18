@@ -43,6 +43,7 @@ import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
 import com.flowtivo.tinfirm.conversation.ConversationCommands.Submitted;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
+import com.flowtivo.tinfirm.conversation.ConversationAdmission;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.model.Hosts;
@@ -142,6 +143,8 @@ class ConversationService {
 
     private final ObjectProvider<QuestionAnswers> questionAnswers;
 
+    private final ObjectProvider<ConversationAdmission> admissions;
+
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
@@ -170,7 +173,8 @@ class ConversationService {
             ObjectProvider<QuestionAnswers> questionAnswers, AuditLog auditLog, ApplicationEventPublisher events,
             TimeSource time, AttachmentService attachments, OwnerReads ownerReads, PlaceStore places,
             CompanySwitches companySwitches, SubmissionKeys keys, ConversationHolds holds,
-            GitRevocations gitRevocations) {
+            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions) {
+        this.admissions = admissions;
         this.gitRevocations = gitRevocations;
         this.holds = holds;
         this.companySwitches = companySwitches;
@@ -282,6 +286,13 @@ class ConversationService {
     }
 
     /** G4: no conversation starts while the company's runs are stopped ({@code 409 COMPANY_STOPPED}). */
+    /** The other modules' checks of a person's message ({@link ConversationAdmission}, ADR-0127). */
+    private void admit(UUID companyId, UUID agentId, UUID principalId, @Nullable UUID conversationId,
+            String message) {
+        admissions.orderedStream()
+            .forEach(admission -> admission.admit(companyId, agentId, principalId, conversationId, message));
+    }
+
     private void requireRunsNotStopped(UUID companyId) {
         if (companySwitches.runsStopped(companyId).isPresent()) {
             throw ApiException.conflict(ProblemCode.COMPANY_STOPPED, "The company's runs are stopped by an admin: no "
@@ -309,10 +320,18 @@ class ConversationService {
             throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, "You may not use the agent " + agent.name()
                     + ": it is shared with groups you are not in");
         }
+        // A built-in agent works in the app's own thread only (ADR-0127): its drafts are applied there, and a client
+        // or a chat's direct message is a place nobody decided for it.
+        if (agent.builtIn() && (input.origin() != ConversationInfo.Origin.APP
+                || input.place() != ConversationInfo.Place.TINFIRM_THREAD)) {
+            throw ApiException.forbidden(ProblemCode.AGENT_NOT_USABLE, agent.name() + " works in Tinfirm's app only: "
+                    + "start the conversation with it there");
+        }
         String message = input.message();
         if (message.isEmpty() || message.length() > MAX_MESSAGE) {
             throw ApiException.validation("message must have 1 to " + MAX_MESSAGE + " characters");
         }
+        admit(companyId, agent.id(), person, null, message);
         ConversationInfo.Subject subject = subject(companyId, input.subject());
 
         EffectiveSettings effective = settings.firstUse(companyId, agent.id(), person);
@@ -732,6 +751,7 @@ class ConversationService {
                             : "This conversation's place is its issue: comment there, or answer the agent's open "
                                     + "questions here");
         }
+        admit(companyId, conversation.agentId(), author, conversation.id(), text);
         UUID messageId = messages.person(companyId, conversationId, author, text, answersOpenQuestions);
         int answered = answersOpenQuestions ? questionAnswers.getIfAvailable(() -> QuestionAnswers.NONE)
             .answerAll(conversation, messageId, text, author) : 0;
@@ -781,7 +801,14 @@ class ConversationService {
     public Submitted<Conversation> retry(UUID companyId, ConversationView view, UUID conversationId,
             @Nullable String idempotencyKey) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.WORK);
-        steward(access, conversationId, view);
+        ConversationStore.ConversationRow row = steward(access, conversationId, view);
+        // A built-in agent's turn reads and drafts as its person (ADR-0127): only they start one again, not OWNER.
+        if (!conversations.current(access).isPerson(row.info()) && agents.find(companyId, row.info().agentId())
+            .filter(AgentInfo::builtIn)
+            .isPresent()) {
+            throw ApiException.conflict(ProblemCode.CONVERSATION_BOUND, "Only the conversation's person retries a turn "
+                    + "of this agent: it works as them");
+        }
         SubmissionKeys.Claim claim = keys.claim(companyId, conversations.current(access).principalId(),
                 idempotencyKey, SubmissionKeys.Operation.retryConversation, SubmissionKeys.requestSha256("POST",
                         "/api/companies/" + companyId + "/conversations/" + conversationId + "/retry", null));
@@ -797,6 +824,10 @@ class ConversationService {
         if (conversation.turnStatus() != ConversationInfo.TurnStatus.FAILED
                 && conversation.turnStatus() != ConversationInfo.TurnStatus.CANCELLED) {
             throw ApiException.conflict(ProblemCode.NOTHING_TO_RETRY, "Only a failed or cancelled turn is retried");
+        }
+        if (conversation.personPrincipalId() != null) {
+            // A retry is a new turn as a message is, paid by the same person (ADR-0127: the assistant's cap).
+            admit(companyId, conversation.agentId(), conversation.personPrincipalId(), conversation.id(), "");
         }
         turnService.request(companyId, conversationId, TurnReason.RETRY);
         keys.made(claim, SubmissionKeys.CONVERSATION, conversationId);

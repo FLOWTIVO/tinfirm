@@ -394,6 +394,26 @@ public enum AuditAction {
      */
     MEMORY_SETTINGS_CHANGED("memory_settings.changed"),
     /**
+     * The company's Setup assistant settings changed (ADR-0127): {@code changed}, and {@code enabled}, {@code model}
+     * and {@code dailyCapUsd} as saved.
+     */
+    ASSISTANT_SETTINGS_CHANGED("assistant_settings.changed"),
+    /**
+     * The Setup assistant proposed a draft in a conversation (ADR-0127): {@code conversationId}, {@code kind},
+     * {@code operation}, {@code title}; never its body.
+     */
+    DRAFT_CREATED("draft.created"),
+    /**
+     * The conversation's person applied a draft (ADR-0127): {@code conversationId}, {@code kind}, {@code objectId}. The
+     * change itself is audited by its own operation, as the person's.
+     */
+    DRAFT_APPLIED("draft.applied"),
+    /**
+     * A draft was discarded (ADR-0127): {@code conversationId}, {@code kind}, {@code by} ({@code PERSON} or
+     * {@code ASSISTANT}).
+     */
+    DRAFT_DISCARDED("draft.discarded"),
+    /**
      * A conversation started (the package 3 contract, §8): {@code agentId}, {@code personPrincipalId}, {@code place},
      * {@code origin}, {@code subjectSystemId}, {@code subjectKey}, {@code payerPrincipalId}, {@code modelAccess},
      * {@code runtime}, {@code key}.

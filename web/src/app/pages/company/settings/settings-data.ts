@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, resource } from '@angular/core';
 import { Api } from '../../../api/generated/api';
-import { getMemorySettings, listSecrets } from '../../../api/generated/functions';
+import { getAssistant, getMemorySettings, listSecrets } from '../../../api/generated/functions';
 import type { SecretMeta } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
 import { pagedResource } from '../../../core/paged-resource';
@@ -10,7 +10,8 @@ const SECRETS_PAGE_SIZE = 100;
 
 /**
  * What the settings' sections and their index both read, loaded once per visit to the settings:
- * the secrets in the company's vault and the memory settings (owners and admins). The index says
+ * the secrets in the company's vault, the memory settings and the Setup assistant's (owners and
+ * admins). The index says
  * each section's state from them; a section that changes one sets it here, and the index follows.
  * Provided by the settings' layout.
  */
@@ -26,6 +27,12 @@ export class SettingsData {
   readonly memory = resource({
     params: () => (this.canManageMemory() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(getMemorySettings, { companyId }),
+  });
+
+  /** The Setup assistant's settings (ADR-0127); idle for those who may not change them. */
+  readonly assistant = resource({
+    params: () => (this.canManageMemory() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) => this.api.invoke(getAssistant, { companyId }),
   });
 
   readonly secrets = pagedResource<SecretMeta, string>({

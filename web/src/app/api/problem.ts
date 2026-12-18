@@ -185,7 +185,13 @@ export type ProblemCode =
   | 'LICENCE_SEATS_TOO_FEW'
   // SCIM provisioning (ADR-0087)
   | 'SCIM_NOT_ENABLED'
-  | 'SCIM_TOKEN_LIMIT';
+  | 'SCIM_TOKEN_LIMIT'
+  // The Setup assistant (ADR-0127)
+  | 'ASSISTANT_OFF'
+  | 'ASSISTANT_CAP_REACHED'
+  | 'ASSISTANT_BUSY'
+  | 'CREDENTIAL_IN_MESSAGE'
+  | 'DRAFT_NOT_OPEN';
 
 /** Normalized view of a failed request: an RFC 9457 problem plus the HTTP status. */
 export interface ProblemInfo {
@@ -414,6 +420,14 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
     'The deployment does not allow SCIM for this company: whoever runs the instance sets companies[].scim.enabled.',
   SCIM_TOKEN_LIMIT:
     'Two SCIM tokens work already. Revoke the old one once your identity provider holds the new one.',
+  ASSISTANT_OFF: 'Your company’s admins switched the Setup assistant off.',
+  ASSISTANT_CAP_REACHED:
+    'You reached today’s limit for the Setup assistant. It resets at midnight UTC; an admin can raise it.',
+  ASSISTANT_BUSY:
+    'Your other conversation with the Setup assistant is still working. It works on one at a time for you: wait for it to finish, or cancel it.',
+  CREDENTIAL_IN_MESSAGE:
+    'Your message looks like it holds a password, token or key, so it was not sent. The Setup assistant never needs one: type secrets only in Tinfirm’s own forms.',
+  DRAFT_NOT_OPEN: 'This draft was applied or discarded already.',
 };
 
 /**

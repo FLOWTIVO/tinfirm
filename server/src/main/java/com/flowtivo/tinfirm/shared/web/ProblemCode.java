@@ -461,5 +461,26 @@ public enum ProblemCode {
      * 409: the key would hold fewer seats than the roles that hold one (decision 5, a smaller renewal):
      * {@code details.required}, {@code details.licensed}.
      */
-    LICENCE_SEATS_TOO_FEW
+    LICENCE_SEATS_TOO_FEW,
+    /** 409: the Setup assistant's draft was applied or discarded already (ADR-0127). */
+    DRAFT_NOT_OPEN,
+    /** 409: the company's admins switched the Setup assistant off (ADR-0127). */
+    ASSISTANT_OFF,
+    /**
+     * 409: the member's runs with the Setup assistant reached the daily cap the company's admins set (ADR-0127):
+     * {@code details.capUsd}, {@code details.spentUsd}; it resets at midnight UTC.
+     */
+    ASSISTANT_CAP_REACHED,
+    /**
+     * 409: another of the member's conversations with the Setup assistant has a turn queued or running (ADR-0127): it
+     * works one turn at a time for each member, so that the daily cap, which counts finished turns, is passed by one
+     * turn at most. {@code details.conversationId}.
+     */
+    ASSISTANT_BUSY,
+    /**
+     * 422: the message to the Setup assistant holds the value of a vault secret or looks like a credential (ADR-0127),
+     * which it never needs: {@code credentialMatches}, never the value. Nothing was stored; a secret goes in Tinfirm's
+     * own forms.
+     */
+    CREDENTIAL_IN_MESSAGE
 }

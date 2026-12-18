@@ -4,7 +4,15 @@ import { Api } from '../harness/api';
 import { password, root, urls } from '../harness/config';
 
 /** The items of each group of the sidebar, in order (src/app/shell/navigation.ts). */
-const WORK = ['Inbox', 'Conversations', 'Agents', 'Skills', 'Triggers', 'Accounts'];
+const WORK = [
+  'Inbox',
+  'Conversations',
+  'Agents',
+  'Skills',
+  'Triggers',
+  'Accounts',
+  'Setup assistant',
+];
 const COMPANY = [
   'Systems',
   'Service accounts',
@@ -47,7 +55,7 @@ async function check(page: Page, testInfo: TestInfo) {
  * owner, and an instance admin who is no member), and the shell while a long page scrolls.
  */
 test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
-  test('a member sees the six items of Work, and nothing of Company', async ({
+  test('a member sees the seven items of Work, and nothing of Company', async ({
     alicePage,
     appPath,
   }, testInfo) => {
