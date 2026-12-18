@@ -27,7 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Tinfirm's own (ids, keys, states, times, counts, the agent's and the people's names) is emptied: a string reads
  * {@link #WITHHELD}, an array is empty, an object is null; numbers and booleans stay. A field the API adds later is so
  * withheld until it is listed here. A withheld conversation or decision gets a {@code withheld} line that says why and
- * links the conversation in Tinfirm, where its person reads it.
+ * links the conversation in Tinfirm, where its person reads it. A decision that does not name its conversation's level
+ * is withheld as one above {@code STANDARD}.
  */
 @Component
 class Withholding {
@@ -81,9 +82,13 @@ class Withholding {
         return page;
     }
 
-    /** A decision, as {@code get_decision} and {@code decide} answer it. */
+    /**
+     * A decision, as {@code get_decision} and {@code decide} answer it. One without its conversation's level (the
+     * presenter found no conversation) is withheld too: a decision fails closed.
+     */
     JsonNode decision(UUID companyId, JsonNode decision) {
-        if (decision instanceof ObjectNode object && above(object, "conversationSecurityLevel")) {
+        if (decision instanceof ObjectNode object
+                && (!known(object, "conversationSecurityLevel") || above(object, "conversationSecurityLevel"))) {
             keep(object, DECISION);
             object.put("withheld", why(companyId, object, "conversationSecurityLevel", "conversationId"));
         }
@@ -146,9 +151,17 @@ class Withholding {
     private String why(UUID companyId, ObjectNode object, String levelField, String idField) {
         String link = properties.publicBaseUrl() + "/c/" + companyId + "/conversations/"
                 + object.path(idField).asString("");
-        return "This conversation is " + level(object, levelField).label() + ": its title, subject, messages, "
+        String is = known(object, levelField) ? "This conversation is " + level(object, levelField).label()
+                : "This conversation's security level is not known here";
+        return is + ": its title, subject, messages, "
                 + "results, outputs, questions and calls are shown in Tinfirm, not to an AI client, whose model "
                 + "Tinfirm cannot know. Read it in Tinfirm: " + link;
+    }
+
+    /** Whether the object names a level in the field, known to this build or not. */
+    private static boolean known(JsonNode object, String field) {
+        JsonNode level = object.get(field);
+        return level != null && level.isString();
     }
 
     /** Whether the object's level is above {@code STANDARD}; a missing level is {@code STANDARD}. */

@@ -69,6 +69,17 @@ class WithholdingTest {
                 {"id": "c1", "securityLevel": "TOP_SECRET", "title": "Shop"}"""));
         assertThat(unknown.get("title").asString()).isEqualTo(Withholding.WITHHELD);
         assertThat(unknown.get("withheld").asString()).startsWith("This conversation is Restricted");
+        // A decision fails closed: one that does not name its conversation's level is withheld.
+        JsonNode decision = withholding.decision(COMPANY, JSON.readTree("""
+                {"id": "d", "conversationId": "c1", "kind": "QUESTION", "question": "Band for Jane?"}"""));
+        assertThat(decision.get("question").asString()).isEqualTo(Withholding.WITHHELD);
+        assertThat(decision.get("withheld").asString())
+            .startsWith("This conversation's security level is not known here")
+            .endsWith("/conversations/c1");
+        String standardDecision = """
+                {"id": "d", "conversationId": "c1", "conversationSecurityLevel": "STANDARD", "question": "Lunch?"}""";
+        assertThat(withholding.decision(COMPANY, JSON.readTree(standardDecision)))
+            .isEqualTo(JSON.readTree(standardDecision));
     }
 
     @Test
