@@ -222,6 +222,11 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
     await expect(page.locator('app-run-status-badge')).toHaveText('Succeeded');
     await expect(page.getByTestId('run-result')).toContainText('The brief is ready.');
     await expect(page.getByTestId('cancel-run')).toHaveCount(0);
+    // Once it ended, the Setup assistant can review it (ADR-0130).
+    await expect(page.getByRole('link', { name: 'Ask the Setup assistant' })).toHaveAttribute(
+      'href',
+      appPath(`/assistant?review=${run.runId}`),
+    );
     await check(page, testInfo, 'run-succeeded');
 
     // Another turn, cancelled from its page.
