@@ -24,6 +24,7 @@ import type {
   ExternalSystem,
   WebhookDelivery,
   WebhookDeliveryCounts,
+  WebhookFeedState,
 } from '../../../../api/generated/models';
 import { pagedResource, sameParams } from '../../../../core/paged-resource';
 import { ErrorState } from '../../../../shared/error-state';
@@ -64,6 +65,8 @@ export interface DeliveriesSummary {
   readonly latest: WebhookDelivery | null;
   /** The server's counts of the last 7 days, all the time deliveries are kept; null before them. */
   readonly lastSevenDays: WebhookDeliveryCounts | null;
+  /** A feed's (ADR-0129): how Tinfirm reads it, from the first page; null for a webhook. */
+  readonly feed: WebhookFeedState | null;
 }
 
 /**
@@ -144,7 +147,11 @@ export function weekLine(week: WebhookDeliveryCounts): string {
           data-testid="deliveries-empty"
         >
           <ng-icon name="lucideInbox" aria-hidden="true" />
-          None yet. Send one from the other software to see it here.
+          @if (system().kind === 'FEED') {
+            None yet. Each item the feed lists after its first read will be one.
+          } @else {
+            None yet. Send one from the other software to see it here.
+          }
         </p>
       } @else {
         <ul aria-labelledby="webhook-deliveries-title">
@@ -243,6 +250,8 @@ export class WebhookDeliveries {
   protected readonly open = signal<string | null>(null);
   /** The first page's counts of the last 7 days; another system's start over. */
   protected readonly week = signal<WebhookDeliveryCounts | null>(null);
+  /** A feed's state, from the first page. */
+  private readonly feed = signal<WebhookFeedState | null>(null);
 
   private readonly key = computed(
     () => ({ companyId: this.companyId(), systemId: this.system().id }),
@@ -260,7 +269,10 @@ export class WebhookDeliveries {
         cursor,
       });
       // Only the first page counts the week; a refresh reads it again.
-      if (!cursor) this.week.set(page.lastSevenDays ?? null);
+      if (!cursor) {
+        this.week.set(page.lastSevenDays ?? null);
+        this.feed.set(page.feed ?? null);
+      }
       return page;
     },
   });
@@ -278,6 +290,7 @@ export class WebhookDeliveries {
             : String(items.length),
         latest: items[0] ?? null,
         lastSevenDays: week,
+        feed: this.feed(),
       };
       untracked(() => this.summary.emit(summary));
     });

@@ -9,6 +9,7 @@ const OPEN_SOURCE: Record<TriggerSource, string> = {
   TRACKER: 'its issues',
   CHANNEL: 'its channels',
   WEBHOOK: 'its webhook',
+  FEED: 'its feed',
   SCHEDULE: 'its schedule',
 };
 

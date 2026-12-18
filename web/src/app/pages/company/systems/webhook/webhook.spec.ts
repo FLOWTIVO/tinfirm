@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { Type } from '@angular/core';
 import type { ExternalSystem } from '../../../../api/generated/models';
 import {
+  aFeedSystem,
   aWebhookDelivery,
   aWebhookMapped,
   aWebhookSystem,
@@ -17,6 +18,7 @@ import {
 } from './webhook-deliveries';
 import { isPointer, mappingBody, WebhookMapping } from './webhook-mapping';
 import { senderInstructions } from './webhook-secret';
+import { FeedSetup } from './feed-setup';
 import { secretDue, WebhookSetup } from './webhook-setup';
 
 const API = `/api/companies/c1/systems/${IDS.hook}`;
@@ -122,7 +124,9 @@ describe('the webhook’s page', () => {
     TestBed.configureTestingModule({ providers: [...provideTestHttp(), notifier.provider] });
     http = TestBed.inject(HttpTestingController);
     const fixture: ComponentFixture<T> = TestBed.createComponent(type);
-    fixture.componentRef.setInput('companyId', 'c1');
+    if ('companyId' in (fixture.componentInstance as object)) {
+      fixture.componentRef.setInput('companyId', 'c1');
+    }
     fixture.componentRef.setInput('system', system);
     if ('canManage' in (fixture.componentInstance as object)) {
       fixture.componentRef.setInput('canManage', canManage);
@@ -221,6 +225,29 @@ describe('the webhook’s page', () => {
       const { by } = await create(WebhookSetup, aWebhookSystem(), false);
       expect(by('rotate-secret')).toBeNull();
       expect(by('change-webhook')).toBeNull();
+    });
+  });
+
+  describe('FeedSetup', () => {
+    it('shows a feed’s URL, how often it is read and its items’ fields, and no secret', async () => {
+      const { el, by } = await create(FeedSetup, aFeedSystem());
+      expect(text(el.querySelector('h2'))).toBe('The feed');
+      expect(text(by('feed-url'))).toBe('https://cve.example.test/feed.xml?lang=en');
+      expect(text(by('feed-interval')?.querySelector('dd'))).toBe(
+        'Every 10 minutes, while a trigger on it is active',
+      );
+      expect(text(by('feed-fields'))).toContain('/title, /link,');
+      expect(by('change-feed')).not.toBeNull();
+      expect(by('webhook-url')).toBeNull();
+      expect(by('rotate-secret')).toBeNull();
+    });
+
+    it('reads every 5 minutes unless set, and offers a member no change', async () => {
+      const { by } = await create(FeedSetup, aFeedSystem({ pollIntervalSeconds: null }), false);
+      expect(text(by('feed-interval')?.querySelector('dd'))).toBe(
+        'Every 5 minutes, while a trigger on it is active',
+      );
+      expect(by('change-feed')).toBeNull();
     });
   });
 
@@ -387,6 +414,29 @@ describe('the webhook’s page', () => {
       fixture.detectChanges();
       expect(summaries.at(-1)).toMatchObject({ count: '40', lastSevenDays: week });
       expect(text(el.querySelector('[data-testid=deliveries-week]'))).toContain('40 deliveries');
+    });
+
+    it('hands a feed’s state to the health strip, and says its new items will be its deliveries', async () => {
+      const { fixture, el } = await create(WebhookDeliveries, aFeedSystem());
+      const summaries: DeliveriesSummary[] = [];
+      fixture.componentInstance.summary.subscribe((summary) => summaries.push(summary));
+      const feed = {
+        reading: true,
+        failures: 1,
+        items: 12,
+        lastReadAt: '2026-12-16T09:00:00Z',
+        lastError: 'The feed answered 503',
+        lastErrorAt: '2026-12-16T09:00:00Z',
+      };
+      http
+        .expectOne((r) => r.url === `${API}/webhook/deliveries`)
+        .flush({ items: [], nextCursor: null, feed });
+      await settle();
+      fixture.detectChanges();
+      expect(summaries.at(-1)).toMatchObject({ feed });
+      expect(text(el.querySelector('[data-testid=deliveries-empty]'))).toBe(
+        'None yet. Each item the feed lists after its first read will be one.',
+      );
     });
 
     it('says when none came yet', async () => {

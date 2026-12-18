@@ -7,6 +7,7 @@ import type { ExternalSystem, Role, SystemKind } from '../../../api/generated/mo
 import {
   aJiraSystem,
   aPersonalMcpServer,
+  aFeedSystem,
   aSystem,
   aWebhookSystem,
   IDS,
@@ -219,6 +220,42 @@ describe('the register dialog’s bodies', () => {
     ).toEqual({ webhook: { scheme: 'STANDARD', maxPerMinute: 60 } });
   });
 
+  it('a new feed sends its URL as typed and its interval, and no webhook settings', () => {
+    const feed = model({
+      kind: 'FEED',
+      baseUrl: ' https://nvd.example.test/rss?lang=en ',
+      pollIntervalSeconds: ' 900 ',
+    });
+    expect(createBody(feed, 'FEED')).toEqual({
+      name: 'Support Jira',
+      kind: 'FEED',
+      baseUrl: 'https://nvd.example.test/rss?lang=en',
+      pollIntervalSeconds: 900,
+    });
+    expect(createBody(model({ kind: 'FEED' }), 'FEED')).not.toHaveProperty('pollIntervalSeconds');
+  });
+
+  it('changes a feed’s URL, a trailing slash included, and its interval, and nothing it keeps', () => {
+    const feed = aFeedSystem();
+    const same = {
+      kind: 'FEED' as const,
+      name: feed.name,
+      baseUrl: feed.baseUrl!,
+      pollIntervalSeconds: '600',
+    };
+    expect(systemChanges(model(same), feed)).toEqual({});
+    expect(
+      systemChanges(
+        model({
+          ...same,
+          baseUrl: 'https://cve.example.test/feed.xml?lang=en/',
+          pollIntervalSeconds: '300',
+        }),
+        feed,
+      ),
+    ).toEqual({ baseUrl: 'https://cve.example.test/feed.xml?lang=en/', pollIntervalSeconds: 300 });
+  });
+
   it('changes a Slack system’s transport, and nothing else of a chat', () => {
     const slack = aSystem({
       kind: 'SLACK',
@@ -247,6 +284,7 @@ describe('the register dialog’s steps', () => {
     ['TEAMS', 'STANDARD', ['name'], ['tenantId', 'appId']],
     ['WEBHOOK', 'STANDARD', ['name'], ['maxPerMinute']],
     ['WEBHOOK', 'SECRET_HEADER', ['name'], ['secretHeader', 'maxPerMinute']],
+    ['FEED', 'STANDARD', ['name', 'baseUrl'], ['pollIntervalSeconds']],
   ])('Next on a %s (%s) checks %j, then %j', (kind, scheme, details, settings) => {
     expect(stepFields('kind', { kind, scheme })).toEqual([]);
     expect(stepFields('details', { kind, scheme })).toEqual(details);

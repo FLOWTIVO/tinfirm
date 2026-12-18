@@ -192,6 +192,8 @@ export class Systems {
   /** How accounts on it connect: with its app, or by token only. */
   protected signInLabel(system: ExternalSystem): string {
     if (system.kind === 'WEBHOOK') return 'Signed deliveries';
+    // A feed is read without a credential (ADR-0129).
+    if (system.kind === 'FEED') return 'Public, no account';
     if (system.chat) return system.chat.botSet ? 'Bot set' : 'No bot yet';
     if (!systemKind(system.kind).app) return 'Tokens only';
     return system.oauthAvailable ? 'Sign-in or token' : 'Tokens only, no app yet';

@@ -14,6 +14,8 @@ import com.flowtivo.tinfirm.shared.api.model.WebhookDeliveryPage;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMapped;
 import com.flowtivo.tinfirm.shared.api.model.WebhookRotateRequest;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSecret;
+import com.flowtivo.tinfirm.shared.web.ApiException;
+import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 
 /**
@@ -40,7 +42,10 @@ class WebhooksController implements WebhooksApi {
     @Transactional
     public ResponseEntity<WebhookSecret> rotateWebhookSecret(UUID companyId, UUID systemId,
             @Nullable WebhookRotateRequest request) {
-        webhooks.webhook(companyId, systemId);
+        if (webhooks.webhook(companyId, systemId).feed()) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed has no secret: Tinfirm reads it, and "
+                    + "nobody posts to it");
+        }
         String secret = webhookSystems.rotate(companyId, systemId,
                 request != null && Boolean.TRUE.equals(request.getRevokePrevious()));
         // This replica reads the new secret at the next delivery; another one when the kept secrets refuse it.

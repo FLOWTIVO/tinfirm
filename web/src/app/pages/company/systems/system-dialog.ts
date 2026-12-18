@@ -53,12 +53,13 @@ import { firstError } from '../../../shared/forms';
 import { WebhookSecret } from './webhook/webhook-secret';
 import {
   BASE_URL_PATTERN,
+  FEED_URL_PATTERN,
   HEADER_NAME_PATTERN,
   isChatKind,
   registrableKinds,
-  POLL_INTERVAL,
+  pollDefault,
   pollIntervalError,
-  pollsIssues,
+  readsOnInterval,
   systemKind,
 } from './system-kinds';
 
@@ -137,7 +138,9 @@ const FIELD_IDS: Record<SystemField, string> = {
 
 /** A kind with settings of its own is registered in three steps; GIT, which has none, in two. */
 export function hasSettings(kind: SystemKind): boolean {
-  return pollsIssues(kind) || systemKind(kind).authHeader || isChatKind(kind) || kind === 'WEBHOOK';
+  return (
+    readsOnInterval(kind) || systemKind(kind).authHeader || isChatKind(kind) || kind === 'WEBHOOK'
+  );
 }
 
 /** The fields a step asks for, in their order: Next checks these and no others. */
@@ -159,7 +162,7 @@ export function stepFields(
     if (m.scheme === 'SECRET_HEADER') fields.push('secretHeader');
     fields.push('maxPerMinute');
   }
-  if (pollsIssues(kind)) fields.push('pollIntervalSeconds');
+  if (readsOnInterval(kind)) fields.push('pollIntervalSeconds');
   if (info.authHeader) fields.push('authHeader');
   return fields;
 }
@@ -173,6 +176,8 @@ function settingsDescription(kind: SystemKind): string {
       return 'The tenant and the bot it is registered with. Both are fixed once registered.';
     case 'WEBHOOK':
       return 'How the sender proves a delivery is theirs, and how many it may send.';
+    case 'FEED':
+      return 'How often Tinfirm reads the feed. Optional.';
     case 'MCP':
       return 'How an account’s token reaches the server. Optional.';
     default:
@@ -239,6 +244,7 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
   const body: SystemUpdateRequest = {};
   if (m.name.trim() !== system.name) body.name = m.name.trim();
   if (system.kind === 'MCP' && movesBaseUrl(m, system)) body.baseUrl = m.baseUrl.trim();
+  if (changesFeedUrl(m, system)) body.baseUrl = m.baseUrl.trim();
   // Blank is none: the server is reached directly again.
   if (system.kind === 'MCP' && reroutes(m, system)) body.network = m.network;
   if (system.kind === 'MCP' && m.authHeader.trim() !== (system.authHeader ?? '')) {
@@ -260,7 +266,7 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
     if (Object.keys(webhook).length) body.webhook = webhook;
   }
   const poll = m.pollIntervalSeconds.trim();
-  if (pollsIssues(system.kind) && poll && Number(poll) !== system.pollIntervalSeconds) {
+  if (readsOnInterval(system.kind) && poll && Number(poll) !== system.pollIntervalSeconds) {
     body.pollIntervalSeconds = Number(poll);
   }
   return body;
@@ -278,6 +284,15 @@ export function movesEndpoint(m: SystemModel, system: ExternalSystem): boolean {
 function movesBaseUrl(m: SystemModel, system: ExternalSystem): boolean {
   const typed = m.baseUrl.trim().replace(/\/+$/, '');
   return system.kind === 'MCP' && typed !== '' && typed !== (system.baseUrl ?? '');
+}
+
+/**
+ * Whether the change gives a feed another URL (ADR-0129): kept as typed, a trailing slash or a query
+ * included. Another URL is another feed, whose first read only notes what it lists.
+ */
+export function changesFeedUrl(m: SystemModel, system: ExternalSystem): boolean {
+  const typed = m.baseUrl.trim();
+  return system.kind === 'FEED' && typed !== '' && typed !== (system.baseUrl ?? '');
 }
 
 /** Whether the change reaches an MCP server through another network, or through none (ADR-0122). */
@@ -513,7 +528,10 @@ export function networkChoices(
                   <hlm-field-error>{{ firstError(systemForm.name) }}</hlm-field-error>
                 </div>
 
-                @if ((!system() || i.value === 'MCP') && i.baseUrl; as baseUrl) {
+                @if (
+                  (!system() || i.value === 'MCP' || i.value === 'FEED') && i.baseUrl;
+                  as baseUrl
+                ) {
                   <div hlmField>
                     <label hlmFieldLabel for="system-base-url">{{ baseUrl.label }}</label>
                     <input
@@ -531,6 +549,8 @@ export function networkChoices(
                       @if (i.value === 'MCP') {
                         A new one later, or another network, removes the server’s accounts and
                         credentials.
+                      } @else if (i.value === 'FEED') {
+                        Another one later is another feed: its first read only notes what it lists.
                       } @else {
                         It never changes later.
                       }
@@ -708,7 +728,7 @@ export function networkChoices(
                 @if (polls()) {
                   <div hlmField>
                     <label hlmFieldLabel class="items-baseline" for="system-poll-interval"
-                      >Check for changes every
+                      >{{ feed() ? 'Read the feed every' : 'Check for changes every' }}
                       <span class="text-muted-foreground text-xs font-medium">Optional</span></label
                     >
                     <div class="flex items-center gap-2">
@@ -718,15 +738,21 @@ export function networkChoices(
                         inputmode="numeric"
                         class="w-28 font-mono"
                         autocomplete="off"
-                        [placeholder]="'' + pollDefault"
+                        [placeholder]="'' + pollDefault()"
                         [formField]="systemForm.pollIntervalSeconds"
                       />
                       <span class="text-muted-foreground text-sm">seconds</span>
                     </div>
                     <p hlmFieldDescription>
-                      How often Tinfirm asks this system what changed, for the triggers that watch
-                      it: from 30 seconds to an hour. Empty: every minute. More often reacts sooner
-                      and uses more of the system’s rate limit.
+                      @if (feed()) {
+                        How often Tinfirm reads the feed while a trigger on it is active: from 30
+                        seconds to an hour. Empty: every 5 minutes. A feed that changes a few times
+                        a day needs no more.
+                      } @else {
+                        How often Tinfirm asks this system what changed, for the triggers that watch
+                        it: from 30 seconds to an hour. Empty: every minute. More often reacts
+                        sooner and uses more of the system’s rate limit.
+                      }
                     </p>
                     <hlm-field-error>{{
                       firstError(systemForm.pollIntervalSeconds)
@@ -852,8 +878,11 @@ export class SystemDialog {
   /** A webhook just registered: its secret, shown once before the dialog closes. */
   protected readonly created = signal<ExternalSystem | null>(null);
   /** A tracker or code host whose issues triggers watch: its poll interval is asked for. */
-  protected readonly polls = computed(() => pollsIssues(this.model().kind));
-  protected readonly pollDefault = POLL_INTERVAL.default;
+  /** A tracker or code host whose issues triggers watch, or a feed: how often it is read is asked. */
+  protected readonly polls = computed(() => readsOnInterval(this.model().kind));
+  /** A feed Tinfirm reads (ADR-0129). */
+  protected readonly feed = computed(() => this.model().kind === 'FEED');
+  protected readonly pollDefault = computed(() => pollDefault(this.model().kind));
   protected readonly info = computed(() => {
     const kind = this.model().kind;
     return kind ? systemKind(kind) : null;
@@ -947,7 +976,7 @@ export class SystemDialog {
   protected readonly systemForm = form(this.model, (path) => {
     required(path.name, { message: 'Enter a name.' });
     maxLength(path.name, 100, { message: 'At most 100 characters.' });
-    // A registration's address, and a change's of an MCP server: the only one that changes.
+    // A registration's address, and a change's of an MCP server or a feed: the only ones that change.
     required(path.baseUrl, {
       message: 'Enter the address.',
       when: ({ valueOf }) => this.asksBaseUrl() && !!kindTakesBaseUrl(valueOf(path.kind)),
@@ -955,7 +984,14 @@ export class SystemDialog {
     maxLength(path.baseUrl, 500, { message: 'At most 500 characters.' });
     pattern(path.baseUrl, BASE_URL_PATTERN, {
       message: 'Enter an https address, such as https://jira.example.com.',
-      when: ({ value }) => this.asksBaseUrl() && value().trim() !== '',
+      when: ({ value, valueOf }) =>
+        this.asksBaseUrl() && valueOf(path.kind) !== 'FEED' && value().trim() !== '',
+    });
+    // A feed's URL keeps its query (ADR-0129): https://example.com/feed?lang=en.
+    pattern(path.baseUrl, FEED_URL_PATTERN, {
+      message: 'An https URL, such as https://example.com/feed.xml.',
+      when: ({ value, valueOf }) =>
+        this.asksBaseUrl() && valueOf(path.kind) === 'FEED' && value().trim() !== '',
     });
     required(path.tenantId, {
       message: 'Enter the tenant ID.',
@@ -988,7 +1024,7 @@ export class SystemDialog {
         : { kind: 'range', message: 'A whole number from 1 to 6000.' };
     });
     validate(path.pollIntervalSeconds, ({ value, valueOf }) => {
-      if (!pollsIssues(valueOf(path.kind))) return undefined;
+      if (!readsOnInterval(valueOf(path.kind))) return undefined;
       const message = pollIntervalError(value());
       return message ? { kind: 'range', message } : undefined;
     });
@@ -998,10 +1034,10 @@ export class SystemDialog {
     });
   });
 
-  /** The form asks for the base URL: a registration's, or an MCP server's on a change. */
+  /** The form asks for the base URL: a registration's, or an MCP server's or a feed's on a change. */
   private asksBaseUrl(): boolean {
     const system = this.system();
-    return !system || system.kind === 'MCP';
+    return !system || system.kind === 'MCP' || system.kind === 'FEED';
   }
 
   constructor() {
@@ -1254,7 +1290,7 @@ export function createBody(m: SystemModel, kind: SystemKind): SystemCreateReques
     }
     if (m.maxPerMinute.trim()) body.webhook.maxPerMinute = Number(m.maxPerMinute);
   }
-  if (pollsIssues(kind) && m.pollIntervalSeconds.trim()) {
+  if (readsOnInterval(kind) && m.pollIntervalSeconds.trim()) {
     body.pollIntervalSeconds = Number(m.pollIntervalSeconds.trim());
   }
   return body;

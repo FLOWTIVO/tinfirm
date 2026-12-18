@@ -40,8 +40,8 @@ class McpSystemTools implements McpToolSet {
             description = """
                     The company's systems the person sees (and their own personal MCP servers), by name: each with \
                     its id and @handle (its tools are @handle_{tool} in a run), kind (JIRA_DC, JIRA_CLOUD, GITHUB, \
-                    GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK), status (NEW, OK, ERROR), whether an admin paused it, \
-                    and its last test. Page with cursor and nextCursor. Systems are changed in Tinfirm only.""",
+                    GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED), status (NEW, OK, ERROR), whether an admin paused \
+                    it, and its last test. Page with cursor and nextCursor. Systems are changed in Tinfirm only.""",
             annotations = @McpAnnotations(title = "List systems", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
     @ToolScope(ApiScope.READ)

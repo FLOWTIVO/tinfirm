@@ -19,6 +19,7 @@ import com.flowtivo.tinfirm.shared.api.model.TriggerWaitingReason;
 import com.flowtivo.tinfirm.shared.api.model.WebhookDelivery;
 import com.flowtivo.tinfirm.shared.api.model.WebhookDeliveryCounts;
 import com.flowtivo.tinfirm.shared.api.model.WebhookDeliveryPage;
+import com.flowtivo.tinfirm.shared.api.model.WebhookFeedState;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMapped;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMappedTrigger;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMismatch;
@@ -64,8 +65,10 @@ class WebhookService implements WebhookReads {
 
     private final AuditReads auditReads;
 
+    private final FeedStore feeds;
+
     WebhookService(CompanyAccessGuard guard, Systems systems, WebhookSystems webhookSystems, WebhookStore store,
-            WebhookReceiver receiver, TriggerStore triggers, TimeSource time, AuditReads auditReads) {
+            WebhookReceiver receiver, TriggerStore triggers, TimeSource time, AuditReads auditReads, FeedStore feeds) {
         this.guard = guard;
         this.systems = systems;
         this.webhookSystems = webhookSystems;
@@ -74,6 +77,7 @@ class WebhookService implements WebhookReads {
         this.triggers = triggers;
         this.time = time;
         this.auditReads = auditReads;
+        this.feeds = feeds;
     }
 
     @Override
@@ -141,7 +145,7 @@ class WebhookService implements WebhookReads {
     @Transactional(readOnly = true)
     public WebhookDeliveryPage deliveries(UUID companyId, UUID systemId, @Nullable Integer limit,
             @Nullable String cursor) {
-        webhook(companyId, systemId);
+        WebhookSystems.WebhookSystem system = webhook(companyId, systemId);
         PageRequest request = PageRequest.of(limit, cursor);
         List<WebhookStore.Delivery> rows = request.firstPage()
                 ? store.page(companyId, systemId, null, null, request.fetchSize())
@@ -156,8 +160,35 @@ class WebhookService implements WebhookReads {
             .toList())).nextCursor(page.nextCursor());
         if (request.firstPage()) {
             answer.lastSevenDays(lastSevenDays(companyId, systemId, now));
+            if (system.feed()) {
+                answer.feed(feedState(system));
+            }
         }
         return answer;
+    }
+
+    /**
+     * How Tinfirm reads a feed (ADR-0129): whether it does now (an active trigger on it, the system not paused), its
+     * last read and failure, its next read while it reads it, when it last seeded it, and the items it remembers.
+     */
+    private WebhookFeedState feedState(WebhookSystems.WebhookSystem system) {
+        boolean reading = !system.paused() && receiver.webhookTriggers(system.companyId(), system.id()).stream()
+            .anyMatch(TriggerInfo::active);
+        FeedStore.Poll poll = feeds.find(system.companyId(), system.id()).orElse(null);
+        WebhookFeedState state = new WebhookFeedState(reading, poll != null ? poll.failures() : 0,
+                feeds.items(system.companyId(), system.id()));
+        if (poll == null) {
+            return state;
+        }
+        return state.lastReadAt(offset(poll.lastReadAt()))
+            .nextReadAt(reading ? offset(poll.nextReadAt()) : null)
+            .seededAt(offset(poll.seededAt()))
+            .lastError(poll.lastError())
+            .lastErrorAt(offset(poll.lastErrorAt()));
+    }
+
+    private static java.time.@Nullable OffsetDateTime offset(@Nullable Instant instant) {
+        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 
     /**
@@ -172,14 +203,17 @@ class WebhookService implements WebhookReads {
                 (int) Math.min(Integer.MAX_VALUE, refused));
     }
 
-    /** The company's webhook system, for an admin; 404 for none, {@code 400 SYSTEM_KIND_INVALID} for another kind. */
+    /**
+     * The company's webhook or feed system (ADR-0129), for an admin; 404 for none, {@code 400 SYSTEM_KIND_INVALID} for
+     * another kind.
+     */
     WebhookSystems.WebhookSystem webhook(UUID companyId, UUID systemId) {
         guard.require(companyId, CompanyPermission.MANAGE_SYSTEMS);
         SystemInfo system = systems.find(companyId, systemId)
             .filter(found -> !found.personal())
             .orElseThrow(() -> ApiException.notFound("System not found"));
-        if (system.kind() != SystemKind.WEBHOOK) {
-            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "Not a webhook system");
+        if (!system.kind().delivers()) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "Not a webhook or a feed system");
         }
         return webhookSystems.find(companyId, systemId).orElseThrow(() -> ApiException.notFound("System not found"));
     }

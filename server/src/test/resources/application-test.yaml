@@ -89,6 +89,7 @@ tinfirm:
     # The tests run polls and schedules on demand; the ticks themselves do not run during a test run.
     poll-tick: PT1H
     schedule-tick: PT1H
+    feed-tick: PT1H
   run:
     # An idle event stream gets its keep-alive comment within a test's patience (15 s in production).
     stream-keep-alive: PT1S

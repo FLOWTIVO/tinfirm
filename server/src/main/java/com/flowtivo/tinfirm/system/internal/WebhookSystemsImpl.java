@@ -59,8 +59,8 @@ class WebhookSystemsImpl implements WebhookSystems {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private static final String COLUMNS = "id, company_id, name, handle, settings, paused_at, webhook_secret_id,"
-            + " webhook_previous_secret_id, webhook_secret_set_at, webhook_previous_until";
+    private static final String COLUMNS = "id, company_id, kind, base_url, name, handle, settings, paused_at,"
+            + " webhook_secret_id, webhook_previous_secret_id, webhook_secret_set_at, webhook_previous_until";
 
     private final JdbcClient jdbc;
 
@@ -104,7 +104,7 @@ class WebhookSystemsImpl implements WebhookSystems {
 
     Optional<Row> row(UUID companyId, UUID systemId, boolean lock) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM external_system WHERE company_id = ? AND id = ?"
-                + " AND kind = 'WEBHOOK'" + (lock ? " FOR UPDATE" : ""))
+                + " AND kind IN ('WEBHOOK', 'FEED')" + (lock ? " FOR UPDATE" : ""))
             .params(companyId, systemId)
             .query(WebhookSystemsImpl::row)
             .optional();
@@ -280,12 +280,35 @@ class WebhookSystemsImpl implements WebhookSystems {
                 header != null ? header : DEFAULT_SECRET_HEADER, mapping, max, secretSetAt, previousUntil);
     }
 
+    /**
+     * A {@code FEED} system as the webhook's code reads it (ADR-0129): the scheme {@code FEED}, the fixed
+     * {@link WebhookSystems#FEED_MAPPING}, no secret and no rate of its own; its URL is its base URL.
+     */
+    static WebhookSystem feed(UUID id, UUID companyId, String name, String handle, boolean paused, String url,
+            @Nullable JsonNode settings) {
+        return new WebhookSystem(id, companyId, name, handle, paused, Scheme.FEED, DEFAULT_SECRET_HEADER, FEED_MAPPING,
+                null, null, null, url, feedInterval(settings));
+    }
+
+    /** A feed's interval: its {@code pollIntervalSeconds}, held to 30 to 3600 seconds, else the default (ADR-0129). */
+    static java.time.Duration feedInterval(@Nullable JsonNode settings) {
+        if (settings == null || !settings.hasNonNull(SystemService.POLL_INTERVAL)) {
+            return com.flowtivo.tinfirm.system.Feeds.DEFAULT_INTERVAL;
+        }
+        long seconds = settings.get(SystemService.POLL_INTERVAL).asLong();
+        return java.time.Duration.ofSeconds(Math.clamp(seconds, SystemPollsImpl.MIN_INTERVAL.toSeconds(),
+                SystemPollsImpl.MAX_INTERVAL.toSeconds()));
+    }
+
     private static Row row(ResultSet rs, int row) throws SQLException {
         JsonNode settings = Json.parse(rs.getString("settings"));
-        WebhookSystem system = system(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getString("name"), rs.getString("handle"), rs.getObject("paused_at", OffsetDateTime.class) != null,
-                Objects.requireNonNullElse(settings, Json.tree(Map.of())), instant(rs, "webhook_secret_set_at"),
-                instant(rs, "webhook_previous_until"));
+        boolean paused = rs.getObject("paused_at", OffsetDateTime.class) != null;
+        WebhookSystem system = "FEED".equals(rs.getString("kind"))
+                ? feed(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class), rs.getString("name"),
+                        rs.getString("handle"), paused, Objects.requireNonNull(rs.getString("base_url")), settings)
+                : system(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class), rs.getString("name"),
+                        rs.getString("handle"), paused, Objects.requireNonNullElse(settings, Json.tree(Map.of())),
+                        instant(rs, "webhook_secret_set_at"), instant(rs, "webhook_previous_until"));
         return new Row(system, rs.getObject("webhook_secret_id", UUID.class),
                 rs.getObject("webhook_previous_secret_id", UUID.class));
     }

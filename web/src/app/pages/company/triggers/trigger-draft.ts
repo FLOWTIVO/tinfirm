@@ -287,9 +287,19 @@ function conditionsOf(draft: TriggerDraft): TriggerConditionGroup[] {
     );
 }
 
+/**
+ * Whether a source's triggers fire on deliveries (ADR-0129): a webhook's, which its sender posts,
+ * and a feed's, each new item Tinfirm reads. Both take conditions on the delivery's body.
+ */
+export function delivered(source: TriggerSource): boolean {
+  return source === 'WEBHOOK' || source === 'FEED';
+}
+
 function eventsOf(draft: TriggerDraft) {
   if (draft.source === 'SCHEDULE') return [];
   if (draft.source === 'CHANNEL') return [{ event: 'MENTIONED' as const, value: null }];
+  // A feed's one event: each new item, which its conditions choose among.
+  if (draft.source === 'FEED') return [{ event: 'DELIVERED' as const, value: null }];
   if (draft.source === 'WEBHOOK') {
     const values = parseList(draft.webhookEvents, true);
     return values.length
@@ -303,7 +313,7 @@ function eventsOf(draft: TriggerDraft) {
 }
 
 function webhookConditionsOf(draft: TriggerDraft): WebhookCondition[] {
-  if (draft.source !== 'WEBHOOK') return [];
+  if (!delivered(draft.source)) return [];
   return draft.webhookConditions.map((c) => ({
     pointer: c.pointer.trim(),
     op: c.op,
@@ -386,14 +396,14 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
   return {
     name: body.name,
     instruction: body.instruction,
-    events: draft.source === 'TRACKER' || draft.source === 'WEBHOOK' ? body.events : null,
+    events: draft.source === 'TRACKER' || delivered(draft.source) ? body.events : null,
     subject: draft.source === 'TRACKER' ? body.subject : null,
     scope: draft.source === 'TRACKER' ? (body.scope ?? '') : null,
     conditions: draft.source === 'TRACKER' ? body.conditions : null,
     repeat: draft.source === 'TRACKER' ? body.repeat : null,
     schedule: body.schedule,
     channels: draft.source === 'CHANNEL' ? body.channels : null,
-    webhookConditions: draft.source === 'WEBHOOK' ? body.webhookConditions : null,
+    webhookConditions: delivered(draft.source) ? body.webhookConditions : null,
     teamGroupId: draft.teamGroupId,
     clearTeam: draft.teamGroupId === null,
     results: body.results,
@@ -577,8 +587,12 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
     else if (draft.channels.length === 0) errors.when = 'Pick at least one channel.';
     else if (draft.channels.length > MAX_CHANNELS)
       errors.when = `At most ${MAX_CHANNELS} channels.`;
-  } else if (draft.source === 'WEBHOOK') {
-    if (!draft.systemId) errors.when = 'Pick the webhook that starts it.';
+  } else if (delivered(draft.source)) {
+    if (!draft.systemId)
+      errors.when =
+        draft.source === 'FEED'
+          ? 'Pick the feed that starts it.'
+          : 'Pick the webhook that starts it.';
     else {
       const bad = draft.webhookConditions.find(
         (c) =>
@@ -587,8 +601,9 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
           (c.op === 'IN' && parseList(c.values, true).length === 0),
       );
       if (bad)
-        errors.when =
-          'Each condition reads a JSON Pointer such as /issue/key, and is one value or one of several.';
+        errors.when = `Each condition reads a JSON Pointer such as ${
+          draft.source === 'FEED' ? '/category' : '/issue/key'
+        }, and is one value or one of several.`;
     }
   } else {
     const parsed = parseCron(draft.schedule.cron);

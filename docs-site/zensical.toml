@@ -70,6 +70,7 @@ nav = [
       "admin-guide/mcp-servers.md",
       "admin-guide/chat-systems.md",
       "admin-guide/webhooks.md",
+      "admin-guide/feeds.md",
       "admin-guide/alerts.md",
     ] },
     { "Add-ins" = [

@@ -55,6 +55,7 @@ Members can then make agents, connect their own accounts and start conversations
 - [Give agents the tools of an MCP server](mcp-servers.md): connect MCP servers and confirm what each of their tools does.
 - [Set up Slack and Microsoft Teams](chat-systems.md): the Tinfirm bot in your workspace or tenant.
 - [Receive webhooks](webhooks.md): let any software start agents.
+- [Read a feed](feeds.md): start an agent for each new item of an RSS, Atom or JSON feed, such as a CVE feed.
 - [Start an agent from an alert](alerts.md): an agent that looks into each alert from Alertmanager or another alerting tool.
 
 ### Add-ins
