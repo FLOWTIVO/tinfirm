@@ -289,6 +289,10 @@ class AccountService {
                     + "the system's page");
         }
         SystemKind kind = holder.system().kind();
+        if (kind == SystemKind.FEED) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed takes no account: Tinfirm reads "
+                    + "public feeds only (ADR-0129)");
+        }
         if (kind.chat() || kind == SystemKind.WEBHOOK) {
             if (signIn && kind == SystemKind.SLACK) {
                 return;

@@ -47,8 +47,9 @@ class McpTriggerTools implements McpToolSet {
     @McpTool(name = "list_triggers", title = "List triggers",
             description = """
                     The company's triggers the person sees (those whose author or team they are; every trigger for \
-                    owners and admins), by name: each with its id, source (TRACKER, WEBHOOK, CHANNEL, SCHEDULE), \
-                    system, agent, status (ACTIVE, PAUSED with the reason), what it waits on, and its last firing. \
+                    owners and admins), by name: each with its id, source (TRACKER, WEBHOOK, FEED, CHANNEL, \
+                    SCHEDULE), system, agent, status (ACTIVE, PAUSED with the reason), what it waits on, and its \
+                    last firing. \
                     Filter by systemId, agentId, authorId (a principal), teamGroupId, status or \
                     accountHolderPrincipalId. Page with cursor and nextCursor. Triggers are changed in Tinfirm \
                     only.""",
@@ -125,8 +126,9 @@ class McpTriggerTools implements McpToolSet {
 
     @McpTool(name = "list_webhook_deliveries", title = "List a webhook system's deliveries",
             description = """
-                    A webhook system's verified deliveries, newest first (kept 7 days, their bodies 24 hours): each \
-                    with when it was received, its delivery id, its status (FIRED, NO_TRIGGER, MAPPING_FAILED with \
+                    A webhook system's verified deliveries, or a feed system's new items, newest first (kept 7 days, \
+                    their bodies 24 hours): each with when it was received, its delivery id, its status (FIRED, \
+                    NO_TRIGGER, MAPPING_FAILED with \
                     the reason), the mapped event and subject key, and how many triggers it fired; the first page \
                     also counts the last 7 days, those refused before they were stored included. The bodies are \
                     the sender's words, cut in the text. For the company's owners and admins (FORBIDDEN otherwise). \

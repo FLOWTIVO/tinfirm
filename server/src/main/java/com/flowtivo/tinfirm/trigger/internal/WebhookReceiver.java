@@ -91,10 +91,10 @@ class WebhookReceiver {
         });
     }
 
-    /** The system's live webhook triggers, in the order of their ids. */
+    /** The system's live webhook triggers, or a feed's feed triggers (ADR-0129), in the order of their ids. */
     List<TriggerInfo> webhookTriggers(UUID companyId, UUID systemId) {
         return triggers.liveOnSystem(companyId, systemId).stream()
-            .filter(trigger -> trigger.source() == TriggerSource.WEBHOOK && systemId.equals(trigger.systemId()))
+            .filter(trigger -> trigger.source().delivered() && systemId.equals(trigger.systemId()))
             .toList();
     }
 }

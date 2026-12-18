@@ -12,7 +12,9 @@ import org.jspecify.annotations.Nullable;
  * deliveries: a {@code WEBHOOK} system's scheme, header, mapping and rate, its secret and the previous one for 24
  * hours after a rotation. The secrets are managed company secrets the system keeps
  * ({@code WEBHOOK_SECRET_{HANDLE}}): Tinfirm generates them ({@code whsec_} and 32 random bytes in base64), the
- * Secrets API neither replaces nor deletes them, and they go with the system.
+ * Secrets API neither replaces nor deletes them, and they go with the system. A {@code FEED} system (ADR-0129) is one
+ * too, for its deliveries' sake: it has no secret and takes no delivery from a sender; Tinfirm reads its feed
+ * ({@link Feeds}) and makes each new item a delivery of the system, which its {@code FEED} triggers fire on.
  */
 public interface WebhookSystems {
 
@@ -27,8 +29,29 @@ public interface WebhookSystems {
         /** Standard Webhooks: {@code webhook-id}, {@code webhook-timestamp}, {@code webhook-signature}. */
         STANDARD,
         /** The secret itself in a header, for a sender that cannot sign: weaker (§5.12). */
-        SECRET_HEADER
+        SECRET_HEADER,
+        /**
+         * A {@code FEED} system's, and only its (ADR-0129): no sender; Tinfirm reads the feed, an RSS, Atom or JSON Feed
+         * document at the system's URL, and each item it has not read before is a delivery. Never stored, and never a
+         * {@code WEBHOOK} system's scheme: it follows from the system's kind.
+         */
+        FEED;
+
+        /** Whether senders post the system's deliveries, which it verifies with its secret: every scheme but a feed. */
+        public boolean posted() {
+            return this != FEED;
+        }
     }
+
+    /**
+     * A feed's mapping, fixed (ADR-0129): the pointers into the body Tinfirm makes of each item ({@code id},
+     * {@code title}, {@code link}, {@code published}, {@code updated}, {@code author}, {@code summary},
+     * {@code category}, {@code categories}, {@code feed}). No event: a feed trigger takes every new item, and its
+     * conditions choose among them, such as on {@code /category}.
+     */
+    Map<String, String> FEED_MAPPING = Map.of(MappingField.SUBJECT_KEY.key(), "/id", MappingField.SUBJECT_TITLE.key(),
+            "/title", MappingField.SUBJECT_URL.key(), "/link", MappingField.ACTOR_NAME.key(), "/author",
+            MappingField.TEXT.key(), "/summary");
 
     /** What a mapping reads, each by a JSON Pointer (RFC 6901). */
     enum MappingField {
@@ -54,13 +77,30 @@ public interface WebhookSystems {
      * @param maxPerMinute   its deliveries a minute; null: the company's default
      * @param secretSetAt    when its secret was generated or last rotated
      * @param previousUntil  until when the previous secret is accepted; null when none is
+     * @param feedUrl        a {@code FEED} system's URL, its base URL; null for a {@code WEBHOOK} system
+     * @param feedInterval   how often a {@code FEED} system is read: its {@code pollIntervalSeconds}, else
+     *                       {@link Feeds#DEFAULT_INTERVAL}; null for a {@code WEBHOOK} system
      */
     record WebhookSystem(UUID id, UUID companyId, String name, String handle, boolean paused, Scheme scheme,
             String secretHeader, Map<String, String> mapping, @Nullable Integer maxPerMinute,
-            @Nullable Instant secretSetAt, @Nullable Instant previousUntil) {
+            @Nullable Instant secretSetAt, @Nullable Instant previousUntil, @Nullable String feedUrl,
+            java.time.@Nullable Duration feedInterval) {
 
         public WebhookSystem {
             mapping = Map.copyOf(mapping);
+        }
+
+        /** A system whose deliveries senders post. */
+        public WebhookSystem(UUID id, UUID companyId, String name, String handle, boolean paused, Scheme scheme,
+                String secretHeader, Map<String, String> mapping, @Nullable Integer maxPerMinute,
+                @Nullable Instant secretSetAt, @Nullable Instant previousUntil) {
+            this(id, companyId, name, handle, paused, scheme, secretHeader, mapping, maxPerMinute, secretSetAt,
+                    previousUntil, null, null);
+        }
+
+        /** Whether it is a {@code FEED} system, which Tinfirm reads ({@link Scheme#FEED}). */
+        public boolean feed() {
+            return scheme == Scheme.FEED;
         }
 
         public @Nullable String pointer(MappingField field) {
