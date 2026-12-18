@@ -205,6 +205,24 @@ export function aWebhookSystem(overrides: Partial<ExternalSystem> = {}): Externa
   });
 }
 
+/** A FEED system (ADR-0129): Tinfirm reads a CVE feed every 10 minutes, without an account. */
+export function aFeedSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem {
+  return aSystem({
+    id: IDS.hook,
+    name: 'CVE feed',
+    handle: 'cve_feed',
+    kind: 'FEED',
+    baseUrl: 'https://cve.example.test/feed.xml?lang=en',
+    pollIntervalSeconds: 600,
+    oauthAvailable: false,
+    receivesData: false,
+    app: null,
+    oauthCallbackUrl: null,
+    webhook: null,
+    ...overrides,
+  });
+}
+
 export function aWebhookDelivery(overrides: Partial<WebhookDelivery> = {}): WebhookDelivery {
   return {
     id: 'd-1',

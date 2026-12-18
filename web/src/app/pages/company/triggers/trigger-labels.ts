@@ -41,6 +41,8 @@ export function sourceKinds(source: TriggerSource): readonly SystemKind[] {
       return ['SLACK', 'TEAMS'];
     case 'WEBHOOK':
       return ['WEBHOOK'];
+    case 'FEED':
+      return ['FEED'];
     default:
       return [];
   }
@@ -50,6 +52,7 @@ export const SOURCE_LABELS: Record<TriggerSource, string> = {
   TRACKER: 'Something happens on an issue',
   CHANNEL: 'Someone mentions it in a channel',
   WEBHOOK: 'A webhook is delivered',
+  FEED: 'A feed has a new item',
   SCHEDULE: 'On a schedule',
 };
 
@@ -58,10 +61,14 @@ export const SOURCE_DETAILS: Record<TriggerSource, string> = {
   TRACKER: 'In Jira, GitHub or GitLab',
   CHANNEL: 'In Slack or Teams',
   WEBHOOK: 'Any other software calls Tinfirm',
+  FEED: 'An RSS, Atom or JSON feed, such as CVEs',
   SCHEDULE: 'Every day, week or month',
 };
 
-/** What a source is called in a trigger's line: "Jira", "Slack channels", "Webhook", "Schedule". */
+/**
+ * What a source is called in a trigger's line: "Jira", "Slack channels", "Shop webhook", "CVEs feed",
+ * "Schedule".
+ */
 export function sourceText(source: TriggerSource, systemName: string | null | undefined): string {
   switch (source) {
     case 'SCHEDULE':
@@ -70,6 +77,8 @@ export function sourceText(source: TriggerSource, systemName: string | null | un
       return `${systemName ?? 'A chat'} channels`;
     case 'WEBHOOK':
       return `${systemName ?? 'A'} webhook`;
+    case 'FEED':
+      return `${systemName ?? 'A'} feed`;
     default:
       return systemName ?? 'A system';
   }

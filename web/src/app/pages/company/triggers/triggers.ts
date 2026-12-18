@@ -7,6 +7,7 @@ import {
   lucideMessageSquare,
   lucidePause,
   lucidePlus,
+  lucideRss,
   lucideWebhook,
   lucideZap,
 } from '@ng-icons/lucide';
@@ -65,6 +66,7 @@ const SHOWN: readonly SegmentedOption[] = [
       lucideMessageSquare,
       lucidePause,
       lucidePlus,
+      lucideRss,
       lucideWebhook,
       lucideZap,
     }),
@@ -151,7 +153,9 @@ const SHOWN: readonly SegmentedOption[] = [
                         ? 'lucideMessageSquare'
                         : t.source === 'WEBHOOK'
                           ? 'lucideWebhook'
-                          : 'lucideZap'
+                          : t.source === 'FEED'
+                            ? 'lucideRss'
+                            : 'lucideZap'
                   "
                 />
                 <a

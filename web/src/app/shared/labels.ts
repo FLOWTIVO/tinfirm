@@ -50,6 +50,7 @@ export const SYSTEM_KIND_LABELS: Record<SystemKind, string> = {
   TEAMS: 'Microsoft Teams',
   BUZZ: 'Buzz',
   WEBHOOK: 'Webhook',
+  FEED: 'Feed',
 };
 
 /** A repository's or a grant's access, as an adjective: "GitHub: via Analysts, read-only". */

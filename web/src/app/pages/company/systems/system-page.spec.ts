@@ -26,6 +26,7 @@ import {
   aSystemTool,
   aTriggerSummary,
   aWebhookDelivery,
+  aFeedSystem,
   aWebhookSystem,
   noSwitches,
 } from '../../../testing/fixtures';
@@ -162,6 +163,8 @@ describe('systemTabs', () => {
     ${'Teams'}           | ${aTeamsSystem()}                          | ${true}   | ${'overview bot channels triggers'}
     ${'a webhook'}       | ${aWebhookSystem()}                        | ${true}   | ${'overview mapping deliveries triggers'}
     ${'a webhook, read'} | ${aWebhookSystem()}                        | ${false}  | ${'overview mapping triggers'}
+    ${'a feed'}          | ${aFeedSystem()}                           | ${true}   | ${'overview deliveries triggers'}
+    ${'a feed, read'}    | ${aFeedSystem()}                           | ${false}  | ${'overview triggers'}
   `('gives $name the tabs $tabs', ({ system, canManage, tabs }) => {
     expect(systemTabs(system, canManage).join(' ')).toBe(tabs);
   });
@@ -230,6 +233,7 @@ describe('removalEffects', () => {
   it.each`
     name           | system                  | first
     ${'a webhook'} | ${aWebhookSystem()}     | ${'Its URL stops taking deliveries at once, and its secret is deleted.'}
+    ${'a feed'}    | ${aFeedSystem()}        | ${'Tinfirm stops reading the feed at once, and forgets the items it read.'}
     ${'Slack'}     | ${aSlackSystem()}       | ${'Its bot and secrets are deleted, and every member’s link to it goes.'}
     ${'your own'}  | ${aPersonalMcpServer()} | ${'Your account on it is disconnected.'}
   `('says what $name’s removal stops first', ({ system, first }) => {
@@ -361,6 +365,7 @@ describe('SystemPage', () => {
     ${'an internal MCP server'}  | ${aPersonalMcpServer({ personal: false, name: 'Wiki', internalHost: true })} | ${'Agents send this system what they pass to its tools, which can include what they read elsewhere in the conversation.'}
     ${'Git'}                     | ${aSystem({ kind: 'GIT', baseUrl: null, app: null, receivesData: false })}   | ${null}
     ${'a webhook'}               | ${aWebhookSystem()}                                                          | ${null}
+    ${'a feed'}                  | ${aFeedSystem()}                                                             | ${null}
   `('says under the name of $name what agents send it', async ({ system, sentence }) => {
     await open(system);
     const line = by('system-receives-data');
@@ -770,6 +775,41 @@ describe('SystemPage', () => {
     expect(by('webhook-week')).toBeNull();
     expect(text(by('health-secret'))).toContain('Secret set');
     expect(by('webhook-setup')).not.toBeNull();
+  });
+
+  it('draws a feed: its URL, what Tinfirm last read, a read now, and no secret', async () => {
+    await open(aFeedSystem(), 'ADMIN', {
+      deliveries: {
+        items: [],
+        nextCursor: null,
+        feed: {
+          reading: true,
+          failures: 2,
+          items: 40,
+          lastReadAt: '2026-12-16T09:00:00Z',
+          lastError: 'The feed answered 503',
+          lastErrorAt: '2026-12-16T09:05:00Z',
+        },
+      },
+    });
+    expect(tabTexts()).toEqual(['Overview', 'Deliveries 0', 'Triggers 0']);
+    expect(text(by('system-base-url'))).toBe('https://cve.example.test/feed.xml?lang=en');
+    expect(text(by('system-feed-line'))).toBe(
+      'Read every 10 minutes while a trigger on it is active',
+    );
+    expect(text(by('webhook-last-delivery'))).toContain(
+      'No new item yet · each item the feed lists after its first read will be one',
+    );
+    expect(text(by('health-feed'))).toMatch(
+      /^Last read failed .+ · The feed answered 503 \(2 reads in a row; each waits longer, up to 30 minutes\)$/,
+    );
+    expect(by('health-secret')).toBeNull();
+    expect(by('health-rotate')).toBeNull();
+    expect(by('test-again')).toBeNull();
+    expect(by('health-test-feed')).not.toBeNull();
+    expect(text(by('feed-url'))).toBe('https://cve.example.test/feed.xml?lang=en');
+    expect(by('webhook-setup')).toBeNull();
+    expect(by('system-receives-data')).toBeNull();
   });
 
   it('counts a webhook’s last 7 days on its tab and in its health strip', async () => {
