@@ -22,8 +22,11 @@ ALTER TABLE setup_draft DROP CONSTRAINT setup_draft_operation_ck;
 ALTER TABLE setup_draft
     ADD CONSTRAINT setup_draft_kind_ck CHECK (kind IN ('AGENT', 'TRIGGER', 'PERSONAL_SERVER', 'CONNECT_ACCOUNT',
         'AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS', 'TRIGGER_CHANGE')),
-    ADD CONSTRAINT setup_draft_operation_ck CHECK (operation IN ('createAgent', 'createTrigger', 'createSystem',
-        'connectAccount', 'updateAgent', 'replaceAgentSystems', 'replaceAgentHosts', 'updateTrigger')),
+    -- Each kind is saved through its own operation, and through no other.
+    ADD CONSTRAINT setup_draft_operation_ck CHECK ((kind, operation) IN (('AGENT', 'createAgent'),
+        ('TRIGGER', 'createTrigger'), ('PERSONAL_SERVER', 'createSystem'), ('CONNECT_ACCOUNT', 'connectAccount'),
+        ('AGENT_CHANGE', 'updateAgent'), ('AGENT_SYSTEMS', 'replaceAgentSystems'),
+        ('AGENT_HOSTS', 'replaceAgentHosts'), ('TRIGGER_CHANGE', 'updateTrigger'))),
     -- A change names what it changes; a draft that creates names nothing.
     ADD CONSTRAINT setup_draft_target_ck CHECK ((target_id IS NOT NULL)
         = (kind IN ('AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS', 'TRIGGER_CHANGE'))),

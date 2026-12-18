@@ -215,6 +215,31 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
     }
 
     @Test
+    void aDraftIsSavedOnlyThroughItsKindsOperationAndOnlyAChangeNamesATarget() throws SQLException {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        Conversation assistant = conversation(bench, setupId, bench.personPrincipalId());
+        String insert = """
+                INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
+                                         operation, title, body, created_at, target_id, target_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'A draft', '{}', now(), ?, ?)""";
+        try (TenantSql sql = TenantSql.in(bench.companyId())) {
+            Object[] at = { bench.companyId(), assistant.id(), bench.personPrincipalId(), assistant.runId() };
+            assertThat(sql.refused(insert, UUID.randomUUID(), at[0], at[1], at[2], at[3], UUID.randomUUID(),
+                    "AGENT_CHANGE", "createSystem", bench.agentId(), 1)).isEqualTo("setup_draft_operation_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), at[0], at[1], at[2], at[3], UUID.randomUUID(),
+                    "AGENT", "updateAgent", null, null)).isEqualTo("setup_draft_operation_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), at[0], at[1], at[2], at[3], UUID.randomUUID(),
+                    "AGENT_CHANGE", "updateAgent", null, null)).isEqualTo("setup_draft_target_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), at[0], at[1], at[2], at[3], UUID.randomUUID(),
+                    "TRIGGER_CHANGE", "updateTrigger", UUID.randomUUID(), 1))
+                .isEqualTo("setup_draft_target_version_ck");
+            sql.accepted(insert, UUID.randomUUID(), at[0], at[1], at[2], at[3], UUID.randomUUID(), "AGENT_HOSTS",
+                    "replaceAgentHosts", bench.agentId(), 1);
+        }
+    }
+
+    @Test
     void itDraftsChangesOfWhatThePersonMayEditAndTheyAreRecordedOnIt() {
         Bench bench = bench();
         UUID setupId = setup(bench);
