@@ -97,8 +97,8 @@ import tools.jackson.databind.node.ObjectNode;
  * without LiteLLM's fields, with {@code drop_params} on for a LiteLLM, and asking the model's provider to run no tool
  * itself: no MCP server, code execution or web search of the provider's (400 naming the field or the tool's type;
  * {@link RelayBody}; ADR-0108), and a model the key allows (403): its models, or the company's default ones, every
- * model when the list is empty; for a run above {@code STANDARD}, a model whose confirmed hosting meets the run's
- * security level (403, ADR-0131), noted on the token for the run's end ({@code MODEL_HOSTING_REQUIRED}). The bodies this replica holds, each counted twice while it is read and written anew, then once
+ * model when the list is empty; for a run above {@code STANDARD}, a model whose confirmed hosting, read once the body
+ * is, meets the run's security level (403, ADR-0131), noted on the token for the run's end ({@code MODEL_HOSTING_REQUIRED}). The bodies this replica holds, each counted twice while it is read and written anew, then once
  * until its answer ends, stay within {@code relay-max-inflight-bytes} (256 MiB; {@link InflightBytes}), counted as
  * their bytes arrive, a declared length too, so that a slow upload holds only what it sent; a body beyond it is 429
  * with {@code Retry-After}. What the meter keeps of an answer to read its usage (a plain JSON answer up to 4 MiB, or
@@ -320,13 +320,7 @@ class ModelRelayService {
      * allows, and its host's limit.
      */
     record Plan(RelayTokenStore.TokenRow token, Gateway gateway, String key, UUID secretId, List<String> models,
-            int hostLimit, Map<String, ModelHosting> hostings) {
-
-        /** A plan of a run of the level {@code STANDARD}, which reads no hosting. */
-        Plan(RelayTokenStore.TokenRow token, Gateway gateway, String key, UUID secretId, List<String> models,
-                int hostLimit) {
-            this(token, gateway, key, secretId, models, hostLimit, Map.of());
-        }
+            int hostLimit) {
 
         /** Never the paying principal's key, nor the token's hash. */
         @Override
@@ -479,12 +473,8 @@ class ModelRelayService {
                 .orElseThrow(() -> new Refusal(503, "The company's model gateway is not available"));
             List<String> models = key.models() != null ? key.models() : settings.defaultModels();
             int hostLimit = Math.max(1, host.maxConcurrentRunsCeiling()) * properties.relayHostConcurrencyPerSlot();
-            // ADR-0131: the confirmed hostings as they are now, for a run above STANDARD; a change applies to the
-            // run's next request.
-            Map<String, ModelHosting> confirmed = row.securityLevel() != SecurityLevel.STANDARD
-                    ? hostings.confirmed(companyId) : Map.of();
             return new Plan(row, gateway, key(companyId, row, key), Objects.requireNonNull(key.secretId()), models,
-                    hostLimit, confirmed);
+                    hostLimit);
         });
     }
 
@@ -625,7 +615,14 @@ class ModelRelayService {
                     + "allows");
         }
         SecurityLevel level = plan.token().securityLevel();
-        ModelHosting hosting = ModelHostings.match(plan.hostings(), result.model());
+        if (level == SecurityLevel.STANDARD) {
+            return result.bytes();
+        }
+        // ADR-0131: the model's hosting as an admin has it once the body is read, right before it is forwarded, so
+        // that a confirmation taken back while a slow body arrives already holds for it.
+        UUID companyId = plan.token().companyId();
+        String model = result.model();
+        ModelHosting hosting = transactions.lookupInCompany(companyId, () -> hostings.of(companyId, model));
         if (!hosting.satisfies(level)) {
             // ADR-0131, decision 5: whatever asked for the model (a runtime's background model, a subagent).
             hostingRefused(plan.token(), result.model());

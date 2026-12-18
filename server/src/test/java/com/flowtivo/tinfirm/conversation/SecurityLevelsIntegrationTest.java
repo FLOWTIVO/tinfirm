@@ -2,10 +2,15 @@ package com.flowtivo.tinfirm.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -119,7 +124,7 @@ class SecurityLevelsIntegrationTest extends ConversationTestBench {
     }
 
     @Test
-    void aRestrictedSystemNeedsASelfHostedModelFromTheSettingsToEveryModelRequest() {
+    void aRestrictedSystemNeedsASelfHostedModelFromTheSettingsToEveryModelRequest() throws Exception {
         Bench bench = bench(true);
         UUID vault = createSystem(bench.owner(), bench.company(), Map.of("name", unique("Vault"), "kind", "GIT",
                 "personal", false, "securityLevel", "RESTRICTED"));
@@ -168,9 +173,29 @@ class SecurityLevelsIntegrationTest extends ConversationTestBench {
         HttpResponse<String> served = relay(assign, hostToken);
         assertThat(served.statusCode()).as(served.body()).isEqualTo(200);
 
-        // The admin takes the confirmation back: the run's next request is refused, whatever asked for it, and its
-        // turn fails as MODEL_HOSTING_REQUIRED.
-        assertThat(bench.owner().put(hosting, Map.of("model", TestSettings.MODEL)).status()).isEqualTo(200);
+        // The admin takes the confirmation back while a request's body still arrives: the hosting is read once the
+        // body is, so that request is refused too, as is the run's next, whatever asked for it, and its turn fails as
+        // MODEL_HOSTING_REQUIRED.
+        try (Socket socket = new Socket("localhost", port)) { // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
+            socket.setSoTimeout(30_000);
+            byte[] body = ("{\"model\":\"" + TestSettings.MODEL + "\",\"max_tokens\":16,\"messages\":[{\"role\":"
+                    + "\"user\",\"content\":\"Hi\"}]}").getBytes(StandardCharsets.UTF_8);
+            OutputStream out = socket.getOutputStream();
+            out.write(("POST " + MESSAGES + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+                    + assign.get("modelAccess").get("apiKey").asString() + "\r\n" + HOST_TOKEN + ": " + hostToken
+                    + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(body, 0, 10);
+            out.flush();
+            // The relay has the request's token and key by then: it waits for the rest of the body.
+            Thread.sleep(1000);
+            assertThat(bench.owner().put(hosting, Map.of("model", TestSettings.MODEL)).status()).isEqualTo(200);
+            out.write(body, 10, body.length - 10);
+            out.flush();
+            String status = new BufferedReader(new InputStreamReader(socket.getInputStream(),
+                    StandardCharsets.US_ASCII)).readLine();
+            assertThat(status).startsWith("HTTP/1.1 403");
+        }
         HttpResponse<String> refusedRequest = relay(assign, hostToken);
         assertThat(refusedRequest.statusCode()).as(refusedRequest.body()).isEqualTo(403);
         assertThat(refusedRequest.body()).contains("counts as Cloud: Restricted data needs a self-hosted model");
