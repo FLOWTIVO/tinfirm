@@ -440,6 +440,65 @@ class LiteLlm implements GatewayAdapter {
         return prices;
     }
 
+    /** The gateway's deployments from {@code GET /model/info} ({@link #deployments(JsonNode)}). */
+    @Override
+    public List<Deployment> deployments(Gateway gateway) {
+        return deployments(call(gateway, "GET", "/model/info", null));
+    }
+
+    /**
+     * The deployments of an answer of {@code GET /model/info} (ADR-0131): for each of {@code data[]} with a
+     * {@code model_name}, its provider ({@code litellm_params.custom_llm_provider}, else the prefix of
+     * {@code litellm_params.model} before its first {@code /}, else {@code model_info.litellm_provider}), the host of
+     * {@code litellm_params.api_base} (lower case, without its port; null when it has none, or none that parses), and
+     * {@code model_info.tinfirm_hosting}. LiteLLM masks a deployment's keys in this answer, never its endpoint.
+     */
+    static List<Deployment> deployments(JsonNode answer) {
+        JsonNode data = answer.get("data");
+        List<Deployment> deployments = new ArrayList<>();
+        if (data == null || !data.isArray()) {
+            return deployments;
+        }
+        for (JsonNode model : data) {
+            String name = text(model, "model_name");
+            if (name == null || name.isBlank()) {
+                continue;
+            }
+            JsonNode params = model.path("litellm_params");
+            JsonNode info = model.path("model_info");
+            String provider = text(params, "custom_llm_provider");
+            String upstream = text(params, "model");
+            if ((provider == null || provider.isBlank()) && upstream != null && upstream.indexOf('/') > 0) {
+                provider = upstream.substring(0, upstream.indexOf('/'));
+            }
+            if (provider == null || provider.isBlank()) {
+                provider = text(info, "litellm_provider");
+            }
+            deployments.add(new Deployment(name, provider == null || provider.isBlank() ? null
+                    : provider.strip().toLowerCase(Locale.ROOT), host(text(params, "api_base")),
+                    text(info, "tinfirm_hosting")));
+        }
+        return deployments;
+    }
+
+    /** The host of an endpoint's URL, lower case and without brackets or port; null when it has none that parses. */
+    static @Nullable String host(@Nullable String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        try {
+            String host = URI.create(url.strip()).getHost();
+            if (host == null || host.isBlank()) {
+                return null;
+            }
+            host = host.toLowerCase(Locale.ROOT);
+            return host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        }
+        catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     /** The model's tiers, lowest threshold first: each one's prices as it names them, else the tier's below it. */
     private static List<SpendLogs.Tier> tiers(JsonNode info, SpendLogs.Rates base) {
         TreeMap<Long, Map<String, BigDecimal>> named = new TreeMap<>();

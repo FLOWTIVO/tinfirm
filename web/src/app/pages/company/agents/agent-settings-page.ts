@@ -57,6 +57,7 @@ import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MemoryNotesPanel, type MemoryOwner } from '../../../shared/memory-notes';
+import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { budgetLeft, fromReadiness } from '../../../shared/who-acts-who-pays-view';
 import { NotFound } from '../../not-found';
@@ -313,6 +314,7 @@ const GATEWAY_REASONS: Record<string, string> = {
                 [budgetDetail]="budgetDetail()"
                 [budgetUnavailable]="budgetUnavailable()"
                 [gatewayModels]="gatewayModels()"
+                [modelHosting]="modelHosting()"
                 [modelsUnavailable]="modelsUnavailable()"
                 [ownServers]="ownServers()"
                 [accountsLink]="companyId ? ['/c', companyId, 'accounts'] : null"
@@ -434,6 +436,10 @@ export class AgentSettingsPage {
   });
   protected readonly gatewayModels = computed(() =>
     this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
+  );
+  /** Where each model runs (ADR-0131), for the model picker's marks. */
+  protected readonly modelHosting = computed(() =>
+    modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
   );
   private readonly gatewayProblem = computed(() => {
     const error = this.modelsRes.error();

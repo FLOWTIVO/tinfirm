@@ -274,6 +274,55 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
             .containsExactly("Use the staging database for tests.");
     }
 
+    /**
+     * ADR-0131: the compaction model reads only the notes whose level its hosting meets, as an admin has it right
+     * before each request: one they forget while the model answers about the Standard notes is not sent the
+     * Confidential ones.
+     */
+    @Test
+    void theCompactionModelsHostingIsReadAgainBeforeEachRequest() throws Exception {
+        Memory memory = memory();
+        companyKey(memory);
+        UUID companyId = memory.company().id();
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.update("""
+                    INSERT INTO model_hosting (company_id, model, hosting, updated_at)
+                    VALUES (?, 'claude-haiku-4-5', 'SELF_HOSTED', now())""", companyId);
+            sql.commit();
+        }
+        Instant now = Instant.now();
+        for (int number = 1; number <= 10; number++) {
+            note(memory, number, (number <= 5 ? "Standard fact " : "Payroll fact ") + number + ".", null,
+                    now.minus(Duration.ofDays(number)));
+        }
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.update("UPDATE agent_memory_note SET security_level = 'CONFIDENTIAL' WHERE settings_id = ?"
+                    + " AND number > 5", memory.settingsId());
+            sql.commit();
+        }
+        AtomicInteger requests = new AtomicInteger();
+        AtomicReference<String> request = new AtomicReference<>();
+        answer(request, """
+                {"notes":[{"note":"Standard facts 1 to 5.","from":["m1","m2","m3","m4","m5"]}],"dropped":[]}""",
+                () -> {
+                    requests.incrementAndGet();
+                    try (TenantSql sql = TenantSql.in(companyId)) {
+                        sql.update("DELETE FROM model_hosting WHERE company_id = ?", companyId);
+                        sql.commit();
+                    }
+                    catch (SQLException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                });
+
+        sweep.sweep(companyId, now);
+
+        assertThat(requests.get()).isEqualTo(1);
+        assertThat(request.get()).contains("Standard fact 1.").doesNotContain("Payroll");
+        assertThat(notes(memory)).extracting(row -> row.get("body")).containsExactly("Payroll fact 6.",
+                "Payroll fact 7.", "Payroll fact 8.", "Payroll fact 9.", "Payroll fact 10.", "Standard facts 1 to 5.");
+    }
+
     @Test
     void anErasureIsRefusedWhileAHoldCoversAnotherConversationAMergedNoteWasLearnedIn() throws Exception {
         Memory memory = memory();

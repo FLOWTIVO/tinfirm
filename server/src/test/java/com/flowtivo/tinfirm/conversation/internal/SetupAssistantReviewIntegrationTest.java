@@ -19,6 +19,7 @@ import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
 import com.flowtivo.tinfirm.support.ModelGateways;
 import com.flowtivo.tinfirm.support.TenantSql;
+import com.flowtivo.tinfirm.support.TestConversations;
 import com.flowtivo.tinfirm.support.TestRuns;
 import com.flowtivo.tinfirm.support.TestSettings;
 
@@ -162,6 +163,61 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
         assertThat(resultText(call(owners, "review", Map.of("runId", reviewed.runId().toString()))))
             .contains("SHOP-12");
         assertThat(auditEvents(bench.owner(), bench.company(), "conversation.read")).hasSizeGreaterThan(before);
+    }
+
+    @Test
+    void aRunAboveTheAssistantsLevelIsReadOnlyByAModelThatMeetsItWhichRaisesTheAssistant() {
+        Bench bench = bench();
+        UUID setupId = setup(bench);
+        Conversation reviewed = failedRun(bench);
+        TestConversations.securityLevel(bench.companyId(), reviewed.id(), "RESTRICTED");
+        Conversation assistant = conversation(bench, setupId, bench.personPrincipalId());
+        update(bench.companyId(), "UPDATE run SET model = ? WHERE id = ?", TestSettings.MODEL, assistant.runId());
+
+        // ADR-0131: the model the assistant's run was assigned with counts as CLOUD (nobody confirmed it): the run's
+        // facts and level, nothing it read or wrote, and its title withheld from runs.
+        String withheld = resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString())));
+        assertThat(withheld)
+            .contains("Run " + reviewed.runId())
+            .contains("Security level: Restricted.")
+            .contains("a self-hosted model may read what it holds")
+            .contains("are withheld here")
+            .doesNotContain("SHOP-12")
+            .doesNotContain("Test conversation")
+            .doesNotContain("It could not comment.");
+        String runs = resultText(call(assistant, "runs", Map.of("agentId", bench.agentId().toString())));
+        assertThat(runs).contains(reviewed.id().toString())
+            .contains("(withheld: a Restricted conversation)")
+            .doesNotContain("Test conversation " + reviewed.key());
+        assertThat(row(bench.companyId(), "SELECT security_level FROM conversation WHERE id = ?", assistant.id())
+            .get("security_level")).isEqualTo("STANDARD");
+
+        // A model confirmed self-hosted in the person's settings now does not count: the run was assigned with
+        // the other, which its relay token still reaches.
+        update(bench.companyId(), """
+                INSERT INTO model_hosting (company_id, model, hosting, updated_at)
+                VALUES (?, 'qwen3-coder', 'SELF_HOSTED', now())""", bench.companyId());
+        TestSettings.nameModel(bench.companyId(), setupId, bench.personPrincipalId());
+        update(bench.companyId(), """
+                UPDATE agent_settings SET model = 'qwen3-coder'
+                 WHERE agent_id = ? AND principal_id = ?""", setupId, bench.personPrincipalId());
+        assertThat(resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString()))))
+            .contains("are withheld here")
+            .doesNotContain("SHOP-12");
+
+        // An admin confirms the run's model self-hosted: the review reads the run, and the assistant's conversation
+        // keeps its level from then on.
+        update(bench.companyId(), """
+                INSERT INTO model_hosting (company_id, model, hosting, updated_at)
+                VALUES (?, ?, 'SELF_HOSTED', now())""", bench.companyId(), TestSettings.MODEL);
+        assertThat(resultText(call(assistant, "review", Map.of("runId", reviewed.runId().toString()))))
+            .contains("SHOP-12")
+            .contains("Security level: Restricted.");
+        assertThat(row(bench.companyId(), "SELECT security_level FROM conversation WHERE id = ?", assistant.id())
+            .get("security_level")).isEqualTo("RESTRICTED");
+        assertThat(resultText(call(assistant, "runs", Map.of("agentId", bench.agentId().toString()))))
+            .contains("Test conversation " + reviewed.key())
+            .doesNotContain("(withheld: a Restricted conversation)");
     }
 
     @Test

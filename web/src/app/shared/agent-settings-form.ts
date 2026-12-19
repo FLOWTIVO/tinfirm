@@ -13,6 +13,7 @@ import type {
   AgentRepository,
   AgentToolMode,
   AgentWidening,
+  ModelHosting,
   ModelSubscription,
   SystemKind,
 } from '../api/generated/models';
@@ -56,13 +57,14 @@ import {
   TOOL_EFFECT_LABELS,
 } from './labels';
 import { Segmented } from './segmented';
+import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from './security-levels';
 
 /** The parts of the agent the form needs. */
 export type SettingsAgent = Pick<
   Agent,
   'name' | 'runtimes' | 'systems' | 'repositories' | 'memoryAllowed'
 > &
-  Partial<Pick<Agent, 'skills'>>;
+  Partial<Pick<Agent, 'skills' | 'securityLevel'>>;
 
 const EFFORTS: readonly AgentEffort[] = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
 
@@ -344,6 +346,15 @@ let nextId = 0;
               </span>
             }
           </div>
+          @if (levelNote(); as note) {
+            <p
+              class="text-muted-foreground flex items-start gap-1.5 text-[0.8125rem] leading-normal"
+              data-testid="model-level-note"
+            >
+              <ng-icon name="lucideInfo" size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+              {{ note }}
+            </p>
+          }
           @if (modelsUnavailable(); as reason) {
             <p
               class="text-muted-foreground flex items-start gap-1.5 text-[0.8125rem] leading-normal"
@@ -898,6 +909,8 @@ export class AgentSettingsForm {
   readonly subscriptionsNote = input<string | null>(null);
   /** The gateway's models (`listGatewayModels`). */
   readonly gatewayModels = input<readonly string[]>([]);
+  /** Where each model runs, as an admin confirmed it (`GatewayModelList.hosting`, ADR-0131). */
+  readonly modelHosting = input<Readonly<Record<string, ModelHosting>>>({});
   /** The models the reader's key allows; empty allows every one. */
   readonly allowedModels = input<readonly string[]>([]);
   /** Why no model can be picked (the gateway is not configured), which disables the field. */
@@ -994,8 +1007,20 @@ export class AgentSettingsForm {
     subscriptionGone(this.offeredSubscriptions(), this.runtime(), this.draft()),
   );
   protected readonly models = computed(() =>
-    modelChoices(this.gatewayModels(), this.allowedModels(), this.draft().model),
+    modelChoices(
+      this.gatewayModels(),
+      this.allowedModels(),
+      this.draft().model,
+      this.modelHosting(),
+      this.agent().securityLevel ?? 'STANDARD',
+    ),
   );
+  /** What the agent's systems' level asks of the model (ADR-0131); null for Standard. */
+  protected readonly levelNote = computed(() => {
+    const level = this.agent().securityLevel ?? 'STANDARD';
+    if (level === 'STANDARD') return null;
+    return `This agent uses ${SECURITY_LEVEL_LABELS[level]} systems. ${SECURITY_LEVEL_HINTS[level]} A subscription counts as Cloud.`;
+  });
   protected readonly systemRows = computed(() => settingsSystemRows(this.agent(), this.widening()));
   /** The agent's skills, each switched on or off for the reader. */
   protected readonly skills = computed(() => this.agent().skills ?? []);

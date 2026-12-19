@@ -26,6 +26,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Register systems, add and lend their credentials | Yes | Yes | No | No |
 | Manage service accounts and groups | Yes | Yes | No | No |
 | Set the model gateway and budgets | Yes | Yes | No | No |
+| Confirm where models run, set the [security level](security-levels.md) of the company's systems | Yes | Yes | Their own MCP servers' level only | No |
 | Register company runner hosts | Yes | Yes | No | No |
 | Manage the company's secrets | Yes | Yes | No | No |
 | Add, suspend and remove members | Yes | Yes, except Owners | No | No |

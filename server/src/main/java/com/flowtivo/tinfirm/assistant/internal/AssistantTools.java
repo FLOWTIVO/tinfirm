@@ -30,15 +30,21 @@ import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.conversation.ServerTools;
 import com.flowtivo.tinfirm.identity.UserDirectory;
 import com.flowtivo.tinfirm.identity.UserSummary;
+import com.flowtivo.tinfirm.model.ModelAccessChoice;
+import com.flowtivo.tinfirm.model.ModelHostings;
+import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.run.ActiveRun;
+import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
+import com.flowtivo.tinfirm.run.RunTokens;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPage;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.tenant.TenantContext;
@@ -197,10 +203,17 @@ class AssistantTools implements ServerTools {
 
     private final JsonMapper json;
 
+    private final ModelHostings hostings;
+
+    private final ModelRelay relay;
+
     AssistantTools(Conversations conversations, Principals principals, UserDirectory users, RunReads runs,
             AgentReads agents, Agents agentInfos, TriggerReads triggers, SystemReads systems, Accounts accounts, DocsIndex docs,
             RunReview reviews, DraftService drafts, DraftChecks checks, SystemTransactions transactions,
-            PlatformTransactionManager transactionManager, JsonMapper json) {
+            PlatformTransactionManager transactionManager, JsonMapper json, ModelHostings hostings,
+            ModelRelay relay) {
+        this.hostings = hostings;
+        this.relay = relay;
         this.conversations = conversations;
         this.principals = principals;
         this.users = users;
@@ -286,7 +299,7 @@ class AssistantTools implements ServerTools {
                 case READINESS -> done(run, requestId, readiness(caller, arguments));
                 case DOCS -> done(run, requestId, docs(arguments));
                 case RUNS -> done(run, requestId, runs(caller, arguments));
-                case REVIEW -> done(run, requestId, review(caller, arguments));
+                case REVIEW -> done(run, requestId, review(run, caller, arguments));
                 case DRAFT -> draft(run, requestId, caller, arguments);
                 case DISCARD -> done(run, requestId, discard(run, caller, arguments));
                 default -> rejected(run, requestId, UNKNOWN_TOOL, "There is no tool " + name + ".");
@@ -515,10 +528,57 @@ class AssistantTools implements ServerTools {
             throw new Refusal(INVALID_REQUEST, "Give agentId or triggerId, one of them.");
         }
         return reviews.runs(caller.companyId(), agentId != null ? uuidOf(agentId, "agentId") : null,
-                triggerId != null ? uuidOf(triggerId, "triggerId") : null);
+                triggerId != null ? uuidOf(triggerId, "triggerId") : null, reader(null, caller));
     }
 
-    private String review(Caller caller, JsonNode arguments) {
+    /**
+     * The assistant's conversation as the reader of another conversation's content (ADR-0131, decision 6): its level
+     * covers it, or the hosting of the model its run was assigned with meets it (the run's own access and model, not
+     * the settings now, which may have changed since), and then its conversation and the run's relay tokens are
+     * raised to that level, so that every later request of the run, and every later turn, keeps to such a model.
+     * Without the run ({@code runs}), nothing is raised.
+     */
+    private RunReview.Reader reader(@Nullable ActiveRun run, Caller caller) {
+        ConversationInfo conversation = caller.conversation();
+        UUID companyId = caller.companyId();
+        return new RunReview.Reader() {
+
+            private SecurityLevel current = conversation.securityLevel();
+
+            @Override
+            public SecurityLevel level() {
+                return current;
+            }
+
+            @Override
+            public boolean mayRead(SecurityLevel level) {
+                if (current.covers(level)) {
+                    return true;
+                }
+                if (run == null) {
+                    return false;
+                }
+                boolean meets = transactions.inCompany(companyId, () -> {
+                    ModelAccessChoice access = runs.find(companyId, run.runId())
+                        .map(RunInfo::modelAccess)
+                        .orElse(null);
+                    String model = runs.tokens(companyId, run.runId()).map(RunTokens::model).orElse(null);
+                    if (!hostings.ofRun(companyId, access, model).satisfies(level)) {
+                        return false;
+                    }
+                    conversations.raiseSecurityLevel(companyId, conversation.id(), level);
+                    relay.raiseSecurityLevel(companyId, run.runId(), level);
+                    return true;
+                });
+                if (meets) {
+                    current = level;
+                }
+                return meets;
+            }
+        };
+    }
+
+    private String review(ActiveRun run, Caller caller, JsonNode arguments) {
         String runId = optional(arguments, "runId");
         String conversationId = optional(arguments, "conversationId");
         if ((runId == null) == (conversationId == null)) {
@@ -541,7 +601,8 @@ class AssistantTools implements ServerTools {
             afterSeq = after.asLong();
         }
         return reviews.review(caller.companyId(), runId != null ? uuidOf(runId, "runId") : null,
-                conversationId != null ? uuidOf(conversationId, "conversationId") : null, turn, afterSeq);
+                conversationId != null ? uuidOf(conversationId, "conversationId") : null, turn, afterSeq,
+                reader(run, caller));
     }
 
     // ---- drafts ----------------------------------------------------------------------------------------------------

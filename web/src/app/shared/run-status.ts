@@ -58,6 +58,7 @@ export const FAILURE_CLASS_LABELS: Record<RunFailureClass, string> = {
   CREDENTIAL_LEAK: 'Stopped: credential in output',
   PROTOCOL_ERROR: 'Protocol error',
   GUARD_STOPPED: 'Stopped by a guard',
+  MODEL_HOSTING_REQUIRED: 'Model not allowed at this security level',
   TIME_LIMIT: 'Time limit reached',
   GIT_ERROR: 'Git error',
   INFRA: 'Infrastructure error',

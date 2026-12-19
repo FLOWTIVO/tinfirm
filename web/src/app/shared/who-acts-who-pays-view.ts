@@ -143,6 +143,7 @@ const PAYER_REFUSED: Record<string, string> = {
   PERSONAL_HOST_CREDENTIAL_ONLY: 'Your personal host runs only work paid by your subscriptions',
   MODEL_REQUIRED: 'Choose a model in your settings first',
   MODEL_NOT_ALLOWED: 'Your model access does not allow the model in your settings',
+  MODEL_HOSTING_REQUIRED: 'The model in your settings may not read this agent’s systems',
 };
 
 /** Who pays for the reader's conversations with the agent, as package 2 answers it now. */

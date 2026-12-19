@@ -3473,7 +3473,9 @@ paths:
         instructions); a save that changes nothing is not. Problems: 400 VALIDATION_FAILED (also `ALLOW` on a tool of
         the agent, a mode `toolModes` does not take); 400 RUNTIME_NOT_LISTED (not one of the agent's runtimes),
         MODEL_NOT_ALLOWED (not a model the caller's model access allows: a name of its list, one a `*` pattern of it
-        prefixes, or any for an empty list or `all-proxy-models`, `all-team-models`), SUBSCRIPTION_NOT_SERVING (not a
+        prefixes, or any for an empty list or `all-proxy-models`, `all-team-models`), MODEL_HOSTING_REQUIRED (ADR-0131:
+        a model, or a subscription, whose hosting does not meet the security level of the systems the settings reach,
+        with `details.securityLevel`, `details.hosting` and `details.systemIds`), SUBSCRIPTION_NOT_SERVING (not a
         subscription on the caller's own runner host that serves the runtime), SETTINGS_WIDEN (an added server that is
         not the caller's own MCP server, a default repository the agent does not list, or settings the agent's change
         during the save made a widening), SYSTEM_NOT_ON_AGENT (a system switched off, a tool's mode or a default
@@ -5105,7 +5107,8 @@ paths:
       summary: The models the company's gateway serves, for settings and triggers (any member)
       description: |
         409 GATEWAY_NOT_CONFIGURED until the gateway passed its test; 502 GATEWAY_UNREACHABLE when LiteLLM does not
-        answer. Empty at a `PROVIDED` gateway, whose keys each serve the models their gateway team allows.
+        answer. Empty at a `PROVIDED` gateway, whose keys each serve the models their gateway team allows. `hosting`
+        says where each runs (ADR-0131), and holds every confirmed hosting of the company, at a `PROVIDED` gateway too.
       responses:
         '200':
           description: The models
@@ -5116,6 +5119,53 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/companies/{companyId}/model-settings/hosting:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [ModelSettings]
+      operationId: listModelHosting
+      summary: Where each model runs, as admins confirmed it, with Tinfirm's suggestions (OWNER, ADMIN)
+      description: |
+        ADR-0131. Every model the gateway lists and every confirmed hosting, by name. Tinfirm reads the gateway's
+        deployments (LiteLLM's `/model/info`: each deployment's provider and endpoint, or a `model_info.tinfirm_hosting`
+        its operator declared) and suggests a hosting, which it never applies by itself. A gateway that does not answer
+        still lists the confirmed hostings (`suggestions` `FAILED`).
+      responses:
+        '200':
+          description: The models and their hosting
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelHostingList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [ModelSettings]
+      operationId: putModelHosting
+      summary: Confirm where a model runs, or forget it (OWNER, ADMIN)
+      description: |
+        ADR-0131. Sets the hosting of a model name, or of every name a prefix ending in `*` matches, or with no
+        `hosting` forgets it, so that the name counts as `CLOUD` again. Applies at once: to each run's next model
+        request in the relay, and to every settings save, readiness, start and turn from then on. Audited as
+        `model_hosting.changed` with `model`, `hosting` and `previousHosting`; a request that changes nothing is not.
+        `400 VALIDATION_FAILED` for a name with whitespace, a `*` other than at its end, or `*` alone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModelHostingRequest' }
+      responses:
+        '200':
+          description: The model's hosting now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModelHostingOf' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/companies/{companyId}/model-settings/rotate-keys:
     parameters:
@@ -7081,7 +7131,7 @@ paths:
         `details.systemId` when the source row's credential is lent read-only to the service account it acts through
         while the results write there, a comment or an action); the payer (400
         MODEL_ACCESS_NOT_ENTITLED; 409 MODEL_ACCESS_UNAVAILABLE with `details.reason`); the hosts (409
-        CANNOT_RUN_ANYWHERE); the settings (400 MODEL_NOT_ALLOWED, MODEL_REQUIRED, SETTINGS_WIDEN,
+        CANNOT_RUN_ANYWHERE); the settings (400 MODEL_NOT_ALLOWED, MODEL_REQUIRED, MODEL_HOSTING_REQUIRED, SETTINGS_WIDEN,
         RUNTIME_NOT_LISTED); the team; the open events' acknowledgement, needed for every `ALLOW` write tool the open
         events would run, with the author's own account or a credential lent to a service account alike (400
         OPEN_EVENTS_NOT_ACKNOWLEDGED; D2); the firing limit (400 TRIGGER_LIMIT_TOO_HIGH). A credential lent to a service
@@ -7311,7 +7361,9 @@ paths:
       summary: Save a trigger's settings (its author; admins on the author's behalf)
       description: |
         As a whole, with package 3's checks for the trigger (§3.3, §5.2 step 6): the model against the payer's models
-        (400 MODEL_NOT_ALLOWED), a model with the model access `BUDGET` (400 MODEL_REQUIRED), a subscription only when
+        (400 MODEL_NOT_ALLOWED), a model with the model access `BUDGET` (400 MODEL_REQUIRED), a model whose hosting
+        meets the security level of the trigger's source system and the systems the settings reach (400
+        MODEL_HOSTING_REQUIRED, ADR-0131), a subscription only when
         the company allows one for a trigger (`triggerSubscriptions` of `PUT /settings`, off by default) and the payer
         is the author, on the author's own host (400 SUBSCRIPTION_NOT_SERVING; ADR-0085, decision 7), narrowing
         only, and the author's own MCP servers only while every row of the table is the author's own account (400
@@ -8778,6 +8830,21 @@ components:
         Trackers (`JIRA_DC`, `JIRA_CLOUD`), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
         `TEAMS`) and the generic `WEBHOOK` from package 5; `FEED`, an RSS, Atom or JSON feed Tinfirm reads (ADR-0129);
         `BUZZ` is parked
+    SecurityLevel:
+      type: string
+      enum: [STANDARD, CONFIDENTIAL, RESTRICTED]
+      description: |
+        A system's security level (ADR-0131): which models may read what it answers. `STANDARD`: any model;
+        `CONFIDENTIAL`: a model whose hosting is `PRIVATE_CLOUD` or `SELF_HOSTED`; `RESTRICTED`: a `SELF_HOSTED` model
+        only. A conversation keeps the strictest level it has met
+    ModelHosting:
+      type: string
+      enum: [CLOUD, PRIVATE_CLOUD, SELF_HOSTED]
+      description: |
+        Where a model runs, as an admin confirmed it (ADR-0131): `CLOUD`, a vendor's model service; `PRIVATE_CLOUD`, a
+        model service in a cloud account the company controls (Amazon Bedrock, Azure OpenAI, Google Vertex AI);
+        `SELF_HOSTED`, on machines the company runs. A model nobody confirmed, and a subscription or a provider's key on
+        a personal runner host, is `CLOUD`
     ToolEffect:
       type: string
       enum: [READ, WRITE, UNKNOWN]
@@ -8794,7 +8861,7 @@ components:
         authorizationEndpoint: { type: string, nullable: true }
     ExternalSystem:
       type: object
-      required: [id, name, handle, kind, personal, status, oauthAvailable, accountsRequired, receivesData, internalHost, createdAt, updatedAt]
+      required: [id, name, handle, kind, personal, status, oauthAvailable, accountsRequired, receivesData, internalHost, securityLevel, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: Support Jira }
@@ -8866,6 +8933,12 @@ components:
           description: |
             A company MCP server's network (ADR-0122): the operator's network it is reached through, whose gateway
             resolves and checks its host; null for a server reached directly, and for every other system
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            Which models may read what it answers (ADR-0131): a conversation that lists its tools, holds its
+            repositories, or began on its issue, delivery or chat keeps at least this level, and its model's hosting
+            must meet it
         githubApp: { type: boolean, description: "A company GITHUB system: whether it holds a GitHub App (ADR-0116), for whoever manages it; absent otherwise" }
         pollIntervalSeconds:
           type: integer
@@ -8970,6 +9043,11 @@ components:
           allOf: [{ $ref: '#/components/schemas/WebhookFeedState' }]
           nullable: true
           description: A FEED system's reads (ADR-0129), on the first page only; null for a WEBHOOK system
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: the system's security level. Through an AI client the deliveries of a system above `STANDARD`
+            are answered without their bodies, subjects and failures
     WebhookFeedState:
       type: object
       required: [reading, failures, items]
@@ -9368,6 +9446,9 @@ components:
           description: |
             A company MCP server only (ADR-0122): the key of a network the deployment declares for the company, which
             the server is then reached through; absent or blank: reached directly
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: 'Any kind (ADR-0131): which models may read what it answers; absent: `STANDARD`'
         pollIntervalSeconds:
           type: integer
           format: int32
@@ -9413,6 +9494,12 @@ components:
             MCP only for false (ADR-0071): runs call the server without a credential and need no account on it. Tinfirm
             first checks that it answers `initialize` and `tools/list` without one (`400 CREDENTIAL_REQUIRED`
             otherwise). True again: conversations that used it without an account wait for one at its next use
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            Any kind (ADR-0131). A higher level reaches each conversation that uses the system at its next turn, whose
+            model must then meet it (`MODEL_HOSTING_REQUIRED` otherwise); a lower one lowers no conversation that has
+            read the system already
         pollIntervalSeconds:
           type: integer
           format: int32
@@ -10194,12 +10281,13 @@ components:
             started the conversation, approve each call in the Tinfirm app. Only beside `ASK`; false when absent
     AgentSystem:
       type: object
-      required: [systemId, name, handle, kind, tools]
+      required: [systemId, name, handle, kind, tools, securityLevel]
       properties:
         systemId: { type: string, format: uuid }
         name: { type: string }
         handle: { type: string }
         kind: { $ref: '#/components/schemas/SystemKind' }
+        securityLevel: { $ref: '#/components/schemas/SecurityLevel' }
         tools:
           type: array
           items: { $ref: '#/components/schemas/AgentTool' }
@@ -10301,8 +10389,13 @@ components:
     Agent:
       type: object
       required: [id, name, handle, instructions, runtimes, status, version, usableByMe, editableByMe, wideningPending,
-                 systems, repositories, hosts, shares, memberShares, skills, createdAt, updatedAt]
+                 systems, repositories, hosts, shares, memberShares, skills, securityLevel, createdAt, updatedAt]
       properties:
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: the strictest level of its systems (those its repositories are on included), which the model of
+            its conversations must meet; a person's settings that switch a system off may need less
         builtIn:
           type: boolean
           description: |
@@ -10792,6 +10885,12 @@ components:
       type: object
       required: [number, id, state, about, text, createdAt, updatedAt, usedAt]
       properties:
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: the level of the conversation it was learned in, the highest of its sources' once saved again;
+            only a conversation of this level or a stricter one reads it. Through an AI client a note above `STANDARD`
+            is answered without its text
         number: { type: integer, format: int32 }
         id: { type: string, description: 'Its id in the prompt and the tools: `m{number}`' }
         state:
@@ -10898,14 +10997,20 @@ components:
           nullable: true
           description: |
             `BUDGET_SPENT`, `KEY_ERROR`, `NO_MODEL_KEY`, `HOST_OFFLINE` while waiting; `GATEWAY_NOT_CONFIGURED`,
-            `PRINCIPAL_INACTIVE`, `SUBSCRIPTION_GONE`, `PERSONAL_HOST_CREDENTIAL_ONLY` when refused, and for a budget
-            `MODEL_REQUIRED` (the settings name no model) or `MODEL_NOT_ALLOWED` (one the key does not allow)
+            `PRINCIPAL_INACTIVE`, `SUBSCRIPTION_GONE`, `PERSONAL_HOST_CREDENTIAL_ONLY` when refused, for a budget
+            `MODEL_REQUIRED` (the settings name no model) or `MODEL_NOT_ALLOWED` (one the key does not allow), and
+            `MODEL_HOSTING_REQUIRED` (ADR-0131: the model's hosting, a subscription's `CLOUD`, does not meet
+            `AgentReadiness.securityLevel`)
         detail: { type: string, nullable: true }
         until: { type: string, format: date-time, nullable: true, description: The reset of a spent budget }
         models:
           type: array
           items: { type: string }
           description: 'The models the key may use; empty: every model the gateway serves'
+        hosting:
+          allOf: [{ $ref: '#/components/schemas/ModelHosting' }]
+          nullable: true
+          description: 'The hosting of the settings'' model (ADR-0131), `CLOUD` for a subscription; null without a model'
     AgentReadinessSystem:
       type: object
       required: [systemId, name, kind, own, binding]
@@ -10932,10 +11037,15 @@ components:
         reason: { type: string, nullable: true, description: 'Why none may, for people: also when none of the hosts that may run it reports the level of isolation chosen for the agent (ADR-0113)' }
     AgentReadiness:
       type: object
-      required: [settings, payer, systems, hosts]
+      required: [settings, payer, systems, hosts, securityLevel]
       properties:
         settings: { $ref: '#/components/schemas/AgentSettings' }
         payer: { $ref: '#/components/schemas/AgentReadinessPayer' }
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: the strictest level of the systems a new conversation's turns would reach with these settings
+            (the agent's systems they leave on, their own servers); the model's hosting must meet it
         systems:
           type: array
           items: { $ref: '#/components/schemas/AgentReadinessSystem' }
@@ -11915,11 +12025,79 @@ components:
           description: The model names the gateway serves
     GatewayModelList:
       type: object
-      required: [models]
+      required: [models, hosting]
       properties:
         models:
           type: array
           items: { type: string }
+        hosting:
+          type: array
+          description: |
+            ADR-0131: the hosting of each model listed, and every confirmed hosting of the company (a name, or a prefix
+            ending in `*`), for a model named otherwise; a model none matches is `CLOUD`. The row of the name itself
+            wins, else the longest prefix that matches
+          items: { $ref: '#/components/schemas/ModelHostingOf' }
+    ModelHostingOf:
+      type: object
+      required: [model, hosting, confirmed]
+      properties:
+        model: { type: string, description: 'A model name, or a prefix ending in `*`' }
+        hosting: { $ref: '#/components/schemas/ModelHosting' }
+        confirmed: { type: boolean, description: 'False: no admin confirmed one, so it counts as `CLOUD`' }
+    ModelHostingEntry:
+      type: object
+      required: [model, served, effective]
+      description: A model of the gateway or a confirmed hosting, with Tinfirm's suggestion
+      properties:
+        model: { type: string, description: 'A model name as the gateway lists it, or a prefix ending in `*`' }
+        served: { type: boolean, description: Whether the gateway lists it now }
+        hosting:
+          allOf: [{ $ref: '#/components/schemas/ModelHosting' }]
+          nullable: true
+          description: 'The hosting an admin confirmed for this name; null: none'
+        effective:
+          allOf: [{ $ref: '#/components/schemas/ModelHosting' }]
+          description: What counts for it now, its own row's, else the longest matching prefix's, else `CLOUD`
+        matchedBy: { type: string, nullable: true, description: 'The prefix row that sets `effective`, when not its own' }
+        suggested:
+          allOf: [{ $ref: '#/components/schemas/ModelHosting' }]
+          nullable: true
+          description: |
+            Tinfirm's suggestion from the gateway's deployments of the name (LiteLLM's `/model/info`), never applied by
+            itself: the weakest over them; null without one
+        suggestedFrom:
+          type: array
+          items: { type: string }
+          description: 'What the suggestion rests on, one line per deployment: its provider and the host of its endpoint, or the hosting the gateway declares'
+        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedByName: { type: string, nullable: true }
+    ModelHostingList:
+      type: object
+      required: [items, suggestions]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ModelHostingEntry' }
+        suggestions:
+          type: string
+          enum: [READ, NONE, FAILED]
+          description: |
+            `READ`: the gateway's deployments were read; `NONE`: the gateway shows none (a gateway whose keys its team
+            provides, ADR-0094, or one not tested yet); `FAILED`: the gateway did not answer (`suggestionsError`)
+        suggestionsError: { type: string, nullable: true }
+    ModelHostingRequest:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'A model name as the gateway lists it, or a prefix ending in `*` (`ollama/*`); never `*` alone'
+        hosting:
+          allOf: [{ $ref: '#/components/schemas/ModelHosting' }]
+          nullable: true
+          description: 'The hosting to confirm; null or absent: forget the confirmed one, so the name counts as `CLOUD` again'
     ModelKeyStatus:
       type: string
       description: |
@@ -12424,14 +12602,15 @@ components:
         (CONNECTED), a retry of a failed or cancelled turn (RETRY).
     RunFailureClass:
       type: string
-      enum: [USAGE_LIMIT, SERVER_LIMITED, CONTEXT_OVERFLOW, LOGIN_EXPIRED, VENDOR_BLOCKED, CREDENTIAL_LEAK, PROTOCOL_ERROR, GUARD_STOPPED, TIME_LIMIT, GIT_ERROR, INFRA, RUNNER_UNAVAILABLE, MODEL_REFUSED, LOST, RUNTIME_REMOVED, MODEL_NOT_ALLOWED, MODEL_REQUIRED, MODEL_NOT_SERVED]
+      enum: [USAGE_LIMIT, SERVER_LIMITED, CONTEXT_OVERFLOW, LOGIN_EXPIRED, VENDOR_BLOCKED, CREDENTIAL_LEAK, PROTOCOL_ERROR, GUARD_STOPPED, TIME_LIMIT, GIT_ERROR, INFRA, RUNNER_UNAVAILABLE, MODEL_REFUSED, LOST, RUNTIME_REMOVED, MODEL_NOT_ALLOWED, MODEL_REQUIRED, MODEL_NOT_SERVED, MODEL_HOSTING_REQUIRED]
       description: |
         Why a run failed: the runner's failure classes (runner protocol `$defs/FailureClass`), LOST when the server
         lost the run (its runner host stopped reporting), RUNTIME_REMOVED when the agent no longer lists the
         conversation's runtime, MODEL_NOT_ALLOWED when the payer's key no longer allows the settings' model,
         MODEL_REQUIRED when a budget's settings name no model (the company's gateway serves only the models it lists),
         MODEL_NOT_SERVED when the gateway answered that it does not serve the model the run asked for (the runner
-        classed it PROTOCOL_ERROR). TIME_LIMIT is a run the runner host stopped at the agent's time limit
+        classed it PROTOCOL_ERROR), MODEL_HOSTING_REQUIRED when the settings' model (or subscription) does not meet the
+        conversation's security level (ADR-0131). TIME_LIMIT is a run the runner host stopped at the agent's time limit
         (`Agent.turnTimeLimitMinutes`): its session and its work so far are kept, so a retry goes on where it stopped.
         GUARD_STOPPED is one of the runner host's other guards (too many tool calls, the same call repeated, no message
         from the agent).
@@ -12763,6 +12942,11 @@ components:
         conversationKey: { type: string, nullable: true }
         conversationTitle: { type: string, nullable: true }
         conversationShadow: { type: boolean, default: false, description: "Its conversation is a shadow conversation (ADR-0126): a question of one is answered in Tinfirm, and no write of one asks for an approval" }
+        conversationSecurityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: its conversation's security level. Through an AI client (the MCP endpoint) a decision above
+            `STANDARD` is answered without its question, its call's arguments, its answer or its note
         agentId: { type: string, format: uuid, nullable: true }
         agentName: { type: string, nullable: true }
         runId: { type: string, format: uuid, nullable: true, description: The run that raised it }
@@ -12955,6 +13139,11 @@ components:
         agentId: { type: string, format: uuid }
         agentName: { type: string, nullable: true }
         shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126)" }
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: its security level. Through an AI client an item of a conversation above `STANDARD` is answered
+            without the conversation's title, its turn's failure or its decision's question
     InboxBinding:
       type: object
       required: [id, systemId, reason, choices]
@@ -13415,11 +13604,14 @@ components:
         reconnect: { type: boolean, description: 'Reconnect (or connect) one''s own account instead' }
     ConversationSummary:
       type: object
-      required: [id, key, title, agentId, agentName, state, waitingOn, turnCount, createdAt, updatedAt]
+      required: [id, key, title, agentId, agentName, state, waitingOn, turnCount, securityLevel, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         key: { type: string, description: '`{base}-{n}`, unique in the company; its branch is `branch`' }
         title: { type: string }
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: 'ADR-0131: the strictest level its turns have read'
         agentId: { type: string, format: uuid }
         agentName: { type: string }
         personPrincipalId: { type: string, format: uuid, nullable: true, description: "Its person; null for a trigger's conversation" }
@@ -13796,10 +13988,15 @@ components:
       description: |
         A conversation in full (the package 3 contract, §3.8, §6): its messages oldest first, its turns, decisions,
         outputs, attachments, bindings, workspace, network hosts, who pays and what it cost.
-      required: [id, key, title, agentId, agentName, place, origin, runtime, payer, state, waitingOn, turnCount, seenByOwner, workspace, grantedHosts, bindings, messages, turns, decisions, outputs, attachments, createdAt, updatedAt]
+      required: [id, key, title, agentId, agentName, place, origin, runtime, payer, state, waitingOn, turnCount, seenByOwner, workspace, grantedHosts, bindings, messages, turns, decisions, outputs, attachments, securityLevel, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         key: { type: string }
+        securityLevel:
+          allOf: [{ $ref: '#/components/schemas/SecurityLevel' }]
+          description: |
+            ADR-0131: the strictest level of what its turns have read (its systems' tools, its repositories, the issue,
+            delivery or chat it began on), which never goes down; its model's hosting must meet it
         title: { type: string }
         agentId: { type: string, format: uuid }
         agentName: { type: string }

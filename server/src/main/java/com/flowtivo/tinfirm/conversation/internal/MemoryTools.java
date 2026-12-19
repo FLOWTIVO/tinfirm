@@ -23,6 +23,7 @@ import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
@@ -168,11 +169,11 @@ class MemoryTools {
                         + "shows.");
             }
             AgentMemory.Source source = new AgentMemory.Source(effective, run.companyId(), conversation.id(),
-                    run.runId());
+                    run.runId(), conversation.securityLevel());
             return switch (name) {
                 case REMEMBER -> remember(run, requestId, arguments, argumentsSha256, source);
                 case FORGET -> forget(run, requestId, arguments, argumentsSha256, source);
-                default -> recall(run, requestId, arguments, effective);
+                default -> recall(run, requestId, arguments, effective, conversation.securityLevel());
             };
         });
     }
@@ -274,13 +275,13 @@ class MemoryTools {
     }
 
     private RunnerMessages.RunRequestAck recall(ActiveRun run, UUID requestId, JsonNode arguments,
-            EffectiveSettings effective) {
+            EffectiveSettings effective, SecurityLevel level) {
         String query = text(arguments, "query");
         if (query == null || query.length() > MAX_QUERY) {
             return rejected(run, requestId, ToolCalls.INVALID_REQUEST, "Give the words to look for, at most "
                     + MAX_QUERY + " characters.");
         }
-        List<AgentMemory.Note> found = memory.recall(effective, run.companyId(), query, time.now());
+        List<AgentMemory.Note> found = memory.recall(effective, run.companyId(), query, level, time.now());
         if (found.isEmpty()) {
             return done(run, requestId, "No note matches. Try other words, or fewer.");
         }

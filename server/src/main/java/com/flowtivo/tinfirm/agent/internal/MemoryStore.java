@@ -19,6 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.agent.AgentMemory;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 /**
  * SQL access to {@code agent_memory_note} and the memory columns of {@code agent_settings} (V039), under row-level
@@ -28,7 +29,7 @@ import com.flowtivo.tinfirm.agent.AgentMemory;
 class MemoryStore {
 
     private static final String COLUMNS = "id, number, state, about, system_id, repository_id, body, replaces_number,"
-            + " conversation_id, created_at, updated_at, used_at";
+            + " conversation_id, created_at, updated_at, used_at, security_level";
 
     /** The most rows a tier reads before its budget cuts it. */
     private static final int TIER_ROWS = 50;
@@ -142,27 +143,31 @@ class MemoryStore {
 
     void insert(UUID id, UUID companyId, UUID settingsId, int number, AgentMemory.State state,
             AgentMemory.About about, String body, @Nullable Integer replaces, @Nullable UUID conversationId,
-            Instant createdAt, Instant usedAt) {
+            Instant createdAt, Instant usedAt, SecurityLevel level) {
         jdbc.sql("""
                 INSERT INTO agent_memory_note (id, company_id, settings_id, number, state, about, system_id,
                                                repository_id, body, replaces_number, conversation_id, created_at,
-                                               updated_at, used_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                               updated_at, used_at, security_level)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(id, companyId, settingsId, number, state.name(), kind(about), systemId(about),
-                    repositoryId(about), body, replaces, conversationId, ts(createdAt), ts(createdAt), ts(usedAt))
+                    repositoryId(about), body, replaces, conversationId, ts(createdAt), ts(createdAt), ts(usedAt),
+                    level.name())
             .update();
     }
 
-    /** A note saved again in place: its words, what it is about and where. */
+    /**
+     * A note saved again in place: its words, what it is about and where, and the level of its sources (ADR-0131: the
+     * higher of the note's and the conversation's).
+     */
     void replace(UUID settingsId, int number, AgentMemory.About about, String body, @Nullable UUID conversationId,
-            Instant at) {
+            Instant at, SecurityLevel level) {
         jdbc.sql("""
                 UPDATE agent_memory_note
                    SET about = ?, system_id = ?, repository_id = ?, body = ?, conversation_id = ?, updated_at = ?,
-                       used_at = ?
+                       used_at = ?, security_level = ?
                  WHERE settings_id = ? AND number = ?""")
             .params(kind(about), systemId(about), repositoryId(about), body, conversationId, ts(at), ts(at),
-                    settingsId, number)
+                    level.name(), settingsId, number)
             .update();
     }
 
@@ -231,43 +236,48 @@ class MemoryStore {
 
     // ---- the tiers -------------------------------------------------------------------------------------------------
 
-    /** Active notes about the owner in general, most recently used first. */
-    List<NoteRow> general(UUID settingsId) {
+    /** Active notes about the owner in general that the level covers (ADR-0131), most recently used first. */
+    List<NoteRow> general(UUID settingsId, SecurityLevel level) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM agent_memory_note WHERE settings_id = ? AND state = 'ACTIVE'"
-                + " AND about = 'GENERAL' ORDER BY used_at DESC, number DESC LIMIT " + TIER_ROWS)
-            .param(settingsId)
+                + " AND about = 'GENERAL' AND security_level = ANY(?) ORDER BY used_at DESC, number DESC LIMIT "
+                + TIER_ROWS)
+            .params(settingsId, level.atOrBelow())
             .query(MemoryStore::row)
             .list();
     }
 
-    /** Active notes about the repositories, most recently used first. */
-    List<NoteRow> aboutRepositories(UUID settingsId, Collection<UUID> repositoryIds) {
+    /** Active notes about the repositories that the level covers, most recently used first. */
+    List<NoteRow> aboutRepositories(UUID settingsId, Collection<UUID> repositoryIds, SecurityLevel level) {
         if (repositoryIds.isEmpty()) {
             return List.of();
         }
         return jdbc.sql("SELECT " + COLUMNS + " FROM agent_memory_note WHERE settings_id = ? AND state = 'ACTIVE'"
-                + " AND about = 'REPOSITORY' AND repository_id = ANY(?) ORDER BY used_at DESC, number DESC LIMIT "
-                + TIER_ROWS * 3)
-            .params(settingsId, repositoryIds.toArray(UUID[]::new))
+                + " AND about = 'REPOSITORY' AND repository_id = ANY(?) AND security_level = ANY(?)"
+                + " ORDER BY used_at DESC, number DESC LIMIT " + TIER_ROWS * 3)
+            .params(settingsId, repositoryIds.toArray(UUID[]::new), level.atOrBelow())
             .query(MemoryStore::row)
             .list();
     }
 
-    /** Active notes about a system, most recently used first. */
-    List<NoteRow> aboutSystem(UUID settingsId, UUID systemId) {
+    /** Active notes about a system that the level covers, most recently used first. */
+    List<NoteRow> aboutSystem(UUID settingsId, UUID systemId, SecurityLevel level) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM agent_memory_note WHERE settings_id = ? AND state = 'ACTIVE'"
-                + " AND about = 'SYSTEM' AND system_id = ? ORDER BY used_at DESC, number DESC LIMIT " + TIER_ROWS)
-            .params(settingsId, systemId)
+                + " AND about = 'SYSTEM' AND system_id = ? AND security_level = ANY(?)"
+                + " ORDER BY used_at DESC, number DESC LIMIT " + TIER_ROWS)
+            .params(settingsId, systemId, level.atOrBelow())
             .query(MemoryStore::row)
             .list();
     }
 
-    /** Active notes whose words match the query ({@code to_tsquery} of the 'simple' configuration), best first. */
-    List<NoteRow> search(UUID settingsId, String tsquery, int limit) {
+    /**
+     * Active notes that the level covers whose words match the query ({@code to_tsquery} of the 'simple'
+     * configuration), best first.
+     */
+    List<NoteRow> search(UUID settingsId, String tsquery, int limit, SecurityLevel level) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM agent_memory_note, to_tsquery('simple', ?) AS q"
-                + " WHERE settings_id = ? AND state = 'ACTIVE' AND search @@ q"
+                + " WHERE settings_id = ? AND state = 'ACTIVE' AND search @@ q AND security_level = ANY(?)"
                 + " ORDER BY ts_rank(search, q) DESC, used_at DESC, number DESC LIMIT ?")
-            .params(tsquery, settingsId, limit)
+            .params(tsquery, settingsId, level.atOrBelow(), limit)
             .query(MemoryStore::row)
             .list();
     }
@@ -495,7 +505,8 @@ class MemoryStore {
         return new NoteRow(rs.getObject("id", UUID.class), new AgentMemory.Note(rs.getInt("number"),
                 AgentMemory.State.valueOf(rs.getString("state")), about, rs.getString("body"),
                 rs.getObject("replaces_number", Integer.class), rs.getObject("conversation_id", UUID.class),
-                instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "used_at")));
+                instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "used_at"),
+                SecurityLevel.valueOf(rs.getString("security_level"))));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

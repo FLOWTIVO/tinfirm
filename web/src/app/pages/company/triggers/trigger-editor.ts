@@ -75,6 +75,7 @@ import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
+import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { NotFound } from '../../not-found';
 import { runtimesText } from '../agents/agent-labels';
@@ -738,6 +739,7 @@ function capitalised(text: string): string {
                               [subscriptionsNote]="subscriptionsNote()"
                               [allowedModels]="payerModels()"
                               [gatewayModels]="gatewayModels()"
+                              [modelHosting]="modelHosting()"
                               [modelsUnavailable]="modelsUnavailable()"
                               [ownServers]="ownServers()"
                               [ownServersAllowed]="ownAllowed()"
@@ -1145,6 +1147,10 @@ export class TriggerEditor {
   });
   protected readonly gatewayModels = computed(() =>
     this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
+  );
+  /** Where each model runs (ADR-0131), for the model picker's marks. */
+  protected readonly modelHosting = computed(() =>
+    modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
   );
   protected readonly modelsUnavailable = computed(() =>
     this.modelsRes.error()

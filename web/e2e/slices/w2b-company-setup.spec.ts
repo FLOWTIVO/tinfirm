@@ -595,6 +595,10 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     await expect(filters.getByTestId('filter-chip')).toHaveText([
       `About ${seed.people.admin.displayName}`,
     ]);
+    // With the action too: the specs before this one may have written more than a page of events about Adam since.
+    await filters.getByLabel('Action', { exact: true }).fill('member.added');
+    await filters.getByLabel('Action', { exact: true }).press('Enter');
+    await expect(filters.getByTestId('filter-chip')).toHaveCount(2);
     await expect(rows.filter({ hasText: 'member.added' }).first()).toContainText(
       seed.people.admin.displayName,
     );

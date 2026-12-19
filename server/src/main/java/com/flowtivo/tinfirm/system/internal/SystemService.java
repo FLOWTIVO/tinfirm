@@ -52,6 +52,7 @@ import com.flowtivo.tinfirm.shared.api.model.WebhookSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSystemSettings;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.Actor;
@@ -317,9 +318,11 @@ class SystemService {
         }
         String handle = freeHandle(companyId, name);
         Instant now = time.now();
+        SecurityLevel securityLevel = input.getSecurityLevel() != null
+                ? SecurityLevel.valueOf(input.getSecurityLevel().getValue()) : SecurityLevel.STANDARD;
         SystemStore.SystemRow row = new SystemStore.SystemRow(Ids.newId(), companyId, name, handle, kind, baseUrl,
                 personal ? caller.principalId() : null, null, null, null, null, settings, "NEW", null, now, now, null,
-                null, true);
+                null, true, securityLevel);
         try {
             store.insert(row, caller.userId());
         }
@@ -330,7 +333,8 @@ class SystemService {
             .target(TARGET, row.id())
             .detail("kind", kind.name())
             .detail("name", name)
-            .detail("handle", handle);
+            .detail("handle", handle)
+            .detail("securityLevel", securityLevel.name());
         for (String field : List.of(NETWORK, "transport", "tenantId", "appId", "scheme")) {
             String value = Json.text(settings, field);
             if (value != null) {
@@ -565,6 +569,11 @@ class SystemService {
         if (accountsRequired != current.accountsRequired()) {
             changed.add("accountsRequired");
         }
+        SecurityLevel securityLevel = input.getSecurityLevel() != null
+                ? SecurityLevel.valueOf(input.getSecurityLevel().getValue()) : current.securityLevel();
+        if (securityLevel != current.securityLevel()) {
+            changed.add("securityLevel");
+        }
         if (!java.util.Objects.equals(Json.text(settings, "transport"), transportBefore)) {
             changed.add("transport");
         }
@@ -589,6 +598,9 @@ class SystemService {
         if (changed.contains("accountsRequired")) {
             store.updateAccountsRequired(companyId, systemId, accountsRequired, now);
         }
+        if (changed.contains("securityLevel")) {
+            store.updateSecurityLevel(companyId, systemId, securityLevel, now);
+        }
         int accountsRemoved = 0;
         if (moved) {
             // No token reaches the new address: the accounts and credentials go first, each audited, then the app.
@@ -604,6 +616,10 @@ class SystemService {
             .detail("handle", current.handle());
         if (changed.contains("accountsRequired")) {
             changedAudit.detail("accountsRequired", accountsRequired);
+        }
+        if (changed.contains("securityLevel")) {
+            changedAudit.detail("securityLevel", securityLevel.name())
+                .detail("previousSecurityLevel", current.securityLevel().name());
         }
         if (moved) {
             changedAudit.detail("baseUrl", Objects.requireNonNull(baseUrl))
@@ -1607,7 +1623,8 @@ class SystemService {
                 system.baseUrl(), system.personal(), system.status(), system.lastError(), system.paused(), oauth, app,
                 callbackUrl, system.authHeader(), chat, system.createdAt(), system.updatedAt(),
                 system.accountsRequired(), system.kind().receivesData(),
-                !system.personal() && system.network() == null && outbound.internalHost(system.baseUrl())))
+                !system.personal() && system.network() == null && outbound.internalHost(system.baseUrl()),
+                system.securityLevel()))
             .network(network(system))
             .webhook(webhook)
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()

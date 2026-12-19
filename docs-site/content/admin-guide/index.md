@@ -67,4 +67,5 @@ Members can then make agents, connect their own accounts and start conversations
 - [Kill switches](kill-switches.md): stop the company's runs, pause a system, an agent or a trigger, suspend an account.
 - [The audit log](audit-log.md): every change, chained so that it cannot be rewritten.
 - [Findings](findings.md): the runs that look as if an agent did what its work does not need, found by rules after each run.
+- [Keep sensitive data on your own models](security-levels.md): give systems a security level, confirm where each model runs, and keep restricted data on self-hosted models.
 - [Retention, legal holds and erasure](retention.md): how long the company keeps what its conversations said and made.

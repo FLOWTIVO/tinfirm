@@ -56,6 +56,11 @@ public enum ProblemCode {
     MODEL_NOT_ALLOWED,
     /** 400: settings paid by a budget name no model; the company's gateway serves only the models it lists. */
     MODEL_REQUIRED,
+    /**
+     * 400: a model, or a subscription, whose hosting does not meet the security level of what the settings or the
+     * conversation reach (ADR-0131); {@code details.securityLevel}, {@code details.hosting}, {@code details.systemIds}.
+     */
+    MODEL_HOSTING_REQUIRED,
     /** 400: settings name a subscription that is not on the person's own runner host or does not serve the runtime. */
     SUBSCRIPTION_NOT_SERVING,
     /** 400: settings would widen the agent instead of narrowing it (I4). */

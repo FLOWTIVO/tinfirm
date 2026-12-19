@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.vault.ScanReport;
@@ -146,8 +147,10 @@ class MemoryService implements AgentMemory {
         Instant now = time.now();
         MemoryStore.NoteRow replaced = null;
         if (replaces != null) {
+            // ADR-0131: a note above the conversation's level is not there for it.
             replaced = store.byNumber(row.id(), replaces)
                 .filter(found -> found.note().state() == State.ACTIVE)
+                .filter(found -> source.securityLevel().covers(found.note().securityLevel()))
                 .orElse(null);
             if (replaced == null) {
                 return refused(UNKNOWN_NOTE, "There is no note m" + replaces + " to replace; nothing was saved. "
@@ -155,7 +158,8 @@ class MemoryService implements AgentMemory {
             }
         }
         else if (!proposal) {
-            Optional<MemoryStore.NoteRow> same = store.sameActive(row.id(), about, body);
+            Optional<MemoryStore.NoteRow> same = store.sameActive(row.id(), about, body)
+                .filter(found -> source.securityLevel().covers(found.note().securityLevel()));
             if (same.isPresent()) {
                 store.touch(List.of(same.get().id()), now);
                 return new Written.Known(same.get().note());
@@ -180,7 +184,7 @@ class MemoryService implements AgentMemory {
             }
             int number = store.takeNumber(companyId, row.id(), now);
             store.insert(Ids.newId(), companyId, row.id(), number, State.PROPOSED, about, body, replaces,
-                    source.conversationId(), now, now);
+                    source.conversationId(), now, now, source.securityLevel());
             MemoryStore.NoteRow saved = store.byNumber(row.id(), number).orElseThrow();
             auditSaved(row, source, saved.note());
             return new Written.Proposed(saved.note());
@@ -196,13 +200,14 @@ class MemoryService implements AgentMemory {
         int number;
         if (replaced != null) {
             number = replaced.note().number();
-            store.replace(row.id(), number, about, body, source.conversationId(), now);
+            store.replace(row.id(), number, about, body, source.conversationId(), now,
+                    replaced.note().securityLevel().max(source.securityLevel()));
             store.changed(companyId, row.id(), now);
         }
         else {
             number = store.takeNumber(companyId, row.id(), now);
             store.insert(Ids.newId(), companyId, row.id(), number, State.ACTIVE, about, body, null,
-                    source.conversationId(), now, now);
+                    source.conversationId(), now, now, source.securityLevel());
         }
         MemoryStore.NoteRow saved = store.byNumber(row.id(), number).orElseThrow();
         auditSaved(row, source, saved.note());
@@ -220,7 +225,8 @@ class MemoryService implements AgentMemory {
         if (row == null || store.lock(companyId, row.id()).isEmpty()) {
             return Forgotten.NO_SUCH_NOTE;
         }
-        Optional<MemoryStore.NoteRow> note = store.byNumber(row.id(), number);
+        Optional<MemoryStore.NoteRow> note = store.byNumber(row.id(), number)
+            .filter(found -> source.securityLevel().covers(found.note().securityLevel()));
         if (note.isEmpty()) {
             return Forgotten.NO_SUCH_NOTE;
         }
@@ -244,7 +250,7 @@ class MemoryService implements AgentMemory {
 
     @Override
     public PromptNotes forPrompt(EffectiveSettings effective, UUID companyId, List<UUID> repositoryIds,
-            Instant now) {
+            SecurityLevel level, Instant now) {
         if (!effective.memory()) {
             return new PromptNotes(0, 0, List.of(), Map.of());
         }
@@ -254,14 +260,14 @@ class MemoryService implements AgentMemory {
         }
         MemoryStore.Totals totals = store.totals(row.id());
         List<UUID> shown = new ArrayList<>();
-        List<Note> general = within(store.general(row.id()), GENERAL_BUDGET, shown);
+        List<Note> general = within(store.general(row.id(), level), GENERAL_BUDGET, shown);
         Set<UUID> known = new LinkedHashSet<>();
         effective.repositories().forEach(repository -> known.add(repository.repositoryId()));
         List<UUID> repositories = repositoryIds.stream().filter(known::contains).distinct()
             .limit(PROMPT_REPOSITORIES).toList();
         Map<UUID, List<MemoryStore.NoteRow>> byRepository = new LinkedHashMap<>();
         repositories.forEach(repositoryId -> byRepository.put(repositoryId, new ArrayList<>()));
-        for (MemoryStore.NoteRow note : store.aboutRepositories(row.id(), repositories)) {
+        for (MemoryStore.NoteRow note : store.aboutRepositories(row.id(), repositories, level)) {
             if (note.note().about() instanceof About.Repository repository) {
                 byRepository.get(repository.repositoryId()).add(note);
             }
@@ -278,7 +284,8 @@ class MemoryService implements AgentMemory {
     }
 
     @Override
-    public List<Note> aboutSystem(EffectiveSettings effective, UUID companyId, UUID systemId, Instant now) {
+    public List<Note> aboutSystem(EffectiveSettings effective, UUID companyId, UUID systemId, SecurityLevel level,
+            Instant now) {
         if (!effective.memory()) {
             return List.of();
         }
@@ -287,13 +294,14 @@ class MemoryService implements AgentMemory {
             return List.of();
         }
         List<UUID> shown = new ArrayList<>();
-        List<Note> notes = within(store.aboutSystem(row.id(), systemId), SYSTEM_BUDGET, shown);
+        List<Note> notes = within(store.aboutSystem(row.id(), systemId, level), SYSTEM_BUDGET, shown);
         store.touch(shown, now);
         return notes;
     }
 
     @Override
-    public List<Note> recall(EffectiveSettings effective, UUID companyId, String query, Instant now) {
+    public List<Note> recall(EffectiveSettings effective, UUID companyId, String query, SecurityLevel level,
+            Instant now) {
         String tsquery = tsquery(query);
         if (!effective.memory() || tsquery == null) {
             return List.of();
@@ -302,7 +310,7 @@ class MemoryService implements AgentMemory {
         if (row == null) {
             return List.of();
         }
-        List<MemoryStore.NoteRow> found = store.search(row.id(), tsquery, RECALL_LIMIT);
+        List<MemoryStore.NoteRow> found = store.search(row.id(), tsquery, RECALL_LIMIT, level);
         store.touch(found.stream().map(MemoryStore.NoteRow::id).toList(), now);
         return found.stream().map(MemoryStore.NoteRow::note).toList();
     }

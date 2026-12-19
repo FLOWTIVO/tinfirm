@@ -80,8 +80,17 @@ class ToolInvoker {
     /** A read tool's call: the DTO {@code read} returns, rendered by {@code render} with the default cap. */
     CallToolResult read(McpTransportContext context, String tool, Function<UUID, Object> read,
             Function<JsonNode, String> render) {
+        return read(context, tool, read, NOTHING, render);
+    }
+
+    /**
+     * A read tool's call whose DTO can hold content above {@code STANDARD}: {@code withhold} empties it
+     * ({@link Withholding}, ADR-0131) before the structured content and its rendering are made of it.
+     */
+    CallToolResult read(McpTransportContext context, String tool, Function<UUID, Object> read, Withhold withhold,
+            Function<JsonNode, String> render) {
         return call(context, tool, companyId -> {
-            JsonNode structured = structured(read.apply(companyId));
+            JsonNode structured = withhold.apply(companyId, structured(read.apply(companyId)));
             return result(structured, render.apply(structured));
         });
     }
@@ -89,8 +98,14 @@ class ToolInvoker {
     /** A write tool's call: the DTO {@code write} returns, rendered by {@code render}; as a read's. */
     CallToolResult write(McpTransportContext context, String tool, Function<UUID, Object> write,
             Function<JsonNode, String> render) {
+        return write(context, tool, write, NOTHING, render);
+    }
+
+    /** A write tool's call whose DTO can hold content above {@code STANDARD}; as a read's. */
+    CallToolResult write(McpTransportContext context, String tool, Function<UUID, Object> write, Withhold withhold,
+            Function<JsonNode, String> render) {
         return call(context, tool, true, companyId -> {
-            JsonNode structured = structured(write.apply(companyId));
+            JsonNode structured = withhold.apply(companyId, structured(write.apply(companyId)));
             return result(structured, render.apply(structured));
         });
     }
@@ -102,13 +117,30 @@ class ToolInvoker {
      */
     CallToolResult submit(McpTransportContext context, String tool,
             Function<UUID, ConversationCommands.Submitted<?>> submit, Function<JsonNode, String> render) {
+        return submit(context, tool, submit, NOTHING, render);
+    }
+
+    /** A submission's call whose DTO can hold content above {@code STANDARD}; as a read's. */
+    CallToolResult submit(McpTransportContext context, String tool,
+            Function<UUID, ConversationCommands.Submitted<?>> submit, Withhold withhold,
+            Function<JsonNode, String> render) {
         return call(context, tool, true, companyId -> {
             ConversationCommands.Submitted<?> submitted = submit.apply(companyId);
-            JsonNode structured = structured(submitted.body());
+            JsonNode structured = withhold.apply(companyId, structured(submitted.body()));
             String text = render.apply(structured);
             return result(structured, submitted.replayed() ? REPLAYED + "\n\n" + text : text);
         });
     }
+
+    /** What a tool withholds of its result's JSON ({@link Withholding}), in the company it answers for. */
+    @FunctionalInterface
+    interface Withhold {
+
+        JsonNode apply(UUID companyId, JsonNode structured);
+    }
+
+    /** A result with nothing to withhold. */
+    private static final Withhold NOTHING = (companyId, structured) -> structured;
 
     /** The first line of a replayed submission's text. */
     static final String REPLAYED = "This requestId was sent before: this answers that request again, as things are "

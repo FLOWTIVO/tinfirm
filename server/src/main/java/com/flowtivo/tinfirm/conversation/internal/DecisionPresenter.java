@@ -262,6 +262,7 @@ class DecisionPresenter {
         if (conversation != null) {
             dto.conversationKey(conversation.key()).conversationTitle(conversation.title())
                 .conversationShadow(conversation.shadow())
+                .conversationSecurityLevel(conversation.securityLevel().api())
                 .agentId(conversation.agentId())
                 .agentName(agentName);
         }

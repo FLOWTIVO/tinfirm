@@ -12,7 +12,9 @@ import type {
   AgentToolMode,
   AgentWidening,
   ExternalSystem,
+  ModelHosting,
   ModelSubscription,
+  SecurityLevel,
   SystemKind,
   SystemTool,
   ToolEffect,
@@ -20,6 +22,7 @@ import type {
 import { problemDetail, problemMessage, toProblem } from '../api/problem';
 import { RUNTIME_LABELS, SUBSCRIPTION_KIND_LABELS, TOOL_EFFECT_LABELS } from './labels';
 import type { SegmentedOption } from './segmented';
+import { hostingMeets, MODEL_HOSTING_LABELS, SECURITY_LEVEL_LABELS } from './security-levels';
 
 /**
  * The model of `agent-settings-form` (plan §4.4): one person's (or, in package 4, one trigger's)
@@ -614,9 +617,22 @@ export function modelChoices(
   gateway: readonly string[],
   allowed: readonly string[],
   current: string,
+  hosting: Readonly<Record<string, ModelHosting>> = {},
+  level: SecurityLevel = 'STANDARD',
 ): { value: string; label: string }[] {
   const models = gateway.filter((m) => modelAllowed(m, allowed));
-  const choices = models.map((m) => ({ value: m, label: m }));
+  // ADR-0131: where a model runs, when an admin confirmed it; one that does not meet the agent's
+  // systems' level is marked, and the server refuses it.
+  const choices = models.map((m) => {
+    const where = hosting[m] ?? 'CLOUD';
+    const label = where === 'CLOUD' ? m : `${m} · ${MODEL_HOSTING_LABELS[where]}`;
+    return {
+      value: m,
+      label: hostingMeets(where, level)
+        ? label
+        : `${label} (not for ${SECURITY_LEVEL_LABELS[level]} systems)`,
+    };
+  });
   if (current && !models.includes(current)) {
     choices.unshift({ value: current, label: `${current} (not offered now)` });
   }

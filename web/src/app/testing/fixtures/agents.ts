@@ -49,6 +49,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
     runtimes: ['CLAUDE_CODE', 'CODEX'],
     turnTimeLimitMinutes: null,
     defaultTurnTimeLimitMinutes: 60,
+    securityLevel: 'STANDARD',
     status: 'ACTIVE',
     ownerPrincipalId: IDS.bob,
     ownerName: 'Bob Svoboda',
@@ -65,6 +66,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
         name: 'GitHub',
         handle: 'github',
         kind: 'GITHUB',
+        securityLevel: 'STANDARD',
         tools: [
           {
             name: 'get_file_contents',
@@ -89,6 +91,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
         name: 'Jira',
         handle: 'jira',
         kind: 'JIRA_CLOUD',
+        securityLevel: 'STANDARD',
         tools: [
           {
             name: 'add_comment',
@@ -286,6 +289,7 @@ export function aReadiness(overrides: Partial<AgentReadiness> = {}): AgentReadin
     ],
     payer: { state: 'READY', modelAccess: 'BUDGET', models: [], reason: null, until: null },
     hosts: { runnable: true, eligible: 2, reason: null },
+    securityLevel: 'STANDARD',
     ...overrides,
   };
 }

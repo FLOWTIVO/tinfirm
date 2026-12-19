@@ -41,6 +41,7 @@ import { createSystem, listNetworks, updateSystem } from '../../../api/generated
 import type {
   ExternalSystem,
   Network,
+  SecurityLevel,
   SlackSystemSettings,
   SystemCreateRequest,
   SystemKind,
@@ -50,6 +51,7 @@ import type {
 import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { firstError } from '../../../shared/forms';
+import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from '../../../shared/security-levels';
 import { WebhookSecret } from './webhook/webhook-secret';
 import {
   BASE_URL_PATTERN,
@@ -86,6 +88,8 @@ interface SystemModel {
   accountsRequired: boolean;
   /** A company MCP server's: the key of the operator's network it is reached through; empty for none (ADR-0122). */
   network: string;
+  /** Which models may read what it answers (ADR-0131): Standard, Confidential or Restricted. */
+  securityLevel: SecurityLevel;
 }
 
 type WebhookScheme = 'STANDARD' | 'SECRET_HEADER';
@@ -104,6 +108,7 @@ const EMPTY: SystemModel = {
   pollIntervalSeconds: '',
   accountsRequired: true,
   network: '',
+  securityLevel: 'STANDARD',
 };
 
 /**
@@ -121,7 +126,7 @@ const STEP_LABELS: Record<SystemStep, string> = {
 /** The fields a step can ask for: every field of the model but the choices made with radios. */
 type SystemField = Exclude<
   keyof SystemModel,
-  'kind' | 'transport' | 'scheme' | 'accountsRequired' | 'network'
+  'kind' | 'transport' | 'scheme' | 'accountsRequired' | 'network' | 'securityLevel'
 >;
 
 /** Each field's input, which takes the focus when its step opens or its error is shown. */
@@ -253,6 +258,7 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
   if (system.kind === 'MCP' && m.accountsRequired !== system.accountsRequired) {
     body.accountsRequired = m.accountsRequired;
   }
+  if (m.securityLevel !== system.securityLevel) body.securityLevel = m.securityLevel;
   if (system.kind === 'SLACK' && m.transport !== system.chat?.transport) {
     body.slack = { transport: m.transport };
   }
@@ -526,6 +532,25 @@ export function networkChoices(
                     }
                   }
                   <hlm-field-error>{{ firstError(systemForm.name) }}</hlm-field-error>
+                </div>
+
+                <div hlmField data-testid="system-security-level">
+                  <label hlmFieldLabel for="system-security-level">Security level</label>
+                  <hlm-native-select
+                    selectId="system-security-level"
+                    [value]="model().securityLevel"
+                    (valueChange)="setSecurityLevel($event)"
+                  >
+                    @for (level of securityLevels; track level) {
+                      <option [value]="level">{{ securityLevelLabels[level] }}</option>
+                    }
+                  </hlm-native-select>
+                  <p hlmFieldDescription>
+                    {{ securityLevelHints[model().securityLevel] }}
+                    @if (model().securityLevel !== 'STANDARD') {
+                      Conversations that use it keep its level, and so do their memory notes.
+                    }
+                  </p>
                 </div>
 
                 @if (
@@ -1064,6 +1089,7 @@ export class SystemDialog {
                   system.pollIntervalSeconds != null ? String(system.pollIntervalSeconds) : '',
                 accountsRequired: system.accountsRequired,
                 network: system.network?.key ?? '',
+                securityLevel: system.securityLevel,
               }
             : { ...EMPTY },
         );
@@ -1128,6 +1154,19 @@ export class SystemDialog {
     this.systemForm().reset();
     this.reached.set(0);
     this.bounced.set(false);
+  }
+
+  protected readonly securityLevels: readonly SecurityLevel[] = [
+    'STANDARD',
+    'CONFIDENTIAL',
+    'RESTRICTED',
+  ];
+  protected readonly securityLevelLabels = SECURITY_LEVEL_LABELS;
+  protected readonly securityLevelHints = SECURITY_LEVEL_HINTS;
+
+  protected setSecurityLevel(value: string | null | undefined): void {
+    const level = this.securityLevels.find((candidate) => candidate === value) ?? 'STANDARD';
+    this.model.update((m) => ({ ...m, securityLevel: level }));
   }
 
   protected setNoAccount(event: Event): void {
@@ -1277,6 +1316,7 @@ function kindTakesBaseUrl(kind: SystemKind | ''): boolean {
 export function createBody(m: SystemModel, kind: SystemKind): SystemCreateRequest {
   const info = systemKind(kind);
   const body: SystemCreateRequest = { name: m.name.trim(), kind };
+  if (m.securityLevel !== 'STANDARD') body.securityLevel = m.securityLevel;
   if (info.baseUrl) body.baseUrl = m.baseUrl.trim();
   if (info.authHeader && m.authHeader.trim()) body.authHeader = m.authHeader.trim();
   if (kind === 'MCP' && m.network) body.network = m.network;

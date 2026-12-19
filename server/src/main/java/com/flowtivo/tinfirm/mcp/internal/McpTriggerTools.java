@@ -38,10 +38,13 @@ class McpTriggerTools implements McpToolSet {
 
     private final ToolInvoker invoker;
 
-    McpTriggerTools(TriggerReads triggers, WebhookReads webhooks, ToolInvoker invoker) {
+    private final Withholding withholding;
+
+    McpTriggerTools(TriggerReads triggers, WebhookReads webhooks, ToolInvoker invoker, Withholding withholding) {
         this.triggers = triggers;
         this.webhooks = webhooks;
         this.invoker = invoker;
+        this.withholding = withholding;
     }
 
     @McpTool(name = "list_triggers", title = "List triggers",
@@ -147,7 +150,7 @@ class McpTriggerTools implements McpToolSet {
                 throw ApiException.validation("limit must be between 1 and " + MAX_DELIVERIES);
             }
             return webhooks.deliveries(companyId, systemId, limit != null ? limit : DEFAULT_DELIVERIES, cursor);
-        }, SetupRenderings::deliveries);
+        }, (companyId, json) -> withholding.webhookDeliveries(json), SetupRenderings::deliveries);
     }
 
     /** A page of deliveries through a client: at most this many, each body up to 1 MiB. */

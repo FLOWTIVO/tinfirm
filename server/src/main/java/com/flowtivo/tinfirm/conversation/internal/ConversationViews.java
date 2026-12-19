@@ -158,6 +158,7 @@ class ConversationViews {
             ConversationCosts.Total spent = totals != null ? total(totals, info.id()) : null;
             summaries.add(new ConversationSummary().id(info.id())
                 .key(info.key())
+                .securityLevel(info.securityLevel().api())
                 .title(info.title())
                 .agentId(info.agentId())
                 .agentName(agentNames.get(info.agentId()))
@@ -220,6 +221,7 @@ class ConversationViews {
         }
         Conversation view = new Conversation().id(info.id())
             .key(info.key())
+            .securityLevel(info.securityLevel().api())
             .title(info.title())
             .agentId(info.agentId())
             .agentName(agent != null ? agent.name() : "A deleted agent")

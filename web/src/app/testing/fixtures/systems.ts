@@ -23,6 +23,7 @@ export function aSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem
   return {
     receivesData: RECEIVES_DATA.includes(overrides.kind ?? 'GITHUB'),
     internalHost: false,
+    securityLevel: 'STANDARD',
     id: IDS.github,
     name: 'GitHub',
     handle: 'github',

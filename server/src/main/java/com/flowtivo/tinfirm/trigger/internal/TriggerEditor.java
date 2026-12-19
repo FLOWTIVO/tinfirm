@@ -359,7 +359,7 @@ class TriggerEditor {
         // A subscription pays only when the company allows it and the payer is the author (ADR-0085, decision 7).
         boolean subscriptionAllowed = store.subscriptionsOn(companyId) && payer.id().equals(author.principalId());
         TriggerSettings.Owner owner = new TriggerSettings.Owner(triggerId, author.principalId(), payer.id(),
-                ownRowsOnly, subscriptionAllowed);
+                ownRowsOnly, subscriptionAllowed, definition.system() != null ? definition.system().id() : null);
 
         // 6. The settings (before 4's model access, which reads their runtime and model access).
         AgentSettingsRequest settings = draft.settings();

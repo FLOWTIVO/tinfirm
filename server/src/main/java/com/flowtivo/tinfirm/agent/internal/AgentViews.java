@@ -27,6 +27,7 @@ import com.flowtivo.tinfirm.agent.ToolMode;
 import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.api.model.Agent;
 import com.flowtivo.tinfirm.shared.api.model.AgentEffort;
 import com.flowtivo.tinfirm.shared.api.model.AgentHost;
@@ -174,7 +175,7 @@ class AgentViews {
                     .twoApprovers(tool.twoApprovers()));
             }
             systemViews.add(new AgentSystem(info.id(), info.name(), info.handle(),
-                    SystemKind.fromValue(info.kind().name()), tools));
+                    SystemKind.fromValue(info.kind().name()), info.securityLevel().api(), tools));
             if (info.kind().hasRepositories()) {
                 systems.repositories(companyId, info.id()).forEach(repo -> repositoryInfos.put(repo.id(), repo));
             }
@@ -210,7 +211,8 @@ class AgentViews {
             .sorted(Comparator.comparing(AgentMemberShare::getName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(AgentMemberShare::getPrincipalId))
             .toList();
-        Agent agent = new Agent(row.id(), row.name(), row.handle(), row.instructions(),
+        Agent agent = new Agent(SecurityLevel.max(systemInfos.values().stream().map(SystemInfo::securityLevel).toList())
+            .api(), row.id(), row.name(), row.handle(), row.instructions(),
                 skills.views(companyId, row.id()), runtimes(row), status(row),
                 row.version(), access.uses(), access.edits(), false, systemViews, repositories, new ArrayList<>(hosts),
                 new ArrayList<>(shares), new ArrayList<>(memberShares), ts(row.createdAt()), ts(row.updatedAt()))

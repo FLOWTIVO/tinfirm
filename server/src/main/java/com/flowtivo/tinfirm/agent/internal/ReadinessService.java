@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.model.Hosts;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.model.RunModelContext;
 import com.flowtivo.tinfirm.runner.Isolation;
@@ -34,6 +35,9 @@ import com.flowtivo.tinfirm.shared.api.model.AgentReadinessPayer;
 import com.flowtivo.tinfirm.shared.api.model.AgentReadinessSystem;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryAccess;
 import com.flowtivo.tinfirm.shared.api.model.SystemKind;
+import com.flowtivo.tinfirm.shared.level.ModelHosting;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.Systems;
 
@@ -58,9 +62,12 @@ class ReadinessService {
 
     private final RunnerConnections connections;
 
+    private final ModelHostings hostings;
+
     ReadinessService(SettingsService settings, Systems systems, Accounts accounts, ModelAccess modelAccess,
-            Hosts hosts, RunnerConnections connections) {
+            Hosts hosts, RunnerConnections connections, ModelHostings hostings) {
         this.connections = connections;
+        this.hostings = hostings;
         this.settings = settings;
         this.systems = systems;
         this.accounts = accounts;
@@ -98,6 +105,8 @@ class ReadinessService {
             }
         }
         Optional<ModelAccessChoice> choice = effective.modelAccess().choice();
+        // ADR-0131: the strictest level of the systems a new conversation's turns would reach.
+        SecurityLevel level = SecurityLevel.max(infos.values().stream().map(SystemInfo::securityLevel).toList());
         AgentModelAccess kind = choice.isPresent() && choice.get() instanceof ModelAccessChoice.Budget
                 ? AgentModelAccess.BUDGET : AgentModelAccess.SUBSCRIPTION;
         AgentReadinessPayer payer = new AgentReadinessPayer(kind, AgentReadinessPayer.StateEnum.REFUSED,
@@ -111,6 +120,7 @@ class ReadinessService {
             RunModelContext context = new RunModelContext(companyId, principalId, choice.get(), effective.runtime(),
                     holders);
             payer(payer, modelAccess.forRun(context), effective.model());
+            hosting(payer, kind == AgentModelAccess.BUDGET ? effective.model() : null, level, companyId);
             switch (hosts.eligible(context)) {
                 case Hosts.Eligibility.Eligible eligible -> {
                     hostView.runnable(!eligible.hosts().isEmpty())
@@ -130,7 +140,27 @@ class ReadinessService {
                 case Hosts.Eligibility.Nowhere nowhere -> hostView.reason(nowhere.refusal().detail());
             }
         }
-        return new AgentReadiness(settings.view(use.row(), principalId), payer, systemViews, hostView);
+        return new AgentReadiness(settings.view(use.row(), principalId), payer, level.api(), systemViews, hostView);
+    }
+
+    /**
+     * The hosting of the payer's model, a subscription's {@code CLOUD} ({@code model} null), and the refusal
+     * {@code MODEL_HOSTING_REQUIRED} of a payer that would be ready otherwise when it does not meet the level (ADR-0131,
+     * decision 4), as the start and the dispatcher refuse it.
+     */
+    private void hosting(AgentReadinessPayer payer, @Nullable String model, SecurityLevel level, UUID companyId) {
+        boolean subscription = payer.getModelAccess() == AgentModelAccess.SUBSCRIPTION;
+        if (!subscription && model == null) {
+            return;
+        }
+        ModelHosting hosting = subscription ? ModelHosting.CLOUD : hostings.of(companyId, model);
+        payer.hosting(hosting.api());
+        if (payer.getState() != AgentReadinessPayer.StateEnum.REFUSED && !hosting.satisfies(level)) {
+            payer.state(AgentReadinessPayer.StateEnum.REFUSED)
+                .reason(ProblemCode.MODEL_HOSTING_REQUIRED.name())
+                .detail(ModelHostings.refusal(subscription ? null : model, hosting, level) + ".")
+                .until(null);
+        }
     }
 
     /**
