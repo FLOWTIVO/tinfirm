@@ -13,6 +13,7 @@ import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.SystemApp;
 import com.flowtivo.tinfirm.shared.api.model.SystemRepository;
 import com.flowtivo.tinfirm.shared.api.model.SystemTool;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.mapping.ApiMapperConfig;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
@@ -40,7 +41,7 @@ interface SystemMapper {
             boolean personal, String status, @Nullable String lastError, boolean paused, boolean oauthAvailable,
             @Nullable AppDetails app, @Nullable String oauthCallbackUrl, @Nullable String authHeader,
             @Nullable ChatSystemDetails chat, Instant createdAt, Instant updatedAt, boolean accountsRequired,
-            boolean receivesData, boolean internalHost) {
+            boolean receivesData, boolean internalHost, SecurityLevel securityLevel) {
     }
 
     record AppDetails(String clientId, boolean clientSecretSet, @Nullable String scopes, String callbackUrl,

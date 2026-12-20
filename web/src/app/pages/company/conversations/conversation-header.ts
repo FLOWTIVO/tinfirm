@@ -37,6 +37,7 @@ import { Notify } from '../../../core/notify';
 import { initials } from '../../../shared/forms';
 import { ChatPlace } from '../../../shared/chat/chat-place';
 import { ClientBadge } from '../../../shared/client-badge';
+import { SecurityLevelChip } from '../../../shared/security-level-chip';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { LiveDot, stoppedAtTimeLimit } from '../../../shared/run-status';
 import { ConversationStore } from './conversation-store';
@@ -72,11 +73,12 @@ const ACTION_MESSAGES = {
  * What a conversation is, in one muted line (plan §4.1): the agent (its tile and a link), whose it
  * is when it is not the reader's, its key and branch in mono, the subject (its key, linking to the
  * issue), where a chat holds it (`app-chat-place`, package 5) and whether an AI client started it
- * (`app-client-badge`, package 6). The header shows it from `sm`; on a phone the details sheet does.
+ * (`app-client-badge`, package 6), and its security level when above Standard (ADR-0131: only a
+ * model whose hosting meets it takes its turns, and an AI client reads none of its content). The header shows it from `sm`; on a phone the details sheet does.
  */
 @Component({
   selector: 'app-conversation-meta',
-  imports: [RouterLink, NgIcon, ChatPlace, ClientBadge, ShadowBadge],
+  imports: [RouterLink, NgIcon, ChatPlace, ClientBadge, SecurityLevelChip, ShadowBadge],
   providers: [provideIcons({ lucideExternalLink })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -141,6 +143,7 @@ const ACTION_MESSAGES = {
     }
     <app-chat-place [conversation]="c" />
     <app-client-badge [origin]="c.origin" />
+    <app-security-level-chip [level]="c.securityLevel" />
   `,
 })
 export class ConversationMeta {

@@ -32,6 +32,7 @@ import com.flowtivo.tinfirm.model.Hosts;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.model.ModelEvents;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.model.RunModelContext;
 import com.flowtivo.tinfirm.principal.PrincipalEvents;
@@ -46,6 +47,8 @@ import com.flowtivo.tinfirm.runner.RunnerDirectory;
 import com.flowtivo.tinfirm.runner.RunnerHostInfo;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.level.ModelHosting;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
@@ -70,7 +73,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * <li>the payer's model access ({@link ModelAccess#forRun}, nobody else ever pays, I10): a spent budget
  * ({@code BUDGET_SPENT} until its reset), a key LiteLLM refused ({@code KEY_ERROR}), a subscription's host offline
  * ({@code HOST_OFFLINE}), anything package 2 refuses ({@code MODEL_ACCESS_UNAVAILABLE}); a budget's settings that
- * name no model ({@code MODEL_REQUIRED}) or one the key does not allow ({@code MODEL_NOT_ALLOWED}) fail the run;</li>
+ * name no model ({@code MODEL_REQUIRED}) or one the key does not allow ({@code MODEL_NOT_ALLOWED}) fail the run, and
+ * so does a model, or a subscription, whose hosting does not meet the turn's security level ({@code MODEL_HOSTING_REQUIRED},
+ * ADR-0131);</li>
  * <li>the hosts that may carry the run's credentials ({@link Hosts#eligible}, I13): none while the company has hosts
  * for the runtime ({@code NO_HOST_FOR_CREDENTIALS}), none at all ({@code NO_RUNNER_HOST});</li>
  * <li>the level of isolation ({@link IsolationPlacement}, ADR-0113 decision 4): of those hosts, the ones that take the
@@ -140,6 +145,8 @@ class RunDispatcher {
 
     private final RunMetrics metrics;
 
+    private final ModelHostings hostings;
+
     private final ReentrantLock pass = new ReentrantLock();
 
     private final AtomicBoolean again = new AtomicBoolean();
@@ -149,7 +156,8 @@ class RunDispatcher {
             RunDelivery delivery, RunCompletion completion, SystemTransactions transactions, RunWorkers workers,
             RunProperties properties, TinfirmProperties tinfirm, TimeSource time, RunEventHub hub,
             ApplicationEventPublisher publisher, CompanySwitches companySwitches,
-            ObjectProvider<SessionBundles> bundles, RunMetrics metrics) {
+            ObjectProvider<SessionBundles> bundles, RunMetrics metrics, ModelHostings hostings) {
+        this.hostings = hostings;
         this.companySwitches = companySwitches;
         this.bundles = bundles;
         this.metrics = metrics;
@@ -176,6 +184,9 @@ class RunDispatcher {
     /** The server's failure class of a turn whose agent no longer lists the conversation's runtime (open point 3). */
     static final String RUNTIME_REMOVED = "RUNTIME_REMOVED";
 
+    /** The failure class of a run whose model does not meet its conversation's security level (ADR-0131). */
+    static final String MODEL_HOSTING_REQUIRED = "MODEL_HOSTING_REQUIRED";
+
     /**
      * A run assigned to its host in the dispatching transaction, to deliver once that transaction has committed.
      *
@@ -184,7 +195,15 @@ class RunDispatcher {
      */
     record Assignment(RunStore.RunRow run, long epoch, RunnerHostInfo host, int protocolVersion,
             ModelAccessChoice access, @Nullable String credentialLabel, TurnSource.TurnRef turn,
-            TurnSource.@Nullable PreviousRun previous, EffectiveSettings settings) {
+            TurnSource.@Nullable PreviousRun previous, EffectiveSettings settings, SecurityLevel securityLevel) {
+
+        /** An assignment of the level {@code STANDARD}. */
+        Assignment(RunStore.RunRow run, long epoch, RunnerHostInfo host, int protocolVersion,
+                ModelAccessChoice access, @Nullable String credentialLabel, TurnSource.TurnRef turn,
+                TurnSource.@Nullable PreviousRun previous, EffectiveSettings settings) {
+            this(run, epoch, host, protocolVersion, access, credentialLabel, turn, previous, settings,
+                    SecurityLevel.STANDARD);
+        }
     }
 
     @Scheduled(fixedDelayString = "${tinfirm.run.dispatch-interval:PT2S}")
@@ -411,6 +430,16 @@ class RunDispatcher {
             case RunModelAccess.Subscription subscription -> label = subscription.label();
         }
 
+        // 3b. The model's hosting against the turn's security level (ADR-0131, decision 5): a subscription's is CLOUD.
+        // As a model the key does not allow, the settings, not the queue, change that.
+        SecurityLevel level = ready.securityLevel().level();
+        ModelHosting hosting = hostings.ofRun(run.companyId(), choice, effective.model());
+        if (!hosting.satisfies(level)) {
+            completion.finish(run, RunStore.Outcome.of(RunStatus.FAILED, MODEL_HOSTING_REQUIRED,
+                    ModelHostings.refusal(label == null ? effective.model() : null, hosting, level) + "."));
+            return Optional.empty();
+        }
+
         // 4. The hosts that may carry the run's credentials.
         List<RunnerHostInfo> eligible;
         switch (hosts.eligible(context)) {
@@ -524,6 +553,7 @@ class RunDispatcher {
                 session != null && session.bundleCarried() && chosen.restores());
         runs.markDispatched(run.id(), epoch, host.id(), host.name(), host.scope(), assigned, now,
                 now.plus(properties.prepareTimeout()), placedAt, note);
+        runs.recordSecurityLevel(run.id(), level);
         metrics.runAssigned(placedAt, placement.chosen(), note);
         publisher.publishEvent(TurnStarter.queueReasonChanged(run, assigned));
         hub.changedAfterCommit(run.id());
@@ -532,7 +562,7 @@ class RunDispatcher {
         log.info("Run {} of conversation {} assigned to runner host {} (epoch {})", run.id(), run.conversationKey(),
                 host.id(), epoch);
         return Optional.of(new Assignment(run, epoch, host, chosen.protocol(), choice, label, turn, previous,
-                effective));
+                effective, level));
     }
 
     /**

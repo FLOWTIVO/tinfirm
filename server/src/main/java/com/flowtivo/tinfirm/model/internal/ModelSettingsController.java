@@ -7,6 +7,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.flowtivo.tinfirm.shared.api.ModelSettingsApi;
 import com.flowtivo.tinfirm.shared.api.model.GatewayModelList;
+import com.flowtivo.tinfirm.shared.api.model.ModelHostingList;
+import com.flowtivo.tinfirm.shared.api.model.ModelHostingOf;
+import com.flowtivo.tinfirm.shared.api.model.ModelHostingRequest;
 import com.flowtivo.tinfirm.shared.api.model.ModelKeyRotationRequest;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettings;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettingsRequest;
@@ -19,9 +22,13 @@ class ModelSettingsController implements ModelSettingsApi {
 
     private final ModelKeyRotationService rotation;
 
-    ModelSettingsController(ModelSettingsService settings, ModelKeyRotationService rotation) {
+    private final ModelHostingService hosting;
+
+    ModelSettingsController(ModelSettingsService settings, ModelKeyRotationService rotation,
+            ModelHostingService hosting) {
         this.settings = settings;
         this.rotation = rotation;
+        this.hosting = hosting;
     }
 
     @Override
@@ -42,6 +49,16 @@ class ModelSettingsController implements ModelSettingsApi {
     @Override
     public ResponseEntity<GatewayModelList> listGatewayModels(UUID companyId) {
         return ResponseEntity.ok(settings.models(companyId));
+    }
+
+    @Override
+    public ResponseEntity<ModelHostingList> listModelHosting(UUID companyId) {
+        return ResponseEntity.ok(hosting.list(companyId));
+    }
+
+    @Override
+    public ResponseEntity<ModelHostingOf> putModelHosting(UUID companyId, ModelHostingRequest request) {
+        return ResponseEntity.ok(hosting.put(companyId, request));
     }
 
     @Override

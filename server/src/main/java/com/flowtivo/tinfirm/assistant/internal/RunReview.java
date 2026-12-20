@@ -18,8 +18,10 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.AgentReads;
 import com.flowtivo.tinfirm.conversation.ConversationReads;
 import com.flowtivo.tinfirm.conversation.ConversationView;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.run.RunApiReads;
 import com.flowtivo.tinfirm.shared.api.model.RunEventPage;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.vault.ScanReport;
 import com.flowtivo.tinfirm.vault.VaultService;
@@ -94,8 +96,21 @@ class RunReview {
         this.json = json;
     }
 
+    /**
+     * Whether the reviewing conversation may read what a conversation of a security level holds (ADR-0131): its own
+     * level covers it, or its model's hosting meets it, which raises the reviewing conversation to that level.
+     */
+    interface Reader {
+
+        /** The reviewing conversation's level now. */
+        SecurityLevel level();
+
+        /** Whether it may read content of the level; raises its conversation when its model meets a higher one. */
+        boolean mayRead(SecurityLevel level);
+    }
+
     /** The latest conversations the person sees of an agent, or of a trigger: the runs they may review. */
-    String runs(UUID companyId, @Nullable UUID agentId, @Nullable UUID triggerId) {
+    String runs(UUID companyId, @Nullable UUID agentId, @Nullable UUID triggerId, Reader reader) {
         ConversationReads.Filter filter = new ConversationReads.Filter(agentId, null, null, null, null, null,
                 triggerId);
         JsonNode items = json.valueToTree(conversations.list(companyId, ConversationView.APP, filter, RUNS, null)
@@ -108,8 +123,13 @@ class RunReview {
         ArrayNode list = json.createArrayNode();
         for (JsonNode item : items) {
             ObjectNode row = list.addObject();
-            copy(item, row, "id", "key", "title", "agentName", "personName", "state", "turnStatus", "waitingOn",
-                    "failureClass", "turnCount", "lastTurnAt", "costUsd", "contentPurgedAt");
+            copy(item, row, "id", "key", "title", "securityLevel", "agentName", "personName", "state", "turnStatus",
+                    "waitingOn", "failureClass", "turnCount", "lastTurnAt", "costUsd", "contentPurgedAt");
+            SecurityLevel level = levelOf(item);
+            if (!reader.level().covers(level)) {
+                // ADR-0131: its title is the conversation's content, above this conversation's level.
+                row.put("title", "(withheld: a " + level.label() + " conversation)");
+            }
             JsonNode trigger = item.get("trigger");
             if (trigger != null && trigger.isObject()) {
                 row.put("triggerName", trigger.path("name").asString(""));
@@ -131,7 +151,8 @@ class RunReview {
         }
         return "The latest " + list.size() + " conversations the person sees, newest activity first. Review one "
                 + "with review and its conversationId (its last turn that ended), with turn for another turn, or with "
-                + "a runId.\n" + json.writerWithDefaultPrettyPrinter().writeValueAsString(list);
+                + "a runId. A conversation above this one's security level is reviewed only when your model's hosting "
+                + "meets its level.\n" + json.writerWithDefaultPrettyPrinter().writeValueAsString(list);
     }
 
     /**
@@ -139,7 +160,7 @@ class RunReview {
      * transcript from the start or after {@code afterSeq}.
      */
     String review(UUID companyId, @Nullable UUID runId, @Nullable UUID conversationId, @Nullable Integer turn,
-            @Nullable Long afterSeq) {
+            @Nullable Long afterSeq, Reader reader) {
         JsonNode run = runId != null ? json.valueToTree(runs.get(companyId, runId)) : null;
         UUID conversationOf = run != null ? UUID.fromString(run.path("conversationId").asString())
                 : Objects.requireNonNull(conversationId);
@@ -148,6 +169,15 @@ class RunReview {
             run = turnOf(conversation, turn);
         }
         UUID reviewed = UUID.fromString(run.path("id").asString());
+        SecurityLevel level = levelOf(conversation);
+        if (!reader.mayRead(level)) {
+            // ADR-0131, decision 6: the run's facts and level, none of what it read or wrote.
+            return withhold(companyId, List.of(header(run, conversation, false), "The conversation is "
+                    + level.label() + ": " + ModelHostings.needs(level) + " may read what it holds, and this "
+                    + "conversation's model does not count as one, so its title, subject, messages, requests, "
+                    + "outcome and transcript are withheld here. The person reads them in the app; to review them "
+                    + "here, they choose such a model in their settings of the Setup assistant."));
+        }
 
         List<String> parts = new ArrayList<>();
         parts.add(header(run, conversation));
@@ -230,15 +260,29 @@ class RunReview {
         return turns.get(turns.size() - 1);
     }
 
+    /** The conversation's security level as its view gives it (ADR-0131); {@code STANDARD} when absent. */
+    private static SecurityLevel levelOf(JsonNode conversation) {
+        return SecurityLevel.of(conversation.hasNonNull("securityLevel") ? conversation.path("securityLevel")
+            .asString() : null);
+    }
+
     private String header(JsonNode run, JsonNode conversation) {
+        return header(run, conversation, true);
+    }
+
+    /** The run's facts; with {@code content}, the conversation's title and subject too. */
+    private String header(JsonNode run, JsonNode conversation, boolean content) {
         StringBuilder text = new StringBuilder();
         text.append("Run ").append(run.path("id").asString()).append(": turn ").append(run.path("turnNumber").asInt())
             .append(" of ").append(Math.max(conversation.path("turnCount").asInt(), run.path("turnNumber").asInt()))
-            .append(" of the conversation ")
-            .append(conversation.path("key").asString()).append(" \"").append(cut(conversation.path("title")
-                .asString(""), 200)).append("\" (conversationId ").append(conversation.path("id").asString())
+            .append(" of the conversation ").append(conversation.path("key").asString());
+        if (content) {
+            text.append(" \"").append(cut(conversation.path("title").asString(""), 200)).append('"');
+        }
+        text.append(" (conversationId ").append(conversation.path("id").asString())
             .append(") with the agent ").append(conversation.path("agentName").asString()).append(" (agentId ")
-            .append(run.path("agentId").asString()).append(").");
+            .append(run.path("agentId").asString()).append("). Security level: ")
+            .append(levelOf(conversation).label()).append('.');
         JsonNode trigger = conversation.get("trigger");
         if (trigger != null && trigger.isObject()) {
             text.append("\nStarted by the trigger ").append(trigger.path("name").asString()).append(" (triggerId ")
@@ -249,7 +293,7 @@ class RunReview {
             text.append("\nThe conversation of ").append(conversation.path("personName").asString("its person"))
                 .append(", started in ").append(conversation.path("origin").asString("the app")).append(".");
         }
-        JsonNode subject = conversation.get("subject");
+        JsonNode subject = content ? conversation.get("subject") : null;
         if (subject != null && subject.isObject()) {
             text.append("\nAbout: ").append(subject.path("systemName").asString(""))
                 .append(' ').append(subject.path("key").asString(""));

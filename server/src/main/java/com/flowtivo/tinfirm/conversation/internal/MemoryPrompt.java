@@ -46,7 +46,8 @@ class MemoryPrompt {
             .collect(Collectors.toMap(ConversationWorkspace.Repository::repositoryId,
                     ConversationWorkspace.Repository::name, (a, b) -> a));
         AgentMemory.PromptNotes notes = memory.forPrompt(settings, conversation.companyId(),
-                repositories.stream().map(ConversationWorkspace.Repository::repositoryId).toList(), time.now());
+                repositories.stream().map(ConversationWorkspace.Repository::repositoryId).toList(),
+                conversation.securityLevel(), time.now());
         return render(notes, names::get, personName, triggerName);
     }
 

@@ -20,10 +20,12 @@ import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.JiraStub;
+import com.flowtivo.tinfirm.support.TestConversations;
 import com.flowtivo.tinfirm.support.TestRuns;
 import com.flowtivo.tinfirm.support.TestTriggers;
 
@@ -196,6 +198,42 @@ class AgentMemoryIntegrationTest extends ConversationBench {
         assertThat(auditEvents(bench.owner(), bench.company(), "memory.cleared")).singleElement()
             .satisfies(event -> assertThat(event.get("details").get("count").asInt()).isEqualTo(1));
         assertThat(notes(bench, bench.admin()).get("notes")).hasSize(1);
+    }
+
+    /**
+     * ADR-0131: a note keeps the level of the conversation that wrote it, and a conversation reads, replaces and forgets
+     * only the notes of its level and below; the person reads them all in the app, with their levels.
+     */
+    @Test
+    void aNoteKeepsItsConversationsLevelAndALowerConversationNeverReadsIt() {
+        Bench bench = bench();
+        memoryOn(bench, bench.person());
+        Conversation conversation = conversation(bench);
+        assertThat(resultText(remember(conversation, "Alice wants one commit per pull request.")))
+            .isEqualTo("Saved as m1.");
+        TestConversations.securityLevel(bench.companyId(), conversation.id(), "CONFIDENTIAL");
+        assertThat(resultText(remember(conversation, "Payroll closes on the 25th."))).isEqualTo("Saved as m2.");
+        assertThat(resultText(call(conversation, "recall", Map.of("query", "payroll")))).contains("- m2: Payroll "
+                + "closes on the 25th.");
+        assertThat(rows(bench.companyId(), "SELECT security_level FROM agent_memory_note ORDER BY number").stream()
+            .map(row -> String.valueOf(row.get("security_level")))).containsExactly("STANDARD", "CONFIDENTIAL");
+
+        // A Standard conversation (a test's step: Tinfirm never lowers a level) neither reads nor forgets it.
+        TestConversations.securityLevel(bench.companyId(), conversation.id(), "STANDARD");
+        assertThat(resultText(call(conversation, "recall", Map.of("query", "payroll")))).startsWith("No note matches.");
+        assertThat(resultText(call(conversation, "recall", Map.of("query", "commit")))).contains("- m1");
+        assertThat(resultText(call(conversation, "forget", Map.of("note", "m2")))).isEqualTo("There is no note m2.");
+        EffectiveSettings effective = transactions.inCompany(bench.companyId(), () -> settings.effective(
+                bench.companyId(), bench.agentId(), new SettingsOwner.Person(bench.personPrincipalId())));
+        assertThat(transactions.inCompany(bench.companyId(), () -> memory.forPrompt(effective, bench.companyId(),
+                List.of(), SecurityLevel.STANDARD, Instant.now())).general()).extracting(AgentMemory.Note::body)
+            .containsExactly("Alice wants one commit per pull request.");
+        assertThat(transactions.inCompany(bench.companyId(), () -> memory.forPrompt(effective, bench.companyId(),
+                List.of(), SecurityLevel.RESTRICTED, Instant.now())).general()).hasSize(2);
+
+        // The person reads both in the app, each with its level.
+        assertThat(notes(bench, bench.person()).get("notes").valueStream()
+            .map(note -> note.get("securityLevel").asString())).containsExactly("STANDARD", "CONFIDENTIAL");
     }
 
     @Test
@@ -442,7 +480,7 @@ class AgentMemoryIntegrationTest extends ConversationBench {
         EffectiveSettings effective = transactions.inCompany(bench.companyId(), () -> settings.effective(
                 bench.companyId(), bench.agentId(), new SettingsOwner.Trigger(triggerId)));
         assertThat(transactions.inCompany(bench.companyId(), () -> memory.forPrompt(effective, bench.companyId(),
-                List.of(), Instant.now())).proposed()).isEqualTo(1);
+                List.of(), SecurityLevel.STANDARD, Instant.now())).proposed()).isEqualTo(1);
 
         // Its audience sees it and is told in the inbox; anyone else gets 404.
         String path = bench.path("/triggers/" + triggerId + "/memory");

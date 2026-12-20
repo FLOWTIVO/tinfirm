@@ -150,7 +150,8 @@ class SystemNotes {
         if (!effective.memory()) {
             return null;
         }
-        List<AgentMemory.Note> notes = memory.aboutSystem(effective, run.companyId(), systemId, time.now());
+        List<AgentMemory.Note> notes = memory.aboutSystem(effective, run.companyId(), systemId,
+                conversation.securityLevel(), time.now());
         if (notes.isEmpty()) {
             return null;
         }

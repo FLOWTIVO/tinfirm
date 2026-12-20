@@ -101,3 +101,5 @@ For developers, Tinfirm knows the [MCP Inspector](https://github.com/modelcontex
 ## What a client cannot do
 
 A client works with conversations, decisions and memory notes. Agents, your settings, systems, triggers, accounts, members, secrets and runner hosts are changed in the web app only, and no tool ever returns a secret. [MCP tools](../reference/mcp-tools.md) lists every tool and the level it needs.
+
+Tinfirm cannot know which model your client uses, so it treats it as a vendor's cloud model. A conversation that read a **Confidential** or **Restricted** system ([Keep sensitive data on your own models](../admin-guide/security-levels.md)) is listed in your client by its key, agent and state, without its title, messages, results or questions, and with a link to read it in the web app; its questions and approvals are answered in the web app. The same holds for memory notes above **Standard**.

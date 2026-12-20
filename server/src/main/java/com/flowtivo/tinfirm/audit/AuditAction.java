@@ -225,6 +225,11 @@ public enum AuditAction {
      * outcome of a test ({@code tested}, {@code ok}, {@code failure}).
      */
     MODEL_SETTINGS_CHANGED("model_settings.changed"),
+    /**
+     * An admin confirmed where a model runs, or forgot it (ADR-0131): {@code model} (a name, or a prefix ending in
+     * {@code *}), {@code hosting} (null: forgotten, so it counts as {@code CLOUD}), {@code previousHosting}.
+     */
+    MODEL_HOSTING_CHANGED("model_hosting.changed"),
     /** A principal's LiteLLM key was created in LiteLLM: {@code principalId}, {@code blocked}; never the key. */
     MODEL_KEY_CREATED("model_key.created"),
     /**

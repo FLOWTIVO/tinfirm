@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.company.CompanyDirectory;
 import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.model.ModelAccess;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalKind;
@@ -42,7 +43,11 @@ import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.runner.EffortLevel;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
+import com.flowtivo.tinfirm.shared.level.ModelHosting;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.level.Strictest;
 import com.flowtivo.tinfirm.support.TestSettings;
+import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.trigger.PausedReason;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
@@ -90,10 +95,14 @@ class TriggerGateTest {
 
     final CompanyDirectory companies = mock(CompanyDirectory.class);
 
+    final Systems systems = mock(Systems.class);
+
+    final ModelHostings hostings = mock(ModelHostings.class);
+
     @SuppressWarnings("unchecked")
     final TriggerGateImpl gate = new TriggerGateImpl(store, null, principals, agents, accounts, settings,
-            modelAccess, companySwitches, mock(com.flowtivo.tinfirm.system.Systems.class),
-            mock(org.springframework.beans.factory.ObjectProvider.class), companies);
+            modelAccess, companySwitches, systems, mock(org.springframework.beans.factory.ObjectProvider.class),
+            companies, hostings);
 
     final List<TriggerAccount> rows = new ArrayList<>();
 
@@ -117,6 +126,8 @@ class TriggerGateTest {
         usable(OTHER_SYSTEM);
         settingsWithModel(TestSettings.MODEL);
         when(modelAccess.forRun(any())).thenReturn(new RunModelAccess.Budget(SERVICE, List.of()));
+        when(systems.strictest(eq(COMPANY), any())).thenReturn(Strictest.NONE);
+        when(hostings.ofRun(eq(COMPANY), any(), any())).thenReturn(ModelHosting.CLOUD);
     }
 
     /** The trigger's settings in effect, a budget's, with this model. */
@@ -189,6 +200,26 @@ class TriggerGateTest {
         assertThat(verdict()).isInstanceOfSatisfying(TriggerGateImpl.Verdict.Pause.class,
                 pause -> assertThat(pause.detail()).isEqualTo("The model gpt-9 is not one the paying principal's "
                         + "model key allows"));
+    }
+
+    @Test
+    void aSystemAboveWhatTheModelsHostingMeetsPausesNotEntitled() {
+        // ADR-0131: the source system is Restricted, the budget's model counts as Cloud.
+        when(systems.strictest(eq(COMPANY), any())).thenReturn(new Strictest(SecurityLevel.RESTRICTED,
+                List.of(SOURCE)));
+        assertThat(verdict()).isInstanceOfSatisfying(TriggerGateImpl.Verdict.Pause.class, pause -> {
+            assertThat(pause.reason()).isEqualTo(PausedReason.NOT_ENTITLED);
+            assertThat(pause.detail()).isEqualTo("The model " + TestSettings.MODEL + " counts as Cloud: Restricted "
+                    + "data needs a self-hosted model");
+        });
+        // A model an admin confirmed as self-hosted passes; a private cloud's meets Confidential only.
+        when(hostings.ofRun(eq(COMPANY), any(), any())).thenReturn(ModelHosting.SELF_HOSTED);
+        assertThat(verdict()).isInstanceOf(TriggerGateImpl.Verdict.Passes.class);
+        when(hostings.ofRun(eq(COMPANY), any(), any())).thenReturn(ModelHosting.PRIVATE_CLOUD);
+        assertPauses(PausedReason.NOT_ENTITLED);
+        when(systems.strictest(eq(COMPANY), any())).thenReturn(new Strictest(SecurityLevel.CONFIDENTIAL,
+                List.of(SOURCE)));
+        assertThat(verdict()).isInstanceOf(TriggerGateImpl.Verdict.Passes.class);
     }
 
     @Test

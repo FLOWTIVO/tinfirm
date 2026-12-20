@@ -23,8 +23,10 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.AgentMemory;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.PlatformModel;
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -55,6 +57,8 @@ import tools.jackson.databind.json.JsonMapper;
  * latest use and the first save of its notes, and where they were learned ({@code learned_in}), so that a compaction
  * never extends retention or escapes an erasure.</li>
  * </ol>
+ * Notes of different security levels are never merged, and the second step sends a model only the notes whose level
+ * its hosting meets (ADR-0131); a merged note keeps its notes' level.
  * Without a model chosen (or one the company's key no longer allows) only the first step runs, and the memory counts
  * as compacted; a key that does not answer (budget spent, gateway down) leaves the memory due, for the next day, and
  * ends the company's compaction for the day: its other memories would only wait for it too. A company's compaction
@@ -110,8 +114,12 @@ class MemoryCompaction {
 
     private final TimeSource time;
 
+    private final ModelHostings hostings;
+
     MemoryCompaction(MemoryStore store, PlatformModel platform, MemorySettingsService settings, VaultService vault,
-            Systems systems, SystemTransactions transactions, AuditLog auditLog, TimeSource time) {
+            Systems systems, SystemTransactions transactions, AuditLog auditLog, TimeSource time,
+            ModelHostings hostings) {
+        this.hostings = hostings;
         this.store = store;
         this.platform = platform;
         this.settings = settings;
@@ -126,7 +134,8 @@ class MemoryCompaction {
      * The notes about one thing a model merges, as they were when they were read, and what they are about in words
      * (read in the company's context, where row-level security shows the system or repository).
      */
-    private record Group(AgentMemory.About about, String label, List<MemoryStore.NoteRow> notes) {
+    private record Group(AgentMemory.About about, SecurityLevel level, String label,
+            List<MemoryStore.NoteRow> notes) {
     }
 
     /** What the first step did, and the groups for the second. */
@@ -182,7 +191,8 @@ class MemoryCompaction {
 
     /**
      * One memory's compaction: the second step only with a model ({@code chosen}; null for none), and no request after
-     * {@code until}.
+     * {@code until}. ADR-0131: the model reads only the notes whose level its hosting meets, as an admin has it right
+     * before each request (a sweep takes minutes, and an admin may change it meanwhile); the others stay as they are.
      */
     private Done compact(UUID companyId, MemoryStore.Due memory, @Nullable String chosen, Instant until) {
         First first = transactions.inCompany(companyId, () -> deduplicate(companyId, memory.settingsId()));
@@ -193,6 +203,10 @@ class MemoryCompaction {
         String model = null;
         boolean due = false;
         for (Group group : chosen != null ? first.groups() : List.<Group>of()) {
+            if (group.level().above(SecurityLevel.STANDARD) && !transactions.inCompany(companyId,
+                    () -> hostings.of(companyId, chosen)).satisfies(group.level())) {
+                continue;
+            }
             if (time.now().isAfter(until)) {
                 due = true;
                 break;
@@ -225,8 +239,10 @@ class MemoryCompaction {
             return new First(0, List.of());
         }
         Map<String, List<MemoryStore.NoteRow>> same = new LinkedHashMap<>();
+        // Notes of different levels (ADR-0131) are never merged: the merged note would hide the lower one's words
+        // from the conversations of its level.
         for (MemoryStore.NoteRow row : store.active(settingsId)) {
-            same.computeIfAbsent(key(row.note().about()) + "|" + folded(row.note().body()), k -> new ArrayList<>())
+            same.computeIfAbsent(key(row.note()) + "|" + folded(row.note().body()), k -> new ArrayList<>())
                 .add(row);
         }
         int duplicates = 0;
@@ -243,7 +259,7 @@ class MemoryCompaction {
                 store.deleteIds(others);
                 duplicates += others.size();
             }
-            byAbout.computeIfAbsent(key(kept.note().about()), k -> new ArrayList<>()).add(kept);
+            byAbout.computeIfAbsent(key(kept.note()), k -> new ArrayList<>()).add(kept);
         }
         if (duplicates > 0) {
             store.changed(companyId, settingsId, time.now());
@@ -253,7 +269,8 @@ class MemoryCompaction {
             if (rows.size() >= MERGE_AT) {
                 rows.sort(Comparator.comparingInt(row -> row.note().number()));
                 AgentMemory.About about = rows.getFirst().note().about();
-                groups.add(new Group(about, label(companyId, about), List.copyOf(rows)));
+                groups.add(new Group(about, rows.getFirst().note().securityLevel(), label(companyId, about),
+                        List.copyOf(rows)));
             }
         }
         return new First(duplicates, groups);
@@ -270,7 +287,8 @@ class MemoryCompaction {
         // model was asked count, so that a merged note keeps the latest.
         Map<String, MemoryStore.NoteRow> current = new HashMap<>();
         store.active(settingsId).stream()
-            .filter(row -> key(row.note().about()).equals(key(group.about())))
+            .filter(row -> key(row.note().about()).equals(key(group.about()))
+                    && row.note().securityLevel() == group.level())
             .forEach(row -> current.put(row.note().id(), row));
         Map<String, String> now = new HashMap<>();
         current.forEach((id, row) -> now.put(id, row.note().body()));
@@ -290,7 +308,7 @@ class MemoryCompaction {
             int number = store.takeNumber(companyId, settingsId, at);
             UUID id = Ids.newId();
             store.insert(id, companyId, settingsId, number, AgentMemory.State.ACTIVE, group.about(), note.body(), null,
-                    null, at, latestUse(from));
+                    null, at, latestUse(from), group.level());
             store.merged(id, latestUse(from), firstSave(from),
                     store.learnedIn(from.stream().map(MemoryStore.NoteRow::id).toList()));
         }
@@ -398,6 +416,11 @@ class MemoryCompaction {
             .detail("inputTokens", done.model() != null ? done.inputTokens() : null)
             .detail("outputTokens", done.model() != null ? done.outputTokens() : null)
             .build());
+    }
+
+    /** What a note is about, and its level: the notes a step may merge. */
+    private static String key(AgentMemory.Note note) {
+        return key(note.about()) + "@" + note.securityLevel().name();
     }
 
     private static String key(AgentMemory.About about) {

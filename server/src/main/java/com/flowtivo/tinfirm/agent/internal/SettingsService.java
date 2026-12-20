@@ -36,6 +36,8 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.model.ModelAccess;
+import com.flowtivo.tinfirm.model.ModelAccessChoice;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
@@ -122,12 +124,15 @@ class SettingsService {
 
     private final ObjectProvider<BuiltInModel> builtInModels;
 
+    private final ModelHostings hostings;
+
     SettingsService(AgentStore agents, SettingsStore store, AgentVersions versions, AgentCallers callers,
             AgentViews views, CompanyAccessGuard companyAccess, Systems systems, ModelAccess modelAccess,
             RunnerDirectory runners, Principals principals, AuditLog auditLog, ApplicationEventPublisher events,
             TimeSource time, AgentSkills skills, AgentSkillStore skillStore,
-            ObjectProvider<BuiltInModel> builtInModels) {
+            ObjectProvider<BuiltInModel> builtInModels, ModelHostings hostings) {
         this.builtInModels = builtInModels;
+        this.hostings = hostings;
         this.skills = skills;
         this.skillStore = skillStore;
         this.agents = agents;
@@ -232,7 +237,7 @@ class SettingsService {
 
     private static Checks checks(TriggerSettings.Owner owner, @Nullable UUID settingsId) {
         return new Checks(owner.authorPrincipalId(), owner.payerPrincipalId(), owner.ownServersAllowed(),
-                owner.subscriptionAllowed(), false, true, settingsId);
+                owner.subscriptionAllowed(), false, true, settingsId, owner.sourceSystemId());
     }
 
     private AgentStore.AgentRow live(UUID companyId, UUID agentId) {
@@ -455,12 +460,14 @@ class SettingsService {
      *                          runs start with nobody there to read why one fails; a person's readiness and start say
      *                          so instead ({@code RunModelAccess.Budget#refusal}), and the rest of their settings save
      * @param settingsId        the stored row, whose tools keep the effect they were chosen for; null for none yet
+     * @param sourceSystemId    a trigger's source system, whose level the model must meet too (ADR-0131); null for a
+     *                          person's settings and a schedule
      */
     record Checks(UUID ownerPrincipalId, UUID payerPrincipalId, boolean ownServers, boolean subscriptions,
-            boolean instructions, boolean model, @Nullable UUID settingsId) {
+            boolean instructions, boolean model, @Nullable UUID settingsId, @Nullable UUID sourceSystemId) {
 
         static Checks person(UUID principalId, @Nullable UUID settingsId) {
-            return new Checks(principalId, principalId, true, true, true, false, settingsId);
+            return new Checks(principalId, principalId, true, true, true, false, settingsId, null);
         }
     }
 
@@ -575,6 +582,21 @@ class SettingsService {
                     + "every account of the trigger is the author's own");
         }
         ownServers(agent, principalId, checks.settingsId(), own, systemRows, toolRows);
+        // ADR-0131, decision 5: the model's hosting (a subscription's CLOUD) meets the level of what the settings reach.
+        if (model != null || access == SettingsStore.ModelAccessKind.SUBSCRIPTION) {
+            Set<UUID> reached = new LinkedHashSet<>();
+            if (checks.sourceSystemId() != null) {
+                reached.add(checks.sourceSystemId());
+            }
+            definition.systems()
+                .stream()
+                .map(AgentDefinition.SystemEntry::systemId)
+                .filter(systemId -> !off.contains(systemId))
+                .forEach(reached::add);
+            own.forEach(server -> reached.add(server.getSystemId()));
+            hostings.require(companyId, access == SettingsStore.ModelAccessKind.BUDGET ? ModelAccessChoice.BUDGET
+                    : null, model, systems.strictest(companyId, reached));
+        }
         return new Wanted(runtime, model, effort, access, hostId, label, instructions, repositories, projects,
                 systemRows, toolRows, Boolean.TRUE.equals(input.getMemory()),
                 skillsOff(agent, input.getSkillsOff()), Boolean.TRUE.equals(input.getAutoRetry()));

@@ -157,7 +157,10 @@ class WebhookService implements WebhookReads {
         Instant bodiesAfter = now.minus(WebhookRetention.BODIES_KEPT);
         WebhookDeliveryPage answer = new WebhookDeliveryPage(new ArrayList<>(page.items().stream()
             .map(row -> delivery(row, row.receivedAt().isAfter(bodiesAfter)))
-            .toList())).nextCursor(page.nextCursor());
+            .toList())).nextCursor(page.nextCursor())
+            .securityLevel(systems.find(companyId, systemId)
+                .map(info -> info.securityLevel().api())
+                .orElse(com.flowtivo.tinfirm.shared.api.model.SecurityLevel.STANDARD));
         if (request.firstPage()) {
             answer.lastSevenDays(lastSevenDays(companyId, systemId, now));
             if (system.feed()) {

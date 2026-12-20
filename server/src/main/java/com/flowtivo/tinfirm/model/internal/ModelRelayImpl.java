@@ -9,12 +9,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.model.SpendLogs;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
@@ -140,6 +142,18 @@ class ModelRelayImpl implements ModelRelay, KeyReconciliation.CompanyCleanup {
     @Transactional(readOnly = true)
     public Optional<String> modelNotServed(UUID companyId, UUID runId, long epoch) {
         return tokens.modelNotServed(companyId, runId, epoch);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> modelHostingRefused(UUID companyId, UUID runId, long epoch) {
+        return tokens.modelHostingRefused(companyId, runId, epoch);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void raiseSecurityLevel(UUID companyId, UUID runId, SecurityLevel level) {
+        tokens.raiseSecurityLevel(companyId, runId, level);
     }
 
     @Override

@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,7 +41,9 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * <ul>
  * <li>the run's row is final (status, result, failure, usage, counts, what the model relay passed for it), and each
  * repository of its workspace gets its git result, matched by repository; a run that failed with the runner's
- * catch-all after the gateway answered that it does not serve the run's model fails {@code MODEL_NOT_SERVED};</li>
+ * catch-all after the gateway answered that it does not serve the run's model fails {@code MODEL_NOT_SERVED}, and
+ * after the relay refused a model below the conversation's security level {@code MODEL_HOSTING_REQUIRED}
+ * (ADR-0131);</li>
  * <li>its pending commands are done; a LOST run records its cause;</li>
  * <li>its one-run model tokens are revoked (M7), but for a run lost by lease expiry, which its host may still bring
  * back: its token is inactive anyway while the run is not RUNNING, and the reaper revokes it once the resume window
@@ -223,6 +226,13 @@ class RunCompletion {
         if (outcome.status() != RunStatus.FAILED
                 || outcome.failureClass() != null && !"PROTOCOL_ERROR".equals(outcome.failureClass())) {
             return outcome;
+        }
+        // ADR-0131: the relay refused a model whose hosting does not meet the conversation's security level.
+        Optional<String> refused = relay.modelHostingRefused(run.companyId(), run.id(), run.epoch());
+        if (refused.isPresent()) {
+            return outcome.failedAs(RunDispatcher.MODEL_HOSTING_REQUIRED, "The model " + refused.get() + " does not "
+                    + "meet this conversation's security level, and the model relay refused it: choose a model whose "
+                    + "hosting meets the level in the settings, or ask an admin to confirm where it runs.");
         }
         return relay.modelNotServed(run.companyId(), run.id(), run.epoch())
             .map(model -> outcome.failedAs(MODEL_NOT_SERVED, "The company's model gateway does not serve the model "

@@ -46,6 +46,7 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.model.ModelEvents;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.model.RunModelTokens;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
@@ -55,6 +56,8 @@ import com.flowtivo.tinfirm.runner.ConnectedHost;
 import com.flowtivo.tinfirm.runner.RunnerAuthentication;
 import com.flowtivo.tinfirm.runner.RunnerDirectory;
 import com.flowtivo.tinfirm.runner.RunnerHostInfo;
+import com.flowtivo.tinfirm.shared.level.ModelHosting;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.litellm.LiteLlmRequests;
 import com.flowtivo.tinfirm.shared.net.GuardedHosts;
 import com.flowtivo.tinfirm.shared.net.InflightBytes;
@@ -94,7 +97,8 @@ import tools.jackson.databind.node.ObjectNode;
  * without LiteLLM's fields, with {@code drop_params} on for a LiteLLM, and asking the model's provider to run no tool
  * itself: no MCP server, code execution or web search of the provider's (400 naming the field or the tool's type;
  * {@link RelayBody}; ADR-0108), and a model the key allows (403): its models, or the company's default ones, every
- * model when the list is empty. The bodies this replica holds, each counted twice while it is read and written anew, then once
+ * model when the list is empty; for a run above {@code STANDARD}, a model whose confirmed hosting, read once the body
+ * is, meets the run's security level (403, ADR-0131), noted on the token for the run's end ({@code MODEL_HOSTING_REQUIRED}). The bodies this replica holds, each counted twice while it is read and written anew, then once
  * until its answer ends, stay within {@code relay-max-inflight-bytes} (256 MiB; {@link InflightBytes}), counted as
  * their bytes arrive, a declared length too, so that a slow upload holds only what it sent; a body beyond it is 429
  * with {@code Retry-After}. What the meter keeps of an answer to read its usage (a plain JSON answer up to 4 MiB, or
@@ -207,12 +211,15 @@ class ModelRelayService {
 
     private final CompanySwitches companySwitches;
 
+    private final ModelHostings hostings;
+
     ModelRelayService(SystemTransactions transactions, RelayTokenStore tokens, ObjectProvider<RunModelTokens> runTokens,
             ModelSettingsStore settingsStore, ModelKeyStore keys, Gateways gateways, GatewayAdapter adapter,
             GatewayHttp http,
             RunnerDirectory runners, RunnerAuthentication hostAuthentication, Principals principals, VaultService vault,
             KeyWork work, AuditLog auditLog, ApplicationEventPublisher events, ModelProperties properties,
-            TimeSource time, CompanySwitches companySwitches) {
+            TimeSource time, CompanySwitches companySwitches, ModelHostings hostings) {
+        this.hostings = hostings;
         this.companySwitches = companySwitches;
         this.transactions = transactions;
         this.tokens = tokens;
@@ -607,6 +614,21 @@ class ModelRelayService {
             throw new Refusal(403, "The model `" + shortText(result.model()) + "` is not one this run's model access "
                     + "allows");
         }
+        SecurityLevel level = plan.token().securityLevel();
+        if (level == SecurityLevel.STANDARD) {
+            return result.bytes();
+        }
+        // ADR-0131: the model's hosting as an admin has it once the body is read, right before it is forwarded, so
+        // that a confirmation taken back while a slow body arrives already holds for it.
+        UUID companyId = plan.token().companyId();
+        String model = result.model();
+        ModelHosting hosting = transactions.lookupInCompany(companyId, () -> hostings.of(companyId, model));
+        if (!hosting.satisfies(level)) {
+            // ADR-0131, decision 5: whatever asked for the model (a runtime's background model, a subagent).
+            hostingRefused(plan.token(), result.model());
+            throw new Refusal(403, ModelHostings.refusal("`" + shortText(result.model()) + "`", hosting, level)
+                    + " (this run's conversation is " + level.label() + ")");
+        }
         return result.bytes();
     }
 
@@ -900,6 +922,22 @@ class ModelRelayService {
         }
         catch (RuntimeException ex) {
             log.warn("The relayed request of run {} was not counted", token.runId(), ex);
+        }
+    }
+
+    /**
+     * Notes on the token the model the relay refused for its hosting: the run's end says so
+     * ({@code MODEL_HOSTING_REQUIRED}, ADR-0131).
+     */
+    private void hostingRefused(RelayTokenStore.TokenRow token, String model) {
+        String name = model.length() <= MAX_MODEL_NAME ? model : model.substring(0, MAX_MODEL_NAME);
+        try {
+            transactions.runInCompany(token.companyId(),
+                    () -> tokens.hostingRefused(token.companyId(), token.tokenHash(), name));
+        }
+        catch (RuntimeException ex) {
+            log.warn("The model run {} asked for and the relay refused for its hosting was not noted", token.runId(),
+                    ex);
         }
     }
 

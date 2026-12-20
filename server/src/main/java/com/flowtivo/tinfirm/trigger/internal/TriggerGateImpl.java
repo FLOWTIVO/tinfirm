@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -25,12 +26,15 @@ import com.flowtivo.tinfirm.company.CompanyDirectory;
 import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.model.RunModelContext;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
+import com.flowtivo.tinfirm.shared.level.ModelHosting;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.trigger.ChannelSources;
@@ -106,9 +110,13 @@ class TriggerGateImpl implements TriggerGate {
 
     private final CompanyDirectory companies;
 
+    private final ModelHostings hostings;
+
     TriggerGateImpl(TriggerStore store, TriggerStates states, Principals principals, Agents agents,
             Accounts accounts, Settings settings, ModelAccess modelAccess, CompanySwitches companySwitches,
-            Systems systems, ObjectProvider<ChannelSources> channelSources, CompanyDirectory companies) {
+            Systems systems, ObjectProvider<ChannelSources> channelSources, CompanyDirectory companies,
+            ModelHostings hostings) {
+        this.hostings = hostings;
         this.companies = companies;
         this.companySwitches = companySwitches;
         this.systems = systems;
@@ -263,6 +271,20 @@ class TriggerGateImpl implements TriggerGate {
             if (refuse != null) {
                 return new Verdict.Pause(PausedReason.NOT_ENTITLED, refuse.detail(), null);
             }
+        }
+        // ADR-0131: a model below the level of the source system or of the settings' systems; every firing would
+        // fail the same way.
+        List<UUID> reached = new ArrayList<>();
+        if (trigger.systemId() != null) {
+            reached.add(trigger.systemId());
+        }
+        reached.addAll(effective.systems());
+        SecurityLevel level = systems.strictest(companyId, reached).level();
+        ModelHosting hosting = hostings.ofRun(companyId, choice.get(), effective.model());
+        if (!hosting.satisfies(level)) {
+            return new Verdict.Pause(PausedReason.NOT_ENTITLED, ModelHostings.refusal(
+                    choice.get() instanceof ModelAccessChoice.Budget ? effective.model() : null, hosting, level),
+                    null);
         }
         if (payment instanceof RunModelAccess.Refuse refuse) {
             return switch (refuse.reason()) {

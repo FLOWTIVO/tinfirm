@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 /**
  * The server's model relay for runs paid by a budget (the package 2 contract, §6.1, M7): the runner host's model
@@ -19,11 +20,19 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
 public interface ModelRelay {
 
     /**
-     * What a run the relay serves is: what its token is bound to (the run, its epoch and host) and what its requests
-     * are tagged with in LiteLLM ({@code run:}, {@code conversation:}, {@code agent:}).
+     * What a run the relay serves is: what its token is bound to (the run, its epoch and host), what its requests
+     * are tagged with in LiteLLM ({@code run:}, {@code conversation:}, {@code agent:}), and the security level each
+     * request's model must meet (ADR-0131).
      */
     record RelayedRun(UUID companyId, UUID runId, long epoch, UUID runnerHostId, UUID payingPrincipalId,
-            @Nullable UUID conversationId, @Nullable UUID agentId) {
+            @Nullable UUID conversationId, @Nullable UUID agentId, SecurityLevel securityLevel) {
+
+        /** A run of the level {@code STANDARD}. */
+        public RelayedRun(UUID companyId, UUID runId, long epoch, UUID runnerHostId, UUID payingPrincipalId,
+                @Nullable UUID conversationId, @Nullable UUID agentId) {
+            this(companyId, runId, epoch, runnerHostId, payingPrincipalId, conversationId, agentId,
+                    SecurityLevel.STANDARD);
+        }
     }
 
     /** What the relay passed for a run, over all its tokens: requests, and the bytes of their bodies each way. */
@@ -113,4 +122,22 @@ public interface ModelRelay {
      * so the model, again.
      */
     Optional<String> modelNotServed(UUID companyId, UUID runId, long epoch);
+
+    /**
+     * The model the relay last refused because its hosting does not meet the run's security level (ADR-0131), for a
+     * request of the run's execution of this epoch. The runner sees only the runtime's error; the run's end says what
+     * it was.
+     */
+    default Optional<String> modelHostingRefused(UUID companyId, UUID runId, long epoch) {
+        return Optional.empty();
+    }
+
+    /**
+     * Raises the security level of the run's tokens that are not revoked to {@code level} when it is lower (ADR-0131):
+     * content of that level reached the run other than through its turn's plan (the Setup assistant's review of a
+     * run), and its next request's model must meet it. In the caller's transaction.
+     */
+    default void raiseSecurityLevel(UUID companyId, UUID runId, SecurityLevel level) {
+        throw new UnsupportedOperationException("raiseSecurityLevel");
+    }
 }

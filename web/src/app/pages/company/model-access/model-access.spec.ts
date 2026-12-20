@@ -660,6 +660,7 @@ describe('ModelAccess', () => {
       ['Gateway Bundled · ready', '/', 'page'],
       ['Default budget $50 per 30 days · alerts at 80%, 100%', '/?tab=defaults', null],
       ['Members’ budgets 0 of their own', '/?tab=budgets', null],
+      ['Where models run For Confidential and Restricted systems', '/?tab=hosting', null],
       ['Spend Nothing spent this month', '/?tab=spend', null],
     ]);
   });

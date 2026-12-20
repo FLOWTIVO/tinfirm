@@ -17,6 +17,7 @@ import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { SystemDialog } from './system-dialog';
 import { SYSTEM_GROUP_LABELS, type SystemGroup, systemKind } from './system-kinds';
+import { SecurityLevelChip } from '../../../shared/security-level-chip';
 import { SystemStatusChip } from './system-status-chip';
 
 const PAGE_SIZE = 200;
@@ -55,6 +56,7 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
   imports: [
     RouterLink,
     NgIcon,
+    SecurityLevelChip,
     HlmButton,
     HlmEmptyImports,
     HlmSpinner,
@@ -130,7 +132,10 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
                     </span>
                   </span>
                   <span class="hidden flex-col items-end gap-1 sm:flex">
-                    <app-system-status-chip [system]="system" />
+                    <span class="flex items-center gap-1.5">
+                      <app-security-level-chip [level]="system.securityLevel" />
+                      <app-system-status-chip [system]="system" />
+                    </span>
                     <span class="text-muted-foreground text-xs">{{ signInLabel(system) }}</span>
                   </span>
                   <span class="sm:hidden"><app-system-status-chip [system]="system" /></span>

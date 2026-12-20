@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.level.Strictest;
+
 /**
  * Systems for other modules (the package 1 contract, §3.3 to §3.5). Runs in the caller's transaction and tenant
  * context: row-level security limits every lookup to the company of that context, and a system of another company is
@@ -29,6 +31,25 @@ public interface Systems {
 
     /** The systems among {@code systemIds}; unknown ids are absent. */
     Map<UUID, SystemInfo> findAll(UUID companyId, Collection<UUID> systemIds);
+
+    /**
+     * The strictest security level of the company's systems among the ids, and those of it (ADR-0131);
+     * {@link Strictest#NONE} for none. A system that no longer exists counts for nothing.
+     */
+    default Strictest strictest(UUID companyId, Collection<UUID> systemIds) {
+        if (systemIds.isEmpty()) {
+            return Strictest.NONE;
+        }
+        Map<UUID, SystemInfo> found = findAll(companyId, systemIds);
+        Strictest strictest = Strictest.NONE;
+        for (UUID systemId : systemIds) {
+            SystemInfo system = found.get(systemId);
+            if (system != null) {
+                strictest = strictest.with(systemId, system.securityLevel());
+            }
+        }
+        return strictest;
+    }
 
     /** The company's systems, and the personal servers of the member's principal when one is named; by name. */
     List<SystemInfo> visibleTo(UUID companyId, @Nullable UUID memberPrincipalId);

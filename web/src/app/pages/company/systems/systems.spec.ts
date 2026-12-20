@@ -87,6 +87,7 @@ describe('the register dialog’s bodies', () => {
     maxPerMinute: '120',
     pollIntervalSeconds: '',
     accountsRequired: true,
+    securityLevel: 'STANDARD' as const,
     ...overrides,
   });
 
@@ -100,6 +101,26 @@ describe('the register dialog’s bodies', () => {
     ${'WEBHOOK'} | ${{ name: 'Support Jira', kind: 'WEBHOOK', webhook: { scheme: 'SECRET_HEADER', mapping: {}, secretHeader: 'X-Ops-Token', maxPerMinute: 120 } }}
   `('a new $kind sends only what the kind takes', ({ kind, body }) => {
     expect(createBody(model(), kind as SystemKind)).toEqual(body);
+  });
+
+  it('sends a security level above Standard, and a change of it alone (ADR-0131)', () => {
+    expect(createBody(model({ securityLevel: 'RESTRICTED' }), 'GIT')).toEqual({
+      name: 'Support Jira',
+      kind: 'GIT',
+      securityLevel: 'RESTRICTED',
+    });
+    expect(
+      systemChanges(
+        model({ name: 'GitHub', authHeader: '', securityLevel: 'CONFIDENTIAL' }),
+        aSystem(),
+      ),
+    ).toEqual({ securityLevel: 'CONFIDENTIAL' });
+    expect(
+      systemChanges(
+        model({ name: 'GitHub', authHeader: '', securityLevel: 'STANDARD' }),
+        aSystem({ securityLevel: 'RESTRICTED' }),
+      ),
+    ).toEqual({ securityLevel: 'STANDARD' });
   });
 
   it('never sends a handle, which the server makes, and only the changes of a change', () => {

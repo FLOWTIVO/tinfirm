@@ -49,6 +49,7 @@ import com.flowtivo.tinfirm.conversation.ConversationView;
 import com.flowtivo.tinfirm.model.Hosts;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
+import com.flowtivo.tinfirm.model.ModelHostings;
 import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.model.RunModelContext;
 import com.flowtivo.tinfirm.principal.PrincipalEvents;
@@ -67,6 +68,7 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationStartRequest;
 import com.flowtivo.tinfirm.shared.api.model.ConversationSubjectInput;
 import com.flowtivo.tinfirm.shared.api.model.SubjectPage;
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.level.Strictest;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
@@ -165,6 +167,10 @@ class ConversationService {
 
     private final GitRevocations gitRevocations;
 
+    private final ConversationLevels levels;
+
+    private final ModelHostings hostings;
+
     ConversationService(ConversationStore store, BindingStore bindingStore, ConversationsImpl conversations,
             BindingService bindings, TurnService turnService, ConversationViews views,
             ConversationMessagesImpl messages, DecisionReads decisions, CompanyAccessGuard companyAccess,
@@ -173,7 +179,10 @@ class ConversationService {
             ObjectProvider<QuestionAnswers> questionAnswers, AuditLog auditLog, ApplicationEventPublisher events,
             TimeSource time, AttachmentService attachments, OwnerReads ownerReads, PlaceStore places,
             CompanySwitches companySwitches, SubmissionKeys keys, ConversationHolds holds,
-            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions) {
+            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions, ConversationLevels levels,
+            ModelHostings hostings) {
+        this.levels = levels;
+        this.hostings = hostings;
         this.admissions = admissions;
         this.gitRevocations = gitRevocations;
         this.holds = holds;
@@ -340,6 +349,10 @@ class ConversationService {
                     + "settings name was removed: choose a model access in your settings of " + agent.name()));
         List<ConversationInfo.WorkspaceEntry> workspace = workspace(effective, input.repositoryIds());
         refuseWhatCannotRun(companyId, person, choice, effective, workspace);
+        // ADR-0131: the model's hosting meets the level of the systems the first turn reaches and of the place.
+        Strictest level = levels.of(companyId, subject, ConversationLevels.placeSystem(input.placeRef()),
+                effective.systems(), null);
+        hostings.require(companyId, choice, effective.model(), level);
 
         Instant now = time.now();
         UUID id = Ids.newId();
@@ -350,7 +363,7 @@ class ConversationService {
         ConversationInfo conversation = new ConversationInfo(id, companyId, agent.id(), key, title(message),
                 input.place(), input.origin(), person, subject, effective.runtime(), person, choice, label, workspace,
                 List.of(), ConversationInfo.State.OPEN, null, null, null, ConversationInfo.WaitingOn.NONE, null, null,
-                0, null, null, null, now, now).withNewBranch();
+                0, null, null, null, now, now).withNewBranch().withSecurityLevel(level.level());
         store.insert(conversation, subscriptionHost, input.personUserId(),
                 input.placeRef() != null ? ConversationJson.write(input.placeRef()) : null);
         AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED,

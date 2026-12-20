@@ -88,11 +88,15 @@ class TriggerConversationsImpl implements TriggerConversations {
 
     private final TimeSource time;
 
+    private final ConversationLevels levels;
+
     TriggerConversationsImpl(ConversationStore store, ConversationService conversations, TurnService turns,
             BindingService bindings, BindingStore bindingStore, ConversationMessagesImpl messages,
             DecisionOps decisionOps, DecisionStore decisionStore, DecisionReads decisions, Turns runTurns,
             RunReads runs, Principals principals, JdbcClient jdbc, ConversationOutputs outputs,
-            AttachmentStore attachments, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time) {
+            AttachmentStore attachments, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
+            ConversationLevels levels) {
+        this.levels = levels;
         this.outputs = outputs;
         this.attachments = attachments;
         this.store = store;
@@ -136,7 +140,11 @@ class TriggerConversationsImpl implements TriggerConversations {
                 start.workspace(), List.of(), ConversationInfo.State.OPEN, null, null, null,
                 ConversationInfo.WaitingOn.NONE, null, null, 0, null, null, null, now, now, start.triggerId(),
                 start.authorPrincipalId(), start.chainDepth()).withNewBranch().withShadow(start.shadow());
-        store.insert(conversation, subscriptionHost, start.startedBy(), placeRef(start));
+        String placeRef = placeRef(start);
+        // ADR-0131: at the level of the system it begins on; its first turn adds its settings' systems.
+        conversation = conversation.withSecurityLevel(levels.of(companyId, subject,
+                ConversationLevels.placeSystem(placeRef), List.of(), null).level());
+        store.insert(conversation, subscriptionHost, start.startedBy(), placeRef);
         store.lock(companyId, id);
         auditLog.record(AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED, CurrentActor.actor())
             .target(ConversationService.TARGET, id)

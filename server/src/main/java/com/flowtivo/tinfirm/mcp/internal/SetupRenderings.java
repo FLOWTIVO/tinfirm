@@ -499,6 +499,10 @@ final class SetupRenderings {
                     + "could not read, " + s(counts, "refused") + " refused before they were stored (a signature, "
                     + "the time window, the size or a rate; the audit log's webhook.refused).");
         }
+        String withheld = Withholding.text(page);
+        if (withheld != null) {
+            text.line(withheld);
+        }
         List<JsonNode> items = items(page.get("items"));
         text.line(items.isEmpty() ? "No deliveries are kept (they are kept 7 days, their bodies 24 hours)."
                 : deliveries(items.size()) + ", newest first. FIRED: "

@@ -788,6 +788,72 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
     }
 
     /**
+     * ADR-0131, decision 6: Tinfirm cannot know a client's model, so it answers as to a cloud model. A conversation
+     * above Standard is listed and read without its title, subject, messages or questions, which the answer says are
+     * withheld, with the link to read them in Tinfirm; its question is decided there ({@code DECIDE_IN_APP}). The REST
+     * API, which the app reads, shows it all.
+     */
+    @Test
+    void aConversationAboveStandardIsWithheldFromAClient() {
+        Bench bench = bench();
+        UUID agentId = UUID.fromString(agent(bench.member(), bench, "Vault").get("id").asString());
+        UUID conversationId = UUID.randomUUID();
+        String key = unique("vault").toLowerCase();
+        TestConversations.bare(bench.id(), conversationId, key, agentId, bench.memberPrincipal(), "CLAUDE_CODE",
+                "CLIENT");
+        UUID question = TestConversations.question(bench.id(), conversationId, bench.memberPrincipal(),
+                "Which salary band applies to Jane?");
+        TestConversations.securityLevel(bench.id(), conversationId, "RESTRICTED");
+        String link = "/c/" + bench.id() + "/conversations/" + conversationId;
+        try (McpSyncClient client = connect(bench.id(), personalToken(bench.member(), "DECIDE").secret())) {
+            CallToolResult read = call(client, "get_conversation", Map.of("conversation", key));
+            JsonNode conversation = ok(read, "get_conversation");
+            assertThat(conversation.get("id").asString()).isEqualTo(conversationId.toString());
+            assertThat(conversation.get("key").asString()).isEqualTo(key);
+            assertThat(conversation.get("securityLevel").asString()).isEqualTo("RESTRICTED");
+            assertThat(conversation.get("title").asString()).isEqualTo("(withheld)");
+            assertThat(conversation.get("decisions").isEmpty()).isTrue();
+            assertThat(conversation.get("messages").isEmpty()).isTrue();
+            assertThat(conversation.get("withheld").asString()).startsWith("This conversation is Restricted")
+                .endsWith(link);
+            assertThat(text(read)).contains("This conversation is Restricted").contains(link)
+                .doesNotContain("Test conversation").doesNotContain("salary");
+
+            CallToolResult listed = call(client, "list_conversations", Map.of());
+            assertThat(ok(listed, "list_conversations").get("items")).singleElement()
+                .satisfies(item -> assertThat(item.get("title").asString()).isEqualTo("(withheld)"));
+            assertThat(text(listed)).contains("RESTRICTED").doesNotContain("Test conversation");
+
+            for (CallToolResult decisions : List.of(call(client, "list_decisions", Map.of()),
+                    call(client, "get_inbox", Map.of()),
+                    call(client, "get_decision", Map.of("decisionId", question.toString())))) {
+                assertThat(text(decisions) + JSON.valueToTree(decisions.structuredContent())).contains(
+                        question.toString()).doesNotContain("salary").doesNotContain("Test conversation");
+            }
+            assertThat(error(call(client, "decide", Map.of("decisionId", question.toString(), "answer", "B3"))))
+                .startsWith("DECIDE_IN_APP").contains("Restricted").contains(link);
+        }
+        // The app reads it all, and its person decides there.
+        JsonNode inApp = bench.member().get(bench.path("/conversations/" + conversationId)).json();
+        assertThat(inApp.get("title").asString()).startsWith("Test conversation");
+        assertThat(inApp.get("securityLevel").asString()).isEqualTo("RESTRICTED");
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            assertThat(sql.column("SELECT status FROM decision WHERE id = ?", question)).containsExactly("OPEN");
+        }
+        catch (java.sql.SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+        // Standard again (a test's step; Tinfirm never lowers a level): shown as before.
+        TestConversations.securityLevel(bench.id(), conversationId, "STANDARD");
+        try (McpSyncClient client = connect(bench.id(), personalToken(bench.member(), "READ").secret())) {
+            JsonNode conversation = ok(call(client, "get_conversation", Map.of("conversation", key)),
+                    "get_conversation");
+            assertThat(conversation.get("title").asString()).startsWith("Test conversation");
+            assertThat(conversation.has("withheld")).isFalse();
+        }
+    }
+
+    /**
      * ADR-0124, decision 5: a client takes no approval back. A trigger team's member who approved in the app reads
      * the decision through their client, as one of the trigger's people, and every tool that answers it says
      * {@code mayTakeBack: false}, as {@code decide} would answer {@code DECIDE_IN_APP}; whose approval it is stays.

@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.internal.http.Json;
@@ -34,7 +35,8 @@ class SystemStore {
     private static final String COLUMNS = "id, company_id, name, handle, kind, base_url, owner_principal_id,"
             + " oauth_client_id, oauth_client_secret_id, oauth_scopes, oauth_metadata, settings, status, last_error,"
             + " created_at, updated_at, paused_at, last_tested_at, last_test_ok, last_test_error,"
-            + " last_test_with_account, last_tested_by_principal_id, last_test_account_id, accounts_required";
+            + " last_test_with_account, last_tested_by_principal_id, last_test_account_id, accounts_required,"
+            + " security_level";
 
     private final JdbcClient jdbc;
 
@@ -54,13 +56,24 @@ class SystemStore {
     /**
      * A system row; {@code settings} is a JSON object, {@code oauthMetadata} an MCP server's discovered app,
      * {@code lastTest} null until it is tested, {@code accountsRequired} false only for an MCP server its admin set to
-     * need no account (V048).
+     * need no account (V048), {@code securityLevel} which models may read what it answers (V104, ADR-0131).
      */
     record SystemRow(UUID id, UUID companyId, String name, String handle, SystemKind kind, @Nullable String baseUrl,
             @Nullable UUID ownerPrincipalId, @Nullable String oauthClientId, @Nullable UUID oauthClientSecretId,
             @Nullable String oauthScopes, @Nullable JsonNode oauthMetadata, JsonNode settings, String status,
             @Nullable String lastError, Instant createdAt, Instant updatedAt, @Nullable Instant pausedAt,
-            @Nullable LastTest lastTest, boolean accountsRequired) {
+            @Nullable LastTest lastTest, boolean accountsRequired, SecurityLevel securityLevel) {
+
+        /** A system of the level {@link SecurityLevel#STANDARD}. */
+        SystemRow(UUID id, UUID companyId, String name, String handle, SystemKind kind, @Nullable String baseUrl,
+                @Nullable UUID ownerPrincipalId, @Nullable String oauthClientId, @Nullable UUID oauthClientSecretId,
+                @Nullable String oauthScopes, @Nullable JsonNode oauthMetadata, JsonNode settings, String status,
+                @Nullable String lastError, Instant createdAt, Instant updatedAt, @Nullable Instant pausedAt,
+                @Nullable LastTest lastTest, boolean accountsRequired) {
+            this(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, oauthClientId, oauthClientSecretId,
+                    oauthScopes, oauthMetadata, settings, status, lastError, createdAt, updatedAt, pausedAt, lastTest,
+                    accountsRequired, SecurityLevel.STANDARD);
+        }
 
         boolean paused() {
             return pausedAt != null;
@@ -84,18 +97,18 @@ class SystemStore {
 
         SystemInfo info() {
             return new SystemInfo(id, companyId, name, handle, kind, baseUrl, ownerPrincipalId, authHeader(),
-                    oauthClientId != null, pausedAt != null, accountsRequired, network());
+                    oauthClientId != null, pausedAt != null, accountsRequired, network(), securityLevel);
         }
     }
 
     void insert(SystemRow row, @Nullable UUID createdBy) {
         jdbc.sql("""
                 INSERT INTO external_system (id, company_id, name, handle, kind, base_url, owner_principal_id,
-                                             settings, created_at, updated_at, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?)""")
+                                             settings, created_at, updated_at, created_by, security_level)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.kind().name(), row.baseUrl(),
                     row.ownerPrincipalId(), Json.write(row.settings()), ts(row.createdAt()), ts(row.updatedAt()),
-                    createdBy)
+                    createdBy, row.securityLevel().name())
             .update();
     }
 
@@ -227,6 +240,13 @@ class SystemStore {
             .update();
     }
 
+    /** The system's security level (V104, ADR-0131). */
+    void updateSecurityLevel(UUID companyId, UUID id, SecurityLevel level, Instant at) {
+        jdbc.sql("UPDATE external_system SET security_level = ?, updated_at = ? WHERE company_id = ? AND id = ?")
+            .params(level.name(), ts(at), companyId, id)
+            .update();
+    }
+
     void updateApp(UUID companyId, UUID id, String clientId, @Nullable UUID clientSecretId, @Nullable String scopes,
             @Nullable JsonNode metadata, Instant at) {
         jdbc.sql("""
@@ -346,7 +366,7 @@ class SystemStore {
                 rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
                 Optional.ofNullable(rs.getObject("paused_at", OffsetDateTime.class)).map(OffsetDateTime::toInstant)
                     .orElse(null),
-                lastTest(rs), rs.getBoolean("accounts_required"));
+                lastTest(rs), rs.getBoolean("accounts_required"), SecurityLevel.valueOf(rs.getString("security_level")));
     }
 
     private static @Nullable LastTest lastTest(ResultSet rs) throws SQLException {

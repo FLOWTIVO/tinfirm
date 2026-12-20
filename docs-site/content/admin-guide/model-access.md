@@ -1,6 +1,6 @@
 # Model access and budgets
 
-This page is for a company's Owners and Admins. Every turn of an agent calls a model through the company's model gateway, and someone pays for it. On **Model access**, in the sidebar's **Company** section, you choose the gateway, set the budgets that pay for turns, and see what they spent. The page has four sections: **Gateway**, **Default budget**, **Members' budgets** and **Spend**.
+This page is for a company's Owners and Admins. Every turn of an agent calls a model through the company's model gateway, and someone pays for it. On **Model access**, in the sidebar's **Company** section, you choose the gateway, set the budgets that pay for turns, and see what they spent. The page has five sections: **Gateway**, **Default budget**, **Members' budgets**, **Where models run**, which says which models may read Confidential and Restricted systems ([Keep sensitive data on your own models](security-levels.md)), and **Spend**.
 
 The operator installs the gateway, adds its providers and models, and connects the company's other services to it: [Run the model gateway](../operator-guide/model-gateway.md).
 

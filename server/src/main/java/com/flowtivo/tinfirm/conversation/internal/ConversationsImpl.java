@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -17,6 +18,7 @@ import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunVisibility;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
@@ -132,6 +134,12 @@ class ConversationsImpl implements Conversations, RunVisibility {
     @Transactional(readOnly = true)
     public Optional<ConversationInfo> find(UUID companyId, UUID conversationId) {
         return store.find(companyId, conversationId).map(ConversationStore.ConversationRow::info);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void raiseSecurityLevel(UUID companyId, UUID conversationId, SecurityLevel level) {
+        store.raiseSecurityLevel(companyId, conversationId, level);
     }
 
     @Override

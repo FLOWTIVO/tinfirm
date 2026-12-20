@@ -13,6 +13,7 @@ import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.shared.level.Strictest;
 
 /**
  * Port: what a turn needs of its conversation, implemented by the conversation module (package 3c), which owns the
@@ -161,14 +162,23 @@ public interface TurnSource {
          * @param appTokens               a repository's binding is on a credential of kind {@code APP} (ADR-0116):
          *                                the run goes only to a host that lists {@code run.git.refresh} and
          *                                {@code run.git.revoke}, else waits {@code NO_HOST_FOR_APP_TOKENS}
+         * @param securityLevel           the conversation's level with this turn's (ADR-0131, decision 4), which the
+         *                                plan stored: the run's model must meet it, at the dispatch and in the relay;
+         *                                {@code systemIds} are the systems that set it
          */
-        record Ready(Set<UUID> workspaceAccountHolders, boolean appTokens) implements TurnPlan {
+        record Ready(Set<UUID> workspaceAccountHolders, boolean appTokens, Strictest securityLevel)
+                implements TurnPlan {
 
             public Ready {
                 workspaceAccountHolders = Set.copyOf(workspaceAccountHolders);
             }
 
-            /** A turn without a binding on a GitHub App's installation. */
+            /** A turn of the level {@code STANDARD}. */
+            public Ready(Set<UUID> workspaceAccountHolders, boolean appTokens) {
+                this(workspaceAccountHolders, appTokens, Strictest.NONE);
+            }
+
+            /** A turn without a binding on a GitHub App's installation, of the level {@code STANDARD}. */
             public Ready(Set<UUID> workspaceAccountHolders) {
                 this(workspaceAccountHolders, false);
             }

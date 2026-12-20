@@ -82,6 +82,7 @@ nav = [
       "admin-guide/kill-switches.md",
       "admin-guide/audit-log.md",
       "admin-guide/findings.md",
+      "admin-guide/security-levels.md",
       "admin-guide/retention.md",
     ] },
   ] },

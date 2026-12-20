@@ -33,7 +33,8 @@ public final class MemoryViews {
                     case AgentMemory.About.Repository repository -> "REPOSITORY";
                 }), note.body(), ts(note.createdAt()), ts(note.updatedAt()), ts(note.usedAt()))
             .replaces(note.replaces())
-            .conversationId(note.conversationId());
+            .conversationId(note.conversationId())
+            .securityLevel(note.securityLevel().api());
         if (note.about() instanceof AgentMemory.About.System system) {
             view.systemId(system.systemId());
         }

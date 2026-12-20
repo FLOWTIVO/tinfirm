@@ -153,4 +153,10 @@ class GenericGateway implements GatewayAdapter {
     public Map<String, SpendLogs.Price> prices(Gateway gateway) {
         return Map.of();
     }
+
+    /** None: the gateway's deployments are its team's (ADR-0131: no suggestion, an admin's word alone). */
+    @Override
+    public List<Deployment> deployments(Gateway gateway) {
+        return List.of();
+    }
 }
