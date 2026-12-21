@@ -20,12 +20,14 @@
 # whitelists runner/, ee/runner/, protocol/ (tinfirm-protocol includes the schemas) and
 # the server's public suffix list (tests/public_suffix.rs). The Rust image is the release
 # build's (deploy/release/runner-musl.Dockerfile), pinned tag@digest, and Node the server
-# image's (Dockerfile); change them together.
+# image's (Dockerfile); change them together. Dependabot moves the Rust image here with the
+# release build's, but not Node: it does not read the image of a `COPY --from=`, so move Node's
+# digest here by hand when its base-images pull request moves the server image's.
 
 # ---- 1. Toolchain: Rust with clippy and rustfmt, Node ----------------------------------
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS toolchain
 # The end-to-end tests start the fake ACP agent with Node, and run the pi adapter's tests.
-COPY --from=node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446 /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 /usr/local/bin/node /usr/local/bin/node
 RUN rustup component add clippy rustfmt \
  && node --version
 # Off, as rust-cache sets it for CI: incremental data would only grow the kept target
