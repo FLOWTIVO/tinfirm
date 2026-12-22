@@ -49,7 +49,7 @@ import {
   ROLES,
 } from '../../../core/permissions';
 import { Session } from '../../../core/session';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { initials } from '../../../shared/forms';
 import { departurePreviewLines } from '../../../shared/governance-labels';
 import { seatsFull } from '../../../shared/licence-labels';
@@ -535,22 +535,22 @@ const NEXT_SECTION = `${SECTION} border-t`;
     />
 
     <app-confirm-dialog
-      [open]="removeOpen()"
-      heading="Remove {{ removing()?.displayName }}?"
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.displayName }}?"
       confirmLabel="Remove member"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
-      @if (removing()?.userId === myId()) {
+      @if (removing.subject()?.userId === myId()) {
         You will lose access to {{ companyName() ?? 'this company' }} right away.
       } @else {
         They lose access to {{ companyName() ?? 'this company' }} right away. Added again later,
         they start afresh: nothing of before comes back.
       }
 
-      @if (removing()?.userId !== myId()) {
+      @if (removing.subject()?.userId !== myId()) {
         <div
           confirmDetails
           class="flex flex-col gap-1.5 text-sm"
@@ -838,11 +838,7 @@ export class MemberDialog {
     );
   }
 
-  /** The member in the confirmation; kept after closing so the text doesn't blank out. */
-  protected readonly removing = signal<Member | null>(null);
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
+  protected readonly removing = new Confirmation<Member>();
 
   /** What removing the member will do (the package 6 contract, §5.5), shown in the confirmation. */
   protected readonly preview = signal<DeparturePreview | null>(null);
@@ -854,9 +850,7 @@ export class MemberDialog {
   });
 
   protected askRemove(member: Member): void {
-    this.removeError.set(null);
-    this.removing.set(member);
-    this.removeOpen.set(true);
+    this.removing.ask(member);
     if (member.userId !== this.myId()) void this.loadPreview(member);
   }
 
@@ -871,7 +865,7 @@ export class MemberDialog {
         companyId,
         userId: member.userId,
       });
-      if (this.removing()?.userId === member.userId) this.preview.set(preview);
+      if (this.removing.subject()?.userId === member.userId) this.preview.set(preview);
     } catch (error) {
       this.previewError.set(
         `Couldn't tell what else this changes: ${problemMessage(error).replace(/\.$/, '')}.`,
@@ -882,34 +876,27 @@ export class MemberDialog {
   }
 
   protected async confirmRemove(): Promise<void> {
-    const member = this.removing();
     const companyId = this.current.id();
-    if (!member || !companyId || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    // The member's own principal when the preview has not answered yet: the checklist still opens.
-    const principalId = this.preview()?.principalId ?? member.principalId;
-    try {
-      await this.api.invoke(removeMember, { companyId, userId: member.userId });
-      this.removeOpen.set(false);
-      this.closed.emit();
-      this.data.members.update((items) => items.filter((m) => m.userId !== member.userId));
-      this.notify.success(`${member.displayName} removed`);
-      if (member.userId === this.myId()) {
-        await this.session.refresh();
-        await this.router.navigate(['/']);
-      } else if (principalId) {
-        await this.router.navigate(['/c', companyId, 'members', 'departures', principalId]);
-      }
-    } catch (error) {
-      this.removeError.set(
+    if (!companyId) return;
+    const member = await this.removing.run(
+      (member) => this.api.invoke(removeMember, { companyId, userId: member.userId }),
+      (error, member) =>
         problemMessage(error, {
           LAST_OWNER: `${member.displayName} is the last owner. Make someone else an owner before removing them.`,
           'status:403': 'Your role cannot remove this member.',
         }),
-      );
-    } finally {
-      this.removeBusy.set(false);
+    );
+    if (!member) return;
+    // The member's own principal when the preview has not answered yet: the checklist still opens.
+    const principalId = this.preview()?.principalId ?? member.principalId;
+    this.closed.emit();
+    this.data.members.update((items) => items.filter((m) => m.userId !== member.userId));
+    this.notify.success(`${member.displayName} removed`);
+    if (member.userId === this.myId()) {
+      await this.session.refresh();
+      await this.router.navigate(['/']);
+    } else if (principalId) {
+      await this.router.navigate(['/c', companyId, 'members', 'departures', principalId]);
     }
   }
 

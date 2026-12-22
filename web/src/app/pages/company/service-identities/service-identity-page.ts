@@ -45,7 +45,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -197,7 +197,7 @@ const DEFAULT_DESCRIPTION =
                 size="sm"
                 type="button"
                 data-testid="delete-identity"
-                (click)="openDelete()"
+                (click)="deleting.ask(si)"
               >
                 <ng-icon name="lucideTrash2" aria-hidden="true" />
                 Delete
@@ -515,14 +515,14 @@ const DEFAULT_DESCRIPTION =
       </hlm-alert-dialog>
 
       <app-confirm-dialog
-        [open]="deleteOpen()"
+        [open]="deleting.open()"
         heading="Delete {{ si.name }}?"
         confirmLabel="Delete {{ si.name }}"
-        [busy]="deleteBusy()"
-        [error]="deleteError()"
+        [busy]="deleting.busy()"
+        [error]="deleting.error()"
         confirmTestId="confirm-delete-identity"
         (confirm)="confirmDelete()"
-        (closed)="deleteOpen.set(false)"
+        (closed)="deleting.close()"
       >
         The credentials it borrows are withdrawn from it and stay with their systems, lent to
         whoever else they are lent to. This cannot be undone.
@@ -722,30 +722,17 @@ export class ServiceIdentityPage {
 
   // --- Delete -------------------------------------------------------------------------------
 
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
-
-  protected openDelete(): void {
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
-  }
+  protected readonly deleting = new Confirmation<ServiceIdentity>();
 
   protected async confirmDelete(): Promise<void> {
     const key = this.key();
-    const identity = this.identity();
-    if (!key || !identity || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteServiceIdentity, key);
-      this.deleteOpen.set(false);
-      this.notify.success(`${identity.name} is deleted`);
-      await this.router.navigate(['/c', key.companyId, 'service-identities']);
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!key) return;
+    const identity = await this.deleting.run(
+      () => this.api.invoke(deleteServiceIdentity, key),
+      FORBIDDEN,
+    );
+    if (!identity) return;
+    this.notify.success(`${identity.name} is deleted`);
+    await this.router.navigate(['/c', key.companyId, 'service-identities']);
   }
 }

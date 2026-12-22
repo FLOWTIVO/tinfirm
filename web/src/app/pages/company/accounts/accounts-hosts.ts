@@ -15,7 +15,7 @@ import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { pollWhileVisible } from '../../../core/polling';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
@@ -105,7 +105,7 @@ const CAPACITY_ERRORS = {
               [desired]="desired(host)"
               [capacityError]="capacityErrors().get(host.id) ?? null"
               (capacityChange)="setCapacity(host, $event)"
-              (remove)="askRemove(host)"
+              (remove)="removing.ask(host)"
             />
           </li>
         }
@@ -144,15 +144,15 @@ const CAPACITY_ERRORS = {
     }
 
     <app-confirm-dialog
-      [open]="removeOpen()"
-      heading="Remove {{ removing()?.name }}?"
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.name }}?"
       confirmLabel="Remove runner host"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       confirmTestId="confirm-remove-host"
       errorTestId="remove-host-error"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
       Its token stops working at once, in every company you belong to, and your conversations paid
       by its subscriptions wait until another host of yours can run them. You can register it again
@@ -249,33 +249,17 @@ export class AccountsHosts {
 
   // --- Remove ----------------------------------------------------------------------------------
 
-  protected readonly removing = signal<RunnerHost | null>(null);
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
-
-  protected askRemove(host: RunnerHost): void {
-    this.removing.set(host);
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
+  protected readonly removing = new Confirmation<RunnerHost>();
 
   protected async confirmRemove(): Promise<void> {
     const companyId = this.current.id();
-    const host = this.removing();
-    if (!companyId || !host || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(deleteRunnerHost, { companyId, runnerHostId: host.id });
-      this.removeOpen.set(false);
-      this.hosts.update((items) => items.filter((h) => h.id !== host.id));
-      this.notify.success(`${host.name} is removed`, 'Its token no longer works.');
-    } catch (error) {
-      this.removeError.set(problemMessage(error));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    if (!companyId) return;
+    const host = await this.removing.run((host) =>
+      this.api.invoke(deleteRunnerHost, { companyId, runnerHostId: host.id }),
+    );
+    if (!host) return;
+    this.hosts.update((items) => items.filter((h) => h.id !== host.id));
+    this.notify.success(`${host.name} is removed`, 'Its token no longer works.');
   }
 }
 

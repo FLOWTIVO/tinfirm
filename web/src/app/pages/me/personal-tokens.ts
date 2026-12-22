@@ -12,7 +12,7 @@ import type { Membership, PersonalAccessToken } from '../../api/generated/models
 import { problemMessage } from '../../api/problem';
 import { Notify } from '../../core/notify';
 import { Session } from '../../core/session';
-import { ConfirmDialog } from '../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
 import { Time } from '../../shared/time';
 import { CreateTokenDialog, SCOPE_LABELS } from './create-token-dialog';
@@ -174,7 +174,7 @@ export function tokenCompanies(
                   type="button"
                   [attr.aria-label]="'Revoke ' + token.name"
                   [title]="'Revoke ' + token.name"
-                  (click)="askRevoke(token)"
+                  (click)="revoking.ask(token)"
                 >
                   <ng-icon name="lucideTrash2" aria-hidden="true" />
                 </button>
@@ -188,13 +188,13 @@ export function tokenCompanies(
     <app-create-token-dialog [(open)]="createOpen" (tokenCreated)="onCreated($event)" />
 
     <app-confirm-dialog
-      [open]="revokeOpen()"
-      heading="Revoke {{ revoking()?.name }}?"
+      [open]="revoking.open()"
+      heading="Revoke {{ revoking.subject()?.name }}?"
       confirmLabel="Revoke token"
-      [busy]="revokeBusy()"
-      [error]="revokeError()"
+      [busy]="revoking.busy()"
+      [error]="revoking.error()"
       (confirm)="confirmRevoke()"
-      (closed)="revokeOpen.set(false)"
+      (closed)="revoking.close()"
     >
       Scripts and clients that use it stop working at once. You can't undo this.
     </app-confirm-dialog>
@@ -257,33 +257,15 @@ export class PersonalTokens {
 
   // --- Revoke ---------------------------------------------------------------------------------
 
-  protected readonly revoking = signal<PersonalAccessToken | null>(null);
-  protected readonly revokeOpen = signal(false);
-  protected readonly revokeBusy = signal(false);
-  protected readonly revokeError = signal<string | null>(null);
-
-  protected askRevoke(token: PersonalAccessToken): void {
-    this.revoking.set(token);
-    this.revokeError.set(null);
-    this.revokeOpen.set(true);
-  }
+  protected readonly revoking = new Confirmation<PersonalAccessToken>();
 
   protected async confirmRevoke(): Promise<void> {
-    const token = this.revoking();
-    if (!token || this.revokeBusy()) return;
-    this.revokeBusy.set(true);
-    this.revokeError.set(null);
-    try {
-      await this.api.invoke(revokeOwnToken, { tokenId: token.id });
-      this.revokeOpen.set(false);
-      this.tokens.update((list) => (list ?? []).filter((t) => t.id !== token.id));
-      this.notify.success(`${token.name} revoked`, 'It no longer works.');
-    } catch (error) {
-      this.revokeError.set(
-        problemMessage(error, { 'status:404': 'This token no longer exists. Reload the page.' }),
-      );
-    } finally {
-      this.revokeBusy.set(false);
-    }
+    const token = await this.revoking.run(
+      (token) => this.api.invoke(revokeOwnToken, { tokenId: token.id }),
+      { 'status:404': 'This token no longer exists. Reload the page.' },
+    );
+    if (!token) return;
+    this.tokens.update((list) => (list ?? []).filter((t) => t.id !== token.id));
+    this.notify.success(`${token.name} revoked`, 'It no longer works.');
   }
 }

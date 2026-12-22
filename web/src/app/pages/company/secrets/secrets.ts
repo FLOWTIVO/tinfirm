@@ -32,11 +32,11 @@ import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { Api } from '../../../api/generated/api';
 import { createSecret, deleteSecret, updateSecret } from '../../../api/generated/functions';
 import type { SecretMeta, SecretUpdateRequest } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage } from '../../../api/problem';
+import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -263,32 +263,17 @@ export class Secrets {
 
   // --- Delete -------------------------------------------------------------------------------
 
-  protected readonly deleting = signal<SecretMeta | null>(null);
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
-
-  protected askDelete(secret: SecretMeta): void {
-    this.deleting.set(secret);
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
-  }
+  protected readonly deleting = new Confirmation<SecretMeta>();
 
   protected async confirmDelete(): Promise<void> {
     const companyId = this.current.id();
-    const secret = this.deleting();
-    if (!companyId || !secret || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteSecret, { companyId, secretId: secret.id });
-      this.deleteOpen.set(false);
-      this.secrets.update((items) => items.filter((s) => s.id !== secret.id));
-      this.notify.success(`Secret ${secret.name} deleted`);
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!companyId) return;
+    const secret = await this.deleting.run(
+      (secret) => this.api.invoke(deleteSecret, { companyId, secretId: secret.id }),
+      FORBIDDEN,
+    );
+    if (!secret) return;
+    this.secrets.update((items) => items.filter((s) => s.id !== secret.id));
+    this.notify.success(`Secret ${secret.name} deleted`);
   }
 }

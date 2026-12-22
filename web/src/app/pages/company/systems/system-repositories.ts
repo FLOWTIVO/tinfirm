@@ -29,10 +29,10 @@ import type {
   SystemRepository,
   SystemRepositoryCreateRequest,
 } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage } from '../../../api/problem';
+import { mapSubmissionError } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { pagedResource, sameParams } from '../../../core/paged-resource';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { systemKind } from './system-kinds';
@@ -147,7 +147,7 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
                   class="text-muted-foreground max-sm:size-11"
                   [attr.aria-label]="'Remove ' + repository.name"
                   [title]="'Remove ' + repository.name"
-                  (click)="askRemove(repository)"
+                  (click)="removing.ask(repository)"
                 >
                   <ng-icon name="lucideTrash2" aria-hidden="true" />
                 </button>
@@ -239,13 +239,13 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
     </hlm-dialog>
 
     <app-confirm-dialog
-      [open]="removeOpen()"
-      heading="Remove {{ removing()?.name }}?"
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.name }}?"
       confirmLabel="Remove repository"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
       Agents no longer get it in new workspaces. The repository itself stays where it is.
     </app-confirm-dialog>
@@ -338,33 +338,19 @@ export class SystemRepositories {
 
   // --- Remove -------------------------------------------------------------------------------
 
-  protected readonly removing = signal<SystemRepository | null>(null);
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
-
-  protected askRemove(repository: SystemRepository): void {
-    this.removing.set(repository);
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
+  protected readonly removing = new Confirmation<SystemRepository>();
 
   protected async confirmRemove(): Promise<void> {
-    const repository = this.removing();
-    if (!repository || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    try {
-      await this.api.invoke(removeSystemRepository, {
-        ...this.key(),
-        repositoryId: repository.id,
-      });
-      this.removeOpen.set(false);
-      this.repositories.update((items) => items.filter((r) => r.id !== repository.id));
-      this.notify.success(`${repository.name} removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const repository = await this.removing.run(
+      (repository) =>
+        this.api.invoke(removeSystemRepository, {
+          ...this.key(),
+          repositoryId: repository.id,
+        }),
+      FORBIDDEN,
+    );
+    if (!repository) return;
+    this.repositories.update((items) => items.filter((r) => r.id !== repository.id));
+    this.notify.success(`${repository.name} removed`);
   }
 }

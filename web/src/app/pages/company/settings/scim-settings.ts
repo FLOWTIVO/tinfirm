@@ -35,7 +35,7 @@ import type { Role, ScimToken } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
@@ -266,7 +266,7 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
                         type="button"
                         [attr.aria-label]="'Revoke ' + token.name"
                         [title]="'Revoke ' + token.name"
-                        (click)="askRevoke(token)"
+                        (click)="revoking.ask(token)"
                       >
                         <ng-icon name="lucideTrash2" aria-hidden="true" />
                       </button>
@@ -405,13 +405,13 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
     </hlm-dialog>
 
     <app-confirm-dialog
-      [open]="revokeOpen()"
-      heading="Revoke {{ revoking()?.name }}?"
+      [open]="revoking.open()"
+      heading="Revoke {{ revoking.subject()?.name }}?"
       confirmLabel="Revoke token"
-      [busy]="revokeBusy()"
-      [error]="revokeError()"
+      [busy]="revoking.busy()"
+      [error]="revoking.error()"
       (confirm)="confirmRevoke()"
-      (closed)="revokeOpen.set(false)"
+      (closed)="revoking.close()"
     >
       Your identity provider’s requests with it are refused at once. You can't undo this.
     </app-confirm-dialog>
@@ -503,36 +503,19 @@ export class ScimSettings {
 
   // --- Revoke ---------------------------------------------------------------------------------
 
-  protected readonly revoking = signal<ScimToken | null>(null);
-  protected readonly revokeOpen = signal(false);
-  protected readonly revokeBusy = signal(false);
-  protected readonly revokeError = signal<string | null>(null);
-
-  protected askRevoke(token: ScimToken): void {
-    this.revoking.set(token);
-    this.revokeError.set(null);
-    this.revokeOpen.set(true);
-  }
+  protected readonly revoking = new Confirmation<ScimToken>();
 
   protected async confirmRevoke(): Promise<void> {
-    const token = this.revoking();
-    if (!token || this.revokeBusy()) return;
-    this.revokeBusy.set(true);
-    this.revokeError.set(null);
-    try {
-      await this.api.invoke(revokeScimToken, { companyId: this.companyId(), tokenId: token.id });
-      this.revokeOpen.set(false);
-      const now = new Date().toISOString();
-      this.tokens.update((list) => ({
-        items: (list?.items ?? []).map((t) => (t.id === token.id ? { ...t, revokedAt: now } : t)),
-      }));
-      this.notify.success(`${token.name} revoked`, 'Requests with it are refused.');
-    } catch (error) {
-      this.revokeError.set(
-        problemMessage(error, { 'status:404': 'This token no longer exists. Reload the page.' }),
-      );
-    } finally {
-      this.revokeBusy.set(false);
-    }
+    const token = await this.revoking.run(
+      (token) =>
+        this.api.invoke(revokeScimToken, { companyId: this.companyId(), tokenId: token.id }),
+      { 'status:404': 'This token no longer exists. Reload the page.' },
+    );
+    if (!token) return;
+    const now = new Date().toISOString();
+    this.tokens.update((list) => ({
+      items: (list?.items ?? []).map((t) => (t.id === token.id ? { ...t, revokedAt: now } : t)),
+    }));
+    this.notify.success(`${token.name} revoked`, 'Requests with it are refused.');
   }
 }
