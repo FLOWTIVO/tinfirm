@@ -13,7 +13,6 @@ import { form, FormField, maxLength, pattern, required, submit } from '@angular/
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert, lucideFolderGit2, lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -33,6 +32,7 @@ import type {
 import { mapSubmissionError, problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { pagedResource, sameParams } from '../../../core/paged-resource';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { systemKind } from './system-kinds';
@@ -52,10 +52,10 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
 @Component({
   selector: 'app-system-repositories',
   imports: [
+    ConfirmDialog,
     FormField,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -238,36 +238,17 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Agents no longer get it in new workspaces. The repository itself stays where it is.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove repository
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removeOpen()"
+      heading="Remove {{ removing()?.name }}?"
+      confirmLabel="Remove repository"
+      [busy]="removeBusy()"
+      [error]="removeError()"
+      (confirm)="confirmRemove()"
+      (closed)="removeOpen.set(false)"
+    >
+      Agents no longer get it in new workspaces. The repository itself stays where it is.
+    </app-confirm-dialog>
   `,
 })
 export class SystemRepositories {

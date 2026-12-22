@@ -9,7 +9,6 @@ import {
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
@@ -18,6 +17,7 @@ import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 
@@ -30,9 +30,9 @@ import { SettingRow } from './setting-row';
 @Component({
   selector: 'app-personal-mcp-setting',
   imports: [
+    ConfirmDialog,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmSkeleton,
     HlmSwitchImports,
     ErrorState,
@@ -96,21 +96,17 @@ import { SettingRow } from './setting-row';
       }
     </section>
 
-    <hlm-alert-dialog [state]="confirmOff() ? 'open' : 'closed'" (closed)="cancelOff()">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Turn off members’ own MCP servers?</h2>
-          <p hlmAlertDialogDescription>
-            The servers members registered stay, but no conversation uses them, and nobody can
-            register a new one until you turn this on again.
-          </p>
-        </hlm-alert-dialog-header>
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel>Cancel</button>
-          <button hlmAlertDialogAction (click)="turnOff()">Turn off</button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="confirmOff()"
+      heading="Turn off members’ own MCP servers?"
+      confirmLabel="Turn off"
+      [destructive]="false"
+      (confirm)="turnOff()"
+      (closed)="cancelOff()"
+    >
+      The servers members registered stay, but no conversation uses them, and nobody can register a
+      new one until you turn this on again.
+    </app-confirm-dialog>
   `,
 })
 export class PersonalMcpSetting {

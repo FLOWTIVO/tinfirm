@@ -294,38 +294,22 @@
   (closed)="stopOpen.set(false)"
 />
 
-<hlm-alert-dialog [state]="liftOpen() ? 'open' : 'closed'" (closed)="liftOpen.set(false)">
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="lift-dialog">
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Lift the stop?</h2>
-      <p hlmAlertDialogDescription>
-        Waiting turns are dispatched, held write-backs go out, and every active trigger fires again
-        from now on; nothing that happened during the stop fires.
-        {{ stayingOn() ?? 'No other switch is on.' }}
-      </p>
-    </hlm-alert-dialog-header>
-    @if (liftError(); as message) {
-      <div hlmAlert variant="destructive" role="alert">
-        <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-        <p hlmAlertDescription>{{ message }}</p>
-      </div>
-    }
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="liftBusy()">Cancel</button>
-      <button
-        hlmAlertDialogAction
-        data-testid="confirm-lift"
-        [disabled]="liftBusy()"
-        (click)="lift()"
-      >
-        @if (liftBusy()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Lift the stop
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+<app-confirm-dialog
+  [open]="liftOpen()"
+  heading="Lift the stop?"
+  confirmLabel="Lift the stop"
+  [destructive]="false"
+  [busy]="liftBusy()"
+  [error]="liftError()"
+  testId="lift-dialog"
+  confirmTestId="confirm-lift"
+  (confirm)="lift()"
+  (closed)="liftOpen.set(false)"
+>
+  Waiting turns are dispatched, held write-backs go out, and every active trigger fires again from
+  now on; nothing that happened during the stop fires.
+  {{ stayingOn() ?? 'No other switch is on.' }}
+</app-confirm-dialog>
 
 <app-reason-dialog
   testId="pause-dialog"
@@ -363,65 +347,50 @@
   </label>
 </app-reason-dialog>
 
-<hlm-alert-dialog [state]="resumeOpen() ? 'open' : 'closed'" (closed)="resumeOpen.set(false)">
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="resume-dialog">
-    @let kill = resuming();
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Resume {{ kill?.name }}?</h2>
-      <p hlmAlertDialogDescription>
-        Its accounts work again and waiting turns go on.
-        @if (!kill?.pausedTriggers?.length) {
-          Its pause paused no trigger.
+@let kill = resuming();
+<app-confirm-dialog
+  [open]="resumeOpen()"
+  heading="Resume {{ kill?.name }}?"
+  confirmLabel="Resume"
+  [destructive]="false"
+  [busy]="resumeBusy()"
+  [error]="resumeError()"
+  testId="resume-dialog"
+  confirmTestId="confirm-resume"
+  (confirm)="resume()"
+  (closed)="resumeOpen.set(false)"
+>
+  Its accounts work again and waiting turns go on.
+  @if (!kill?.pausedTriggers?.length) {
+    Its pause paused no trigger.
+  }
+
+  @if (kill && resumeLabel(kill); as label) {
+    <div confirmDetails class="flex flex-col gap-2 text-sm">
+      <label class="flex items-start gap-2 font-medium">
+        <input
+          type="checkbox"
+          class="accent-primary mt-0.5 size-4"
+          data-testid="resume-triggers"
+          [checked]="resumeTriggers()"
+          (change)="resumeTriggers.set($any($event.target).checked)"
+        />
+        <span>{{ label }}</span>
+      </label>
+      <ul class="text-muted-foreground ms-6 list-disc ps-4">
+        @for (trigger of kill.pausedTriggers; track trigger.id) {
+          <li>
+            {{ trigger.name }}
+            @if (trigger.authorName) {
+              <span>, by {{ trigger.authorName }}</span>
+            }
+          </li>
         }
+      </ul>
+      <p class="text-muted-foreground text-xs">
+        Each resumes from now on: nothing of the pause fires. One left out stays paused until its
+        author or an admin resumes it.
       </p>
-    </hlm-alert-dialog-header>
-    @if (kill && resumeLabel(kill); as label) {
-      <div class="flex flex-col gap-2 text-sm">
-        <label class="flex items-start gap-2 font-medium">
-          <input
-            type="checkbox"
-            class="accent-primary mt-0.5 size-4"
-            data-testid="resume-triggers"
-            [checked]="resumeTriggers()"
-            (change)="resumeTriggers.set($any($event.target).checked)"
-          />
-          <span>{{ label }}</span>
-        </label>
-        <ul class="text-muted-foreground ms-6 list-disc ps-4">
-          @for (trigger of kill.pausedTriggers; track trigger.id) {
-            <li>
-              {{ trigger.name }}
-              @if (trigger.authorName) {
-                <span>, by {{ trigger.authorName }}</span>
-              }
-            </li>
-          }
-        </ul>
-        <p class="text-muted-foreground text-xs">
-          Each resumes from now on: nothing of the pause fires. One left out stays paused until its
-          author or an admin resumes it.
-        </p>
-      </div>
-    }
-    @if (resumeError(); as message) {
-      <div hlmAlert variant="destructive" role="alert">
-        <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-        <p hlmAlertDescription>{{ message }}</p>
-      </div>
-    }
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="resumeBusy()">Cancel</button>
-      <button
-        hlmAlertDialogAction
-        data-testid="confirm-resume"
-        [disabled]="resumeBusy()"
-        (click)="resume()"
-      >
-        @if (resumeBusy()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Resume
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+    </div>
+  }
+</app-confirm-dialog>

@@ -364,15 +364,21 @@
   </div>
 </ng-template>
 
-<hlm-alert-dialog [state]="confirmOpen() ? 'open' : 'closed'" (closed)="confirmOpen.set(false)">
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="shorter-periods-dialog">
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Save the shorter periods?</h2>
-      <p hlmAlertDialogDescription>
-        The next daily sweep removes what has passed the new periods. What it removes cannot be
-        brought back; what a legal hold covers stays.
-      </p>
-    </hlm-alert-dialog-header>
+<app-confirm-dialog
+  [open]="confirmOpen()"
+  heading="Save the shorter periods?"
+  confirmLabel="Save the periods"
+  [destructive]="false"
+  [busy]="saving()"
+  testId="shorter-periods-dialog"
+  confirmTestId="confirm-save-retention"
+  (confirm)="commit()"
+  (closed)="confirmOpen.set(false)"
+>
+  The next daily sweep removes what has passed the new periods. What it removes cannot be brought
+  back; what a legal hold covers stays.
+
+  <div confirmDetails class="grid gap-4">
     <ul class="m-0 flex list-disc flex-col gap-1 ps-5 text-sm" data-testid="shorter-periods">
       @for (line of shortenings(); track line) {
         <li>{{ line }}</li>
@@ -393,19 +399,5 @@
         >
       }
     </p>
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="saving()">Cancel</button>
-      <button
-        hlmAlertDialogAction
-        data-testid="confirm-save-retention"
-        [disabled]="saving()"
-        (click)="commit()"
-      >
-        @if (saving()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Save the periods
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+  </div>
+</app-confirm-dialog>

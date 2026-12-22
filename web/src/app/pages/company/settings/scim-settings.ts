@@ -16,7 +16,6 @@ import {
   lucideTriangleAlert,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -36,6 +35,7 @@ import type { Role, ScimToken } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
@@ -82,9 +82,9 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
 @Component({
   selector: 'app-scim-settings',
   imports: [
+    ConfirmDialog,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmBadge,
     HlmButton,
     HlmDialogImports,
@@ -404,36 +404,17 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="revokeOpen() ? 'open' : 'closed'" (closed)="revokeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Revoke {{ revoking()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Your identity provider’s requests with it are refused at once. You can't undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (revokeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="revokeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="revokeBusy()"
-            (click)="confirmRevoke()"
-          >
-            @if (revokeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Revoke token
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="revokeOpen()"
+      heading="Revoke {{ revoking()?.name }}?"
+      confirmLabel="Revoke token"
+      [busy]="revokeBusy()"
+      [error]="revokeError()"
+      (confirm)="confirmRevoke()"
+      (closed)="revokeOpen.set(false)"
+    >
+      Your identity provider’s requests with it are refused at once. You can't undo this.
+    </app-confirm-dialog>
   `,
 })
 export class ScimSettings {

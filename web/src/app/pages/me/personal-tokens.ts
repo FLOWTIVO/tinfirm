@@ -1,14 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideKeyRound,
-  lucidePlus,
-  lucideRefreshCw,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideKeyRound, lucidePlus, lucideRefreshCw, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -20,6 +12,7 @@ import type { Membership, PersonalAccessToken } from '../../api/generated/models
 import { problemMessage } from '../../api/problem';
 import { Notify } from '../../core/notify';
 import { Session } from '../../core/session';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
 import { Time } from '../../shared/time';
 import { CreateTokenDialog, SCOPE_LABELS } from './create-token-dialog';
@@ -53,9 +46,8 @@ export function tokenCompanies(
 @Component({
   selector: 'app-personal-tokens',
   imports: [
+    ConfirmDialog,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmBadge,
     HlmButton,
     HlmCardImports,
@@ -65,9 +57,7 @@ export function tokenCompanies(
     Time,
     CreateTokenDialog,
   ],
-  providers: [
-    provideIcons({ lucideCircleAlert, lucideKeyRound, lucidePlus, lucideRefreshCw, lucideTrash2 }),
-  ],
+  providers: [provideIcons({ lucideKeyRound, lucidePlus, lucideRefreshCw, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section hlmCard aria-labelledby="tokens-title">
@@ -197,36 +187,17 @@ export function tokenCompanies(
 
     <app-create-token-dialog [(open)]="createOpen" (tokenCreated)="onCreated($event)" />
 
-    <hlm-alert-dialog [state]="revokeOpen() ? 'open' : 'closed'" (closed)="revokeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Revoke {{ revoking()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Scripts and clients that use it stop working at once. You can't undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (revokeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="revokeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="revokeBusy()"
-            (click)="confirmRevoke()"
-          >
-            @if (revokeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Revoke token
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="revokeOpen()"
+      heading="Revoke {{ revoking()?.name }}?"
+      confirmLabel="Revoke token"
+      [busy]="revokeBusy()"
+      [error]="revokeError()"
+      (confirm)="confirmRevoke()"
+      (closed)="revokeOpen.set(false)"
+    >
+      Scripts and clients that use it stop working at once. You can't undo this.
+    </app-confirm-dialog>
   `,
 })
 export class PersonalTokens {

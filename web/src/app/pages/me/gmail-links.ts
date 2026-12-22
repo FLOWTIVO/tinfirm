@@ -1,17 +1,15 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideMail, lucideUnplug } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideMail, lucideUnplug } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
 import { deleteGmailLink, listMyGmailLinks } from '../../api/generated/functions';
 import type { GmailLink } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
 import { Notify } from '../../core/notify';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
 import { Time } from '../../shared/time';
 
@@ -22,18 +20,8 @@ import { Time } from '../../shared/time';
  */
 @Component({
   selector: 'app-gmail-links',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
-    HlmButton,
-    HlmCardImports,
-    HlmSkeleton,
-    HlmSpinner,
-    ErrorState,
-    Time,
-  ],
-  providers: [provideIcons({ lucideCircleAlert, lucideMail, lucideUnplug })],
+  imports: [ConfirmDialog, NgIcon, HlmButton, HlmCardImports, HlmSkeleton, ErrorState, Time],
+  providers: [provideIcons({ lucideMail, lucideUnplug })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (links.error() || items().length > 0 || (links.isLoading() && !links.hasValue())) {
@@ -102,43 +90,19 @@ import { Time } from '../../shared/time';
       </section>
     }
 
-    <hlm-alert-dialog
-      [state]="disconnectOpen() ? 'open' : 'closed'"
+    <app-confirm-dialog
+      [open]="disconnectOpen()"
+      heading="Disconnect {{ disconnecting()?.googleEmail ?? 'this Google account' }}?"
+      confirmLabel="Disconnect"
+      [busy]="disconnectBusy()"
+      [error]="disconnectError()"
+      confirmTestId="gmail-link-disconnect"
+      (confirm)="confirmDisconnect()"
       (closed)="disconnectOpen.set(false)"
     >
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>
-            Disconnect {{ disconnecting()?.googleEmail ?? 'this Google account' }}?
-          </h2>
-          <p hlmAlertDialogDescription>
-            Gmail stops acting as you in {{ disconnecting()?.companyName }} at once, and asks you to
-            sign in again there.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (disconnectError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="disconnectBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="disconnectBusy()"
-            (click)="confirmDisconnect()"
-            data-testid="gmail-link-disconnect"
-          >
-            @if (disconnectBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Disconnect
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+      Gmail stops acting as you in {{ disconnecting()?.companyName }} at once, and asks you to sign
+      in again there.
+    </app-confirm-dialog>
   `,
 })
 export class GmailLinks {

@@ -1,15 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideInfo,
-  lucidePlus,
-  lucideServer,
-  lucideTriangleAlert,
-} from '@ng-icons/lucide';
+import { lucideInfo, lucidePlus, lucideServer, lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -27,6 +20,7 @@ import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { can, isMember } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
@@ -58,10 +52,10 @@ const CAPACITY_ERRORS = {
 @Component({
   selector: 'app-runner-hosts',
   imports: [
+    ConfirmDialog,
     NgIcon,
     RouterLink,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmEmptyImports,
     HlmSpinner,
@@ -74,7 +68,6 @@ const CAPACITY_ERRORS = {
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideInfo,
       lucidePlus,
       lucideServer,

@@ -26,7 +26,6 @@ import {
   lucideTriangleAlert,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -49,6 +48,7 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { EditionBadge } from '../../../shared/edition-badge';
 import { ErrorState } from '../../../shared/error-state';
 import { PLACE_LABELS, retentionPhrase } from '../../../shared/governance-labels';
@@ -126,11 +126,11 @@ function tabKeyTarget(key: string, current: SectionId): SectionId | null {
 @Component({
   selector: 'app-retention',
   imports: [
+    ConfirmDialog,
     NgIcon,
     NgTemplateOutlet,
     RouterLink,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmInput,
     HlmSkeleton,
     HlmSpinner,

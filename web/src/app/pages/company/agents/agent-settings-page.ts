@@ -21,9 +21,7 @@ import {
   lucideRotateCcw,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   getAgent,
@@ -53,6 +51,7 @@ import {
   settingsFailure,
   settingsRequest,
 } from '../../../shared/agent-settings-model';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -82,12 +81,11 @@ const GATEWAY_REASONS: Record<string, string> = {
 @Component({
   selector: 'app-agent-settings-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
-    HlmSpinner,
     AgentSettingsForm,
     ErrorState,
     ListSkeleton,
@@ -347,35 +345,21 @@ const GATEWAY_REASONS: Record<string, string> = {
         }
       </div>
 
-      <hlm-alert-dialog [state]="resetOpen() ? 'open' : 'closed'" (closed)="resetOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="reset-dialog">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Back to the defaults?</h2>
-            <p hlmAlertDialogDescription>
-              Your model, effort, added instructions, default repositories and projects, every
-              system and tool you narrowed and every skill you switched off go back to what
-              {{ agent()?.name ?? 'the agent' }}’s owner set, from each conversation’s next turn.
-              New conversations start with the default runtime and payer. The version you accepted
-              stays.
-            </p>
-          </hlm-alert-dialog-header>
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-reset"
-              [disabled]="busy()"
-              (click)="reset()"
-            >
-              @if (busy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Back to defaults
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+      <app-confirm-dialog
+        [open]="resetOpen()"
+        heading="Back to the defaults?"
+        confirmLabel="Back to defaults"
+        [busy]="busy()"
+        testId="reset-dialog"
+        confirmTestId="confirm-reset"
+        (confirm)="reset()"
+        (closed)="resetOpen.set(false)"
+      >
+        Your model, effort, added instructions, default repositories and projects, every system and
+        tool you narrowed and every skill you switched off go back to what
+        {{ agent()?.name ?? 'the agent' }}’s owner set, from each conversation’s next turn. New
+        conversations start with the default runtime and payer. The version you accepted stays.
+      </app-confirm-dialog>
     }
   `,
 })

@@ -13,7 +13,6 @@ import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../api/generated/api';
@@ -28,6 +27,7 @@ import {
 } from '../api/generated/functions';
 import type { Agent, MemoryNote, MemoryNotes as Memory } from '../api/generated/models';
 import { problemMessage } from '../api/problem';
+import { ConfirmDialog } from './confirm-dialog';
 import { ListSkeleton } from './list-skeleton';
 import { Time } from './time';
 
@@ -112,10 +112,10 @@ const numbers = new Intl.NumberFormat('en');
 @Component({
   selector: 'app-memory-notes',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     ListSkeleton,
@@ -313,40 +313,24 @@ const numbers = new Intl.NumberFormat('en');
       }
     </section>
 
-    <hlm-alert-dialog [state]="confirm() ? 'open' : 'closed'" (closed)="confirm.set(null)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          @if (confirm()?.kind === 'clear') {
-            <h2 hlmAlertDialogTitle>Delete every note?</h2>
-            <p hlmAlertDialogDescription>
-              {{ agentName() }} forgets all {{ memory()?.notes?.length }} notes{{
-                owner().kind === 'trigger' ? ', the proposals among them' : ''
-              }}. Memory stays {{ memory()?.inEffect ? 'on' : 'off' }}. You can’t undo this.
-            </p>
-          } @else {
-            <h2 hlmAlertDialogTitle>Delete {{ confirmed()?.id }}?</h2>
-            <p hlmAlertDialogDescription>
-              {{ agentName() }} forgets “{{ confirmed()?.text }}”. You can’t undo this.
-            </p>
-          }
-        </hlm-alert-dialog-header>
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-memory-delete"
-            [disabled]="busy()"
-            (click)="confirmDelete()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            {{ confirm()?.kind === 'clear' ? 'Delete all' : 'Delete note' }}
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    @let clearing = confirm()?.kind === 'clear';
+    <app-confirm-dialog
+      [open]="!!confirm()"
+      heading="{{ clearing ? 'Delete every note' : 'Delete ' + confirmed()?.id }}?"
+      [confirmLabel]="clearing ? 'Delete all' : 'Delete note'"
+      [busy]="busy()"
+      confirmTestId="confirm-memory-delete"
+      (confirm)="confirmDelete()"
+      (closed)="confirm.set(null)"
+    >
+      @if (clearing) {
+        {{ agentName() }} forgets all {{ memory()?.notes?.length }} notes{{
+          owner().kind === 'trigger' ? ', the proposals among them' : ''
+        }}. Memory stays {{ memory()?.inEffect ? 'on' : 'off' }}. You can’t undo this.
+      } @else {
+        {{ agentName() }} forgets “{{ confirmed()?.text }}”. You can’t undo this.
+      }
+    </app-confirm-dialog>
   `,
 })
 export class MemoryNotesPanel {

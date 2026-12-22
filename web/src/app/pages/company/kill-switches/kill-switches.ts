@@ -10,7 +10,6 @@ import {
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
   lucideCirclePause,
   lucideCirclePlay,
   lucideOctagonPause,
@@ -18,7 +17,6 @@ import {
   lucideShieldCheck,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -42,6 +40,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { KillSwitchState } from '../../../core/kill-switch-state';
 import { Notify } from '../../../core/notify';
 import { managesCompany } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import {
   KILL_SWITCH_LABELS,
@@ -73,10 +72,10 @@ const FORBIDDEN = { 'status:403': 'Only owners and admins pull and undo these sw
 @Component({
   selector: 'app-kill-switches',
   imports: [
+    ConfirmDialog,
     NgIcon,
     RouterLink,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmCardImports,
     HlmFieldImports,
@@ -89,7 +88,6 @@ const FORBIDDEN = { 'status:403': 'Only owners and admins pull and undo these sw
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideCirclePause,
       lucideCirclePlay,
       lucideOctagonPause,

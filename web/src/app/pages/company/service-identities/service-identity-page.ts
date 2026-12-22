@@ -45,6 +45,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -74,6 +75,7 @@ const DEFAULT_DESCRIPTION =
 @Component({
   selector: 'app-service-identity-page',
   imports: [
+    ConfirmDialog,
     IdentityTriggers,
     RouterLink,
     NgIcon,
@@ -512,38 +514,19 @@ const DEFAULT_DESCRIPTION =
         </hlm-alert-dialog-content>
       </hlm-alert-dialog>
 
-      <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Delete {{ si.name }}?</h2>
-            <p hlmAlertDialogDescription>
-              The credentials it borrows are withdrawn from it and stay with their systems, lent to
-              whoever else they are lent to. This cannot be undone.
-            </p>
-          </hlm-alert-dialog-header>
-          @if (deleteError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-delete-identity"
-              [disabled]="deleteBusy()"
-              (click)="confirmDelete()"
-            >
-              @if (deleteBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Delete {{ si.name }}
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+      <app-confirm-dialog
+        [open]="deleteOpen()"
+        heading="Delete {{ si.name }}?"
+        confirmLabel="Delete {{ si.name }}"
+        [busy]="deleteBusy()"
+        [error]="deleteError()"
+        confirmTestId="confirm-delete-identity"
+        (confirm)="confirmDelete()"
+        (closed)="deleteOpen.set(false)"
+      >
+        The credentials it borrows are withdrawn from it and stay with their systems, lent to
+        whoever else they are lent to. This cannot be undone.
+      </app-confirm-dialog>
     } @else {
       <div class="flex flex-col gap-4" aria-busy="true">
         <span class="sr-only" role="status">Loading…</span>

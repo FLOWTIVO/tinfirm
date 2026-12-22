@@ -20,7 +20,6 @@ import {
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -37,6 +36,7 @@ import { mapSubmissionError, problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -55,10 +55,10 @@ const FORBIDDEN = { 'status:403': 'Only owners and admins can change secrets.' }
 @Component({
   selector: 'app-secrets',
   imports: [
+    ConfirmDialog,
     FormField,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmBadge,
     HlmButton,
     HlmDialogImports,

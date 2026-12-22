@@ -33,8 +33,6 @@ import {
   lucideUser,
   lucideWebhook,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
@@ -64,6 +62,7 @@ import { mediaQuery } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { managesCompany } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { plural } from '../../../shared/labels';
 import { ReasonDialog } from '../../../shared/reason-dialog';
@@ -281,11 +280,10 @@ export function removalEffects(
 @Component({
   selector: 'app-system-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     SecurityLevelChip,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDropdownMenuImports,
     HlmNativeSelectImports,
@@ -1347,12 +1345,19 @@ export function removalEffects(
 
       <app-system-dialog [(open)]="editOpen" [system]="s" (saved)="onChanged($event)" />
 
-      <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" class="sm:max-w-lg">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Remove {{ s.name }}?</h2>
-            <p hlmAlertDialogDescription>This cannot be undone. What stops at once:</p>
-          </hlm-alert-dialog-header>
+      <app-confirm-dialog
+        [open]="deleteOpen()"
+        heading="Remove {{ s.name }}?"
+        confirmLabel="Remove {{ s.name }}"
+        [wide]="true"
+        [busy]="deleteBusy()"
+        [error]="deleteError()"
+        confirmTestId="confirm-delete-system"
+        (confirm)="confirmDelete()"
+        (closed)="deleteOpen.set(false)"
+      >
+        This cannot be undone. What stops at once:
+        <div confirmDetails class="grid gap-4">
           <ul
             class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
             data-testid="remove-effects"
@@ -1364,31 +1369,8 @@ export function removalEffects(
           <p class="text-muted-foreground text-[0.8125rem]">
             Conversations that used it stay, readable in the app.
           </p>
-          @if (deleteError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-delete-system"
-              [disabled]="deleteBusy()"
-              (click)="confirmDelete()"
-            >
-              @if (deleteBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideTrash2" aria-hidden="true" />
-              }
-              Remove {{ s.name }}
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+        </div>
+      </app-confirm-dialog>
 
       <app-reason-dialog
         testId="pause-dialog"
@@ -1416,72 +1398,57 @@ export function removalEffects(
         </label>
       </app-reason-dialog>
 
-      <hlm-alert-dialog [state]="resumeOpen() ? 'open' : 'closed'" (closed)="resumeOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="resume-dialog">
-          @let paused = pausedSwitch()?.pausedTriggers ?? [];
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Resume {{ s.name }}?</h2>
-            <p hlmAlertDialogDescription>
-              Its accounts and credentials work again and waiting turns go on.
-              @if (!paused.length) {
-                Its pause paused no trigger.
+      @let paused = pausedSwitch()?.pausedTriggers ?? [];
+      <app-confirm-dialog
+        [open]="resumeOpen()"
+        heading="Resume {{ s.name }}?"
+        confirmLabel="Resume"
+        [destructive]="false"
+        [busy]="resumeBusy()"
+        [error]="resumeError()"
+        testId="resume-dialog"
+        confirmTestId="confirm-resume"
+        (confirm)="resume()"
+        (closed)="resumeOpen.set(false)"
+      >
+        Its accounts and credentials work again and waiting turns go on.
+        @if (!paused.length) {
+          Its pause paused no trigger.
+        }
+
+        @if (paused.length) {
+          <div confirmDetails class="flex flex-col gap-2 text-sm">
+            <label class="flex items-start gap-2">
+              <input
+                type="checkbox"
+                class="accent-primary mt-0.5 size-4 shrink-0"
+                data-testid="resume-triggers"
+                [checked]="resumeTriggers()"
+                (change)="resumeTriggers.set($any($event.target).checked)"
+              />
+              <span>{{
+                paused.length === 1
+                  ? 'Resume its trigger too'
+                  : 'Resume its ' + paused.length + ' triggers too'
+              }}</span>
+            </label>
+            <ul class="text-muted-foreground flex list-disc flex-col gap-0.5 ps-11">
+              @for (trigger of paused; track trigger.id) {
+                <li>
+                  {{ trigger.name }}
+                  @if (trigger.authorName) {
+                    · {{ trigger.authorName }}
+                  }
+                </li>
               }
+            </ul>
+            <p class="text-muted-foreground text-xs text-pretty">
+              Each resumes from now on: nothing of the pause fires. One left out stays paused until
+              its author or an admin resumes it.
             </p>
-          </hlm-alert-dialog-header>
-          @if (paused.length) {
-            <div class="flex flex-col gap-2 text-sm">
-              <label class="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  class="accent-primary mt-0.5 size-4 shrink-0"
-                  data-testid="resume-triggers"
-                  [checked]="resumeTriggers()"
-                  (change)="resumeTriggers.set($any($event.target).checked)"
-                />
-                <span>{{
-                  paused.length === 1
-                    ? 'Resume its trigger too'
-                    : 'Resume its ' + paused.length + ' triggers too'
-                }}</span>
-              </label>
-              <ul class="text-muted-foreground flex list-disc flex-col gap-0.5 ps-11">
-                @for (trigger of paused; track trigger.id) {
-                  <li>
-                    {{ trigger.name }}
-                    @if (trigger.authorName) {
-                      · {{ trigger.authorName }}
-                    }
-                  </li>
-                }
-              </ul>
-              <p class="text-muted-foreground text-xs text-pretty">
-                Each resumes from now on: nothing of the pause fires. One left out stays paused
-                until its author or an admin resumes it.
-              </p>
-            </div>
-          }
-          @if (resumeError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="resumeBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              data-testid="confirm-resume"
-              [disabled]="resumeBusy()"
-              (click)="resume()"
-            >
-              @if (resumeBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Resume
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+          </div>
+        }
+      </app-confirm-dialog>
     } @else {
       <div class="flex flex-col gap-4" aria-busy="true">
         <span class="sr-only" role="status">Loading…</span>

@@ -15,7 +15,6 @@ import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCheck,
-  lucideCircleAlert,
   lucideCirclePause,
   lucideLock,
   lucideMinus,
@@ -50,6 +49,7 @@ import {
   ROLES,
 } from '../../../core/permissions';
 import { Session } from '../../../core/session';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { initials } from '../../../shared/forms';
 import { departurePreviewLines } from '../../../shared/governance-labels';
 import { seatsFull } from '../../../shared/licence-labels';
@@ -80,6 +80,7 @@ const NEXT_SECTION = `${SECTION} border-t`;
 @Component({
   selector: 'app-member-dialog',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
@@ -95,7 +96,6 @@ const NEXT_SECTION = `${SECTION} border-t`;
   providers: [
     provideIcons({
       lucideCheck,
-      lucideCircleAlert,
       lucideCirclePause,
       lucideLock,
       lucideMinus,
@@ -534,68 +534,51 @@ const NEXT_SECTION = `${SECTION} border-t`;
       (closed)="suspendOpen.set(false)"
     />
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.displayName }}?</h2>
-          <p hlmAlertDialogDescription>
-            @if (removing()?.userId === myId()) {
-              You will lose access to {{ companyName() ?? 'this company' }} right away.
-            } @else {
-              They lose access to {{ companyName() ?? 'this company' }} right away. Added again
-              later, they start afresh: nothing of before comes back.
-            }
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removing()?.userId !== myId()) {
-          <div
-            class="flex flex-col gap-1.5 text-sm"
-            aria-live="polite"
-            data-testid="departure-preview"
-          >
-            @if (previewLoading()) {
-              <p class="text-muted-foreground flex items-center gap-2">
-                <hlm-spinner aria-hidden="true" class="size-4" /> Checking what this changes…
-              </p>
-            } @else if (previewError(); as message) {
-              <p class="text-muted-foreground">{{ message }}</p>
-            } @else if (previewLines().length) {
-              <p class="font-medium">What else happens</p>
-              <ul class="text-muted-foreground list-disc ps-5">
-                @for (line of previewLines(); track line) {
-                  <li>{{ line }}</li>
-                }
-              </ul>
-              <p class="text-muted-foreground text-xs">
-                A checklist of what is left to take over opens next.
-              </p>
-            } @else if (preview()) {
-              <p class="text-muted-foreground">Nothing else of theirs needs someone.</p>
-            }
-          </div>
-        }
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove member
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removeOpen()"
+      heading="Remove {{ removing()?.displayName }}?"
+      confirmLabel="Remove member"
+      [busy]="removeBusy()"
+      [error]="removeError()"
+      (confirm)="confirmRemove()"
+      (closed)="removeOpen.set(false)"
+    >
+      @if (removing()?.userId === myId()) {
+        You will lose access to {{ companyName() ?? 'this company' }} right away.
+      } @else {
+        They lose access to {{ companyName() ?? 'this company' }} right away. Added again later,
+        they start afresh: nothing of before comes back.
+      }
+
+      @if (removing()?.userId !== myId()) {
+        <div
+          confirmDetails
+          class="flex flex-col gap-1.5 text-sm"
+          aria-live="polite"
+          data-testid="departure-preview"
+        >
+          @if (previewLoading()) {
+            <p class="text-muted-foreground flex items-center gap-2">
+              <hlm-spinner aria-hidden="true" class="size-4" /> Checking what this changes…
+            </p>
+          } @else if (previewError(); as message) {
+            <p class="text-muted-foreground">{{ message }}</p>
+          } @else if (previewLines().length) {
+            <p class="font-medium">What else happens</p>
+            <ul class="text-muted-foreground list-disc ps-5">
+              @for (line of previewLines(); track line) {
+                <li>{{ line }}</li>
+              }
+            </ul>
+            <p class="text-muted-foreground text-xs">
+              A checklist of what is left to take over opens next.
+            </p>
+          } @else if (preview()) {
+            <p class="text-muted-foreground">Nothing else of theirs needs someone.</p>
+          }
+        </div>
+      }
+    </app-confirm-dialog>
   `,
 })
 export class MemberDialog {

@@ -1,0 +1,76 @@
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleAlert } from '@ng-icons/lucide';
+import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { HlmSpinner } from '@spartan-ng/helm/spinner';
+
+/**
+ * The question before a step that takes something away or cannot be undone: its heading, what the
+ * step does (the content), and Cancel beside the button that goes on. While the step runs, both
+ * buttons wait; a refusal stands above them and the dialog stays open. What else the choice needs
+ * (a list, a checkbox) is content marked `confirmDetails`, under the description. A step that asks
+ * why has its own dialog, `app-reason-dialog`.
+ */
+@Component({
+  selector: 'app-confirm-dialog',
+  imports: [HlmAlertImports, HlmAlertDialogImports, HlmSpinner, NgIcon],
+  providers: [provideIcons({ lucideCircleAlert })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <hlm-alert-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
+      <hlm-alert-dialog-content
+        *hlmAlertDialogPortal="let ctx"
+        [class]="wide() ? 'sm:max-w-lg' : ''"
+        [attr.data-testid]="testId()"
+      >
+        <hlm-alert-dialog-header>
+          <h2 hlmAlertDialogTitle class="wrap-anywhere">{{ heading() }}</h2>
+          <p hlmAlertDialogDescription><ng-content /></p>
+        </hlm-alert-dialog-header>
+        <ng-content select="[confirmDetails]" />
+        @if (error(); as message) {
+          <div hlmAlert variant="destructive" [attr.data-testid]="errorTestId()">
+            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
+            <p hlmAlertDescription>{{ message }}</p>
+          </div>
+        }
+        <hlm-alert-dialog-footer>
+          <button hlmAlertDialogCancel [disabled]="busy()">{{ cancelLabel() }}</button>
+          <button
+            hlmAlertDialogAction
+            [variant]="destructive() ? 'destructive' : 'default'"
+            [attr.data-testid]="confirmTestId()"
+            [disabled]="busy() || blocked()"
+            (click)="confirm.emit()"
+          >
+            @if (busy()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            {{ confirmLabel() }}
+          </button>
+        </hlm-alert-dialog-footer>
+      </hlm-alert-dialog-content>
+    </hlm-alert-dialog>
+  `,
+})
+export class ConfirmDialog {
+  readonly open = input.required<boolean>();
+  readonly heading = input.required<string>();
+  readonly confirmLabel = input.required<string>();
+  readonly cancelLabel = input('Cancel');
+  readonly destructive = input(true);
+  readonly busy = input(false);
+  /** Whether the step cannot be taken now, though nothing runs. */
+  readonly blocked = input(false);
+  /** Why the step was refused. */
+  readonly error = input<string | null>(null);
+  readonly wide = input(false);
+  /** The `data-testid` of the dialog, of its button that goes on and of its refusal. */
+  readonly testId = input<string>();
+  readonly confirmTestId = input<string>();
+  readonly errorTestId = input<string>();
+
+  readonly confirm = output<void>();
+  readonly closed = output<void>();
+}

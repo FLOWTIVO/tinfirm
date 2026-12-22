@@ -23,7 +23,6 @@ import {
   lucideUsers,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -41,6 +40,7 @@ import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { canEditAgent, canUseAgent, isViewer, mayWork } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -74,10 +74,10 @@ const NOT_EDITABLE = {
 @Component({
   selector: 'app-agent-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     AccessReviewPanel,
@@ -455,85 +455,52 @@ const NOT_EDITABLE = {
       </div>
     }
 
-    <hlm-alert-dialog [state]="pauseOpen() ? 'open' : 'closed'" (closed)="pauseOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Pause {{ agent()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its conversations start no turn and run no approved call until you resume it. People see
-            that it is paused.
-          </p>
-        </hlm-alert-dialog-header>
-        <label class="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            class="accent-primary mt-0.5 size-4 shrink-0"
-            data-testid="stop-running"
-            [checked]="stopRunning()"
-            (change)="stopRunning.set($any($event.target).checked)"
-          />
-          <span>
-            Also stop the turns running now
-            <span class="text-muted-foreground block text-xs"
-              >For an agent that misbehaves: its running turns are cancelled.</span
-            >
-          </span>
-        </label>
-        @if (actionError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="pause-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            data-testid="confirm-pause"
-            [disabled]="busy()"
-            (click)="pause()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Pause agent
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="pauseOpen()"
+      heading="Pause {{ agent()?.name }}?"
+      confirmLabel="Pause agent"
+      [destructive]="false"
+      [busy]="busy()"
+      [error]="actionError()"
+      confirmTestId="confirm-pause"
+      errorTestId="pause-error"
+      (confirm)="pause()"
+      (closed)="pauseOpen.set(false)"
+    >
+      Its conversations start no turn and run no approved call until you resume it. People see that
+      it is paused.
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Delete {{ agent()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its conversations end and everyone’s settings of it go; their history stays. Its name
-            and handle are free again. You can’t undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (actionError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete"
-            [disabled]="busy()"
-            (click)="remove()"
+      <label confirmDetails class="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          class="accent-primary mt-0.5 size-4 shrink-0"
+          data-testid="stop-running"
+          [checked]="stopRunning()"
+          (change)="stopRunning.set($any($event.target).checked)"
+        />
+        <span>
+          Also stop the turns running now
+          <span class="text-muted-foreground block text-xs"
+            >For an agent that misbehaves: its running turns are cancelled.</span
           >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete agent
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+        </span>
+      </label>
+    </app-confirm-dialog>
+
+    <app-confirm-dialog
+      [open]="deleteOpen()"
+      heading="Delete {{ agent()?.name }}?"
+      confirmLabel="Delete agent"
+      [busy]="busy()"
+      [error]="actionError()"
+      confirmTestId="confirm-delete"
+      errorTestId="delete-error"
+      (confirm)="remove()"
+      (closed)="deleteOpen.set(false)"
+    >
+      Its conversations end and everyone’s settings of it go; their history stays. Its name and
+      handle are free again. You can’t undo this.
+    </app-confirm-dialog>
   `,
 })
 export class AgentPage {
