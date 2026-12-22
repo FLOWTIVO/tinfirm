@@ -17,11 +17,11 @@
 //! (`tinfirm_bridge::sandbox`), and systemd's log shows their names: `status=77/NOPERM`,
 //! `status=75/TEMPFAIL`.
 
+use tinfirm_bridge::secret_eq;
 use tinfirm_protocol::Secret;
 
 use crate::config::HostConfig;
 use crate::connection::{Fatal, Rejection};
-use crate::secret_eq::secret_eq;
 
 /// Any other failure. A new start may cure it.
 pub const FAILURE: u8 = 1;

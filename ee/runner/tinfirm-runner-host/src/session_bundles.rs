@@ -34,6 +34,7 @@ use tinfirm_protocol::{Runtime, SESSION_BUNDLE_MAX_BYTES, SESSION_BUNDLE_MAX_UNP
 use uuid::Uuid;
 
 use crate::homes::{DELETE_PREFIX, bundle_record_path};
+use crate::util::sha256_hex;
 
 /// How long an upload or a download of a bundle may take.
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(300);
@@ -404,11 +405,6 @@ pub fn gunzip(bundle: &[u8]) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     GzDecoder::new(bundle).read_to_end(&mut out)?;
     Ok(out)
-}
-
-/// Lower-case hex SHA-256.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    crate::attachments::hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 #[cfg(test)]
