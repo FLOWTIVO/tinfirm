@@ -1,15 +1,9 @@
 package com.flowtivo.tinfirm.identity.internal.saml;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import com.flowtivo.tinfirm.identity.internal.ReturnPaths;
 import com.flowtivo.tinfirm.identity.internal.SamlSignIns;
+import com.flowtivo.tinfirm.shared.security.RandomTokens;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 /**
@@ -66,8 +62,6 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
     private static final TypeReference<Map<String, String>> FIELDS = new TypeReference<>() {
     };
 
-    private final SecureRandom random = new SecureRandom();
-
     private final JdbcClient jdbc;
 
     private final SamlRegistrations registrations;
@@ -94,9 +88,7 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
                 || redirect.getId() == null || redirect.getRelyingPartyRegistrationId() == null) {
             throw new IllegalStateException("Only a redirect AuthnRequest with an ID is sent (ADR-0086, decision 4)");
         }
-        byte[] value = new byte[32];
-        random.nextBytes(value);
-        String binding = Base64.getUrlEncoder().withoutPadding().encodeToString(value);
+        String binding = RandomTokens.next();
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("samlRequest", redirect.getSamlRequest());
         fields.put("relayState", redirect.getRelayState());
@@ -110,7 +102,7 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
                 INSERT INTO saml_authn_request (id, registration_id, binding_hash, request, created_at)
                 VALUES (?, ?, ?, ?::jsonb, ?)
                 """)
-            .params(redirect.getId(), redirect.getRelyingPartyRegistrationId(), sha256(binding),
+            .params(redirect.getId(), redirect.getRelyingPartyRegistrationId(), Sha256.hex(binding),
                     JSON.writeValueAsString(fields), OffsetDateTime.ofInstant(time.now(), ZoneOffset.UTC))
             .update();
         response.addHeader("Set-Cookie", cookie(binding, LIFETIME).toString());
@@ -133,7 +125,7 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
                 SELECT id, request FROM saml_authn_request
                  WHERE binding_hash = ? AND registration_id = ? AND created_at > ?
                 """)
-            .params(sha256(binding), registrationId,
+            .params(Sha256.hex(binding), registrationId,
                     OffsetDateTime.ofInstant(time.now().minus(LIFETIME), ZoneOffset.UTC))
             .query((rs, rowNum) -> new Saved(rs.getString("id"), rs.getString("request")))
             .optional();
@@ -244,13 +236,4 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
         return id.matches("[a-z0-9]{1,64}") ? id : null;
     }
 
-    private static String sha256(String value) {
-        try {
-            return HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

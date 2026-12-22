@@ -1,15 +1,9 @@
 package com.flowtivo.tinfirm.chat.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +43,8 @@ import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.RandomTokens;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -90,8 +86,6 @@ class ChatLinks {
 
     static final String OWNER_NOTICE = "Your conversations with Tinfirm's agents in this chat are personal: they act "
             + "with your own accounts and budget, and the Owner of %s can read them for support and audit.";
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final ChatStore store;
 
@@ -571,19 +565,11 @@ class ChatLinks {
 
     /** 32 random bytes, base64url without padding. */
     static String token() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return RandomTokens.next();
     }
 
     static String hash(String token) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(token.strip().getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex(token.strip());
     }
 
     private static String trim(String url) {

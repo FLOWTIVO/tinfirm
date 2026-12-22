@@ -41,6 +41,7 @@ import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.level.Strictest;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.FixedTools;
@@ -512,14 +513,7 @@ class TurnSourceImpl implements TurnSource {
      * token.
      */
     static String mirrorKey(UUID companyId, UUID accountId) {
-        try {
-            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(("tinfirm-git-mirror:v1:"
-                    + companyId + ":" + accountId).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(digest);
-        }
-        catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("The JDK has no SHA-256", ex);
-        }
+        return Sha256.hex("tinfirm-git-mirror:v1:" + companyId + ":" + accountId);
     }
 
     private TurnContent notReady(UUID companyId, @Nullable BindingInfo binding,

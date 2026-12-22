@@ -18,6 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.BearerGrantHolder;
+import com.flowtivo.tinfirm.shared.security.BearerHeader;
 import com.flowtivo.tinfirm.shared.tenant.TenantContext;
 import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -61,7 +62,7 @@ final class BearerAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        Optional<String> token = ApiTokens.bearerOf(request.getHeader(HttpHeaders.AUTHORIZATION));
+        Optional<String> token = BearerHeader.token(request.getHeader(HttpHeaders.AUTHORIZATION));
         if (token.isEmpty()) {
             chain.doFilter(request, response);
             return;

@@ -3,15 +3,9 @@ package com.flowtivo.tinfirm.model.internal;
 import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
 import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -22,6 +16,9 @@ import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.security.BearerHeader;
+import com.flowtivo.tinfirm.shared.security.RandomTokens;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * SQL access to {@code run_model_token} (V002), under row-level security, the cross-company lookup of a token's
@@ -34,8 +31,6 @@ class RelayTokenStore {
     private static final String PREFIX = "tfm_";
 
     private static final Pattern FORMAT = Pattern.compile("^tfm_[A-Za-z0-9_-]{43}$");
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final String COLUMNS = """
             token_hash, company_id, run_id, epoch, runner_host_id, paying_principal_id, format, conversation_id,
@@ -67,28 +62,16 @@ class RelayTokenStore {
     }
 
     static String generate() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return PREFIX + RandomTokens.next();
     }
 
     static String hash(String token) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
-            return HexFormat.of().formatHex(digest);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
+        return Sha256.hex(token);
     }
 
     /** The token of an {@code Authorization: Bearer} header, if it has the token's format. */
     static Optional<String> fromAuthorization(@Nullable String header) {
-        if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return Optional.empty();
-        }
-        String token = header.substring(7).trim();
-        return FORMAT.matcher(token).matches() ? Optional.of(token) : Optional.empty();
+        return BearerHeader.token(header).filter(token -> FORMAT.matcher(token).matches());
     }
 
     void insert(String tokenHash, ModelRelay.RelayedRun run, RelayFormat format, Instant now) {

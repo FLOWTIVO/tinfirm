@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.flowtivo.tinfirm.identity.CompanyNames;
 import com.flowtivo.tinfirm.mcp.internal.GoogleIdTokens.Verified;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.security.BearerHeader;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -92,7 +93,9 @@ class GmailAddOnController {
         }
         GmailAddOn.Event parsed = GmailAddOn.Event.of(event);
         String endpoint = endpoint(tinfirm.publicBaseUrl(), company, trigger);
-        String systemToken = bearer(authorization).orElse(parsed.systemIdToken());
+        String systemToken = BearerHeader.token(authorization)
+            .filter(token -> !token.isEmpty())
+            .orElse(parsed.systemIdToken());
         Verified verified = tokens.verify(settings, systemToken, parsed.userIdToken(), endpoint);
         if (verified.account() == null) {
             log.warn("A Gmail add-on request for company {} was refused: {}", company, verified.problem());
@@ -108,14 +111,6 @@ class GmailAddOnController {
             return ResponseEntity.ok(GmailAddOn.unlicensed(trigger));
         }
         return ResponseEntity.ok(found.handle(company, name.get(), trigger, parsed, verified.account()));
-    }
-
-    private static Optional<String> bearer(@Nullable String authorization) {
-        if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return Optional.empty();
-        }
-        String token = authorization.substring(7).strip();
-        return token.isEmpty() ? Optional.empty() : Optional.of(token);
     }
 
     /** At most {@value #MAX_BODY} bytes, read raw; empty beyond it. */

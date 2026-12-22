@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.shared.security.BearerHeader;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatCalls;
@@ -84,12 +85,12 @@ class TeamsVerifier {
 
     /** Why the token does not verify the activity for the system, or null when it does. */
     @Nullable String problem(ChatSystemInfo system, @Nullable String authorization) {
-        if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+        if (BearerHeader.token(authorization).isEmpty()) {
             return "no bearer token";
         }
         SignedJWT jwt;
         try {
-            jwt = SignedJWT.parse(authorization.substring(7).strip());
+            jwt = jwt(authorization);
         }
         catch (ParseException ex) {
             return "not a JWT";
@@ -148,7 +149,7 @@ class TeamsVerifier {
         String serviceUrl = SlackEvents.text(activity, "serviceUrl");
         Object claimed;
         try {
-            claimed = SignedJWT.parse(authorization.substring(7).strip()).getJWTClaimsSet().getClaim("serviceurl");
+            claimed = jwt(authorization).getJWTClaimsSet().getClaim("serviceurl");
         }
         catch (ParseException ex) {
             return "unreadable claims";
@@ -165,6 +166,10 @@ class TeamsVerifier {
             return "another tenant";
         }
         return null;
+    }
+
+    private static SignedJWT jwt(@Nullable String authorization) throws ParseException {
+        return SignedJWT.parse(BearerHeader.token(authorization).orElse(""));
     }
 
     /** The origin of a URL ({@code scheme://host[:port]}), or null when it has none. */

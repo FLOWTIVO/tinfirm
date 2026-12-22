@@ -16,6 +16,7 @@ import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -104,7 +105,7 @@ class PlaceFilesImpl implements PlaceFiles {
         PrincipalInfo person = principals.find(companyId, conversation.personPrincipalId()).orElseThrow();
         AttachmentStore.AttachmentRow row = new AttachmentStore.AttachmentRow(Ids.newId(), companyId, conversationId,
                 fileName, AttachmentService.contentType(file.contentType()), content.length,
-                AttachmentService.sha256(content), note, person.userId(), null, null, time.now(), null);
+                Sha256.hex(content), note, person.userId(), null, null, time.now(), null);
         attachments.insert(row, content);
         auditLog.record(AuditRecord.company(companyId, AuditAction.ATTACHMENT_UPLOADED, CurrentActor.actor())
             .target(AttachmentService.TARGET, row.id())

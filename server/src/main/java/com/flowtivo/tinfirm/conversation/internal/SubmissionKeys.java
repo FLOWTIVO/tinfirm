@@ -2,12 +2,8 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,6 +19,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -212,7 +209,7 @@ class SubmissionKeys {
     /** The SHA-256 of the request: its method, its path and its body in canonical form (keys sorted). */
     static String requestSha256(String method, String path, @Nullable Object body) {
         JsonNode node = body instanceof JsonNode json ? json : JSON.valueToTree(body);
-        return sha256(method + " " + path + "\n" + (node != null ? ToolJournal.canonical(node).toString() : ""));
+        return Sha256.hex(method + " " + path + "\n" + (node != null ? ToolJournal.canonical(node).toString() : ""));
     }
 
     /** An upload's: the file's SHA-256, its name and its note. */
@@ -221,16 +218,6 @@ class SubmissionKeys {
             .put("sha256", fileSha256)
             .put("fileName", fileName)
             .put("note", note));
-    }
-
-    private static String sha256(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(text.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     // ---- the sweep ------------------------------------------------------------------------------------------------

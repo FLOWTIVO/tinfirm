@@ -2,11 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -18,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.agent.ToolNames;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * The names a conversation's runs list its tools by (V009 {@code conversation_tool_name}; the package 3 contract, §5.4
@@ -113,20 +110,11 @@ class ToolNameStore {
      */
     static String hashed(String handle, UUID systemId, String tool, int attempt) {
         int digits = Math.min(4 + 2 * attempt, 32);
-        String hex = sha256(systemId + "/" + tool).substring(0, digits);
+        String hex = Sha256.hex(systemId + "/" + tool).substring(0, digits);
         int room = ToolNames.MAX_LENGTH - handle.length() - 2 - digits;
         String cut = tool.length() > room ? tool.substring(0, Math.max(0, room)) : tool;
         String name = cut.isEmpty() ? handle + "_" + hex : handle + "_" + cut + "_" + hex;
         return name.toLowerCase(Locale.ROOT);
     }
 
-    private static String sha256(String text) {
-        try {
-            return HexFormat.of()
-                .formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

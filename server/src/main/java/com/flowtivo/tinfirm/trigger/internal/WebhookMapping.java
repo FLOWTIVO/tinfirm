@@ -2,9 +2,6 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -228,16 +225,6 @@ final class WebhookMapping {
          *               nothing (or no string, number or boolean), and for a pointer that cannot be read
          */
         record Condition(int index, WebhookCondition condition, @Nullable String actual) implements Mismatch {
-        }
-    }
-
-    /** The SHA-256 of the body in hex: a delivery's id when nothing else names it ({@code SECRET_HEADER}). */
-    static String sha256(byte[] body) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 

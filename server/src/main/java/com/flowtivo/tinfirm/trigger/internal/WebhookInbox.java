@@ -30,6 +30,7 @@ import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.WebhookLimits;
@@ -321,7 +322,7 @@ class WebhookInbox {
         if (mapping instanceof WebhookMapping.Result.Read read && read.mapped().deliveryId() != null) {
             return read.mapped().deliveryId();
         }
-        return WebhookMapping.sha256(raw);
+        return Sha256.hex(raw);
     }
 
     private void refused(UUID companyId, UUID systemId, String address, String reason, long millis) {

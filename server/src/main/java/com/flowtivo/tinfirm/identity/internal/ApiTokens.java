@@ -1,15 +1,11 @@
 package com.flowtivo.tinfirm.identity.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.util.Base64;
-import java.util.HexFormat;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.security.RandomTokens;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * Personal access tokens (ADR-0045): {@code tfp_} + base64url of 32 random bytes (43 characters). The server keeps
@@ -22,25 +18,15 @@ final class ApiTokens {
 
     private static final Pattern FORMAT = Pattern.compile("^tfp_[A-Za-z0-9_-]{43}$");
 
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private ApiTokens() {
     }
 
     static String generate() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return PREFIX + RandomTokens.next();
     }
 
     static String hash(String token) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
-            return HexFormat.of().formatHex(digest);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
+        return Sha256.hex(token);
     }
 
     /** Whether the value claims to be a personal access token: it starts with {@code tfp_}. */
@@ -51,16 +37,5 @@ final class ApiTokens {
     /** Whether the value has the exact token format. */
     static boolean isWellFormed(@Nullable String token) {
         return token != null && FORMAT.matcher(token).matches();
-    }
-
-    /**
-     * The credentials of an {@code Authorization: Bearer} header (any format), or empty when the header is missing
-     * or not of the Bearer scheme.
-     */
-    static Optional<String> bearerOf(@Nullable String header) {
-        if (header == null || header.length() < 7 || !header.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return Optional.empty();
-        }
-        return Optional.of(header.substring(7).trim());
     }
 }

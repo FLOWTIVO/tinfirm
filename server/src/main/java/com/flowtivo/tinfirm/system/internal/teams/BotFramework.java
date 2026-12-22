@@ -1,11 +1,8 @@
 package com.flowtivo.tinfirm.system.internal.teams;
 
 import java.net.http.HttpRequest;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +12,7 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatCalls;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
@@ -62,7 +60,7 @@ public final class BotFramework {
     }
 
     private CallResult<Token> token(ChatCalls.TeamsBot bot, boolean fresh) {
-        String key = systemKey + ":" + bot.appId() + ":" + hash(bot.password());
+        String key = systemKey + ":" + bot.appId() + ":" + Sha256.hex(bot.password());
         Token kept = TOKENS.get(key);
         if (!fresh && kept != null && kept.expiresAt().minus(EARLY).isAfter(Instant.now())) {
             return CallResult.ok(kept);
@@ -222,13 +220,4 @@ public final class BotFramework {
         return CallResult.failed(CallResult.Kind.UNAUTHORIZED, "The Bot Framework refused the bot's token");
     }
 
-    private static String hash(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

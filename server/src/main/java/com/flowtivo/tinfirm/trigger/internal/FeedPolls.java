@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
@@ -372,7 +373,7 @@ class FeedPolls {
     /** The item's delivery id: its id where that is 1 to 200 printable characters, else the id's SHA-256. */
     static String deliveryId(Feeds.Item item) {
         return WebhookMapping.DELIVERY_ID.matcher(item.id()).matches() ? item.id()
-                : WebhookMapping.sha256(item.id().getBytes(StandardCharsets.UTF_8));
+                : Sha256.hex(item.id());
     }
 
     /**

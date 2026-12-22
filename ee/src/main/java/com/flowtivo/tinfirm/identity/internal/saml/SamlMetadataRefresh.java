@@ -7,14 +7,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +38,7 @@ import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.net.BoundedBodies;
 import com.flowtivo.tinfirm.shared.security.Actor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
@@ -183,7 +180,7 @@ class SamlMetadataRefresh {
             failed(id, previous, ex, now);
             return false;
         }
-        String hash = sha256(text.getBytes(StandardCharsets.UTF_8));
+        String hash = Sha256.hex(text);
         Instant next = nextRead(provider, idp, now);
         transactions.instanceWide(() -> {
             store.stored(id, text, hash, idp, now, next);
@@ -368,12 +365,4 @@ class SamlMetadataRefresh {
             .toList();
     }
 
-    static String sha256(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

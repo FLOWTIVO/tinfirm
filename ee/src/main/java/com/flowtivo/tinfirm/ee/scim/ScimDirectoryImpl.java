@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.ee.scim;
 
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +31,7 @@ import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.tenant.TenantScope;
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -267,9 +267,9 @@ class ScimDirectoryImpl implements ScimDirectory {
             }
             changed.add("externalId");
             if (user.awaitingSignIn()) {
-                event.detail("previousExternalIdSha256", member.externalId() != null ? sha256(member.externalId())
+                event.detail("previousExternalIdSha256", member.externalId() != null ? Sha256.hex(member.externalId())
                         : null)
-                    .detail("externalIdSha256", sha256(externalId));
+                    .detail("externalIdSha256", Sha256.hex(externalId));
             }
         }
 
@@ -450,16 +450,6 @@ class ScimDirectoryImpl implements ScimDirectory {
         }
         catch (IllegalArgumentException ex) {
             return Optional.empty();
-        }
-    }
-
-    private static String sha256(String value) {
-        try {
-            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        }
-        catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 
