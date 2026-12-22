@@ -4,6 +4,7 @@ import { lucideShieldAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import type { TriggerOpenToAnyone } from '../../../api/generated/models';
 import { Time } from '../../../shared/time';
+import { capitalised } from '../../../shared/words';
 
 /**
  * The warning of a trigger anyone may drive (plan §4.5; the package 4 contract, §5.8,
@@ -132,7 +133,5 @@ export class TriggerOpenEvents {
     return 'with my own account';
   });
 
-  protected capitalised(text: string): string {
-    return text ? text[0].toUpperCase() + text.slice(1) : text;
-  }
+  protected readonly capitalised = capitalised;
 }

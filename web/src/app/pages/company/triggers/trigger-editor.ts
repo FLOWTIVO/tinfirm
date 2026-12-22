@@ -77,6 +77,7 @@ import { MarkdownEditor } from '../../../shared/markdown-editor';
 import { type Section, SectionNav } from '../../../shared/section-nav';
 import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
+import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
 import { runtimesText } from '../agents/agent-labels';
 import { TriggerAccountsFields } from './trigger-accounts-fields';
@@ -177,15 +178,6 @@ function failureTarget(failure: TriggerFailure): string {
     default:
       return '[data-testid=editor-error]';
   }
-}
-
-/** "1 action", "3 actions". */
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-function capitalised(text: string): string {
-  return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
 
 /**
@@ -763,7 +755,7 @@ function capitalised(text: string): string {
                           @if (team(); as g) {
                             <p class="text-muted-foreground text-sm" data-testid="team-members">
                               {{ g.name }}:
-                              {{ count(g.memberCount, 'member', 'members') }}
+                              {{ plural(g.memberCount, 'member') }}
                             </p>
                           }
                         }
@@ -977,7 +969,7 @@ export class TriggerEditor {
   /** The form's state; see `trigger-draft.ts`. */
   protected readonly draft = signal<TriggerDraft>(emptyDraft(browserTimeZone()));
 
-  protected readonly count = count;
+  protected readonly plural = plural;
 
   // --- What the editor reads ---------------------------------------------------------------------
 
@@ -1580,7 +1572,7 @@ export class TriggerEditor {
       !!this.sectionError('settings') || Object.keys(this.failure()?.settings ?? {}).length > 0;
     return {
       state: problem ? 'error' : settings.model || subscription ? 'done' : 'todo',
-      summary: `${writes ? count(asks, 'write asks', 'writes ask') : 'Reads only'} · ${model}`,
+      summary: `${writes ? plural(asks, 'write asks', 'writes ask') : 'Reads only'} · ${model}`,
       dot: false,
     };
   }
@@ -1592,7 +1584,7 @@ export class TriggerEditor {
     if (tracker && d.results.comment) parts.push('Comment on the issue');
     if (d.results.review) parts.push('reviewed first');
     const actions = d.results.onSuccess.length + d.results.onFailure.length;
-    if (tracker && actions) parts.push(count(actions, 'action', 'actions'));
+    if (tracker && actions) parts.push(plural(actions, 'action'));
     const limit = d.maxFiringsPerHour.trim() || String(this.limits()?.default ?? 30);
     parts.push(`at most ${limit} an hour`);
     return capitalised(parts.join(' · '));

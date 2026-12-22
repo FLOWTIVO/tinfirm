@@ -15,11 +15,6 @@ import type {
  * runner hosts and subscriptions, as every page says them.
  */
 
-/** "1 question", "3 questions". */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** The agent runtimes (ADR-0041). */
 export const RUNTIME_LABELS: Record<AgentRuntime, string> = {
   CLAUDE_CODE: 'Claude Code',

@@ -65,6 +65,7 @@ import { formatUsd } from '../../../shared/labels';
 import { PageHeader } from '../../../shared/page-header';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 import { SettingRow } from '../settings/setting-row';
 import { UnsavedChangesBar } from '../settings/unsaved-changes-bar';
 import { SpendView } from '../spend/spend-view';
@@ -556,7 +557,7 @@ export class ModelAccess {
         text: result.ok
           ? this.loaded()?.gateway === 'PROVIDED'
             ? 'The gateway answered. Turns may start for whoever has a key entered.'
-            : `The gateway answered and serves ${result.models.length} ${result.models.length === 1 ? 'model' : 'models'}. Turns paid by a budget may start.`
+            : `The gateway answered and serves ${plural(result.models.length, 'model')}. Turns paid by a budget may start.`
           : 'The gateway answered, but not as expected.',
       });
     } catch (error) {

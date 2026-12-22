@@ -16,9 +16,9 @@ import {
 } from '@ng-icons/lucide';
 import type { RateLimitPayload, ToolCallKind } from '../../../api/run-events';
 import { Markdown } from '../../../shared/markdown';
-import { plural } from '../../../shared/labels';
 import { failureClassLabel, shortSha } from '../../../shared/run-status';
 import { formatAbsolute } from '../../../shared/time';
+import { capitalised, plural } from '../../../shared/words';
 import { unifiedDiff } from './diff';
 import { TranscriptCall } from './transcript-call';
 import {
@@ -115,7 +115,7 @@ export function groupSummary(tools: readonly ToolItem[]): string {
     counts.set(verb, (counts.get(verb) ?? 0) + 1);
   }
   const text = [...counts].map(([verb, n]) => verb.summary(n)).join(', ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capitalised(text);
 }
 
 const ICONS = provideIcons({

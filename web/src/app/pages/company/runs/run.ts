@@ -25,7 +25,7 @@ import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { Markdown } from '../../../shared/markdown';
 import { QueueReasonText } from '../../../shared/queue-reason';
-import { plural, RUNNER_HOST_SCOPE_LABELS } from '../../../shared/labels';
+import { RUNNER_HOST_SCOPE_LABELS } from '../../../shared/labels';
 import {
   failureClassLabel,
   formatUsage,
@@ -40,6 +40,7 @@ import {
 import { formatDay, Time } from '../../../shared/time';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { placementText } from '../../../shared/runner-hosts/isolation-view';
+import { plural } from '../../../shared/words';
 import { RunRepositories } from './run-repositories';
 import { Transcript } from './transcript';
 

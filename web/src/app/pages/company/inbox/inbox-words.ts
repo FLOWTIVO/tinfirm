@@ -20,8 +20,9 @@ import {
 } from '../../../shared/decision-card';
 import type { QueuedRun } from '../../../shared/queue-reason';
 import { failureClassLabel, stoppedAtTimeLimit } from '../../../shared/run-status';
-import { formatDay, formatUsd, plural } from '../../../shared/labels';
+import { formatDay, formatUsd } from '../../../shared/labels';
 import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
+import { plural } from '../../../shared/words';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
 /** The inbox's three groups (plan §5): what needs the reader, the turns that stopped, notices. */

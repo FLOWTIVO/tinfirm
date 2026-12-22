@@ -47,6 +47,7 @@ import { Notify } from '../../../core/notify';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError, initials } from '../../../shared/forms';
+import { plural } from '../../../shared/words';
 import { MembersData } from '../members/members-data';
 import { grantPhrase, type GroupUsageState, usageSummary } from './group-usage';
 import { matchesFilter, pickablePeople, type PickablePerson } from './groups-view';
@@ -653,7 +654,7 @@ export class GroupDialog {
   }
 
   protected count(n: number): string {
-    return `${n} ${n === 1 ? 'member' : 'members'}`;
+    return plural(n, 'member');
   }
 
   protected initialsOf(name: string): string {

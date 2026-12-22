@@ -1,5 +1,6 @@
 import type { AccountGrant, GroupUsage } from '../../../api/generated/models';
 import { ACCESS_LABELS } from '../../../shared/labels';
+import { joinWords, plural } from '../../../shared/words';
 
 /**
  * What a group may use (plan §5, Members › Groups), as `getGroupUsage` answers it for one group: the
@@ -11,13 +12,6 @@ import { ACCESS_LABELS } from '../../../shared/labels';
 export interface GroupUsageState {
   readonly usage: GroupUsage | null;
   readonly error: unknown;
-}
-
-/** "GitHub and Jira", "GitHub, Jira and Slack". */
-function andList(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**
@@ -37,7 +31,7 @@ export function accountLines(usage: GroupUsage): string[] {
     lines.set(key, line);
   }
   return [...lines.values()]
-    .map((l) => `${andList([...l.names].sort())} with ${l.credential}, ${l.access}`)
+    .map((l) => `${joinWords([...l.names].sort())} with ${l.credential}, ${l.access}`)
     .sort();
 }
 
@@ -51,15 +45,13 @@ export function usageSummary(usage: GroupUsage): string {
   const parts: string[] = [];
   const identities = usage.serviceIdentities.length;
   if (usage.agents.length) {
-    parts.push(`${usage.agents.length} ${usage.agents.length === 1 ? 'agent' : 'agents'}`);
+    parts.push(plural(usage.agents.length, 'agent'));
   }
   if (usage.grants.length) {
-    parts.push(
-      `${usage.grants.length} ${usage.grants.length === 1 ? 'credential' : 'credentials'}`,
-    );
+    parts.push(plural(usage.grants.length, 'credential'));
   }
   if (identities) {
-    parts.push(`${identities} ${identities === 1 ? 'service account' : 'service accounts'}`);
+    parts.push(plural(identities, 'service account'));
   }
   return parts.length ? parts.join(', ') : 'Nothing shared with it or lent to it yet';
 }

@@ -2,10 +2,10 @@ import type { ErasureCounts, ErasureRemains, LegalHold } from '../../../api/gene
 import {
   erasureWords,
   formatCount,
-  joinWords,
   otherKindLabel,
   remainsLabel,
 } from '../../../shared/governance-labels';
+import { capitalised, joinWords } from '../../../shared/words';
 
 /**
  * The words of an erasure before it is made (the package 6 contract, §5.9; open points 17, 22;
@@ -242,7 +242,7 @@ export function goesCounts(target: EraseTarget, counts: ErasureCounts): CountIte
     const label = otherKindLabel(kind);
     items.push({
       ...(OTHER_WORDS[kind] ?? {
-        what: label.charAt(0).toUpperCase() + label.slice(1),
+        what: capitalised(label),
         detail: '',
       }),
       count,

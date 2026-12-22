@@ -5,6 +5,7 @@ import {
   licenceKeyMessage,
   seatsExhaustedMessage,
 } from '../shared/licence-labels';
+import { withPeriod } from '../shared/words';
 import type { CredentialMatch, FieldError, Problem } from './generated/models';
 
 /**
@@ -639,11 +640,6 @@ function statusMessage(status: number): string | undefined {
   if (status === 429) return CODE_MESSAGES.RATE_LIMITED;
   if (status >= 500) return 'Something went wrong on the server. Try again in a moment.';
   return undefined;
-}
-
-function withPeriod(text: string): string {
-  const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 /**

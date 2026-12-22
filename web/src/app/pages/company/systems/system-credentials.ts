@@ -61,10 +61,10 @@ import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { Segmented } from '../../../shared/segmented';
 import { signInReturn } from '../../../shared/sign-in-result';
 import { Time } from '../../../shared/time';
+import { joinWords, plural } from '../../../shared/words';
 import {
   ACCESS_LABELS,
   ACCESS_OPTIONS,
@@ -99,13 +99,6 @@ const TONES: Record<CredentialTone, string> = {
   neutral: 'bg-muted text-muted-foreground border-transparent',
 };
 
-/** "Analysts and Ops", "Analysts, Ops and Support". */
-function andList(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
 /**
  * What removing a credential does, a line each (`removeSystemCredential`): its grants go first,
  * then its lendings to service accounts, whose triggers that act with it pause (each by how many),
@@ -119,17 +112,17 @@ export function removalLines(
   const groups = credential.grants.map((g) => g.groupName);
   if (groups.length) {
     lines.push(
-      `${andList(groups)} no longer ${groups.length === 1 ? 'acts' : 'act'} with it: ` +
+      `${joinWords(groups)} no longer ${groups.length === 1 ? 'acts' : 'act'} with it: ` +
         `${groups.length === 1 ? 'its grant goes' : 'their grants go'} first.`,
     );
   }
   const lendings = credential.serviceAccounts;
   if (lendings.length) {
-    const borrowers = `${andList(lendings.map((l) => l.name))} no longer ${lendings.length === 1 ? 'borrows' : 'borrow'} it`;
+    const borrowers = `${joinWords(lendings.map((l) => l.name))} no longer ${lendings.length === 1 ? 'borrows' : 'borrow'} it`;
     const acting = lendings.filter((l) => l.triggers > 0);
     const total = acting.reduce((sum, l) => sum + l.triggers, 0);
     if (total) {
-      const whose = andList(acting.map((l) => `${plural(l.triggers, 'trigger')} of ${l.name}`));
+      const whose = joinWords(acting.map((l) => `${plural(l.triggers, 'trigger')} of ${l.name}`));
       const one = total === 1;
       lines.push(
         `${borrowers}: ${whose} ${one ? 'acts' : 'act'} with it and ${one ? 'pauses' : 'pause'} ` +

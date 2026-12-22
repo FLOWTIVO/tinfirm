@@ -50,9 +50,9 @@ import {
   switchLink,
 } from '../../../shared/governance-labels';
 import { pulledSentence } from '../../../shared/kill-switch-banner';
-import { plural } from '../../../shared/labels';
 import { PageHeader } from '../../../shared/page-header';
 import { ReasonDialog } from '../../../shared/reason-dialog';
+import { plural } from '../../../shared/words';
 import {
   nothingOn,
   pausableSystems,

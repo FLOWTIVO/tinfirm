@@ -1,7 +1,7 @@
 import { downloadAgentSkill, downloadSkillVersion } from '../../../api/generated/functions';
 import type { CredentialMatch, SkillUpload } from '../../../api/generated/models';
 import { problemDetail, problemMessage, scanMatches, toProblem } from '../../../api/problem';
-import { namesText } from '../agents/agent-labels';
+import { joinWords, plural } from '../../../shared/words';
 
 /** The words and links of the skills library (ADR-0064, the skills contract). */
 
@@ -170,11 +170,6 @@ export function uploadFailure(error: unknown, name: string | null = null): Uploa
 
 // --- Words --------------------------------------------------------------------------------------
 
-/** "1 file", "3 files". */
-export function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** "Owned by Bob Svoboda", or the admins' once its owner left. */
 export function ownerText(ownerName: string | null | undefined): string {
   return ownerName ? `owned by ${ownerName}` : 'owned by the company’s admins';
@@ -193,16 +188,16 @@ export function skillSharingText(
   if (groupCount + peopleCount === 0) return 'Not shared';
   const parts: string[] = [];
   if (groupNames.length === groupCount) parts.push(...groupNames);
-  else parts.push(count(groupCount, 'group', 'groups'));
+  else parts.push(plural(groupCount, 'group'));
   if (peopleNames.length === peopleCount) parts.push(...peopleNames);
-  else if (peopleCount > 0) parts.push(count(peopleCount, 'person', 'people'));
-  return `Shared with ${namesText(parts)}`;
+  else if (peopleCount > 0) parts.push(plural(peopleCount, 'person', 'people'));
+  return `Shared with ${joinWords(parts)}`;
 }
 
 /** "Used by 3 agents", for whoever edits the skill (`agentCount`). */
 export function usedByText(agentCount: number | null | undefined): string | null {
   if (agentCount === null || agentCount === undefined) return null;
-  return agentCount === 0 ? 'Used by no agent' : `Used by ${count(agentCount, 'agent', 'agents')}`;
+  return agentCount === 0 ? 'Used by no agent' : `Used by ${plural(agentCount, 'agent')}`;
 }
 
 // --- Links --------------------------------------------------------------------------------------

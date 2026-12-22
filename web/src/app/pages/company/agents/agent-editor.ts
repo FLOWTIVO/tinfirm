@@ -127,7 +127,8 @@ import {
   isolationOptions,
   showsIsolationChoice,
 } from '../../../shared/runner-hosts/isolation-view';
-import { namesText, runtimesText } from './agent-labels';
+import { joinWords, plural } from '../../../shared/words';
+import { runtimesText } from './agent-labels';
 import { suggestedRuntime, type SuggestedRuntime } from './default-runtime';
 
 /** The parts of the editor a problem can name. */
@@ -234,11 +235,6 @@ const FIELD_INPUTS: Partial<Record<EditorField, string>> = {
   description: 'agent-description',
   turnTimeLimitMinutes: 'agent-turn-time-limit',
 };
-
-/** "1 tool", "3 tools". */
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 const SECTION_LABELS: Record<AgentSection, string> = {
   about: 'Who it is and instructions',
@@ -1294,7 +1290,7 @@ interface Loaded<T> {
                                       >{{
                                         d.systems.length === 0
                                           ? 'None yet'
-                                          : count(d.systems.length, 'system', 'systems')
+                                          : plural(d.systems.length, 'system')
                                       }}</span
                                     >
                                   </div>
@@ -1880,7 +1876,7 @@ interface Loaded<T> {
                                       >{{
                                         d.hosts.length === 0
                                           ? 'None'
-                                          : count(d.hosts.length, 'host', 'hosts')
+                                          : plural(d.hosts.length, 'host')
                                       }}</span
                                     >
                                   </div>
@@ -2384,7 +2380,7 @@ export class AgentEditor {
     if (all === 0) return '';
     if (left === 0) return 'Every system of the company is on it';
     return left === all
-      ? `${count(all, 'system', 'systems')} in the company`
+      ? `${plural(all, 'system')} in the company`
       : `${left} of ${all} left to add`;
   });
 
@@ -2559,7 +2555,7 @@ export class AgentEditor {
     if (picked === 0) return 'Saved as version 1, private to you until you share it.';
     const names = this.sharedNames();
     return names.length === picked
-      ? `Saved as version 1, shared with ${namesText(names)}.`
+      ? `Saved as version 1, shared with ${joinWords(names)}.`
       : 'Saved as version 1, shared with the groups and people you picked.';
   });
 
@@ -2693,19 +2689,19 @@ export class AgentEditor {
         const allowed = tools.filter((t) => effectiveMode(t) === 'ALLOW').length;
         const asking = tools.length - allowed;
         const parts = [
-          d.systems.length > 0 ? count(d.systems.length, 'system', 'systems') : '',
-          tools.length > 0 ? count(tools.length, 'tool', 'tools') : '',
+          d.systems.length > 0 ? plural(d.systems.length, 'system') : '',
+          tools.length > 0 ? plural(tools.length, 'tool') : '',
           d.repositories.length > 0
-            ? count(d.repositories.length, 'repository', 'repositories')
+            ? plural(d.repositories.length, 'repository', 'repositories')
             : '',
-          d.hosts.length > 0 ? count(d.hosts.length, 'host', 'hosts') : '',
+          d.hosts.length > 0 ? plural(d.hosts.length, 'host') : '',
         ].filter(Boolean);
         return {
           state: error ? 'error' : parts.length > 0 ? 'done' : 'todo',
           summary: parts.length > 0 ? parts.join(' · ') : 'Only its workspace',
           more:
             tools.length > 0
-              ? `${allowed} allowed, ${asking} ${asking === 1 ? 'needs' : 'need'} approval`
+              ? `${allowed} allowed, ${plural(asking, 'needs', 'need')} approval`
               : '',
         };
       }
@@ -2713,8 +2709,8 @@ export class AgentEditor {
         const updates = d.skills.filter((k) => !k.deleted && k.version < k.latestVersion).length;
         return {
           state: error ? 'error' : d.skills.length > 0 ? 'done' : 'todo',
-          summary: d.skills.length > 0 ? count(d.skills.length, 'skill', 'skills') : 'None yet',
-          more: updates > 0 ? count(updates, 'update', 'updates') + ' in the library' : '',
+          summary: d.skills.length > 0 ? plural(d.skills.length, 'skill') : 'None yet',
+          more: updates > 0 ? plural(updates, 'update') + ' in the library' : '',
         };
       }
       case 'sharing': {
@@ -2726,8 +2722,8 @@ export class AgentEditor {
             picked === 0
               ? 'Private to you'
               : names.length === picked
-                ? namesText(names)
-                : count(picked, 'group or person', 'groups and people'),
+                ? joinWords(names)
+                : plural(picked, 'group or person', 'groups and people'),
           more: '',
         };
       }
@@ -2763,9 +2759,7 @@ export class AgentEditor {
     return initials(name);
   }
 
-  protected count(n: number, one: string, many: string): string {
-    return count(n, one, many);
-  }
+  protected readonly plural = plural;
 
   /**
    * "Jira Cloud · 4 tools · 2 need approval"; a code host adds its repositories. A kind its name
@@ -2776,14 +2770,14 @@ export class AgentEditor {
     const asking = system.tools.filter((t) => t.offered && effectiveMode(t) === 'ASK').length;
     const parts = [
       ...(kind === system.name ? [] : [kind]),
-      count(system.tools.length, 'tool', 'tools'),
-      ...(asking > 0 ? [`${asking} ${asking === 1 ? 'needs' : 'need'} approval`] : []),
+      plural(system.tools.length, 'tool'),
+      ...(asking > 0 ? [`${plural(asking, 'needs', 'need')} approval`] : []),
     ];
     if (CODE_HOST_KINDS.has(system.kind)) {
       const repositories = this.draft().repositories.filter(
         (r) => r.systemId === system.systemId,
       ).length;
-      parts.push(count(repositories, 'repository', 'repositories'));
+      parts.push(plural(repositories, 'repository', 'repositories'));
     }
     return parts.join(' · ');
   }

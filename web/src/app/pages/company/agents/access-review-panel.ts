@@ -30,9 +30,10 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { ACCESS_LABELS, plural, TOOL_MODE_LABELS } from '../../../shared/labels';
+import { ACCESS_LABELS, TOOL_MODE_LABELS } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 
 const PROBLEMS = {
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can do this.',

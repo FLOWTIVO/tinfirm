@@ -23,7 +23,7 @@ import { getOAuthConsent } from '../../api/generated/functions';
 import type { OAuthConsentRequest, OAuthScope, OAuthScopeName } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
 import { Logo } from '../../shared/logo';
-import { ownerNames } from '../../shared/owner-notice';
+import { joinWords } from '../../shared/words';
 import { BrowserNavigation } from '../../core/browser-navigation';
 import { skipAuthRedirect } from '../../core/http-context';
 
@@ -139,7 +139,7 @@ interface AuthorizationAnswer {
                   with your own accounts and budget. The Owners of
                   {{ request.ownerNotice.companyName }}
                   @if (request.ownerNotice.owners.length) {
-                    ({{ ownerNames(request.ownerNotice.owners) }})
+                    ({{ joinWords(request.ownerNotice.owners) }})
                   }
                   can read them in full; each read is recorded and shown to you.
                 </p>
@@ -256,7 +256,7 @@ export class Authorize {
   protected readonly busy = signal<'allow' | 'deny' | null>(null);
   protected readonly submitError = signal<string | null>(null);
 
-  protected readonly ownerNames = ownerNames;
+  protected readonly joinWords = joinWords;
 
   protected levelLabel(scope: OAuthScope): string {
     return LEVEL_LABELS[scope.scope];

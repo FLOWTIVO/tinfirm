@@ -47,7 +47,7 @@ import type {
 import { sameParams } from '../../../core/paged-resource';
 import { Notify } from '../../../core/notify';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
+import { plural } from '../../../shared/words';
 import { CredentialDialog } from './credential-dialog';
 import { credentialState, holdsCredentials } from './credential-labels';
 import { systemKind } from './system-kinds';

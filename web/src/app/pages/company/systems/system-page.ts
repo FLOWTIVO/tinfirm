@@ -65,7 +65,6 @@ import { managesCompany } from '../../../core/permissions';
 import { tabKeyTarget } from '../../../core/tab-keys';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { ReasonDialog } from '../../../shared/reason-dialog';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -92,6 +91,7 @@ import {
 } from './system-kinds';
 import { SystemRepositories } from './system-repositories';
 import { SecurityLevelChip } from '../../../shared/security-level-chip';
+import { capitalised, plural } from '../../../shared/words';
 import { SystemStatusChip } from './system-status-chip';
 import { SystemTools, type ToolsSummary } from './system-tools';
 import {
@@ -1704,7 +1704,7 @@ export class SystemPage {
   /** "every minute" as the row's value: "Every minute". */
   protected pollPhrase(seconds: number): string {
     const phrase = pollIntervalPhrase(seconds);
-    return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+    return capitalised(phrase);
   }
 
   // --- Test ---------------------------------------------------------------------------------
