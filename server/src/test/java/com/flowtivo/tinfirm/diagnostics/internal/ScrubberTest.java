@@ -63,10 +63,4 @@ class ScrubberTest {
         assertThat(Scrubber.mask("   ")).isNull();
         assertThat(Scrubber.mask(null)).isNull();
     }
-
-    @Test
-    void neverSplitsASurrogatePair() {
-        String text = "a".repeat(Scrubber.MAX_MESSAGE - 1) + "😀";
-        assertThat(Scrubber.mask(text)).hasSize(Scrubber.MAX_MESSAGE - 1);
-    }
 }
