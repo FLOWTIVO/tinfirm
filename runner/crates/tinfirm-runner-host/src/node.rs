@@ -90,7 +90,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::util::{lock, sha256_hex};
-use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL};
+use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL, labels_param, str_param};
 
 /// `--vm-driver node`.
 pub const BUILTIN_NODE: &str = "node";
@@ -1026,19 +1026,6 @@ impl Drop for Creating<'_> {
 /// The driver's id of a VM: the node's name and the agent's id.
 fn driver_id(node: &str, id: &str) -> String {
     format!("{node}:{id}")
-}
-
-fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
-    params[key]
-        .as_str()
-        .with_context(|| format!("the parameter `{key}` is missing"))
-}
-
-fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
-    match &params["labels"] {
-        Value::Null => Ok(BTreeMap::new()),
-        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
-    }
 }
 
 /// Why a node that offers the template gets no new VM.

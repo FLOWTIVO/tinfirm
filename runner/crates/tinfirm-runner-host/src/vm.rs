@@ -1059,6 +1059,21 @@ where
     Ok(())
 }
 
+/// A driver's parameter that is text.
+pub fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
+    params[key]
+        .as_str()
+        .with_context(|| format!("the parameter `{key}` is missing"))
+}
+
+/// A driver's `labels`: none where the request has none.
+pub fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
+    match &params["labels"] {
+        Value::Null => Ok(BTreeMap::new()),
+        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
+    }
+}
+
 // ----- the executor --------------------------------------------------------------------
 
 /// The VM executor: its options and its driver.

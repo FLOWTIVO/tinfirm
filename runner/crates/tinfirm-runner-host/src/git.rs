@@ -959,7 +959,7 @@ impl Git {
 }
 
 /// A full hexadecimal object name (SHA-1 or SHA-256).
-fn is_object_name(value: &str) -> bool {
+pub(crate) fn is_object_name(value: &str) -> bool {
     (value.len() == 40 || value.len() == 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
