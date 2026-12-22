@@ -44,6 +44,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::host::Shared;
 use crate::pool::{Counts, IdleVm, Keeper, Pool, Served, Shape};
+use crate::util::lock;
 
 /// How often the host looks at its target when nothing else wakes it.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
@@ -145,10 +146,6 @@ impl State {
     fn ready_of(&self, shape: &Shape) -> usize {
         self.ready.iter().filter(|r| r.shape() == shape).count()
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Tinfirm's count of ready VMs (`host.config.pool`, ADR-0099), and its next change.

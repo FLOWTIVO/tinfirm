@@ -42,6 +42,7 @@ use uuid::Uuid;
 use crate::run::EventSink;
 use crate::secret_hashes::SecretHashes;
 use crate::takeback::{RecordHandle, Records, RunRecord};
+use crate::util::lock;
 
 /// Why a repository's token is gone: the server's reason code and its message for the run's
 /// log and the agent. Its `Display` is the message.
@@ -165,10 +166,6 @@ impl std::fmt::Debug for RunGitTokens {
             .field("epoch", &self.epoch)
             .finish_non_exhaustive()
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The `Authorization` header value (`Basic …`) of `username` and `token`.

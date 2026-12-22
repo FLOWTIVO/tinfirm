@@ -20,6 +20,7 @@ use tinfirm_protocol::{PSL_CONTENT_MAX_LEN, PSL_MAX_BYTES, PslUpdate};
 use crate::egress_proxy::Rule;
 use crate::paths::Paths;
 use crate::secure_fs;
+use crate::util::lock;
 
 /// The file in the data directory that holds the list as the server sent it (uncompressed).
 pub const FILE_NAME: &str = "public_suffix_list.dat";
@@ -250,7 +251,7 @@ impl PublicSuffixStore {
     /// the log) the list the host held stays. A failure to write the file is only logged: the
     /// list is in use all the same.
     pub fn apply_update(&self, update: &PslUpdate) -> Result<(), String> {
-        let _serial = self.apply.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = lock(&self.apply);
         let bytes = decode(update)?;
         let mut held = Self::check(&bytes)?;
         if held.sha256 != update.sha256 {

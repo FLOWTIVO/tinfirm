@@ -77,6 +77,11 @@ pub fn secret_eq(a: &[u8], b: &[u8]) -> bool {
     ring::hmac::verify(key, b, ring::hmac::sign(key, a).as_ref()).is_ok()
 }
 
+/// Locks `mutex`, also when a thread panicked while it held it.
+pub(crate) fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(crate) fn to_hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);

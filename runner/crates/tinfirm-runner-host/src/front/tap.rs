@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::wire::ToFront;
+use crate::util::lock;
 
 /// The tap: shared by every front that a tapped command starts.
 #[derive(Clone, Default)]
@@ -50,10 +51,6 @@ pub struct Tapped {
     pub frames: Vec<u8>,
     /// What `run` wrote on each descriptor that it filled for the front, in the order given.
     pub streams: Vec<Vec<u8>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl FrontTap {

@@ -45,6 +45,7 @@ use crate::run::RunCredential;
 use crate::sandbox::{Executor, Resources, SandboxSettings};
 use crate::skills::SkillCache;
 use crate::steer::{self, Steering};
+use crate::util::lock;
 use crate::{connection, run};
 
 /// Settings of a serving host.
@@ -510,10 +511,6 @@ impl Drop for SharedListenerRuns {
             }
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {

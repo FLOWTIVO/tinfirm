@@ -89,6 +89,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::util::lock;
 use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL};
 
 /// `--vm-driver node`.
@@ -701,10 +702,6 @@ type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, CallError>>>
 /// Where a node's connection says that it ended by itself, with why: the driver passes it on
 /// to the host as [`crate::vm::MACHINES_CHANGED`].
 type Gone = mpsc::UnboundedSender<String>;
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A connection to a node's listener, after its `hello`.
 struct Conn {

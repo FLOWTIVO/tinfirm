@@ -28,6 +28,7 @@ use crate::control::{Control, Exec, Hidden, ProbeCheck, RefuseCode, Signal, Star
 use crate::files::{self, Limits, ReadOne, Unpacked};
 use crate::frame::{self, Frame, Kind};
 use crate::link::{self, Inbound, InboundReceiver, LinkHandle, Timing};
+use crate::lock;
 use crate::tls::Identity;
 use crate::tunnel::{
     HOST_STREAMS, HostTunnels, MAX_TUNNELS, Opened, Streams, TunnelEnd, next_event,
@@ -105,10 +106,6 @@ struct Established {
     session: Hidden,
     /// What the bridge said of its binary's version.
     build: Option<String>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl BridgeServer {

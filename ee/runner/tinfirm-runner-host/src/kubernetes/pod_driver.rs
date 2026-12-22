@@ -52,7 +52,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::api::{Api, ApiError, DryRun, Failure};
 use super::config::{DiskVolume, PodConfig};
 use super::spec::{self, PodState, VmId};
-use crate::vm::{DRIVER_PROTOCOL, DriverFailure, HOST_LABEL, lock};
+use crate::util::lock;
+use crate::vm::{DRIVER_PROTOCOL, DriverFailure, HOST_LABEL};
 
 /// The driver's name in `hello`.
 pub const DRIVER: &str = "pod";

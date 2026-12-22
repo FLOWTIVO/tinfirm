@@ -26,6 +26,8 @@ use tinfirm_protocol::{ActiveRun, Message, RunAccepted, RunEvent, RunFinished, R
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use crate::util::lock;
+
 pub const MAX_BUFFERED_EVENTS_PER_RUN: usize = 10_000;
 /// Already-sent items per run that are sent again after a reconnect.
 pub const RESEND_WINDOW: usize = 500;
@@ -122,7 +124,7 @@ impl Outbox {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.inner)
     }
 
     /// Wakes the connection writer.

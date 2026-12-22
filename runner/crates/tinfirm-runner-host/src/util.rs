@@ -1,4 +1,7 @@
-//! Small helpers: truncation per the schema limits, time conversions.
+//! Small helpers: truncation per the schema limits, time conversions, locks.
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
@@ -17,6 +20,12 @@ pub const TEXT_EVENT_MAX: usize = 32 * 1024;
 pub const LOG_MESSAGE_MAX: usize = 4 * 1024;
 /// Serialized size limit of one event payload; the server closes frames over 1 MiB.
 pub const EVENT_PAYLOAD_MAX: usize = 256 * 1024;
+
+/// Locks `mutex`, also when a thread panicked while it held it: what these mutexes guard is
+/// whole after each statement, and one task's panic does not take the host's other runs with it.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Largest char boundary `<= max`.
 pub fn floor_char_boundary(s: &str, max: usize) -> usize {
@@ -112,7 +121,7 @@ fn truncate_json_arrays(value: &mut Value, max_items: usize) {
 }
 
 /// Bytes of the files under `path`, without following symlinks; 0 when it does not exist.
-pub fn dir_size(path: &std::path::Path) -> u64 {
+pub fn dir_size(path: &Path) -> u64 {
     let mut total = 0u64;
     let mut stack = vec![path.to_path_buf()];
     while let Some(next) = stack.pop() {

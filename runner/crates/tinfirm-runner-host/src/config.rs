@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::paths::Paths;
 use crate::secure_fs;
+use crate::util::lock;
 
 pub const CONNECT_PATH: &str = "/api/runner/v1/connect";
 
@@ -284,10 +285,6 @@ impl HostStateFile {
             }
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]
