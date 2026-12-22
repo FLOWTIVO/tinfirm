@@ -62,9 +62,9 @@
           <app-runner-host-card
             [host]="host"
             [editable]="canManage()"
-            [desired]="desired(host)"
-            [capacityError]="capacityErrors().get(host.id) ?? null"
-            (capacityChange)="setCapacity(host, $event)"
+            [desired]="capacity.desired(host)"
+            [capacityError]="capacity.error(host)"
+            (capacityChange)="capacity.set(host, $event)"
             (poolEdit)="editPool(host)"
             (remove)="removing.ask(host)"
           />

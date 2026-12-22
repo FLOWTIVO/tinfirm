@@ -3,13 +3,8 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideInfo, lucideLaptop, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
-import {
-  deleteRunnerHost,
-  listRunnerHosts,
-  updateRunnerHost,
-} from '../../../api/generated/functions';
-import type { RunnerHost, RunnerHostUpdateRequest } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
+import { deleteRunnerHost, listRunnerHosts } from '../../../api/generated/functions';
+import type { RunnerHost } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
@@ -18,6 +13,7 @@ import { pollWhileVisible } from '../../../core/polling';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { HostCapacity } from '../../../shared/runner-hosts/host-capacity';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
 import { RunnerHostCard } from '../../../shared/runner-hosts/runner-host-card';
 
@@ -102,9 +98,9 @@ const CAPACITY_ERRORS = {
             <app-runner-host-card
               [host]="host"
               [editable]="true"
-              [desired]="desired(host)"
-              [capacityError]="capacityErrors().get(host.id) ?? null"
-              (capacityChange)="setCapacity(host, $event)"
+              [desired]="capacity.desired(host)"
+              [capacityError]="capacity.error(host)"
+              (capacityChange)="capacity.set(host, $event)"
               (remove)="removing.ask(host)"
             />
           </li>
@@ -186,66 +182,7 @@ export class AccountsHosts {
     focusFragmentWhenReady(() => !this.hosts.firstLoad() && this.mine().length > 0);
   }
 
-  // --- Capacity --------------------------------------------------------------------------------
-
-  /** A value picked and not answered yet, by host: shown at once, dropped when the save ends. */
-  private readonly drafts = signal<ReadonlyMap<string, number | null>>(new Map());
-  protected readonly capacityErrors = signal<ReadonlyMap<string, string>>(new Map());
-  /** The newest value picked while a save of the same host is on its way. */
-  private readonly queued = new Map<string, number | null>();
-  private readonly inFlight = new Set<string>();
-
-  protected desired(host: RunnerHost): number | null {
-    const drafts = this.drafts();
-    return drafts.has(host.id)
-      ? (drafts.get(host.id) ?? null)
-      : (host.desiredMaxConcurrentRuns ?? null);
-  }
-
-  protected setCapacity(host: RunnerHost, value: number | null): void {
-    this.drafts.update((m) => new Map(m).set(host.id, value));
-    this.capacityErrors.update((m) => without(m, host.id));
-    if (this.inFlight.has(host.id)) {
-      this.queued.set(host.id, value);
-      return;
-    }
-    void this.saveCapacity(host.id, value);
-  }
-
-  private async saveCapacity(hostId: string, value: number | null): Promise<void> {
-    const companyId = this.current.id();
-    if (!companyId) return;
-    const body: RunnerHostUpdateRequest =
-      value === null
-        ? { clearDesiredMaxConcurrentRuns: true }
-        : { desiredMaxConcurrentRuns: value };
-    this.inFlight.add(hostId);
-    try {
-      const updated = await this.api.invoke(updateRunnerHost, {
-        companyId,
-        runnerHostId: hostId,
-        body,
-      });
-      if (!this.queued.has(hostId)) {
-        this.hosts.update((items) => items.map((h) => (h.id === updated.id ? updated : h)));
-        this.drafts.update((m) => without(m, hostId));
-      }
-    } catch (error) {
-      if (!this.queued.has(hostId)) {
-        this.drafts.update((m) => without(m, hostId));
-        this.capacityErrors.update((m) =>
-          new Map(m).set(hostId, problemMessage(error, CAPACITY_ERRORS)),
-        );
-      }
-    } finally {
-      this.inFlight.delete(hostId);
-      if (this.queued.has(hostId)) {
-        const next = this.queued.get(hostId) ?? null;
-        this.queued.delete(hostId);
-        void this.saveCapacity(hostId, next);
-      }
-    }
-  }
+  protected readonly capacity = new HostCapacity(this.hosts, CAPACITY_ERRORS);
 
   // --- Remove ----------------------------------------------------------------------------------
 
@@ -261,11 +198,4 @@ export class AccountsHosts {
     this.hosts.update((items) => items.filter((h) => h.id !== host.id));
     this.notify.success(`${host.name} is removed`, 'Its token no longer works.');
   }
-}
-
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  if (!map.has(key)) return map;
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
 }
