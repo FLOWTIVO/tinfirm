@@ -76,7 +76,6 @@ import type {
 import { problemDetail, problemMessage, toProblem } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
-import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { Session } from '../../../core/session';
 import { canEditAgent } from '../../../core/permissions';
@@ -91,6 +90,7 @@ import {
 } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
+import { type Section, SectionNav } from '../../../shared/section-nav';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { NotFound } from '../../not-found';
 import {
@@ -170,7 +170,7 @@ const SYSTEM_GROUPS: readonly { id: string; label: string; kinds: readonly Syste
 export type EditorSection = 'who' | 'instructions' | 'skills' | 'reach' | 'sharing';
 
 /** The sections of the page, in order: the tabs, and the steps of Back and Next. */
-const SECTIONS: readonly { id: EditorSection; label: string; lede: string }[] = [
+const SECTIONS: readonly Section<EditorSection>[] = [
   { id: 'who', label: 'Who it is', lede: 'How people find it, mention it and run it.' },
   {
     id: 'instructions',
@@ -238,25 +238,6 @@ const FIELD_INPUTS: Partial<Record<EditorField, string>> = {
 /** "1 tool", "3 tools". */
 function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-/** The id one arrow key, Home or End moves to in a list of tabs, or null for another key. */
-function tabKeyTarget(key: string, ids: readonly string[], current: string): string | null {
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length];
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length];
-    case 'Home':
-      return ids[0];
-    case 'End':
-      return ids[ids.length - 1];
-    default:
-      return null;
-  }
 }
 
 const SECTION_LABELS: Record<AgentSection, string> = {
@@ -588,7 +569,7 @@ interface Loaded<T> {
               <!-- The sections, each with what it holds; on a phone, the page's first screen. -->
               <nav
                 class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-18"
-                [class.max-lg:hidden]="phoneOnSection()"
+                [class.max-lg:hidden]="nav.onSection()"
                 aria-label="Sections"
                 data-testid="section-index"
               >
@@ -619,7 +600,7 @@ interface Loaded<T> {
                   aria-label="Sections of the agent"
                 >
                   @for (row of sectionRows(); track row.id) {
-                    @let open = row.id === section();
+                    @let open = row.id === nav.section();
                     <button
                       type="button"
                       role="tab"
@@ -635,8 +616,8 @@ interface Loaded<T> {
                       [tabIndex]="open ? 0 : -1"
                       [attr.data-section]="row.id"
                       [attr.data-state]="row.state"
-                      (click)="openSection(row.id)"
-                      (keydown)="onSectionKeys($event)"
+                      (click)="nav.open(row.id)"
+                      (keydown)="nav.onKeys($event)"
                     >
                       @switch (row.state) {
                         @case ('done') {
@@ -713,28 +694,22 @@ interface Loaded<T> {
               <!-- One section at a time; on a phone, its own screen. -->
               <div
                 class="bg-card flex min-w-0 flex-col overflow-hidden rounded-xl border lg:min-h-[38rem]"
-                [class.max-lg:hidden]="!phoneOnSection()"
+                [class.max-lg:hidden]="!nav.onSection()"
               >
                 <div class="border-b px-2 py-1.5 lg:hidden">
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    (click)="showSectionList()"
-                  >
+                  <button hlmBtn variant="ghost" size="sm" type="button" (click)="nav.showList()">
                     <ng-icon name="lucideChevronLeft" aria-hidden="true" />
                     All sections
                   </button>
                 </div>
-                @for (s of sectionList; track s.id; let i = $index) {
+                @for (s of nav.sections; track s.id; let i = $index) {
                   <section
                     class="flex min-w-0 flex-col"
                     role="tabpanel"
                     [id]="'section-panel-' + s.id"
                     [attr.aria-labelledby]="'section-tab-' + s.id + '-label'"
                     [attr.data-testid]="'editor-' + s.id"
-                    [hidden]="section() !== s.id"
+                    [hidden]="nav.section() !== s.id"
                   >
                     <div class="flex items-start justify-between gap-4 border-b px-4 py-4 sm:px-6">
                       <div class="flex min-w-0 flex-col gap-0.5">
@@ -751,7 +726,7 @@ interface Loaded<T> {
                       </div>
                       <span
                         class="text-muted-foreground mt-1 shrink-0 font-mono text-xs tabular-nums"
-                        >{{ i + 1 }} of {{ sectionList.length }}</span
+                        >{{ i + 1 }} of {{ nav.sections.length }}</span
                       >
                     </div>
                     <div class="flex min-w-0 flex-col gap-5 px-4 py-4 sm:px-6 sm:py-5">
@@ -2203,13 +2178,13 @@ interface Loaded<T> {
                   class="bg-muted/50 mt-auto flex flex-col-reverse gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-6"
                   data-testid="section-steps"
                 >
-                  @if (previousSection(); as previous) {
+                  @if (nav.previous(); as previous) {
                     <button
                       hlmBtn
                       variant="ghost"
                       type="button"
                       class="max-sm:w-full"
-                      (click)="step(previous.id)"
+                      (click)="nav.step(previous.id)"
                     >
                       <ng-icon name="lucideArrowLeft" aria-hidden="true" />
                       {{ previous.label }}
@@ -2217,13 +2192,13 @@ interface Loaded<T> {
                   } @else {
                     <span class="max-sm:hidden"></span>
                   }
-                  @if (nextSection(); as next) {
+                  @if (nav.next(); as next) {
                     <button
                       hlmBtn
                       variant="outline"
                       type="button"
                       class="max-sm:w-full"
-                      (click)="step(next.id)"
+                      (click)="nav.step(next.id)"
                     >
                       Next: {{ next.label }}
                       <ng-icon name="lucideArrowRight" aria-hidden="true" />
@@ -2280,7 +2255,6 @@ export class AgentEditor {
     const saved = this.saved();
     return saved ? changedSections(changeOf(saved, this.draft())) : [];
   });
-  protected readonly sectionList = SECTIONS;
   protected readonly runtimeLabels = RUNTIME_LABELS;
   protected readonly timeLimitMin = TURN_TIME_LIMIT_MIN;
   protected readonly timeLimitMax = TURN_TIME_LIMIT_MAX;
@@ -2520,7 +2494,7 @@ export class AgentEditor {
   protected readonly skillsMax = AGENT_SKILLS_MAX;
   /** Whether the Skills section was opened: the library is read then, once. */
   private readonly libraryWanted = linkedSignal<EditorSection, boolean>({
-    source: () => this.section(),
+    source: () => this.nav.section(),
     computation: (section, previous) => previous?.value || section === 'skills',
   });
   /** The skills of the library the reader sees, to add (ADR-0064). */
@@ -2546,19 +2520,11 @@ export class AgentEditor {
 
   // --- Sections --------------------------------------------------------------------------------
 
-  /** The open section. */
-  protected readonly section = linkedSignal<EditorSection>(
-    () => SECTIONS.find((s) => s.id === this.tab())?.id ?? 'who',
-  );
-  /** On a phone: whether the open section shows, rather than the list of sections. */
-  protected readonly phoneOnSection = linkedSignal(() => SECTIONS.some((s) => s.id === this.tab()));
-  /** Whether the tabs and the open section stand side by side, rather than one screen each. */
-  private readonly wide = mediaQuery(WIDE_SCREEN, true);
-  protected readonly previousSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) - 1] ?? null,
-  );
-  protected readonly nextSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) + 1] ?? null,
+  /** The open section, which `?tab=` names; on a phone, it then shows at once. */
+  protected readonly nav = new SectionNav(
+    SECTIONS,
+    linkedSignal<EditorSection>(() => SECTIONS.find((s) => s.id === this.tab())?.id ?? 'who'),
+    linkedSignal(() => SECTIONS.some((s) => s.id === this.tab())),
   );
 
   /** Each section's tab: how it stands and, in a line or two, what it holds. */
@@ -2766,39 +2732,6 @@ export class AgentEditor {
         };
       }
     }
-  }
-
-  /**
-   * Opens a section; on a phone, on its own screen. There the tabs hide as it opens, so the focus
-   * goes to its heading rather than staying on a hidden tab; beside the tabs it stays on the tab.
-   */
-  protected openSection(id: EditorSection, focusHeading = !this.wide()): void {
-    this.section.set(id);
-    this.phoneOnSection.set(true);
-    if (focusHeading) setTimeout(() => document.getElementById(`${id}-title`)?.focus());
-  }
-
-  /** Back and Next: opens the section and brings its heading to the reader. */
-  protected step(id: EditorSection): void {
-    this.openSection(id, true);
-  }
-
-  protected showSectionList(): void {
-    this.phoneOnSection.set(false);
-    setTimeout(() => document.getElementById(`section-tab-${this.section()}`)?.focus());
-  }
-
-  /** The arrow keys, Home and End move along the tabs of the sections, opening each. */
-  protected onSectionKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(
-      event.key,
-      SECTIONS.map((s) => s.id),
-      this.section(),
-    ) as EditorSection | null;
-    if (!to) return;
-    event.preventDefault();
-    this.section.set(to);
-    document.getElementById(`section-tab-${to}`)?.focus();
   }
 
   protected isSystemOpen(systemId: string): boolean {
@@ -3170,7 +3103,7 @@ export class AgentEditor {
     const first = FIELD_ORDER.find((field) => errors[field]);
     if (!first) return;
     const section = FIELD_SECTIONS[first];
-    this.openSection(section, false);
+    this.nav.open(section, false);
     setTimeout(() => {
       const target = document.getElementById(FIELD_INPUTS[first] ?? `${section}-title`);
       target?.focus();
@@ -3318,7 +3251,7 @@ export class AgentEditor {
     const systemId =
       at.systemId ??
       this.draft().repositories.find((r) => r.repositoryId === at.repositoryId)?.systemId;
-    this.openSection('reach', false);
+    this.nav.open('reach', false);
     if (systemId) this.openSystem(systemId);
     setTimeout(() => {
       const message = document.querySelector<HTMLElement>('[data-error-at]');

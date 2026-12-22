@@ -62,6 +62,7 @@ import { mediaQuery } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { managesCompany } from '../../../core/permissions';
+import { tabKeyTarget } from '../../../core/tab-keys';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { plural } from '../../../shared/labels';
@@ -169,23 +170,6 @@ export function systemTabs(
     tabs.push('triggers');
   }
   return tabs;
-}
-
-/** The id one arrow key, Home or End moves to in a row of tabs, or null for another key. */
-function tabKeyTarget(key: string, ids: readonly string[], current: string): string | null {
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length];
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length];
-    case 'Home':
-      return ids[0];
-    case 'End':
-      return ids[ids.length - 1];
-    default:
-      return null;
-  }
 }
 
 /** "Its 2 webhook triggers are deleted; …": what a removal does to the triggers that use it. */
@@ -1635,7 +1619,7 @@ export class SystemPage {
   }
 
   protected onTabKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(event.key, this.tabs(), this.activeTab()) as SystemTab | null;
+    const to = tabKeyTarget(event.key, this.tabs(), this.activeTab(), false);
     if (!to) return;
     event.preventDefault();
     this.openTab(to);
