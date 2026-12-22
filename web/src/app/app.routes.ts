@@ -2,8 +2,7 @@ import type { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
-import { chatLinkGuard } from './pages/link/chat-link-token';
-import { gmailLinkGuard } from './pages/link/gmail-link-token';
+import { chatLinkToken, gmailLinkToken } from './pages/link/link-token';
 
 /**
  * `drafts` and `drafts/:draftId` as one route, so that the page and what it read stay while the person
@@ -367,14 +366,14 @@ export const routes: Routes = [
     // The Gmail add-on's sign-in link (ADR-0083), outside the shell: the token is in the fragment.
     path: 'gmail/link/:companyId',
     title: 'Link your Google account',
-    canActivate: [gmailLinkGuard],
+    canActivate: [gmailLinkToken.guard],
     loadComponent: () => import('./pages/link/gmail-link').then((m) => m.GmailLinkPage),
   },
   {
     // A chat user's sign-in link (package 5, §5.4), outside the shell: the token is in the fragment.
     path: 'link/:companyId',
     title: 'Link your chat account',
-    canActivate: [chatLinkGuard],
+    canActivate: [chatLinkToken.guard],
     loadComponent: () => import('./pages/link/chat-link').then((m) => m.ChatLinkPage),
   },
   {

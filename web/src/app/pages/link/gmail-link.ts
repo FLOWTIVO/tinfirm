@@ -1,13 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  input,
-  resource,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
@@ -24,12 +15,13 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
 import { confirmGmailLink, readGmailLink } from '../../api/generated/functions';
-import type { GmailLink, GmailLinkRequest } from '../../api/generated/models';
+import type { GmailLinkRequest } from '../../api/generated/models';
 import { problemMessage, toProblem } from '../../api/problem';
 import { Session } from '../../core/session';
 import { Logo } from '../../shared/logo';
 import { formatClock, formatRelative } from '../../shared/time';
-import { forgetGmailLinkToken, gmailLinkToken } from './gmail-link-token';
+import { LinkConfirmation } from './link-confirmation';
+import { gmailLinkToken } from './link-token';
 
 /** Why a link cannot be confirmed, in the words of this page: a heading and what to do. */
 export function gmailLinkRefusal(error: unknown): { heading: string; text: string } {
@@ -123,7 +115,7 @@ export function gmailLinkQuestion(
           aria-label="Link your Google account"
         >
           <div hlmCardContent class="flex flex-col gap-5">
-            @if (linked(); as done) {
+            @if (link.linked(); as done) {
               <div class="flex items-start gap-3 text-sm" role="status" data-testid="link-done">
                 <ng-icon
                   name="lucideCircleCheck"
@@ -143,7 +135,7 @@ export function gmailLinkQuestion(
                   </p>
                 </div>
               </div>
-            } @else if (declined()) {
+            } @else if (link.declined()) {
               <div class="flex flex-col gap-2 text-sm" role="status" data-testid="link-declined">
                 <p class="font-semibold">Nothing was linked.</p>
                 <p class="text-muted-foreground text-pretty">
@@ -155,7 +147,7 @@ export function gmailLinkQuestion(
                 >Go to Tinfirm</a
               >
             } @else if (refusal(); as r) {
-              <div hlmAlert data-testid="link-refused" [attr.data-code]="refusalCode()">
+              <div hlmAlert data-testid="link-refused" [attr.data-code]="link.refusalCode()">
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <h2 hlmAlertTitle>{{ r.heading }}</h2>
                 <p hlmAlertDescription>{{ r.text }}</p>
@@ -163,7 +155,7 @@ export function gmailLinkQuestion(
               <a hlmBtn variant="outline" class="w-fit" [routerLink]="['/c', companyId(), 'inbox']"
                 >Go to Tinfirm</a
               >
-            } @else if (!token()) {
+            } @else if (!link.token()) {
               <div hlmAlert data-testid="link-no-token">
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <h2 hlmAlertTitle>This link is incomplete</h2>
@@ -171,7 +163,7 @@ export function gmailLinkQuestion(
                   Choose Sign in to Tinfirm in Gmail again, and sign in in the window it opens.
                 </p>
               </div>
-            } @else if (linkRes.isLoading()) {
+            } @else if (link.asked.isLoading()) {
               <div class="flex flex-col gap-3" aria-busy="true">
                 <span class="sr-only" role="status">Checking the link…</span>
                 <hlm-skeleton class="h-4 w-2/3" />
@@ -179,7 +171,7 @@ export function gmailLinkQuestion(
                 <hlm-skeleton class="h-16 w-full" />
               </div>
             } @else if (question(); as q) {
-              @let link = linkRes.value()!;
+              @let asked = link.asked.value()!;
               <div class="flex flex-col gap-2 text-sm" data-testid="link-question">
                 <p class="text-pretty" data-testid="link-who">{{ q.who }}</p>
                 <p class="text-muted-foreground text-pretty" data-testid="link-when">
@@ -197,9 +189,9 @@ export function gmailLinkQuestion(
               <div hlmAlert data-testid="link-owner-notice">
                 <ng-icon name="lucideEye" aria-hidden="true" />
                 <h2 hlmAlertTitle>These conversations are personal</h2>
-                <p hlmAlertDescription>{{ link.ownerNotice }}</p>
+                <p hlmAlertDescription>{{ asked.ownerNotice }}</p>
               </div>
-              @if (confirmError(); as message) {
+              @if (link.error(); as message) {
                 <div hlmAlert variant="destructive" data-testid="link-error">
                   <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                   <p hlmAlertDescription>{{ message }}</p>
@@ -211,8 +203,8 @@ export function gmailLinkQuestion(
                   variant="outline"
                   type="button"
                   data-testid="link-decline"
-                  [disabled]="confirming()"
-                  (click)="decline()"
+                  [disabled]="link.confirming()"
+                  (click)="link.decline()"
                 >
                   It wasn't me
                 </button>
@@ -220,10 +212,10 @@ export function gmailLinkQuestion(
                   hlmBtn
                   type="button"
                   data-testid="link-confirm"
-                  [disabled]="confirming()"
+                  [disabled]="link.confirming()"
                   (click)="confirm()"
                 >
-                  @if (confirming()) {
+                  @if (link.confirming()) {
                     <hlm-spinner aria-hidden="true" />
                   } @else {
                     <ng-icon name="lucideLink2" aria-hidden="true" />
@@ -245,94 +237,35 @@ export class GmailLinkPage {
   /** The route's `:companyId`. */
   readonly companyId = input.required<string>();
 
-  /** Read once: the guard kept it from the fragment. */
-  protected readonly token = computed(() => gmailLinkToken(this.companyId()));
-
-  protected readonly linkRes = resource({
-    params: () => {
-      const token = this.token();
-      return token ? { companyId: this.companyId(), token } : undefined;
-    },
-    loader: ({ params }) =>
-      this.api.invoke(readGmailLink, {
-        companyId: params.companyId,
-        body: { token: params.token },
-      }),
+  protected readonly link = new LinkConfirmation(this.companyId, gmailLinkToken, {
+    read: (call) => this.api.invoke(readGmailLink, call),
+    confirm: (call) => this.api.invoke(confirmGmailLink, call),
   });
 
-  protected readonly linked = signal<GmailLink | null>(null);
-  protected readonly declined = signal(false);
-  protected readonly confirming = signal(false);
-  protected readonly confirmError = signal<string | null>(null);
-  /** A refusal of the confirmation, which used the link up. */
-  private readonly confirmRefusal = signal<unknown>(null);
-
-  private readonly refusalError = computed(
-    () => this.confirmRefusal() ?? (this.linkRes.error() ? this.linkRes.error() : null),
-  );
   protected readonly refusal = computed(() => {
-    const error = this.refusalError();
+    const error = this.link.refusal();
     return error ? gmailLinkRefusal(error) : null;
   });
-  protected readonly refusalCode = computed(() => toProblem(this.refusalError()).code ?? null);
-
   protected readonly question = computed(() =>
-    this.linkRes.hasValue()
-      ? gmailLinkQuestion(this.linkRes.value(), this.session.user()?.email ?? 'yours')
+    this.link.asked.hasValue()
+      ? gmailLinkQuestion(this.link.asked.value(), this.session.user()?.email ?? 'yours')
       : null,
   );
   protected readonly title = computed(() => {
-    if (this.linked()) return 'Your Google account is linked';
-    if (this.declined()) return 'Not linked';
+    if (this.link.linked()) return 'Your Google account is linked';
+    if (this.link.declined()) return 'Not linked';
     if (this.refusal()) return 'Link your Google account';
     return 'Link your Google account to Tinfirm?';
   });
 
-  constructor() {
-    // A link the server refuses to read (expired, used, not this caller's) is forgotten at once.
-    effect(() => {
-      const status = toProblem(this.linkRes.error()).status;
-      if (this.linkRes.error() && status >= 400 && status < 500) {
-        forgetGmailLinkToken(this.companyId());
-      }
-    });
-  }
-
   protected async confirm(): Promise<void> {
-    const token = this.token();
-    if (!token || this.confirming()) return;
-    this.confirming.set(true);
-    this.confirmError.set(null);
+    if (!(await this.link.confirm())) return;
+    // Gmail opened this window: closing it reloads the add-on. A browser may refuse, and the page
+    // says to close it.
     try {
-      const link = await this.api.invoke(confirmGmailLink, {
-        companyId: this.companyId(),
-        body: { token },
-      });
-      forgetGmailLinkToken(this.companyId());
-      this.linked.set(link);
-      // Gmail opened this window: closing it reloads the add-on. A browser may refuse, and the
-      // page says to close it.
-      try {
-        globalThis.close();
-      } catch {
-        // The page stays, and asks to be closed.
-      }
-    } catch (error) {
-      const problem = toProblem(error);
-      // Every refusal but a lost connection used the link up (the server consumes it whatever).
-      if (problem.status >= 400 && problem.status < 500) {
-        forgetGmailLinkToken(this.companyId());
-        this.confirmRefusal.set(error);
-      } else {
-        this.confirmError.set(problemMessage(error));
-      }
-    } finally {
-      this.confirming.set(false);
+      globalThis.close();
+    } catch {
+      // The page stays, and asks to be closed.
     }
-  }
-
-  protected decline(): void {
-    forgetGmailLinkToken(this.companyId());
-    this.declined.set(true);
   }
 }
