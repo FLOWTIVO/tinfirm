@@ -7,9 +7,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -150,7 +147,7 @@ public final class OAuthStubs {
     public static String startSignIn(ApiClient person, String accountPath, Map<String, ?> body) {
         ApiResponse started = person.post(accountPath + "/oauth", body);
         assertThat(started.status()).as("sign-in: %s", started).isEqualTo(200);
-        return query(URI.create(started.json().get("authorizationUrl").asString()).getRawQuery()).get("state");
+        return UrlForms.query(started.json().get("authorizationUrl").asString()).get("state");
     }
 
     /** The forms of the refresh requests Jira's token endpoint took, oldest first. */
@@ -164,18 +161,7 @@ public final class OAuthStubs {
     }
 
     public static Map<String, String> form(LoggedRequest request) {
-        return query(request.getBodyAsString());
-    }
-
-    /** A form or query string's parameters, decoded. */
-    public static Map<String, String> query(String query) {
-        Map<String, String> parameters = new LinkedHashMap<>();
-        for (String pair : query.split("&")) {
-            int equals = pair.indexOf('=');
-            parameters.put(URLDecoder.decode(pair.substring(0, equals), StandardCharsets.UTF_8),
-                    URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8));
-        }
-        return parameters;
+        return UrlForms.parameters(request.getBodyAsString());
     }
 
     private static String tokenPath(JiraStub.Instance jira) {

@@ -1,13 +1,11 @@
 package com.flowtivo.tinfirm.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -29,6 +27,7 @@ import com.flowtivo.tinfirm.support.McpStub;
 import com.flowtivo.tinfirm.support.OAuthStubs;
 import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestDatabase;
+import com.flowtivo.tinfirm.support.UrlForms;
 
 import tools.jackson.databind.JsonNode;
 
@@ -56,7 +55,7 @@ class SignInIntegrationTest extends IntegrationTest {
         // The authorization URL: the app's client, Tinfirm's callback, PKCE S256, and a state.
         ApiResponse started = member.post(mine + "/oauth", Map.of("returnTo", "/c/x/accounts?tab=mine"));
         URI url = URI.create(started.json().get("authorizationUrl").asString());
-        Map<String, String> query = OAuthStubs.query(url.getRawQuery());
+        Map<String, String> query = UrlForms.query(url.toString());
         assertThat(url.toString()).startsWith(jira.baseUrl() + "/rest/oauth2/latest/authorize?");
         assertThat(query).containsEntry("client_id", OAuthStubs.JIRA_CLIENT_ID)
             .containsEntry("code_challenge_method", "S256")
@@ -107,8 +106,7 @@ class SignInIntegrationTest extends IntegrationTest {
         // The member signs in as the Jira user the service identity's account is: I2 refuses it, and says why.
         ApiResponse started = member.post(company.path("/me/accounts/" + systemId) + "/oauth",
                 Map.of("returnTo", "/accounts"));
-        String state = OAuthStubs.query(URI.create(started.json().get("authorizationUrl").asString()).getRawQuery())
-            .get("state");
+        String state = UrlForms.query(started.json().get("authorizationUrl").asString()).get("state");
         String code = "test-jira-code-" + UUID.randomUUID();
         OAuthStubs.jiraTokens(jira, "code=" + code, "test-access-shared", "test-refresh-shared", 3600);
         jira.myself("test-access-shared", "support-bot", "UTC");
@@ -127,8 +125,7 @@ class SignInIntegrationTest extends IntegrationTest {
         OAuthStubs.jiraClient(admin, company.path("/systems/" + systemId));
         ApiResponse started = member.post(company.path("/me/accounts/" + systemId + "/oauth"),
                 Map.of("returnTo", "/accounts"));
-        Map<String, String> query = OAuthStubs
-            .query(URI.create(started.json().get("authorizationUrl").asString()).getRawQuery());
+        Map<String, String> query = UrlForms.query(started.json().get("authorizationUrl").asString());
         String challenge = query.get("code_challenge");
 
         // Nothing kept with the pending sign-in yields the verifier: no column holds it, no value is its S256's.
