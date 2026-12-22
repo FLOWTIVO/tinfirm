@@ -8,7 +8,7 @@ import type { CurrentUser, GmailLink, GmailLinkRequest } from '../../api/generat
 import { Session } from '../../core/session';
 import { currentUser, problem, provideTestHttp, settle } from '../../testing/test-helpers';
 import { GmailLinkPage, gmailLinkQuestion, gmailLinkRefusal } from './gmail-link';
-import { gmailLinkGuard, gmailLinkToken, stashGmailLinkToken } from './gmail-link-token';
+import { gmailLinkToken } from './link-token';
 
 @Component({ selector: 'app-stub', template: '<h1>Stub</h1>' })
 class Stub {}
@@ -85,7 +85,7 @@ describe('GmailLinkPage', () => {
             { path: 'c/:companyId/inbox', component: Stub },
             {
               path: 'gmail/link/:companyId',
-              canActivate: [gmailLinkGuard],
+              canActivate: [gmailLinkToken.guard],
               component: GmailLinkPage,
             },
           ],
@@ -123,18 +123,18 @@ describe('GmailLinkPage', () => {
   it('keeps the token from the fragment and takes it out of the address', async () => {
     await open();
     expect(TestBed.inject(Router).url).toBe('/gmail/link/c1');
-    expect(gmailLinkToken('c1')).toBe(TOKEN);
+    expect(gmailLinkToken.read('c1')).toBe(TOKEN);
     await read(aRequest());
   });
 
   it('sends whoever is not signed in to the login, without the token in the return URL', async () => {
     await open(`/gmail/link/c1#${TOKEN}`, false);
     expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Fgmail%2Flink%2Fc1');
-    expect(gmailLinkToken('c1')).toBe(TOKEN);
+    expect(gmailLinkToken.read('c1')).toBe(TOKEN);
   });
 
   it('comes back from the login to the kept token, and asks: who, when, the warning, the notice', async () => {
-    stashGmailLinkToken('c1', TOKEN);
+    gmailLinkToken.stash('c1', TOKEN);
     await open('/gmail/link/c1');
     await read(aRequest());
     expect(text(by('link-title'))).toBe('Link your Google account to Tinfirm?');
@@ -159,7 +159,7 @@ describe('GmailLinkPage', () => {
     harness.detectChanges();
     expect(text(by('link-title'))).toBe('Your Google account is linked');
     expect(text(by('link-done'))).toContain('Close this window to go back to Gmail.');
-    expect(gmailLinkToken('c1')).toBeNull();
+    expect(gmailLinkToken.read('c1')).toBeNull();
     expect(close).toHaveBeenCalled();
   });
 
@@ -179,7 +179,7 @@ describe('GmailLinkPage', () => {
       harness.detectChanges();
       expect(text(by('link-refused'))).toContain(heading);
       expect(by('link-refused')?.getAttribute('data-code')).toBe(code);
-      expect(gmailLinkToken('c1')).toBeNull();
+      expect(gmailLinkToken.read('c1')).toBeNull();
     },
   );
 
@@ -188,7 +188,7 @@ describe('GmailLinkPage', () => {
     await read(problem(409, 'GMAIL_LINK_USED'), 409);
     expect(text(by('link-refused'))).toContain('This link was already used');
     expect(by('link-confirm')).toBeNull();
-    expect(gmailLinkToken('c1')).toBeNull();
+    expect(gmailLinkToken.read('c1')).toBeNull();
   });
 
   it('keeps the token when the server could not be reached, to try again', async () => {
@@ -200,7 +200,7 @@ describe('GmailLinkPage', () => {
     await settle();
     harness.detectChanges();
     expect(by('link-error')).not.toBeNull();
-    expect(gmailLinkToken('c1')).toBe(TOKEN);
+    expect(gmailLinkToken.read('c1')).toBe(TOKEN);
   });
 
   it('links nothing on “It wasn’t me”, and says when the link is incomplete', async () => {
@@ -209,7 +209,7 @@ describe('GmailLinkPage', () => {
     by('link-decline')!.click();
     harness.detectChanges();
     expect(text(by('link-declined'))).toContain('Nothing was linked.');
-    expect(gmailLinkToken('c1')).toBeNull();
+    expect(gmailLinkToken.read('c1')).toBeNull();
     http.expectNone(CONFIRM);
   });
 

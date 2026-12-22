@@ -9,7 +9,7 @@ import { Session } from '../../core/session';
 import { aChatLink, IDS } from '../../testing/fixtures';
 import { currentUser, problem, provideTestHttp, settle } from '../../testing/test-helpers';
 import { ChatLinkPage, linkQuestion, linkRefusal, waitingMessages } from './chat-link';
-import { chatLinkGuard, chatLinkToken, stashChatLinkToken } from './chat-link-token';
+import { chatLinkToken } from './link-token';
 
 @Component({ selector: 'app-stub', template: '<h1>Stub</h1>' })
 class Stub {}
@@ -93,7 +93,11 @@ describe('ChatLinkPage', () => {
             { path: 'login', component: Stub },
             { path: 'c/:companyId/inbox', component: Stub },
             { path: 'c/:companyId/accounts', component: Stub },
-            { path: 'link/:companyId', canActivate: [chatLinkGuard], component: ChatLinkPage },
+            {
+              path: 'link/:companyId',
+              canActivate: [chatLinkToken.guard],
+              component: ChatLinkPage,
+            },
           ],
           withComponentInputBinding(),
         ),
@@ -126,18 +130,18 @@ describe('ChatLinkPage', () => {
   it('keeps the token from the fragment and takes it out of the address', async () => {
     await open();
     expect(TestBed.inject(Router).url).toBe('/link/c1');
-    expect(chatLinkToken('c1')).toBe(TOKEN);
+    expect(chatLinkToken.read('c1')).toBe(TOKEN);
     await read(aChatLink());
   });
 
   it('sends whoever is not signed in to the login, without the token in the return URL', async () => {
     await open(`/link/c1#${TOKEN}`, false);
     expect(TestBed.inject(Router).url).toBe('/login?returnUrl=%2Flink%2Fc1');
-    expect(chatLinkToken('c1')).toBe(TOKEN);
+    expect(chatLinkToken.read('c1')).toBe(TOKEN);
   });
 
   it('comes back from the login to the kept token', async () => {
-    stashChatLinkToken('c1', TOKEN);
+    chatLinkToken.stash('c1', TOKEN);
     await open('/link/c1');
     await read(aChatLink());
     expect(text(by('link-title'))).toBe('Link the Slack user U04ABC123 to your account?');
@@ -187,7 +191,7 @@ describe('ChatLinkPage', () => {
     expect(by('link-accounts')?.getAttribute('href')).toBe(
       `/c/c1/accounts?tab=systems#chat-${IDS.slack}`,
     );
-    expect(chatLinkToken('c1')).toBeNull();
+    expect(chatLinkToken.read('c1')).toBeNull();
   });
 
   it.each`
@@ -208,7 +212,7 @@ describe('ChatLinkPage', () => {
       expect(text(by('link-refused'))).toContain(heading);
       expect(by('link-refused')?.getAttribute('data-code')).toBe(code);
       expect(by('link-confirm')).toBeNull();
-      expect(chatLinkToken('c1')).toBeNull();
+      expect(chatLinkToken.read('c1')).toBeNull();
     },
   );
 
@@ -224,7 +228,7 @@ describe('ChatLinkPage', () => {
       await read(problem(status, code), status);
       expect(by('link-refused')).not.toBeNull();
       expect(by('link-confirm')).toBeNull();
-      expect(chatLinkToken('c1')).toBeNull();
+      expect(chatLinkToken.read('c1')).toBeNull();
     },
   );
 
@@ -238,7 +242,7 @@ describe('ChatLinkPage', () => {
     harness.detectChanges();
     expect(by('link-error')).not.toBeNull();
     expect(by('link-confirm')).not.toBeNull();
-    expect(chatLinkToken('c1')).toBe(TOKEN);
+    expect(chatLinkToken.read('c1')).toBe(TOKEN);
   });
 
   it('links nothing on “It wasn’t me”', async () => {
@@ -247,7 +251,7 @@ describe('ChatLinkPage', () => {
     by('link-decline')!.click();
     harness.detectChanges();
     expect(text(by('link-declined'))).toContain('Nothing was linked.');
-    expect(chatLinkToken('c1')).toBeNull();
+    expect(chatLinkToken.read('c1')).toBeNull();
     http.expectNone(CONFIRM);
   });
 
@@ -259,7 +263,7 @@ describe('ChatLinkPage', () => {
 
   it('ignores a fragment that is no token', async () => {
     await open('/link/c1#<script>');
-    expect(chatLinkToken('c1')).toBeNull();
+    expect(chatLinkToken.read('c1')).toBeNull();
     expect(by('link-no-token')).not.toBeNull();
   });
 });

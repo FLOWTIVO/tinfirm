@@ -1,13 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  input,
-  resource,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
@@ -29,7 +20,8 @@ import { problemMessage, toProblem } from '../../api/problem';
 import { Session } from '../../core/session';
 import { Logo } from '../../shared/logo';
 import { formatClock, formatRelative } from '../../shared/time';
-import { chatLinkToken, forgetChatLinkToken } from './chat-link-token';
+import { LinkConfirmation } from './link-confirmation';
+import { chatLinkToken } from './link-token';
 
 /** "Slack", "Teams". */
 function platformOf(link: Pick<ChatLink, 'systemKind'>): string {
@@ -171,7 +163,7 @@ export function waitingMessages(count: number): string | null {
           aria-label="Link your chat account"
         >
           <div hlmCardContent class="flex flex-col gap-5">
-            @if (linked(); as done) {
+            @if (link.linked(); as done) {
               <div class="flex items-start gap-3 text-sm" role="status" data-testid="link-done">
                 <ng-icon
                   name="lucideCircleCheck"
@@ -203,7 +195,7 @@ export function waitingMessages(count: number): string | null {
                   >Your chat links</a
                 >
               </div>
-            } @else if (declined()) {
+            } @else if (link.declined()) {
               <div class="flex flex-col gap-2 text-sm" role="status" data-testid="link-declined">
                 <p class="font-semibold">Nothing was linked.</p>
                 <p class="text-muted-foreground text-pretty">
@@ -215,7 +207,7 @@ export function waitingMessages(count: number): string | null {
                 >Go to Tinfirm</a
               >
             } @else if (refusal(); as r) {
-              <div hlmAlert data-testid="link-refused" [attr.data-code]="refusalCode()">
+              <div hlmAlert data-testid="link-refused" [attr.data-code]="link.refusalCode()">
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <h2 hlmAlertTitle>{{ r.heading }}</h2>
                 <p hlmAlertDescription>{{ r.text }}</p>
@@ -223,7 +215,7 @@ export function waitingMessages(count: number): string | null {
               <a hlmBtn variant="outline" class="w-fit" [routerLink]="['/c', companyId(), 'inbox']"
                 >Go to Tinfirm</a
               >
-            } @else if (!token()) {
+            } @else if (!link.token()) {
               <div hlmAlert data-testid="link-no-token">
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <h2 hlmAlertTitle>This link is incomplete</h2>
@@ -232,7 +224,7 @@ export function waitingMessages(count: number): string | null {
                   sign in with.
                 </p>
               </div>
-            } @else if (linkRes.isLoading()) {
+            } @else if (link.asked.isLoading()) {
               <div class="flex flex-col gap-3" aria-busy="true">
                 <span class="sr-only" role="status">Checking the link…</span>
                 <hlm-skeleton class="h-4 w-2/3" />
@@ -240,20 +232,20 @@ export function waitingMessages(count: number): string | null {
                 <hlm-skeleton class="h-16 w-full" />
               </div>
             } @else if (question(); as q) {
-              @let link = linkRes.value()!;
+              @let asked = link.asked.value()!;
               <div
                 class="bg-muted/40 flex items-center gap-3 rounded-lg border p-3"
                 data-testid="link-live"
-                [attr.data-checked]="!!link.platformChecked"
+                [attr.data-checked]="!!asked.platformChecked"
               >
-                @if (link.avatar) {
+                @if (asked.avatar) {
                   <img
                     class="size-10 shrink-0 rounded-md"
                     width="40"
                     height="40"
                     alt=""
                     data-testid="link-avatar"
-                    [src]="link.avatar"
+                    [src]="asked.avatar"
                   />
                 }
                 <p class="text-sm text-pretty" data-testid="link-live-name">{{ q.live }}</p>
@@ -280,14 +272,14 @@ export function waitingMessages(count: number): string | null {
                   {{ q.waiting }}
                 </p>
               }
-              @if (link.ownerNotice) {
+              @if (asked.ownerNotice) {
                 <div hlmAlert data-testid="link-owner-notice">
                   <ng-icon name="lucideEye" aria-hidden="true" />
                   <h2 hlmAlertTitle>These conversations are personal</h2>
-                  <p hlmAlertDescription>{{ link.ownerNotice }}</p>
+                  <p hlmAlertDescription>{{ asked.ownerNotice }}</p>
                 </div>
               }
-              @if (confirmError(); as message) {
+              @if (link.error(); as message) {
                 <div hlmAlert variant="destructive" data-testid="link-error">
                   <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                   <p hlmAlertDescription>{{ message }}</p>
@@ -299,8 +291,8 @@ export function waitingMessages(count: number): string | null {
                   variant="outline"
                   type="button"
                   data-testid="link-decline"
-                  [disabled]="confirming()"
-                  (click)="decline()"
+                  [disabled]="link.confirming()"
+                  (click)="link.decline()"
                 >
                   It wasn't me
                 </button>
@@ -308,10 +300,10 @@ export function waitingMessages(count: number): string | null {
                   hlmBtn
                   type="button"
                   data-testid="link-confirm"
-                  [disabled]="confirming()"
-                  (click)="confirm()"
+                  [disabled]="link.confirming()"
+                  (click)="link.confirm()"
                 >
-                  @if (confirming()) {
+                  @if (link.confirming()) {
                     <hlm-spinner aria-hidden="true" />
                   } @else {
                     <ng-icon name="lucideLink2" aria-hidden="true" />
@@ -333,91 +325,29 @@ export class ChatLinkPage {
   /** The route's `:companyId`. */
   readonly companyId = input.required<string>();
 
-  /** Read once: the guard kept it from the fragment. */
-  protected readonly token = computed(() => chatLinkToken(this.companyId()));
-
-  protected readonly linkRes = resource({
-    params: () => {
-      const token = this.token();
-      return token ? { companyId: this.companyId(), token } : undefined;
-    },
-    loader: ({ params }) =>
-      this.api.invoke(readChatLink, {
-        companyId: params.companyId,
-        body: { token: params.token },
-      }),
+  protected readonly link = new LinkConfirmation(this.companyId, chatLinkToken, {
+    read: (call) => this.api.invoke(readChatLink, call),
+    confirm: (call) => this.api.invoke(confirmChatLink, call),
   });
 
-  protected readonly linked = signal<ChatLink | null>(null);
-  protected readonly declined = signal(false);
-  protected readonly confirming = signal(false);
-  protected readonly confirmError = signal<string | null>(null);
-  /** A refusal of the read, or of the confirmation that used the link up. */
-  private readonly confirmRefusal = signal<unknown>(null);
-
-  private readonly refusalError = computed(
-    () => this.confirmRefusal() ?? (this.linkRes.error() ? this.linkRes.error() : null),
-  );
   protected readonly refusal = computed(() => {
-    const error = this.refusalError();
+    const error = this.link.refusal();
     return error ? linkRefusal(error) : null;
   });
-  protected readonly refusalCode = computed(() => toProblem(this.refusalError()).code ?? null);
-
   protected readonly platform = computed(() => {
-    const link = this.linked() ?? (this.linkRes.hasValue() ? this.linkRes.value() : null);
+    const link =
+      this.link.linked() ?? (this.link.asked.hasValue() ? this.link.asked.value() : null);
     return link ? platformOf(link) : 'chat';
   });
   protected readonly question = computed(() =>
-    this.linkRes.hasValue()
-      ? linkQuestion(this.linkRes.value(), this.session.user()?.email ?? 'yours')
+    this.link.asked.hasValue()
+      ? linkQuestion(this.link.asked.value(), this.session.user()?.email ?? 'yours')
       : null,
   );
   protected readonly title = computed(() => {
-    if (this.linked()) return 'Your chat account is linked';
-    if (this.declined()) return 'Not linked';
+    if (this.link.linked()) return 'Your chat account is linked';
+    if (this.link.declined()) return 'Not linked';
     if (this.refusal()) return 'Link your chat account';
     return this.question()?.title ?? 'Link your chat account';
   });
-
-  constructor() {
-    // A link the server refuses to read (expired, used, not this caller's) is forgotten at once.
-    effect(() => {
-      const status = toProblem(this.linkRes.error()).status;
-      if (this.linkRes.error() && status >= 400 && status < 500) {
-        forgetChatLinkToken(this.companyId());
-      }
-    });
-  }
-
-  protected async confirm(): Promise<void> {
-    const token = this.token();
-    if (!token || this.confirming()) return;
-    this.confirming.set(true);
-    this.confirmError.set(null);
-    try {
-      const link = await this.api.invoke(confirmChatLink, {
-        companyId: this.companyId(),
-        body: { token },
-      });
-      forgetChatLinkToken(this.companyId());
-      this.linked.set(link);
-    } catch (error) {
-      const problem = toProblem(error);
-      // Every refusal but a lost connection used the link up (the server consumes it whatever).
-      if (problem.status >= 400 && problem.status < 500) {
-        forgetChatLinkToken(this.companyId());
-        this.confirmRefusal.set(error);
-      } else {
-        this.confirmError.set(problemMessage(error));
-      }
-    } finally {
-      this.confirming.set(false);
-    }
-  }
-
-  protected decline(): void {
-    forgetChatLinkToken(this.companyId());
-    this.declined.set(true);
-  }
 }

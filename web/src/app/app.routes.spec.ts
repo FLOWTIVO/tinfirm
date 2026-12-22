@@ -5,7 +5,7 @@ import type { CurrentUser, Role } from './api/generated/models';
 import { companyRoutes, routes } from './app.routes';
 import { companyAdminGuard, companyMemberGuard, companyWorkerGuard } from './core/company-guards';
 import { Session } from './core/session';
-import { chatLinkGuard } from './pages/link/chat-link-token';
+import { chatLinkToken } from './pages/link/link-token';
 import { aCurrentUser, aMembership } from './testing/fixtures';
 import { provideTestHttp } from './testing/test-helpers';
 
@@ -71,7 +71,7 @@ describe('the routes of the plan (§3 to §5)', () => {
 
   it('opens the chat sign-in link outside the shell, behind its own guard', () => {
     const link = routes.find((r) => r.path === 'link/:companyId');
-    expect(link?.canActivate).toEqual([chatLinkGuard]);
+    expect(link?.canActivate).toEqual([chatLinkToken.guard]);
     const shell = routes.find((r) => r.path === '' && r.children);
     expect(shell?.children?.some((r) => r.path?.startsWith('link'))).toBe(false);
   });
