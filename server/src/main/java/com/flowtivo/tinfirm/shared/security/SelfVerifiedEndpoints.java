@@ -20,7 +20,8 @@ public final class SelfVerifiedEndpoints {
      * A chain that matches only the path, lets every request through to its endpoint, and has no session, CSRF, request
      * cache, security context or login. Its bean is ordered before the session chain.
      */
-    public static SecurityFilterChain chain(HttpSecurity http, String path, TinfirmProperties tinfirm) throws Exception {
+    public static SecurityFilterChain chain(HttpSecurity http, String path, TinfirmProperties tinfirm)
+            throws Exception {
         http.securityMatcher(path)
             .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
             .csrf(AbstractHttpConfigurer::disable)

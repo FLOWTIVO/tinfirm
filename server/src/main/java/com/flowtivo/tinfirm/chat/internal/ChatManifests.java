@@ -77,7 +77,7 @@ class ChatManifests {
     }
 
     Map<String, Object> slack(ChatSystemInfo system) {
-        String base = base();
+        String base = tinfirm.publicBaseUrl();
         boolean socket = system.socketMode();
         Map<String, Object> eventSubscriptions = new LinkedHashMap<>();
         if (!socket) {
@@ -110,7 +110,7 @@ class ChatManifests {
     }
 
     byte[] teams(ChatSystemInfo system) {
-        String base = base();
+        String base = tinfirm.publicBaseUrl();
         String appId = String.valueOf(system.appId());
         Map<String, Object> manifest = new LinkedHashMap<>();
         manifest.put("$schema", "https://developer.microsoft.com/en-us/json-schemas/teams/v1.17/"
@@ -165,10 +165,5 @@ class ChatManifests {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);
         return out.toByteArray();
-    }
-
-    private String base() {
-        String url = tinfirm.publicUrl().toString();
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 }

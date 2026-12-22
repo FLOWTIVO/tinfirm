@@ -1,13 +1,11 @@
 package com.flowtivo.tinfirm.chat.internal;
 
-import java.net.URI;
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.shared.security.BearerHeader;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.CallResult;
@@ -157,8 +156,8 @@ class TeamsVerifier {
         if (serviceUrl == null || !(claimed instanceof String claim) || !same(claim, serviceUrl)) {
             return "a serviceurl claim that is not the activity's";
         }
-        String origin = origin(serviceUrl);
-        if (origin == null || !origin.equals(origin(system.system().baseUrl()))) {
+        String origin = OutboundUrls.origin(serviceUrl);
+        if (origin == null || !origin.equals(OutboundUrls.origin(system.system().baseUrl()))) {
             return "a serviceUrl outside the system's origin";
         }
         String tenant = SlackEvents.text(activity.path("channelData").path("tenant"), "id");
@@ -170,27 +169,6 @@ class TeamsVerifier {
 
     private static SignedJWT jwt(@Nullable String authorization) throws ParseException {
         return SignedJWT.parse(BearerHeader.token(authorization).orElse(""));
-    }
-
-    /** The origin of a URL ({@code scheme://host[:port]}), or null when it has none. */
-    static @Nullable String origin(@Nullable String url) {
-        if (url == null) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(url.strip());
-            if (uri.getScheme() == null || uri.getHost() == null || uri.getRawUserInfo() != null) {
-                return null;
-            }
-            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-            int port = uri.getPort();
-            int standard = "http".equals(scheme) ? 80 : 443;
-            return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT)
-                    + (port == -1 || port == standard ? "" : ":" + port);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 
     private static boolean same(String a, String b) {

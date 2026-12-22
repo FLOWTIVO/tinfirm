@@ -36,9 +36,11 @@ import com.flowtivo.tinfirm.shared.api.model.ModelSettings;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettingsTestResult;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.ActorType;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.AfterCommit;
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
@@ -176,7 +178,7 @@ class ModelSettingsService {
             String modelUrl = modelUrl(gateway, request, current.orElse(null));
             GatewayVendor vendor = vendor(gateway, request, current.orElse(null));
             boolean memberKeys = memberKeys(gateway, request, current.orElse(null));
-            String adminKey = blankToNull(request.getAdminKey());
+            String adminKey = Texts.blankToNull(request.getAdminKey());
             boolean wasExternal = current.isPresent()
                     && current.get().gateway() == ModelSettingsStore.GatewayKind.EXTERNAL;
             boolean connectionChanged = current.isEmpty() || current.get().gateway() != gateway
@@ -497,17 +499,14 @@ class ModelSettingsService {
             }
             return null;
         }
-        String requested = blankToNull(request.getAdminUrl());
+        String requested = Texts.blankToNull(request.getAdminUrl());
         if (requested == null) {
             if (current != null && current.gateway() == ModelSettingsStore.GatewayKind.EXTERNAL) {
                 return current.adminUrl();
             }
             throw ApiException.invalid("adminUrl is required for an EXTERNAL gateway", "adminUrl");
         }
-        String url = requested.strip();
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
+        String url = OutboundUrls.withoutTrailingSlashes(requested.strip());
         String problem = gatewayHttp.problem(url);
         if (problem != null) {
             String detail = "The admin URL is not usable: " + problem;
@@ -520,7 +519,7 @@ class ModelSettingsService {
     /** A {@code PROVIDED} gateway's model URL: required at first, kept when not sent; none for the others. */
     private @Nullable String modelUrl(ModelSettingsStore.GatewayKind gateway, ModelSettingsRequest request,
             ModelSettingsStore.@Nullable SettingsRow current) {
-        String requested = blankToNull(request.getModelUrl());
+        String requested = Texts.blankToNull(request.getModelUrl());
         if (gateway != ModelSettingsStore.GatewayKind.PROVIDED) {
             if (requested != null) {
                 throw ApiException.invalid("modelUrl is for a PROVIDED gateway only", "modelUrl");
@@ -533,10 +532,7 @@ class ModelSettingsService {
             }
             throw ApiException.invalid("modelUrl is required for a PROVIDED gateway", "modelUrl");
         }
-        String url = requested.strip();
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
+        String url = OutboundUrls.withoutTrailingSlashes(requested.strip());
         String problem = gatewayHttp.problem(url);
         if (problem != null) {
             String detail = "The model URL is not usable: " + problem;
@@ -691,10 +687,6 @@ class ModelSettingsService {
         long seconds = duration.toSeconds();
         return seconds > 0 && seconds % 86_400 == 0 && duration.getNano() == 0 ? "P" + seconds / 86_400 + "D"
                 : duration.toString();
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 
     private static ApiException missing() {

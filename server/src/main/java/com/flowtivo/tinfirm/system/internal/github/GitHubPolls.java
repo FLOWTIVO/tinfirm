@@ -13,6 +13,7 @@ import java.util.function.BiFunction;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
@@ -312,7 +313,7 @@ public final class GitHubPolls implements SystemPolls.Session {
         Instant created = Json.time(Json.text(item, "created_at"));
         return new SystemPolls.Subject(id, key, item.has("pull_request") ? SystemPolls.SubjectKind.CHANGE_REQUEST
                 : SystemPolls.SubjectKind.ISSUE, repository.toString(), GitHubTracker.httpsUrl(htmlUrl),
-                title != null && !title.isBlank() ? title : key, blankToNull(Json.text(item, "body")), null,
+                title != null && !title.isBlank() ? title : key, Texts.blankToNull(Json.text(item, "body")), null,
                 Json.text(item.get("type"), "name"), !"closed".equals(Json.text(item, "state")), assignees, labels,
                 created != null ? created : updated, updated, List.of(), Json.integer(item, "comments", 0),
                 user(item.get("user")), null);
@@ -340,9 +341,5 @@ public final class GitHubPolls implements SystemPolls.Session {
             return null;
         }
         return new SystemPolls.User(Json.textOrNumber(node, "id"), login, Json.text(node, "name"));
-    }
-
-    private static @Nullable String blankToNull(@Nullable String text) {
-        return text == null || text.isBlank() ? null : text;
     }
 }

@@ -9,6 +9,7 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.ToolCallResult;
@@ -87,7 +88,7 @@ final class ToolResults {
                 String body = tracker.toMarkdown(comment.body());
                 String author = comment.author() != null ? comment.author().shown() : "Someone";
                 text.append("\n**").append(author).append("** · ").append(time(comment.created())).append('\n')
-                    .append(quote(body != null ? body.strip() : "")).append('\n');
+                    .append(Texts.quote(body != null ? body.strip() : "")).append('\n');
                 ObjectNode node = commentNodes.addObject();
                 node.put("id", comment.id());
                 if (comment.author() != null) {
@@ -227,7 +228,7 @@ final class ToolResults {
                 text.append(" · a thread of ").append(message.replyCount())
                     .append(message.replyCount() == 1 ? " reply" : " replies");
             }
-            text.append('\n').append(quote(body.isBlank() ? "(no text)" : body));
+            text.append('\n').append(Texts.quote(body.isBlank() ? "(no text)" : body));
             ObjectNode item = items.addObject();
             item.put("ts", message.ts());
             item.put("time", at != null ? time(at) : null);
@@ -328,17 +329,5 @@ final class ToolResults {
     /** An instant to the second, ISO-8601 in UTC. */
     static String time(Instant at) {
         return DateTimeFormatter.ISO_INSTANT.format(at.truncatedTo(ChronoUnit.SECONDS));
-    }
-
-    /** The text as a Markdown quote, line by line. */
-    static String quote(String text) {
-        StringBuilder quoted = new StringBuilder();
-        for (String line : text.split("\n", -1)) {
-            if (!quoted.isEmpty()) {
-                quoted.append('\n');
-            }
-            quoted.append(line.isBlank() ? ">" : "> " + line);
-        }
-        return quoted.toString();
     }
 }

@@ -66,7 +66,8 @@ record CapturedError(Source source, String fingerprint, String title, @Nullable 
 
     /** The fingerprint of a web app's error: its type, masked message and route, since minified frames change. */
     static String webFingerprint(String kind, @Nullable String message, @Nullable String route) {
-        return Sha256.hex("WEB\n" + kind + "\n" + (message == null ? "" : message) + "\n" + (route == null ? "" : route));
+        return Sha256.hex("WEB\n" + kind + "\n" + (message == null ? "" : message) + "\n"
+                + (route == null ? "" : route));
     }
 
 }

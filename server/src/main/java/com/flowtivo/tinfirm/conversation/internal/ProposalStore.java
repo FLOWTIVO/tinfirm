@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.ShadowConversations;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 /**
  * A shadow conversation's proposals and observations ({@code conversation_proposal}, {@code conversation_observation},
@@ -105,9 +106,9 @@ class ProposalStore {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)
                 ON CONFLICT (conversation_id, source_key) DO NOTHING""")
             .params(id, proposal.companyId(), proposal.conversationId(), proposal.runId(), proposal.origin().name(),
-                    proposal.sourceKey(), proposal.systemId(), proposal.tool(), cut(proposal.target(), 500),
-                    cut(proposal.summary(), 2000), proposal.arguments(), proposal.bindingId(), proposal.accountId(),
-                    proposal.holderPrincipalId(), ts(at))
+                    proposal.sourceKey(), proposal.systemId(), proposal.tool(), Texts.ellipsis(proposal.target(), 500),
+                    Texts.ellipsis(proposal.summary(), 2000), proposal.arguments(), proposal.bindingId(),
+                    proposal.accountId(), proposal.holderPrincipalId(), ts(at))
             .update() == 1;
     }
 
@@ -154,7 +155,7 @@ class ProposalStore {
                 INSERT INTO conversation_observation (id, company_id, conversation_id, event, value, changed_at,
                                                       created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""")
-            .params(id, companyId, conversationId, observation.event(), cut(observation.value(), 255),
+            .params(id, companyId, conversationId, observation.event(), Texts.ellipsis(observation.value(), 255),
                     ts(observation.changedAt()), ts(at))
             .update();
     }
@@ -212,10 +213,6 @@ class ProposalStore {
     void deleteOfConversation(UUID conversationId) {
         jdbc.sql("DELETE FROM conversation_proposal WHERE conversation_id = ?").param(conversationId).update();
         jdbc.sql("DELETE FROM conversation_observation WHERE conversation_id = ?").param(conversationId).update();
-    }
-
-    private static @Nullable String cut(@Nullable String text, int max) {
-        return text == null || text.length() <= max ? text : text.substring(0, max - 1) + "…";
     }
 
     private static Row row(ResultSet rs, int rowNum) throws SQLException {

@@ -32,6 +32,7 @@ import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -179,15 +180,9 @@ class RunStore {
             }
             return items.stream()
                 .filter(item -> item != null && !item.isBlank())
-                .map(item -> cut(item.strip(), MAX_ITEM_LENGTH))
+                .map(item -> Texts.cutCharacters(item.strip(), MAX_ITEM_LENGTH))
                 .limit(max)
                 .toList();
-        }
-
-        /** The first {@code max} characters (code points, as PostgreSQL counts them). */
-        static String cut(String text, int max) {
-            return text.codePointCount(0, text.length()) <= max ? text
-                    : text.substring(0, text.offsetByCodePoints(0, max));
         }
     }
 

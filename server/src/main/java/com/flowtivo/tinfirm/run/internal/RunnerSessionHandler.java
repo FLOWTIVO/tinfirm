@@ -25,6 +25,7 @@ import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RunnerProperties;
 import com.flowtivo.tinfirm.runner.RunnerSessionListener;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
@@ -846,7 +847,7 @@ class RunnerSessionHandler implements RunnerSessionListener {
         // With finish, its summary is the run's summary; else the agent's last message. A summary is at most 64 KiB,
         // a result's 20 000 characters by the protocol; a longer one is cut rather than losing the run's result.
         RunnerMessages.RunResult reported = finished.result();
-        String summary = reported != null ? RunStore.Result.cut(reported.summary(), MAX_RESULT_SUMMARY_LENGTH)
+        String summary = reported != null ? Texts.cutCharacters(reported.summary(), MAX_RESULT_SUMMARY_LENGTH)
                 : abbreviate(finished.summary(), MAX_SUMMARY_LENGTH);
         return new RunStore.Outcome(status, failureClass, abbreviate(finished.failureMessage(), 2000), summary,
                 finished.sessionId(), git, usage != null ? usage(usage.inputTokens()) : null,

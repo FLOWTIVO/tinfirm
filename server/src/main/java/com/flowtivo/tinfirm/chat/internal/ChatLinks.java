@@ -273,7 +273,7 @@ class ChatLinks {
             return fresh;
         });
         if (token != null) {
-            String url = trim(tinfirm.publicUrl().toString()) + "/link/" + chat.companyId() + "#" + token;
+            String url = tinfirm.publicBaseUrl() + "/link/" + chat.companyId() + "#" + token;
             String platform = chat.slack() ? "Slack" : "Teams";
             poster.post(chat.companyId(), chat.id(), directMessage, ChatCards.Message.of("To work with Tinfirm's "
                     + "agents here, link your " + platform + " account to your Tinfirm account. Your message waits "
@@ -570,10 +570,6 @@ class ChatLinks {
 
     static String hash(String token) {
         return Sha256.hex(token.strip());
-    }
-
-    private static String trim(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     /** A time as the link's page names it. */

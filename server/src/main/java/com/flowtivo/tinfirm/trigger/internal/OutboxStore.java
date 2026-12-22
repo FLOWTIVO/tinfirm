@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.trigger.OutboxCause;
 import com.flowtivo.tinfirm.trigger.OutboxKind;
 import com.flowtivo.tinfirm.trigger.PlaceWriter;
@@ -216,7 +217,7 @@ class OutboxStore {
                 UPDATE outbox SET status = 'DELIVERED', external_id = ?, attempts = ?, delivered_at = ?,
                                   claimed_until = NULL, ambiguous = false, last_error = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(externalId != null ? cut(externalId, 255) : null, Math.min(attempts, 10), ts(now),
+            .params(externalId != null ? Texts.ellipsis(externalId, 255) : null, Math.min(attempts, 10), ts(now),
                     ts(now), companyId, id)
             .update() == 1;
     }
@@ -227,7 +228,7 @@ class OutboxStore {
                 UPDATE outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, ambiguous = ambiguous OR ?,
                                   claimed_until = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(Math.min(attempts, 10), ts(next), cut(error, 2000), ambiguous, ts(now),
+            .params(Math.min(attempts, 10), ts(next), Texts.ellipsis(error, 2000), ambiguous, ts(now),
                     companyId, id)
             .update();
     }
@@ -237,7 +238,7 @@ class OutboxStore {
         jdbc.sql("""
                 UPDATE outbox SET next_attempt_at = ?, last_error = ?, claimed_until = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(ts(next), cut(why, 2000), ts(now), companyId, id)
+            .params(ts(next), Texts.ellipsis(why, 2000), ts(now), companyId, id)
             .update();
     }
 
@@ -270,7 +271,7 @@ class OutboxStore {
                 UPDATE outbox SET status = 'DROPPED', dropped_reason = ?, attempts = ?, claimed_until = NULL,
                                   updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(cut(reason, 2000), Math.min(attempts, 10), ts(now), companyId, id)
+            .params(Texts.ellipsis(reason, 2000), Math.min(attempts, 10), ts(now), companyId, id)
             .update() == 1;
     }
 
@@ -375,7 +376,7 @@ class OutboxStore {
                     UPDATE trigger_subject s SET status = ?
                       FROM trigger_poll p
                      WHERE s.company_id = ? AND s.poll_id = p.id AND p.system_id = ? AND s.key = ?""")
-                .params(cut(status, 255), companyId, systemId, subjectKey)
+                .params(Texts.ellipsis(status, 255), companyId, systemId, subjectKey)
                 .update();
         }
         for (String label : removed) {
@@ -425,9 +426,5 @@ class OutboxStore {
                 rs.getString("target_external_id"));
         return new Stored(row, rs.getString("cause_key"), rs.getString("status"),
                 nullableInstant(rs, "next_attempt_at"), rs.getString("last_error"), rs.getString("external_id"));
-    }
-
-    static String cut(String text, int max) {
-        return text.length() <= max ? text : text.substring(0, max - 1) + "…";
     }
 }

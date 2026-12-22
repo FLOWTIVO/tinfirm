@@ -67,6 +67,6 @@ class ScrubberTest {
     @Test
     void neverSplitsASurrogatePair() {
         String text = "a".repeat(Scrubber.MAX_MESSAGE - 1) + "😀";
-        assertThat(Scrubber.cut(text, Scrubber.MAX_MESSAGE)).hasSize(Scrubber.MAX_MESSAGE - 1);
+        assertThat(Scrubber.mask(text)).hasSize(Scrubber.MAX_MESSAGE - 1);
     }
 }

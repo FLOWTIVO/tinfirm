@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -8,13 +7,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -38,6 +35,7 @@ import com.flowtivo.tinfirm.run.RunPlacementStale;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.run.TurnSource;
+import com.flowtivo.tinfirm.run.WorkspaceDirs;
 import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.level.Strictest;
@@ -68,10 +66,6 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  */
 @Component
 class TurnSourceImpl implements TurnSource {
-
-    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
-
-    private static final Pattern NOT_DIR = Pattern.compile("[^a-z0-9]+");
 
     private final ConversationStore store;
 
@@ -592,7 +586,7 @@ class TurnSourceImpl implements TurnSource {
         List<PromptRenderer.Repository> promptRepositories = new ArrayList<>();
         List<String> dirs = new ArrayList<>();
         for (ConversationWorkspace.Repository repository : repositories) {
-            String dir = uniqueDir(repository.name(), dirs);
+            String dir = WorkspaceDirs.unique(repository.name(), dirs);
             dirs.add(dir);
             boolean readOnly = repository.readOnly() || repository.binding() != null && repository.binding().bound()
                     && workspace.accessOf(repository.binding()) == GrantInfo.Access.READ;
@@ -832,40 +826,5 @@ class TurnSourceImpl implements TurnSource {
             case NOT_ON_AGENT, SWITCHED_OFF -> PromptRenderer.ChangeRequestMode.NONE;
         };
         return new PromptRenderer.ChangeRequest(ChangeRequestOpener.changeRequestName(system.kind()), mode);
-    }
-
-    /**
-     * The directory of a repository under {@code /workspace}, as the run module makes it (its {@code Branches.dir}):
-     * NFKD without combining marks, lower case, each run of other characters than {@code a-z0-9} one hyphen, trimmed,
-     * cut to 40 and trimmed again, {@code repo} when empty, {@code -2}, {@code -3}... when taken.
-     */
-    static String uniqueDir(String name, Collection<String> taken) {
-        String plain = COMBINING_MARKS.matcher(Normalizer.normalize(name, Normalizer.Form.NFKD)).replaceAll("");
-        String dir = trim(NOT_DIR.matcher(plain.toLowerCase(Locale.ROOT)).replaceAll("-"));
-        if (dir.length() > 40) {
-            dir = trim(dir.substring(0, 40));
-        }
-        String base = dir.isEmpty() ? "repo" : dir;
-        if (!taken.contains(base)) {
-            return base;
-        }
-        for (int suffix = 2;; suffix++) {
-            String candidate = base + "-" + suffix;
-            if (!taken.contains(candidate)) {
-                return candidate;
-            }
-        }
-    }
-
-    private static String trim(String value) {
-        int start = 0;
-        int end = value.length();
-        while (start < end && value.charAt(start) == '-') {
-            start++;
-        }
-        while (end > start && value.charAt(end - 1) == '-') {
-            end--;
-        }
-        return value.substring(start, end);
     }
 }

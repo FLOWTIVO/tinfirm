@@ -145,8 +145,7 @@ class ScimTokenService {
 
     /** {@code {TINFIRM_PUBLIC_URL}/scim/v2}, the one base URL of the instance (decision 1). */
     static String baseUrl(TinfirmProperties tinfirm) {
-        String url = tinfirm.publicUrl().toString();
-        return (url.endsWith("/") ? url.substring(0, url.length() - 1) : url) + "/scim/v2";
+        return tinfirm.publicBaseUrl() + "/scim/v2";
     }
 
     static ScimToken view(ScimTokenStore.TokenRow row, UserSummary creator) {

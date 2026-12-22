@@ -45,6 +45,7 @@ import com.flowtivo.tinfirm.run.ConversationLock;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.AfterCommit;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
@@ -655,7 +656,7 @@ class OutboxDelivery implements DisposableBean {
         details.put("holderPrincipalId", holder != null ? holder.toString() : null);
         details.put("attempts", Math.min(attempts, 10));
         details.put("outcome", outcome);
-        details.put("reason", reason != null ? OutboxStore.cut(reason, 500) : null);
+        details.put("reason", reason != null ? Texts.ellipsis(reason, 500) : null);
         auditLog.record(AuditRecord.company(row.companyId(), AuditAction.SOURCE_WRITTEN, CurrentActor.actor())
             .target(TARGET, row.id())
             .details(details)

@@ -18,6 +18,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 import com.flowtivo.tinfirm.system.SystemEvents;
 import com.flowtivo.tinfirm.system.SystemSwitchDependents;
 import com.flowtivo.tinfirm.system.SystemSwitches;
@@ -56,7 +57,7 @@ class SystemSwitchesImpl implements SystemSwitches {
     @Transactional
     public Paused pause(UUID companyId, UUID systemId, String reason, boolean stopRunning) {
         SystemStore.SystemRow system = companySystem(companyId, systemId);
-        String why = requireReason(reason);
+        String why = RequestValidation.requireReason(reason);
         if (system.paused()) {
             return new Paused(pauseOf(companyId, systemId), List.of(), 0);
         }
@@ -129,13 +130,5 @@ class SystemSwitchesImpl implements SystemSwitches {
 
     private static @Nullable UUID currentUser() {
         return CurrentActor.user().map(AuthenticatedUser::id).orElse(null);
-    }
-
-    private static String requireReason(@Nullable String reason) {
-        String why = reason == null ? "" : reason.strip();
-        if (why.isEmpty() || why.length() > 500) {
-            throw ApiException.validation("reason must be 1 to 500 characters");
-        }
-        return why;
     }
 }

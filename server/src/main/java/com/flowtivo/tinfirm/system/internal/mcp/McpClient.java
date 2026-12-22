@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -314,7 +313,8 @@ public class McpClient {
         JsonNode error = message.get("error");
         if (error != null && !error.isNull()) {
             return CallResult.failed(CallResult.Kind.INVALID, scrubbed(target, "The server refused " + method + ": "
-                    + cut(Json.text(error, "message") != null ? Json.text(error, "message") : error.toString())));
+                    + Json.cut(Json.text(error, "message") != null ? Json.text(error, "message") : error.toString(),
+                            MAX_REASON_LENGTH)));
         }
         JsonNode result = message.get("result");
         if (result == null || !result.isObject()) {
@@ -441,8 +441,9 @@ public class McpClient {
         if (title == null) {
             title = Json.text(annotations, "title");
         }
-        return new ListedTool(name, title != null && !title.isBlank() ? cut(title.strip(), MAX_TITLE_LENGTH) : null,
-                description != null && !description.isBlank() ? cut(description.strip(), MAX_DESCRIPTION_LENGTH)
+        return new ListedTool(name,
+                title != null && !title.isBlank() ? Json.cut(title.strip(), MAX_TITLE_LENGTH) : null,
+                description != null && !description.isBlank() ? Json.cut(description.strip(), MAX_DESCRIPTION_LENGTH)
                         : null, schema, Json.bool(annotations, "readOnlyHint"), Json.bool(annotations,
                                 "destructiveHint"));
     }
@@ -461,19 +462,10 @@ public class McpClient {
         if (message == null && !body.isBlank() && !body.strip().startsWith("<")) {
             message = body.strip();
         }
-        return message != null && !message.isBlank() ? ": " + cut(message) : "";
+        return message != null && !message.isBlank() ? ": " + Json.cut(message, MAX_REASON_LENGTH) : "";
     }
 
     private static int utf8Length(@Nullable String text) {
         return text == null ? 0 : text.getBytes(StandardCharsets.UTF_8).length;
-    }
-
-    private static String cut(String text) {
-        return cut(text, MAX_REASON_LENGTH);
-    }
-
-    private static String cut(String text, int max) {
-        String oneLine = text.replaceAll("\\s+", " ").strip();
-        return oneLine.length() <= max ? oneLine : oneLine.substring(0, max - 1) + "…";
     }
 }

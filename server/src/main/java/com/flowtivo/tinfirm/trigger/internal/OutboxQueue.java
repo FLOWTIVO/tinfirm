@@ -388,7 +388,7 @@ class OutboxQueue implements DisposableBean {
             return Optional.empty();
         }
         String agentName = agents.find(companyId, conversation.agentId()).map(AgentInfo::name).orElse("An agent");
-        String url = tinfirm.publicBaseUrl() + "/c/" + companyId + "/conversations/" + conversationId;
+        String url = tinfirm.conversationUrl(companyId, conversationId);
         OutboxPlans.Place place = new OutboxPlans.Place(conversationId, conversation.key(), systemId, system.kind(),
                 binding.id(), conversation.subject().key(), trigger.name(), trigger.results(), agentName, url,
                 store.queued(companyId, conversationId, OutboxPlans.CONVERSATION_LINK));

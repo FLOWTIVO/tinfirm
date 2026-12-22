@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 
 /**
  * Where the server reaches a company's LiteLLM, for its admin API and for the model requests it relays, and the admin
@@ -23,8 +24,8 @@ record Gateway(String baseUrl, String adminKey, boolean bundled, String modelUrl
     private static final String COMPANY = "company";
 
     Gateway {
-        baseUrl = withoutSlash(baseUrl);
-        modelUrl = withoutSlash(modelUrl);
+        baseUrl = OutboundUrls.withoutTrailingSlashes(baseUrl);
+        modelUrl = OutboundUrls.withoutTrailingSlashes(modelUrl);
     }
 
     /**
@@ -43,10 +44,6 @@ record Gateway(String baseUrl, String adminKey, boolean bundled, String modelUrl
     /** A LiteLLM with one URL for its admin API and its model requests: a company's own. */
     Gateway(String baseUrl, String adminKey, boolean bundled) {
         this(baseUrl, adminKey, bundled, baseUrl, GatewayVendor.LITELLM);
-    }
-
-    private static String withoutSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     /** The company's LiteLLM team (the security review of the redesign, row 17). */

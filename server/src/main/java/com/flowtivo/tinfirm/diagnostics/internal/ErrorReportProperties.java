@@ -6,6 +6,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
+
 /**
  * The settings of error reporting (ADR-0070; CONVENTIONS §4).
  *
@@ -41,6 +43,6 @@ record ErrorReportProperties(@Nullable ErrorReportingMode mode, @Nullable String
     /** The label, blank as none. */
     @Nullable
     String labelOrNull() {
-        return label == null || label.isBlank() ? null : label.strip();
+        return Texts.stripToNull(label);
     }
 }

@@ -434,8 +434,7 @@ class ScimDirectoryImpl implements ScimDirectory {
     }
 
     private String baseUrl() {
-        String url = tinfirm.publicUrl().toString();
-        return (url.endsWith("/") ? url.substring(0, url.length() - 1) : url) + "/scim/v2";
+        return tinfirm.publicBaseUrl() + "/scim/v2";
     }
 
     private static ScimException uniqueness(ApiException ex) {

@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
@@ -125,16 +126,7 @@ final class WebhookMapping {
         if (text.isEmpty()) {
             return null;
         }
-        return cut(text, limit);
-    }
-
-    /** The text cut to at most {@code limit} UTF-16 units, never inside a surrogate pair. */
-    static String cut(String text, int limit) {
-        if (text.length() <= limit) {
-            return text;
-        }
-        int end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
-        return text.substring(0, end);
+        return Texts.cut(text, limit);
     }
 
     /** The node at the pointer; a missing node for nothing. */
@@ -199,7 +191,7 @@ final class WebhookMapping {
                 case IN -> text != null && condition.values().contains(text);
             };
             if (!holds) {
-                return new Mismatch.Condition(index, condition, text != null ? cut(text, ACTUAL) : null);
+                return new Mismatch.Condition(index, condition, text != null ? Texts.cut(text, ACTUAL) : null);
             }
         }
         return null;
@@ -235,6 +227,6 @@ final class WebhookMapping {
         if (text.length() <= max) {
             return text;
         }
-        return cut(text, max) + "\n… (cut at 16 KiB)";
+        return Texts.cut(text, max) + "\n… (cut at 16 KiB)";
     }
 }

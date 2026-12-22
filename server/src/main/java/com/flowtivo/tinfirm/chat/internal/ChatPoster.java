@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -185,7 +186,7 @@ class ChatPoster {
             if (current.system().slack()) {
                 String text = ChatMarkdown.toSlack(message.markdown());
                 return calls.slackUpdate(current.system().system(), current.secret(), target.channelId(), externalId,
-                        ChatCards.slackFallback(text), ChatCards.slackBlocks(message, ChatStore.cut(text, 11_000),
+                        ChatCards.slackFallback(text), ChatCards.slackBlocks(message, Texts.cut(text, 11_000),
                                 true));
             }
             return calls.teamsUpdate(current.system().system(), current.teams(),

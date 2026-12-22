@@ -4,7 +4,6 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
-import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -55,16 +54,20 @@ import com.flowtivo.tinfirm.shared.api.model.WebhookSystemSettings;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.ActorType;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
+import com.flowtivo.tinfirm.shared.text.Slugs;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
 import com.flowtivo.tinfirm.system.ChatSystemTests;
@@ -296,7 +299,7 @@ class SystemService {
                     "A " + kind + " system is parked and cannot be registered");
         }
         refuseHandle(input.getHandle());
-        String name = requireName(input.getName());
+        String name = RequestValidation.requireName(input.getName(), MAX_NAME);
         String network = networks.require(companyId, kind, personal, input.getNetwork());
         String baseUrl = requireBaseUrl(kind, personal, network, input.getBaseUrl());
         ObjectNode settings = (ObjectNode) Json.tree(Map.of());
@@ -524,7 +527,8 @@ class SystemService {
             // Paused while it was reached: refused as before the call (the package 6 contract, §5.4).
             requireNotPaused(current);
         }
-        String name = input.getName() != null ? requireName(input.getName()) : current.name();
+        String name = input.getName() != null ? RequestValidation.requireName(input.getName(), MAX_NAME)
+                : current.name();
         ObjectNode settings = current.settings().deepCopy() instanceof ObjectNode object ? object
                 : (ObjectNode) Json.tree(Map.of());
         if (input.getAuthHeader() != null) {
@@ -725,9 +729,9 @@ class SystemService {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, system.name() + " is a "
                     + system.kind().label() + " system, which has no OAuth app");
         }
-        String clientId = blankToNull(input.getClientId());
-        String clientSecret = blankToNull(input.getClientSecret());
-        String scopes = blankToNull(input.getScopes());
+        String clientId = Texts.stripToNull(input.getClientId());
+        String clientSecret = Texts.stripToNull(input.getClientSecret());
+        String scopes = Texts.stripToNull(input.getScopes());
         JsonNode metadata = null;
         boolean registered = false;
         if (system.kind() == SystemKind.MCP) {
@@ -1309,14 +1313,6 @@ class SystemService {
 
     // ---- Rules -----------------------------------------------------------------------------------------------------
 
-    private static String requireName(String requested) {
-        String name = requested.strip();
-        if (name.isEmpty() || name.length() > MAX_NAME) {
-            throw ApiException.validation("name must be 1 to " + MAX_NAME + " characters");
-        }
-        return name;
-    }
-
     /**
      * A handle is never chosen (CONVENTIONS §15.2): Tinfirm makes it from the name at registration,
      * and it never changes, since it names the system's tools in open conversations and in agents' instructions. A
@@ -1347,11 +1343,7 @@ class SystemService {
      * beyond 3 characters ({@code _100} on), so that every handle fits {@code HANDLE}'s 20 characters.
      */
     static String freeHandle(String name, Predicate<String> taken) {
-        String slug = Normalizer.normalize(name, Normalizer.Form.NFKD)
-            .replaceAll("\\p{M}", "")
-            .toLowerCase(Locale.ROOT)
-            .replaceAll("[^a-z0-9]+", "_")
-            .replaceAll("^_+|_+$", "");
+        String slug = Slugs.of(name).replace('-', '_');
         if (slug.isEmpty() || !Character.isLetter(slug.charAt(0))) {
             slug = "s" + (slug.isEmpty() ? "" : "_" + slug);
         }
@@ -1379,8 +1371,8 @@ class SystemService {
                 throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + kind + " system's base URL is "
                         + "fixed");
             }
-            return kind == SystemKind.SLACK ? trimSlash(chatEndpoints.slackApi())
-                    : trimSlash(chatEndpoints.teamsService());
+            return kind == SystemKind.SLACK ? OutboundUrls.withoutTrailingSlashes(chatEndpoints.slackApi())
+                    : OutboundUrls.withoutTrailingSlashes(chatEndpoints.teamsService());
         }
         if (!kind.hasBaseUrl()) {
             if (requested != null && !requested.isBlank()) {
@@ -1401,10 +1393,7 @@ class SystemService {
             }
             return url;
         }
-        String url = requested.strip();
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
+        String url = OutboundUrls.withoutTrailingSlashes(requested.strip());
         String problem = clients.http(personal, network).urlProblem(url);
         if (problem != null) {
             throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "baseUrl is not usable: " + problem);
@@ -1415,10 +1404,6 @@ class SystemService {
                     + "https://acme.atlassian.net");
         }
         return url;
-    }
-
-    private static String trimSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     /**
@@ -1521,26 +1506,12 @@ class SystemService {
         if (pointer == null) {
             return;
         }
-        if (!pointer(pointer)) {
+        if (!WebhookSystems.isPointer(pointer)) {
             throw ApiException.badRequest(ProblemCode.MAPPING_INVALID, "mapping." + field.key() + " is not a JSON "
                     + "Pointer (RFC 6901): empty, or segments each after a /, with ~ only as ~0 or ~1",
                     Map.of("details", Map.of("field", field.key())));
         }
         mapping.put(field.key(), pointer);
-    }
-
-    /** Whether the text is a JSON Pointer (RFC 6901) of at most 500 characters. */
-    static boolean pointer(String text) {
-        if (text.length() > 500 || (!text.isEmpty() && text.charAt(0) != '/')) {
-            return false;
-        }
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '~' && (i + 1 >= text.length() || (text.charAt(i + 1) != '0'
-                    && text.charAt(i + 1) != '1'))) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static @Nullable String authHeader(SystemKind kind, @Nullable String requested) {
@@ -1693,7 +1664,7 @@ class SystemService {
                     : WebhookSystems.Scheme.STANDARD.name()))
             .mapping(new WebhookMapping())
             .perMinute(0)
-            .url(trimSlash(tinfirm.publicUrl().toString()) + "/api/hooks/" + system.id());
+            .url(tinfirm.publicBaseUrl() + "/api/hooks/" + system.id());
         if (webhook == null || !manages) {
             return details;
         }
@@ -1746,7 +1717,7 @@ class SystemService {
                 .botPrincipalName(principals.displayNames(system.companyId(), List.of(holder)).get(holder)));
         }
         if (manages) {
-            String base = trimSlash(tinfirm.publicUrl().toString());
+            String base = tinfirm.publicBaseUrl();
             if (info.slack()) {
                 details.eventsUrl(base + "/api/chat/slack/" + system.id() + "/events")
                     .interactionsUrl(base + "/api/chat/slack/" + system.id() + "/interactions");
@@ -1763,10 +1734,6 @@ class SystemService {
         if (system.paused()) {
             throw ApiException.conflict(ProblemCode.SYSTEM_PAUSED, system.name() + " is paused by an admin");
         }
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 
     private static ApiException duplicateName() {

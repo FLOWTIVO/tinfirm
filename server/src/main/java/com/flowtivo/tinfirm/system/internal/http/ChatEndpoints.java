@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.system.internal.http;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 
@@ -52,26 +51,5 @@ public record ChatEndpoints(@DefaultValue("https://slack.com/api") String slackA
             }
         }
         return false;
-    }
-
-    /** The origin of a URL ({@code scheme://host[:port]}), or null when it has none. */
-    public static @Nullable String origin(@Nullable String url) {
-        if (url == null) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(url.strip());
-            if (uri.getScheme() == null || uri.getHost() == null || uri.getRawUserInfo() != null) {
-                return null;
-            }
-            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-            int port = uri.getPort();
-            int standard = "http".equals(scheme) ? 80 : 443;
-            return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT)
-                    + (port == -1 || port == standard ? "" : ":" + port);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

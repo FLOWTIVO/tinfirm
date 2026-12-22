@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.agent.RepositoryAccess;
 import com.flowtivo.tinfirm.conversation.TriggerConversations.ReviewWrite;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,18 +56,15 @@ record DecisionSubject(Type type, @Nullable UUID systemId, @Nullable String name
     /** {@code {type: RESULT, runId, summary, writes, writeItems}}. */
     static DecisionSubject result(UUID runId, String summary, List<ReviewWrite> writes) {
         return new DecisionSubject(Type.RESULT, null, null, null, null, null, null, null, null, runId,
-                cut(summary), writes.stream()
-                    .map(write -> new ReviewWrite(write.kind(), write.target(), write.value(), cut(write.text())))
+                Texts.cut(summary, MAX_RESULT_TEXT), writes.stream()
+                    .map(write -> new ReviewWrite(write.kind(), write.target(), write.value(),
+                            Texts.cut(write.text(), MAX_RESULT_TEXT)))
                     .toList());
     }
 
     /** A result's writes in words, as {@code writes} keeps them. */
     @Nullable List<String> writeTexts() {
         return writes != null ? writes.stream().map(ReviewWrite::text).toList() : null;
-    }
-
-    private static String cut(String text) {
-        return text.length() <= MAX_RESULT_TEXT ? text : text.substring(0, MAX_RESULT_TEXT);
     }
 
     static DecisionSubject toolCall(UUID systemId, String name, String tool, JsonNode arguments,

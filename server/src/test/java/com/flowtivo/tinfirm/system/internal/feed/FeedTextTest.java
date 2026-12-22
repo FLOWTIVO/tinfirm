@@ -30,12 +30,6 @@ class FeedTextTest {
     }
 
     @Test
-    void aCutNeverSplitsASurrogatePair() {
-        assertThat(FeedText.cut("ab😀", 3)).isEqualTo("ab");
-        assertThat(FeedText.cut("ab😀", 4)).isEqualTo("ab😀");
-    }
-
-    @Test
     void datesAreReadAsFeedsWriteThem() {
         Instant at = Instant.parse("2026-12-15T10:05:30Z");
         assertThat(FeedDates.parse("Tue, 15 Dec 2026 10:05:30 GMT")).isEqualTo(at);
