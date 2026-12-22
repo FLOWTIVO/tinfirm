@@ -21,7 +21,7 @@ import { Session } from '../../core/session';
 import { Logo } from '../../shared/logo';
 import { formatClock, formatRelative } from '../../shared/time';
 import { LinkConfirmation } from './link-confirmation';
-import { gmailLinkToken } from './link-token';
+import { gmailLink } from './gmail-link-token';
 
 /** Why a link cannot be confirmed, in the words of this page: a heading and what to do. */
 export function gmailLinkRefusal(error: unknown): { heading: string; text: string } {
@@ -237,7 +237,7 @@ export class GmailLinkPage {
   /** The route's `:companyId`. */
   readonly companyId = input.required<string>();
 
-  protected readonly link = new LinkConfirmation(this.companyId, gmailLinkToken, {
+  protected readonly link = new LinkConfirmation(this.companyId, gmailLink, {
     read: (call) => this.api.invoke(readGmailLink, call),
     confirm: (call) => this.api.invoke(confirmGmailLink, call),
   });

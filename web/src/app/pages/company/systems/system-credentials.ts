@@ -450,8 +450,7 @@ export function withdrawalText(
                             'service-identities',
                             lending.serviceIdentityId,
                           ]"
-                          >{{ lending.name }}</a
-                        >{{ $last ? '.' : ', ' }}
+                          >{{ lending.name }}</a>{{ $last ? '.' : ', ' }}
                       }
                     }
                     It only receives and posts in the chat, and is lent to no one else.

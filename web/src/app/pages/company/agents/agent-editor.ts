@@ -2753,7 +2753,8 @@ export class AgentEditor {
       agent ? mergedAgent(draft, agent, facts) : agentPrefill(body, facts, this.draft()),
     );
     if (Array.isArray(body['runtimes'])) this.runtimesPicked.set(true);
-    if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS') this.nav.section.set('reach');
+    if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS')
+      this.nav.section.set('reach');
     else if (agent && 'instructions' in body) this.nav.section.set('instructions');
   }
 

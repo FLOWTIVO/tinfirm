@@ -397,7 +397,9 @@ const GIT_ICONS: Record<string, string> = {
             >
           }
           @if (row.headSha) {
-            <code class="text-muted-foreground font-mono" [title]="row.headSha">{{ sha(row.headSha) }}</code>
+            <code class="text-muted-foreground font-mono" [title]="row.headSha">{{
+              sha(row.headSha)
+            }}</code>
           }
         </p>
       }
@@ -416,7 +418,9 @@ const GIT_ICONS: Record<string, string> = {
           <p class="flex items-center gap-2">
             <ng-icon name="lucideListChecks" class="text-[14px]" aria-hidden="true" />
             Plan
-            <span class="text-muted-foreground">{{ planDone(row) }} of {{ row.entries.length }}</span>
+            <span class="text-muted-foreground"
+              >{{ planDone(row) }} of {{ row.entries.length }}</span
+            >
           </p>
           <ul class="flex flex-col gap-[3px]" aria-label="Plan">
             @for (step of row.entries; track $index) {

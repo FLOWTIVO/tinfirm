@@ -325,8 +325,7 @@
                   <a
                     class="text-primary font-mono underline-offset-4 hover:underline"
                     [routerLink]="['/c', companyId(), 'conversations', c.id]"
-                    >{{ c.key }}</a
-                  >, {{ placeOf(c) }}, open for
+                    >{{ c.key }}</a>, {{ placeOf(c) }}, open for
                   <span class="font-mono tabular-nums">{{ c.ageDays }}</span>
                   {{ c.ageDays === 1 ? 'day' : 'days' }}
                 </li>

@@ -28,7 +28,7 @@ import { Session } from '../../core/session';
 import { CopyButton } from '../../shared/copy-button';
 import { firstError } from '../../shared/forms';
 import { Time } from '../../shared/time';
-import { joinWords } from '../../shared/words';
+import { ownerNames } from '../../shared/owner-notice';
 
 /** The three scopes, lowest first, each with what it allows in one line. */
 export const TOKEN_SCOPES: readonly { value: TokenScope; label: string; explanation: string }[] = [
@@ -161,7 +161,7 @@ const EMPTY = {
                     <li>
                       <span class="font-medium">{{ company.companyName }}</span>
                       @if (company.owners.length) {
-                        : {{ joinWords(company.owners) }}
+                        : {{ ownerNames(company.owners) }}
                       }
                     </li>
                   }
@@ -435,7 +435,7 @@ export class CreateTokenDialog {
     ownerNotice: TokenOwnerNotice;
   } | null>(null);
 
-  protected readonly joinWords = joinWords;
+  protected readonly ownerNames = ownerNames;
 
   constructor() {
     effect(() => {

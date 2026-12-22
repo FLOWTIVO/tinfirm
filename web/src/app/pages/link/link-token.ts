@@ -62,9 +62,3 @@ export class LinkToken {
     return true;
   };
 }
-
-/** A chat sign-in link's (package 5, §5.4), which the bot sends in a direct message. */
-export const chatLinkToken = new LinkToken('tinfirm.chat-link.', '/link');
-
-/** A Gmail sign-in link's (ADR-0083), which the Gmail add-on opens in a window. */
-export const gmailLinkToken = new LinkToken('tinfirm.gmail-link.', '/gmail/link');

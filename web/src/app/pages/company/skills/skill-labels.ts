@@ -101,7 +101,8 @@ const LIMITS: Record<string, string> = {
   FILES: 'A skill holds at most 200 files.',
   BYTES: 'A skill holds at most 5 MiB of files, uncompressed.',
   UPLOAD: 'The zip may be at most 5 MiB.',
-  STORED: 'Zipped again as the server stores it, the skill passes 5 MiB: make its files a little smaller.',
+  STORED:
+    'Zipped again as the server stores it, the skill passes 5 MiB: make its files a little smaller.',
 };
 
 /** A refused upload, in the page's words. */

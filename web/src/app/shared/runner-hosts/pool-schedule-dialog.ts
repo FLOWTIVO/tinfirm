@@ -21,7 +21,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
 import { updateRunnerHost } from '../../api/generated/functions';
 import type { RunnerHost, RunnerHostUpdateRequest } from '../../api/generated/models';
-import { problemMessage, toProblem } from '../../api/problem';
+import { validationMessage } from '../../api/problem';
 import { browserTimeZone, knownTimeZone, timeZones } from '../cron';
 import {
   MAX_POOL_WINDOWS,
@@ -287,8 +287,8 @@ const SAVE_ERRORS = {
             <p class="text-muted-foreground text-xs text-pretty">
               Where windows overlap, the higher count applies. A window may also lower the count,
               e.g. to none at night. The host keeps at most
-              <span class="font-mono tabular-nums">{{ ceiling() }}</span
-              >, its operator’s limit, and never more than its free slots.
+              <span class="font-mono tabular-nums">{{ ceiling() }}</span>, its operator’s limit, and
+              never more than its free slots.
             </p>
           </div>
         </form>
@@ -440,12 +440,7 @@ export class PoolScheduleDialog {
       this.open.set(false);
     } catch (error) {
       // The server's reason names what it refused, e.g. a zone it does not know.
-      const problem = toProblem(error);
-      this.error.set(
-        problem.code === 'VALIDATION_FAILED' && problem.detail
-          ? problem.detail
-          : problemMessage(error, SAVE_ERRORS),
-      );
+      this.error.set(validationMessage(error, SAVE_ERRORS));
     } finally {
       this.busy.set(false);
     }

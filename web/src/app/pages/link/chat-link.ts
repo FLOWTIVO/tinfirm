@@ -21,7 +21,7 @@ import { Session } from '../../core/session';
 import { Logo } from '../../shared/logo';
 import { formatClock, formatRelative } from '../../shared/time';
 import { LinkConfirmation } from './link-confirmation';
-import { chatLinkToken } from './link-token';
+import { chatLink } from './chat-link-token';
 
 /** "Slack", "Teams". */
 function platformOf(link: Pick<ChatLink, 'systemKind'>): string {
@@ -325,7 +325,7 @@ export class ChatLinkPage {
   /** The route's `:companyId`. */
   readonly companyId = input.required<string>();
 
-  protected readonly link = new LinkConfirmation(this.companyId, chatLinkToken, {
+  protected readonly link = new LinkConfirmation(this.companyId, chatLink, {
     read: (call) => this.api.invoke(readChatLink, call),
     confirm: (call) => this.api.invoke(confirmChatLink, call),
   });

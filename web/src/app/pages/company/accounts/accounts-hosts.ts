@@ -51,8 +51,8 @@ const CAPACITY_ERRORS = {
         <h2 id="hosts-heading" class="text-base font-bold">Your runner hosts</h2>
         <p class="text-muted-foreground text-sm text-pretty">
           Machines of yours that run your own conversations, paid by your subscriptions on them.
-          Nobody else’s work runs there. A host of yours serves you in every company you belong
-          to, with the same slots and subscriptions.
+          Nobody else’s work runs there. A host of yours serves you in every company you belong to,
+          with the same slots and subscriptions.
         </p>
       </div>
       <button
