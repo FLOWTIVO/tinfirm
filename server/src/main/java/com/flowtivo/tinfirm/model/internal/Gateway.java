@@ -3,6 +3,8 @@ package com.flowtivo.tinfirm.model.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.flowtivo.tinfirm.shared.id.Ids;
+
 /**
  * Where the server reaches a company's LiteLLM, for its admin API and for the model requests it relays, and the admin
  * key it uses there: the deployment's bundled gateway and its master key, or the company's own and the key an admin
@@ -90,12 +92,7 @@ record Gateway(String baseUrl, String adminKey, boolean bundled, String modelUrl
         if (!alias.startsWith(prefix) || alias.length() < prefix.length() + 36) {
             return Optional.empty();
         }
-        try {
-            return Optional.of(UUID.fromString(alias.substring(prefix.length(), prefix.length() + 36)));
-        }
-        catch (IllegalArgumentException ex) {
-            return Optional.empty();
-        }
+        return Optional.ofNullable(Ids.parse(alias.substring(prefix.length(), prefix.length() + 36)));
     }
 
     @Override

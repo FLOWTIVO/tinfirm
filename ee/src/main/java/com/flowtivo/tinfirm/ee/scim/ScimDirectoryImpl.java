@@ -28,6 +28,7 @@ import com.flowtivo.tinfirm.identity.UserSummary;
 import com.flowtivo.tinfirm.principal.PrincipalSwitches;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
@@ -445,12 +446,7 @@ class ScimDirectoryImpl implements ScimDirectory {
     }
 
     private static Optional<UUID> uuid(String id) {
-        try {
-            return Optional.of(UUID.fromString(id.trim()));
-        }
-        catch (IllegalArgumentException ex) {
-            return Optional.empty();
-        }
+        return Optional.ofNullable(Ids.parse(id.trim()));
     }
 
     private static ScimException notFound() {

@@ -1,8 +1,6 @@
 package com.flowtivo.tinfirm.mcp.internal;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -23,7 +21,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.flowtivo.tinfirm.identity.CompanyNames;
 import com.flowtivo.tinfirm.mcp.internal.GoogleIdTokens.Verified;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.BearerHeader;
+import com.flowtivo.tinfirm.shared.web.InboundRequests;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -79,11 +79,11 @@ class GmailAddOnController {
     ResponseEntity<Map<String, Object>> handle(@PathVariable String companyId, @PathVariable String trigger,
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) @Nullable String authorization,
             HttpServletRequest request) throws IOException {
-        UUID company = uuid(companyId);
+        UUID company = Ids.parse(companyId);
         if (!settings.configured() || company == null || !TRIGGERS.contains(trigger)) {
             return ResponseEntity.notFound().build();
         }
-        Optional<byte[]> body = body(request);
+        Optional<byte[]> body = InboundRequests.body(request, MAX_BODY);
         if (body.isEmpty()) {
             return ResponseEntity.status(413).build();
         }
@@ -113,25 +113,6 @@ class GmailAddOnController {
         return ResponseEntity.ok(found.handle(company, name.get(), trigger, parsed, verified.account()));
     }
 
-    /** At most {@value #MAX_BODY} bytes, read raw; empty beyond it. */
-    private static Optional<byte[]> body(HttpServletRequest request) throws IOException {
-        if (request.getContentLengthLong() > MAX_BODY) {
-            return Optional.empty();
-        }
-        InputStream in = request.getInputStream();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[16 * 1024];
-        long total = 0;
-        for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
-            total += read;
-            if (total > MAX_BODY) {
-                return Optional.empty();
-            }
-            out.write(buffer, 0, read);
-        }
-        return Optional.of(out.toByteArray());
-    }
-
     private static @Nullable JsonNode parse(byte[] body) {
         if (body.length == 0) {
             return null;
@@ -141,15 +122,6 @@ class GmailAddOnController {
             return tree != null && tree.isObject() ? tree : null;
         }
         catch (JacksonException ex) {
-            return null;
-        }
-    }
-
-    private static @Nullable UUID uuid(String value) {
-        try {
-            return UUID.fromString(value);
-        }
-        catch (IllegalArgumentException ex) {
             return null;
         }
     }
