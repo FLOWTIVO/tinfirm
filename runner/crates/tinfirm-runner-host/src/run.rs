@@ -5953,7 +5953,7 @@ mod tests {
     #[test]
     fn skills_are_bound_read_only_at_the_runtimes_directory_in_the_home() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = crate::paths::Paths::under(dir.path());
         // Never contacted: the spec is only built.
         let docker = crate::sandbox::Executor::Docker(
             bollard::Docker::connect_with_http(
@@ -6076,7 +6076,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_that_the_drain_finds_is_kept_in_the_take_back_record() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = crate::paths::Paths::under(dir.path());
         let records = crate::takeback::Records::new(&paths);
         let local = crate::sandbox::Executor::Local {
             program: "false".into(),
@@ -6115,7 +6115,7 @@ mod tests {
     /// A host with a newer execution (epoch 3) of a run on it, which uses the run's workspace
     /// and attachments already, each with a file in it.
     fn a_newer_execution_on_the_host(dir: &Path, run_id: Uuid) -> (Arc<Shared>, PathBuf, PathBuf) {
-        let paths = crate::paths::Paths::new(dir.join("config"), dir.join("data"));
+        let paths = crate::paths::Paths::under(dir);
         let local = crate::sandbox::Executor::Local {
             program: "false".into(),
             args: Vec::new(),

@@ -786,7 +786,7 @@ mod tests {
 
     /// A host with the credential `claude-test`, not connected to anything.
     fn test_host(dir: &std::path::Path, executor: Executor) -> Host {
-        let paths = Paths::new(dir.join("config"), dir.join("data"));
+        let paths = Paths::under(dir);
         let store = CredentialStore::new(&paths);
         store
             .save(&Credential {

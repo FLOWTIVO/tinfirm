@@ -577,7 +577,7 @@ pub(crate) mod tests {
     #[test]
     fn a_restart_remembers_which_list_is_newer() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let newer_text = format!("{}\nnewer.test\n", sample_list());
         let older_text = format!("{}\nolder.test\n", sample_list());
         let mut newer = update_of(newer_text.as_bytes());
@@ -603,7 +603,7 @@ pub(crate) mod tests {
     fn a_valid_update_is_used_and_kept_in_a_private_file() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let store = PublicSuffixStore::load(&paths);
         assert!(!store.is_held(), "nothing is embedded");
         let bytes = sample_list().into_bytes();
@@ -639,7 +639,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stored_file_that_is_no_list_is_ignored() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         for content in [&b"not a list"[..], b"", &[0xff, 0xfe, 0x00][..]] {
             secure_fs::write_private_file(&paths.data_dir.join(FILE_NAME), content).unwrap();
             assert!(!PublicSuffixStore::load(&paths).is_held());
@@ -649,7 +649,7 @@ pub(crate) mod tests {
     #[test]
     fn an_invalid_update_keeps_the_list_the_host_holds() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let store = PublicSuffixStore::load(&paths);
         let bytes = sample_list().into_bytes();
         store.apply_update(&update_of(&bytes)).unwrap();

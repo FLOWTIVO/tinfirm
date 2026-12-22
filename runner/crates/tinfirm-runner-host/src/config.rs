@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn the_protocol_version_defaults_to_2_and_is_checked() {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+        let paths = Paths::under(tmp.path());
         secure_fs::write_private_file(
             &paths.config_file(),
             br#"{"serverUrl": "https://t.example", "token": "tfr_x"}"#,
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn the_state_file_is_written_when_its_state_changes_and_only_then() {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+        let paths = Paths::under(tmp.path());
         let (file, loaded) = HostStateFile::load(&paths);
         assert_eq!(loaded, HostState::default());
         // Outside a Tokio runtime the write happens at once.
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn a_state_that_could_not_be_written_is_written_at_the_next_welcome() {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+        let paths = Paths::under(tmp.path());
         let (file, _) = HostStateFile::load(&paths);
         // A directory where the file goes: the write fails, and the host goes on.
         std::fs::create_dir_all(paths.state_file()).unwrap();
@@ -436,7 +436,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn in_a_runtime_the_file_is_written_in_the_background_and_the_last_state_wins() {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+        let paths = Paths::under(tmp.path());
         let (file, _) = HostStateFile::load(&paths);
         let states: Vec<HostState> = (0..20).map(|_| state(Uuid::new_v4())).collect();
         for wanted in &states {

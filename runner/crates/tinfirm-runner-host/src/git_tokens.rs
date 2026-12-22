@@ -831,7 +831,7 @@ mod tests {
         let component = assign.workspaces[0].component_id;
         let tokens = RunGitTokens::new(&assign);
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = crate::paths::Paths::under(dir.path());
         let records = Records::new(&paths);
         let path = dir.path().join(format!("data/runs/{}.json", assign.run_id));
         std::thread::scope(|scope| {

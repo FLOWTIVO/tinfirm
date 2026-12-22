@@ -1038,7 +1038,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_is_kept_private_updated_as_the_run_goes_and_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let first = record();
         let run_id = first.run_id();
@@ -1068,7 +1068,7 @@ pub(crate) mod tests {
     #[test]
     fn a_revoked_token_leaves_the_record_and_a_removed_record_stays_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let mut first = record();
         let component_id = Uuid::new_v4();
@@ -1133,7 +1133,7 @@ pub(crate) mod tests {
     #[test]
     fn a_collected_record_keeps_how_each_repository_came_back_and_reads_as_before_without_it() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let first = record();
         let handle = RecordHandle::create(&records, first.clone()).unwrap();
@@ -1163,7 +1163,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_of_a_runs_end_keeps_its_outcome_and_its_files_and_reads_as_before_without_them() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let handle = RecordHandle::create(&records, record()).unwrap();
         let outcome = OutcomeRecord {
@@ -1229,7 +1229,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_of_a_runs_end_has_the_next_version_and_both_versions_are_read() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let first = record();
         let path = dir
@@ -1273,7 +1273,7 @@ pub(crate) mod tests {
     #[test]
     fn a_newer_record_that_cannot_be_written_leaves_the_older_one_with_its_owner() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let mut first = record();
         first.assign.epoch = 1;
@@ -1305,7 +1305,7 @@ pub(crate) mod tests {
     #[test]
     fn only_the_newest_handle_of_a_run_writes_or_removes_its_record() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let mut first = record();
         first.assign.epoch = 1;
@@ -1345,7 +1345,7 @@ pub(crate) mod tests {
     #[test]
     fn a_report_takes_the_records_place_and_is_kept_until_it_goes() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let first = record();
         let run_id = first.run_id();
@@ -1389,7 +1389,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_whose_write_failed_is_written_again_by_the_next_update() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         let first = record();
         let run_id = first.run_id();
@@ -1411,7 +1411,7 @@ pub(crate) mod tests {
     #[test]
     fn a_record_without_hashes_reads_as_before_and_one_with_them_keeps_them() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         // A record of the previous version: no `redaction`.
         let first = record();
@@ -1501,7 +1501,7 @@ pub(crate) mod tests {
     #[test]
     fn an_unreadable_record_is_removed_and_the_listener_keeps_its_identity() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let records = Records::new(&paths);
         crate::secure_fs::ensure_private_dir(&paths.data_dir.join("runs")).unwrap();
         let broken = paths.data_dir.join(format!("runs/{}.json", Uuid::new_v4()));

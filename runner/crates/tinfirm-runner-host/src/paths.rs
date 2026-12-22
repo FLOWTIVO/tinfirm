@@ -9,7 +9,7 @@
 //! The XDG layout is used on macOS too (not `~/Library`), so the paths are the same
 //! everywhere and match the documentation.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use uuid::Uuid;
@@ -40,6 +40,11 @@ impl Paths {
             config_dir: config_dir.into(),
             data_dir: data_dir.into(),
         }
+    }
+
+    /// Both directories under `root`, as `config` and `data`: where a test's host keeps them.
+    pub fn under(root: &Path) -> Paths {
+        Paths::new(root.join("config"), root.join("data"))
     }
 
     pub fn config_file(&self) -> PathBuf {
