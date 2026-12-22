@@ -15,7 +15,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.flowtivo.tinfirm.company.scim.ScimDirectory;
-import com.flowtivo.tinfirm.company.scim.ScimException;
 import com.flowtivo.tinfirm.company.scim.ScimMembers;
 import com.flowtivo.tinfirm.company.scim.ScimRoleSource;
 import com.flowtivo.tinfirm.company.scim.ScimSettings;
@@ -97,15 +96,6 @@ class ScimRoleRelease {
     /** Whether the licence serves SCIM now; never without {@code ee/}. */
     private boolean served() {
         ScimDirectory found = directory.getIfAvailable();
-        if (found == null) {
-            return false;
-        }
-        try {
-            found.requireServed();
-            return true;
-        }
-        catch (ScimException ex) {
-            return false;
-        }
+        return found != null && found.served();
     }
 }

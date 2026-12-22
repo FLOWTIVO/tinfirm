@@ -16,9 +16,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunReads;
-import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.ConnectedHost;
 import com.flowtivo.tinfirm.runner.RunnerAuthentication;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -70,7 +68,7 @@ class RunnerSkillsController {
         ConnectedHost host = authentication.forRun(authenticated, runId)
             .orElseThrow(() -> ApiException.notFound("Skill not found"));
         Optional<byte[]> content = transactions.inCompany(host.companyId(), () -> runs.find(host.companyId(), runId)
-            .filter(run -> assignedTo(run, host, epoch))
+            .filter(run -> run.assignedTo(host.runnerHostId(), epoch))
             .filter(run -> assigned.assigned(host.companyId(), runId, skillId, version))
             .flatMap(run -> skills.content(host.companyId(), skillId, version)));
         byte[] bytes = content.orElseThrow(() -> ApiException.notFound("Skill not found"));
@@ -79,13 +77,5 @@ class RunnerSkillsController {
             .contentLength(bytes.length)
             .cacheControl(CacheControl.noStore())
             .body(new ByteArrayResource(bytes));
-    }
-
-    /**
-     * The run is active, assigned to the host with this epoch: queued and awaiting {@code run.accepted}, or running.
-     */
-    private static boolean assignedTo(RunInfo run, ConnectedHost host, long epoch) {
-        return (run.status() == RunStatus.QUEUED || run.status() == RunStatus.RUNNING) && run.epoch() == epoch
-                && host.runnerHostId().equals(run.runnerHostId());
     }
 }

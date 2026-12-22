@@ -222,12 +222,7 @@ class ServiceIdentityService {
         if (requested.size() > MAX_USER_GROUPS) {
             throw ApiException.validation("A service identity has at most " + MAX_USER_GROUPS + " groups of users");
         }
-        Map<UUID, String> known = groups.groupNames(companyId, requested);
-        for (UUID groupId : requested) {
-            if (!known.containsKey(groupId)) {
-                throw ApiException.validation("The group " + groupId + " is not a group of this company");
-            }
-        }
+        groups.requireGroups(companyId, requested);
         Set<UUID> previous = store.users(companyId, principalId);
         List<UUID> added = requested.stream().filter(id -> !previous.contains(id)).sorted().toList();
         List<UUID> removed = previous.stream().filter(id -> !requested.contains(id)).sorted().toList();

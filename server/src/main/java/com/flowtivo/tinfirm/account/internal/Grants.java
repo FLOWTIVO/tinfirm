@@ -123,9 +123,7 @@ class Grants {
             throw ApiException.badRequest(ProblemCode.BOT_ACCOUNT, "A chat system's bot is never lent to a group");
         }
         UUID groupId = input.getGroupId();
-        if (!groups.groupNames(companyId, List.of(groupId)).containsKey(groupId)) {
-            throw ApiException.validation("The group " + groupId + " is not a group of this company");
-        }
+        groups.requireGroups(companyId, List.of(groupId));
         if (store.grantExists(companyId, account.id(), groupId)) {
             throw duplicate();
         }

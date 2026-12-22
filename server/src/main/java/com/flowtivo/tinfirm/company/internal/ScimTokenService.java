@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.company.scim.ScimTokenStore;
 import com.flowtivo.tinfirm.company.scim.ScimSettings;
-import com.flowtivo.tinfirm.company.scim.ScimException;
 import com.flowtivo.tinfirm.company.scim.ScimTokens;
 import com.flowtivo.tinfirm.company.scim.ScimDirectory;
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -131,16 +130,7 @@ class ScimTokenService {
 
     private boolean licensed() {
         ScimDirectory found = directory.getIfAvailable();
-        if (found == null) {
-            return false;
-        }
-        try {
-            found.requireServed();
-            return true;
-        }
-        catch (ScimException ex) {
-            return false;
-        }
+        return found != null && found.served();
     }
 
     /** {@code {TINFIRM_PUBLIC_URL}/scim/v2}, the one base URL of the instance (decision 1). */

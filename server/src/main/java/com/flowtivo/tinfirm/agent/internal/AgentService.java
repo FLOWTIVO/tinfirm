@@ -39,7 +39,6 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
-import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
@@ -1009,31 +1008,17 @@ class AgentService {
         if (requested.size() > MAX_SHARES) {
             throw ApiException.validation("An agent is shared with at most " + MAX_SHARES + " groups");
         }
-        Map<UUID, String> known = groups.groupNames(companyId, requested);
-        for (UUID groupId : requested) {
-            if (!known.containsKey(groupId)) {
-                throw ApiException.validation("The group " + groupId + " is not a group of this company");
-            }
-        }
+        groups.requireGroups(companyId, requested);
         return requested;
     }
 
-    /**
-     * The members a request names by principal: each a member of the company who has not left (a suspended one
-     * included: suspension stops what they do, not what they were given). A service identity uses no agent.
-     */
+    /** The members a request names by principal; a service identity uses no agent. */
     private Set<UUID> membersInput(UUID companyId, List<UUID> principalIds) {
         Set<UUID> requested = new LinkedHashSet<>(principalIds);
         if (requested.size() > MAX_MEMBER_SHARES) {
             throw ApiException.validation("An agent is shared with at most " + MAX_MEMBER_SHARES + " members");
         }
-        Map<UUID, PrincipalInfo> known = principals.findAll(companyId, requested);
-        for (UUID principalId : requested) {
-            PrincipalInfo principal = known.get(principalId);
-            if (principal == null || !principal.member() || principal.status() == PrincipalStatus.LEFT) {
-                throw ApiException.validation("The principal " + principalId + " is not a member of this company");
-            }
-        }
+        principals.requireMembers(companyId, requested);
         return requested;
     }
 

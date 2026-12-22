@@ -225,11 +225,11 @@ final class GmailEmails {
     }
 
     /** A header's value on one line: folded headers and stray line breaks become spaces. */
-    private static String oneLine(String value) {
+    static String oneLine(String value) {
         return value.replaceAll("\\s*[\\r\\n]+\\s*", " ").strip();
     }
 
-    private static @Nullable String header(JsonNode payload, String name) {
+    static @Nullable String header(JsonNode payload, String name) {
         for (JsonNode header : payload.path("headers")) {
             if (name.equalsIgnoreCase(header.path("name").asString(""))) {
                 return header.path("value").asString("");
