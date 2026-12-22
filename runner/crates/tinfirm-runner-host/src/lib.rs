@@ -44,6 +44,7 @@ pub mod outbox;
 pub mod output;
 pub mod paths;
 pub mod pool;
+mod proxy_http;
 pub mod public_suffix;
 pub mod reader;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/ready_vms.rs"]
