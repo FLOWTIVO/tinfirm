@@ -218,4 +218,13 @@ describe('GmailLinkPage', () => {
     expect(by('link-no-token')).not.toBeNull();
     http.expectNone(READ);
   });
+
+  it('forgets the token of an earlier link when it is opened with a damaged one', async () => {
+    gmailLinkToken.stash('c1', TOKEN);
+    await open('/gmail/link/c1#damaged');
+    expect(TestBed.inject(Router).url).toBe('/gmail/link/c1');
+    expect(gmailLinkToken.read('c1')).toBeNull();
+    expect(by('link-no-token')).not.toBeNull();
+    http.expectNone(READ);
+  });
 });
