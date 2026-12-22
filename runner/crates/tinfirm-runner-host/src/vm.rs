@@ -37,6 +37,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::util::lock;
+
 /// The version of the driver protocol that this host speaks (`hello.protocol`).
 pub const DRIVER_PROTOCOL: u32 = 1;
 /// The version of the user data's format (`UserData::tinfirm`).
@@ -832,10 +834,6 @@ async fn read_answers(
     calls.gone.cancel();
     // Their senders go: each waiting call learns that the driver exited.
     lock(&calls.pending).clear();
-}
-
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A method that failed at the driver, as this host reads it and as this binary's drivers

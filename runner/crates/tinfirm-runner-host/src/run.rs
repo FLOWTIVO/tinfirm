@@ -57,6 +57,7 @@ use crate::takeback::{
     CollectedRecord, OutcomeRecord, RecordHandle, RepoRecord, RunRecord, SessionRecord,
 };
 use crate::usage::{UsageMode, prompt_usage};
+use crate::util::lock;
 use crate::util::{
     EVENT_PAYLOAD_MAX, LOG_MESSAGE_MAX, SUMMARY_MAX, shrink_json, truncate_with_marker,
     truncation_marker,
@@ -188,7 +189,7 @@ impl EventSink {
     }
 
     fn numbering(&self) -> std::sync::MutexGuard<'_, Numbering> {
-        self.numbering.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.numbering)
     }
 
     /// Keeps the run's record up to date from now on.
@@ -3948,7 +3949,7 @@ async fn emit_stdout_line(
         .trim_end_matches('\r')
         .to_string();
     if text.trim_start().starts_with('{') {
-        *activity.lock().unwrap_or_else(|e| e.into_inner()) = tokio::time::Instant::now();
+        *lock(activity) = tokio::time::Instant::now();
         let Ok(permit) = lines
             .budget
             .clone()
@@ -4429,7 +4430,7 @@ async fn run_agent(
             _ = async {
                 // Re-arms whenever a message arrived in the meantime.
                 loop {
-                    let last = *activity.lock().unwrap_or_else(|e| e.into_inner());
+                    let last = *lock(&activity);
                     let due = last + inactivity;
                     if tokio::time::Instant::now() >= due {
                         return;
