@@ -45,8 +45,7 @@ class TriggerSwitchesIntegrationTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         UUID author = memberPrincipal(company, company.userId("MEMBER"));
         ModelGateways.configureBundled(owner, company);
-        ModelGateways.awaitKey(litellm, company, author);
-        ModelGateways.awaitStatus(owner, company, author, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, author);
         UUID users = createGroup(owner, company, unique("Builders"), List.of(company.userId("MEMBER")));
         ApiResponse agent = owner.post(company.path("/agents"), Map.of("name", unique("Builder"), "runtimes",
                 List.of("CLAUDE_CODE"), "instructions", "Build what is asked.", "shareGroupIds",

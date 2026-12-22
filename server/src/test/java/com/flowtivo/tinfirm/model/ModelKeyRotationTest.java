@@ -103,8 +103,7 @@ class ModelKeyRotationTest extends IntegrationTest {
         ModelGateways.configureBundled(owner, company);
         await().atMost(ModelGateways.WAIT)
             .until(() -> !litellm.requests("/key/list?team_id=tinfirm-" + company.id()).isEmpty());
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, bot);
         return new Setup(company, owner, bot, key);
     }
 

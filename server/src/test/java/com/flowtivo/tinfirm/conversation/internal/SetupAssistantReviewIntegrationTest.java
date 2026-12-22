@@ -365,8 +365,7 @@ class SetupAssistantReviewIntegrationTest extends ConversationBench {
 
         // A trigger the person authors: its instruction, never an acknowledgement of open events.
         ModelGateways.configureBundled(bench.owner(), bench.company());
-        ModelGateways.awaitKey(litellm, bench.company(), bench.personPrincipalId());
-        ModelGateways.awaitStatus(bench.owner(), bench.company(), bench.personPrincipalId(), "OK");
+        ModelGateways.awaitUsableKey(litellm, bench.owner(), bench.company(), bench.personPrincipalId());
         Map<String, Object> schedule = new LinkedHashMap<>();
         schedule.put("name", unique("Report"));
         schedule.put("source", "SCHEDULE");

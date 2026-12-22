@@ -57,7 +57,14 @@ public final class ModelGateways {
         return gateway.keyOfAlias(alias(company, principalId)).orElseThrow();
     }
 
-    /** Waits until the principal's key status, as the API shows it, is {@code status}. */
+    /** Waits for the principal's key in the gateway, and until the API shows that it works. */
+    public static FakeLiteLlm.Key awaitUsableKey(FakeLiteLlm gateway, ApiClient admin, TestCompany company,
+            UUID principalId) {
+        FakeLiteLlm.Key key = awaitKey(gateway, company, principalId);
+        awaitStatus(admin, company, principalId, "OK");
+        return key;
+    }
+
     /** The alias of the company's own key (ADR-0065) after {@code generation} rotations. */
     public static String companyKeyAlias(TestCompany company, int generation) {
         return "tinfirm-" + company.id() + "-company" + (generation > 0 ? "-r" + generation : "");
@@ -74,6 +81,7 @@ public final class ModelGateways {
         });
     }
 
+    /** Waits until the principal's key status, as the API shows it, is {@code status}. */
     public static void awaitStatus(ApiClient admin, TestCompany company, UUID principalId, String status) {
         await().atMost(WAIT).untilAsserted(() -> {
             ApiResponse access = admin.get(company.path("/principals/" + principalId + "/model-access"));

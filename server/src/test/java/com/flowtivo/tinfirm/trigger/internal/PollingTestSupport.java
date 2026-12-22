@@ -75,8 +75,7 @@ abstract class PollingTestSupport extends IntegrationTest {
         UUID carolPrincipal = memberPrincipal(company, carolUser);
         ModelGateways.configureBundled(owner, company);
         for (UUID principal : List.of(alicePrincipal, bobPrincipal)) {
-            ModelGateways.awaitKey(litellm, company, principal);
-            ModelGateways.awaitStatus(owner, company, principal, "OK");
+            ModelGateways.awaitUsableKey(litellm, owner, company, principal);
         }
         UUID users = createGroup(owner, company, unique("Users"), List.of(company.userId("MEMBER"), bobUser));
         UUID team = createGroup(owner, company, unique("Team"), List.of(bobUser));
