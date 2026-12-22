@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -105,7 +107,7 @@ class ProposalStore {
             .params(id, proposal.companyId(), proposal.conversationId(), proposal.runId(), proposal.origin().name(),
                     proposal.sourceKey(), proposal.systemId(), proposal.tool(), cut(proposal.target(), 500),
                     cut(proposal.summary(), 2000), proposal.arguments(), proposal.bindingId(), proposal.accountId(),
-                    proposal.holderPrincipalId(), DecisionStore.ts(at))
+                    proposal.holderPrincipalId(), ts(at))
             .update() == 1;
     }
 
@@ -128,7 +130,7 @@ class ProposalStore {
     void mark(UUID proposalId, @Nullable Mark mark, UUID userId, Instant at) {
         jdbc.sql("UPDATE conversation_proposal SET mark = ?, marked_by = ?, marked_at = ? WHERE id = ?")
             .params(mark != null ? mark.name() : null, mark != null ? userId : null,
-                    mark != null ? DecisionStore.ts(at) : null, proposalId)
+                    mark != null ? ts(at) : null, proposalId)
             .update();
     }
 
@@ -153,7 +155,7 @@ class ProposalStore {
                                                       created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""")
             .params(id, companyId, conversationId, observation.event(), cut(observation.value(), 255),
-                    DecisionStore.ts(observation.changedAt()), DecisionStore.ts(at))
+                    ts(observation.changedAt()), ts(at))
             .update();
     }
 

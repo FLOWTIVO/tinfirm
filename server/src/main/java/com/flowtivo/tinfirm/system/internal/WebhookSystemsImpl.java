@@ -1,5 +1,8 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -145,7 +148,7 @@ class WebhookSystemsImpl implements WebhookSystems {
         jdbc.sql("""
                 UPDATE external_system SET webhook_secret_id = ?, webhook_secret_set_at = ?, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(id, SystemStore.ts(time.now()), SystemStore.ts(time.now()), companyId, systemId)
+            .params(id, ts(time.now()), ts(time.now()), companyId, systemId)
             .update();
         return value;
     }
@@ -172,8 +175,8 @@ class WebhookSystemsImpl implements WebhookSystems {
                    SET webhook_previous_secret_id = ?, webhook_previous_until = ?,
                        webhook_secret_id = ?, webhook_secret_set_at = ?, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(keepPrevious ? row.secretId() : null, previousUntil != null ? SystemStore.ts(previousUntil) : null,
-                    id, SystemStore.ts(now), SystemStore.ts(now), companyId, systemId)
+            .params(keepPrevious ? row.secretId() : null, ts(previousUntil),
+                    id, ts(now), ts(now), companyId, systemId)
             .update();
         AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.SYSTEM_WEBHOOK_SECRET_ROTATED,
                 CurrentActor.actor())
@@ -201,7 +204,7 @@ class WebhookSystemsImpl implements WebhookSystems {
                     UPDATE external_system SET settings = jsonb_set(settings, '{maxPerMinute}', to_jsonb(?::integer)),
                            updated_at = ?
                      WHERE company_id = ? AND id = ?""")
-                .params(max, SystemStore.ts(time.now()), companyId, systemId)
+                .params(max, ts(time.now()), companyId, systemId)
                 .update();
             auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED, CurrentActor.actor())
                 .target(SystemService.TARGET, systemId)
@@ -308,13 +311,8 @@ class WebhookSystemsImpl implements WebhookSystems {
                         rs.getString("handle"), paused, Objects.requireNonNull(rs.getString("base_url")), settings)
                 : system(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class), rs.getString("name"),
                         rs.getString("handle"), paused, Objects.requireNonNullElse(settings, Json.tree(Map.of())),
-                        instant(rs, "webhook_secret_set_at"), instant(rs, "webhook_previous_until"));
+                        nullableInstant(rs, "webhook_secret_set_at"), nullableInstant(rs, "webhook_previous_until"));
         return new Row(system, rs.getObject("webhook_secret_id", UUID.class),
                 rs.getObject("webhook_previous_secret_id", UUID.class));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
     }
 }

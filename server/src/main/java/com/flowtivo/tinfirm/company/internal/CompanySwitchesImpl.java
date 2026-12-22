@@ -1,7 +1,8 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,7 +70,7 @@ class CompanySwitchesImpl implements CompanySwitches {
                 SELECT runs_stopped_at, runs_stopped_by, runs_stopped_reason FROM company
                  WHERE id = ? AND runs_stopped_at IS NOT NULL""")
             .param(companyId)
-            .query((rs, row) -> new RunsStop(rs.getObject("runs_stopped_at", OffsetDateTime.class).toInstant(),
+            .query((rs, row) -> new RunsStop(instant(rs, "runs_stopped_at"),
                     rs.getObject("runs_stopped_by", UUID.class), rs.getString("runs_stopped_reason")))
             .optional();
     }

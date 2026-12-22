@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -34,7 +36,7 @@ class ModelHostingStore {
                  WHERE company_id = ? ORDER BY model""")
             .param(companyId)
             .query((rs, n) -> new HostingRow(rs.getString("model"), ModelHosting.valueOf(rs.getString("hosting")),
-                    rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                    instant(rs, "updated_at"),
                     rs.getObject("updated_by", UUID.class)))
             .list();
     }
@@ -46,7 +48,7 @@ class ModelHostingStore {
                  WHERE company_id = ? AND model = ? FOR UPDATE""")
             .params(companyId, model)
             .query((rs, n) -> new HostingRow(rs.getString("model"), ModelHosting.valueOf(rs.getString("hosting")),
-                    rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                    instant(rs, "updated_at"),
                     rs.getObject("updated_by", UUID.class)))
             .optional();
     }

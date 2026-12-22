@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -51,7 +53,7 @@ class RetentionStore {
             .query((rs, row) -> new SettingsRow(new Periods(rs.getObject("run_events_days", Integer.class),
                     rs.getObject("chat_content_days", Integer.class), rs.getObject("content_days", Integer.class),
                     rs.getObject("files_days", Integer.class), rs.getObject("memory_days", Integer.class)),
-                    rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                    instant(rs, "updated_at"),
                     rs.getObject("updated_by", UUID.class)))
             .optional();
     }
@@ -65,7 +67,7 @@ class RetentionStore {
     Optional<Instant> lastSwept(UUID companyId) {
         return jdbc.sql("SELECT swept_at FROM retention_sweep WHERE company_id = ?")
             .params(companyId)
-            .query((rs, row) -> rs.getObject("swept_at", OffsetDateTime.class).toInstant())
+            .query((rs, row) -> instant(rs, "swept_at"))
             .optional();
     }
 
@@ -216,19 +218,14 @@ class RetentionStore {
     }
 
     private static HoldRow hold(ResultSet rs, int row) throws SQLException {
-        OffsetDateTime lifted = rs.getObject("lifted_at", OffsetDateTime.class);
         return new HoldRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("conversation_id", UUID.class), rs.getObject("principal_id", UUID.class),
-                rs.getString("reason"), rs.getObject("set_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("set_by", UUID.class), lifted != null ? lifted.toInstant() : null,
+                rs.getString("reason"), instant(rs, "set_at"),
+                rs.getObject("set_by", UUID.class), nullableInstant(rs, "lifted_at"),
                 rs.getObject("lifted_by", UUID.class));
     }
 
     private static String[] ids(Set<UUID> ids) {
         return ids.stream().map(UUID::toString).toArray(String[]::new);
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

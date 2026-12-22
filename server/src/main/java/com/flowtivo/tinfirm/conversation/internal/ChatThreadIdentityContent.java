@@ -1,8 +1,9 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -156,7 +157,7 @@ class ChatThreadIdentityContent implements IdentityContent {
         List<Said> said = jdbc.sql("SELECT m.id, m.conversation_id, m.created_at" + WORDS)
             .params(params)
             .query((rs, row) -> new Said(rs.getObject("id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
         List<UUID> named = jdbc.sql("SELECT m.id" + NAMED).params(params).query(UUID.class).list();
         List<UUID> pressed = jdbc.sql("SELECT d.id" + PRESSED).params(params).query(UUID.class).list();
@@ -218,9 +219,5 @@ class ChatThreadIdentityContent implements IdentityContent {
         String[] pressedIds() {
             return pressed.stream().map(UUID::toString).toArray(String[]::new);
         }
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

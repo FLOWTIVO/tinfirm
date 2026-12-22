@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.MessageDigest;
@@ -685,13 +687,13 @@ class AttachmentService {
                             ? userNamesById.getOrDefault(row.uploadedByUserId(), "deleted user")
                             : "deleted user";
             return new Attachment(row.id(), row.conversationId(), row.fileName(), row.contentType(), row.sizeBytes(),
-                    row.sha256(), uploadedBy, AttachmentStore.ts(row.createdAt()))
+                    row.sha256(), uploadedBy, ts(row.createdAt()))
                 .note(row.note())
                 .uploadedByUserId(row.uploadedByUserId())
                 .agentId(row.uploadedByAgentId())
                 .runId(row.runId())
                 .outputId(row.outputId())
-                .contentPurgedAt(row.contentPurgedAt() != null ? AttachmentStore.ts(row.contentPurgedAt()) : null);
+                .contentPurgedAt(ts(row.contentPurgedAt()));
         }).toList();
     }
 

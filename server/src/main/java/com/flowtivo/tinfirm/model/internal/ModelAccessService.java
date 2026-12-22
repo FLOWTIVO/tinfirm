@@ -1,11 +1,11 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -294,9 +294,5 @@ class ModelAccessService {
 
     private static boolean sameBudget(@Nullable BigDecimal a, @Nullable BigDecimal b) {
         return a == null ? b == null : b != null && a.compareTo(b) == 0;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 }

@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.audit.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -150,14 +152,13 @@ class AuditCheckStore {
     private static CheckRow map(ResultSet rs, int row) throws SQLException {
         long firstInvalid = rs.getLong("first_invalid_seq");
         Long firstInvalidSeq = rs.wasNull() ? null : firstInvalid;
-        OffsetDateTime acknowledged = rs.getObject("acknowledged_at", OffsetDateTime.class);
         long checkpoint = rs.getLong("anchor_checkpoint");
         Long anchorCheckpoint = rs.wasNull() ? null : checkpoint;
         return new CheckRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getObject("checked_at", OffsetDateTime.class).toInstant(), rs.getBoolean("ok"),
+                instant(rs, "checked_at"), rs.getBoolean("ok"),
                 rs.getLong("from_seq"), rs.getString("failure"), firstInvalidSeq, rs.getLong("head_seq"),
                 rs.getString("head_hash"), rs.getLong("events_checked"),
-                acknowledged != null ? acknowledged.toInstant() : null, rs.getObject("acknowledged_by", UUID.class),
+                nullableInstant(rs, "acknowledged_at"), rs.getObject("acknowledged_by", UUID.class),
                 rs.getString("acknowledged_note"), anchorCheckpoint);
     }
 
@@ -173,10 +174,6 @@ class AuditCheckStore {
         ArrayList<Object> all = new ArrayList<>(params);
         all.addAll(List.of(last));
         return all;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 
     private static SqlParameterValue uuid(@Nullable UUID value) {

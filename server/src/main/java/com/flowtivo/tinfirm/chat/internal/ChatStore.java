@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.chat.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -201,7 +203,7 @@ class ChatStore {
                 rs.getObject("system_id", UUID.class), rs.getString("event_id"), rs.getString("kind"),
                 rs.getString("sender"), rs.getString("thread_key"), payload != null ? map(payload) : Map.of(),
                 rs.getString("status"), rs.getString("reason"), rs.getInt("attempts"),
-                rs.getObject("received_at", OffsetDateTime.class).toInstant());
+                instant(rs, "received_at"));
     }
 
     // ---- chat_user (§3.3) -----------------------------------------------------------------------------------------
@@ -316,8 +318,9 @@ class ChatStore {
         return new ChatUser(rs.getObject("company_id", UUID.class), rs.getObject("system_id", UUID.class),
                 rs.getString("external_id"), rs.getString("aad_object_id"), rs.getString("team_id"),
                 rs.getString("audience"), rs.getString("display_name"), dmRef != null ? map(dmRef) : Map.of(),
-                instant(rs, "checked_at"), rs.getObject("last_seen_at", OffsetDateTime.class).toInstant(),
-                instant(rs, "notice_shown_at"), instant(rs, "link_offered_at"), instant(rs, "refusal_told_at"));
+                nullableInstant(rs, "checked_at"), instant(rs, "last_seen_at"),
+                nullableInstant(rs, "notice_shown_at"), nullableInstant(rs, "link_offered_at"),
+                nullableInstant(rs, "refusal_told_at"));
     }
 
     // ---- chat_channel (§3.4) --------------------------------------------------------------------------------------
@@ -465,8 +468,8 @@ class ChatStore {
         return new LinkRequest(rs.getString("token_hash"), rs.getObject("company_id", UUID.class),
                 rs.getObject("system_id", UUID.class), rs.getString("external_id"), rs.getString("display_name"),
                 rs.getString("team_id"), rs.getString("team_name"), heldIds,
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("expires_at", OffsetDateTime.class).toInstant(), instant(rs, "consumed_at"),
+                instant(rs, "created_at"),
+                instant(rs, "expires_at"), nullableInstant(rs, "consumed_at"),
                 rs.getString("outcome"));
     }
 
@@ -543,7 +546,7 @@ class ChatStore {
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
                 ON CONFLICT DO NOTHING""")
             .params(id, companyId, systemId, principalId, kind, JSON.writeValueAsString(details), ts(at),
-                    expiresAt != null ? ts(expiresAt) : null)
+                    ts(expiresAt))
             .update();
     }
 
@@ -561,7 +564,7 @@ class ChatStore {
             .params(companyId, ts(now), principalId, admin)
             .query((rs, row) -> new Notice(rs.getObject("id", UUID.class), rs.getObject("system_id", UUID.class),
                     rs.getObject("principal_id", UUID.class), rs.getString("kind"), map(rs.getString("details")),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
     }
 
@@ -716,15 +719,6 @@ class ChatStore {
             return value;
         }
         return value.substring(0, max);
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
     }
 
     static List<String> list(@Nullable Object value) {

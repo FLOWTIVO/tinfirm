@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.runner.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -196,7 +198,6 @@ class RunnerHostStore {
     record DesiredConfig(long version, @Nullable Integer desiredMaxConcurrentRuns, @Nullable Integer poolCeiling,
             int poolReadyTarget, @Nullable Integer poolNextTarget, @Nullable Instant poolNextAt) {
     }
-
 
     // ---- lookups across companies -----------------------------------------------------------------------------
 
@@ -526,7 +527,7 @@ class RunnerHostStore {
         return jdbc.sql("""
                 UPDATE personal_runner_credential SET status = ?, cooldown_until = ?, detail = ?, updated_at = ?
                  WHERE personal_host_id = ? AND label = ?""")
-            .params(state.name(), cooldownUntil != null ? ts(cooldownUntil) : null, detail, ts(now), personalHostId,
+            .params(state.name(), ts(cooldownUntil), detail, ts(now), personalHostId,
                     label)
             .update() == 1;
     }
@@ -619,7 +620,7 @@ class RunnerHostStore {
                 rs.getObject("desired_max_concurrent_runs", Integer.class), rs.getBoolean("draining"),
                 rs.getLong("config_version"), rs.getObject("applied_config_version", Long.class),
                 rs.getString("runner_version"), rs.getString("hostname"), rs.getString("os"), rs.getString("arch"),
-                nullableInstant(rs, "last_seen_at"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                nullableInstant(rs, "last_seen_at"), instant(rs, "created_at"),
                 isolation(rs, row).orElse(null));
     }
 
@@ -636,7 +637,7 @@ class RunnerHostStore {
 
     private static Machine machine(ResultSet rs, int row) throws SQLException {
         return new Machine(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
-                rs.getString("name"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getString("name"), instant(rs, "created_at"));
     }
 
     private static HostCredentialInfo credential(ResultSet rs, int row) throws SQLException {
@@ -661,14 +662,5 @@ class RunnerHostStore {
             runtimes.add(RuntimeKind.valueOf((String) runtime));
         }
         return runtimes;
-    }
-
-    static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

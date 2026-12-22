@@ -1,9 +1,12 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -123,7 +126,7 @@ class OutboxStore {
             .param("writer", row.writtenBy().name())
             .param("targetCauseKey", row.targetCauseKey())
             .param("status", held ? "HELD" : "PENDING")
-            .param("now", TriggerStore.ts(now))
+            .param("now", ts(now))
             .update();
         return inserted == 1 ? Optional.of(id) : Optional.empty();
     }
@@ -150,7 +153,7 @@ class OutboxStore {
     /** The due rows of every company, each the oldest undelivered row of its conversation (V013's lookup). */
     List<Due> due(Instant now, int limit) {
         return jdbc.sql("SELECT outbox_id, company_id, conversation_id FROM outbox_due(?, ?)")
-            .params(TriggerStore.ts(now), limit)
+            .params(ts(now), limit)
             .query((rs, n) -> new Due(rs.getObject("outbox_id", UUID.class), rs.getObject("company_id", UUID.class),
                     rs.getObject("conversation_id", UUID.class)))
             .list();
@@ -177,8 +180,8 @@ class OutboxStore {
                 RETURNING""" + " " + COLUMNS)
             .param("id", id)
             .param("companyId", companyId)
-            .param("now", TriggerStore.ts(now))
-            .param("until", TriggerStore.ts(until))
+            .param("now", ts(now))
+            .param("until", ts(until))
             .query(OutboxStore::stored)
             .optional();
     }
@@ -213,8 +216,8 @@ class OutboxStore {
                 UPDATE outbox SET status = 'DELIVERED', external_id = ?, attempts = ?, delivered_at = ?,
                                   claimed_until = NULL, ambiguous = false, last_error = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(externalId != null ? cut(externalId, 255) : null, Math.min(attempts, 10), TriggerStore.ts(now),
-                    TriggerStore.ts(now), companyId, id)
+            .params(externalId != null ? cut(externalId, 255) : null, Math.min(attempts, 10), ts(now),
+                    ts(now), companyId, id)
             .update() == 1;
     }
 
@@ -224,7 +227,7 @@ class OutboxStore {
                 UPDATE outbox SET attempts = ?, next_attempt_at = ?, last_error = ?, ambiguous = ambiguous OR ?,
                                   claimed_until = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(Math.min(attempts, 10), TriggerStore.ts(next), cut(error, 2000), ambiguous, TriggerStore.ts(now),
+            .params(Math.min(attempts, 10), ts(next), cut(error, 2000), ambiguous, ts(now),
                     companyId, id)
             .update();
     }
@@ -234,7 +237,7 @@ class OutboxStore {
         jdbc.sql("""
                 UPDATE outbox SET next_attempt_at = ?, last_error = ?, claimed_until = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(TriggerStore.ts(next), cut(why, 2000), TriggerStore.ts(now), companyId, id)
+            .params(ts(next), cut(why, 2000), ts(now), companyId, id)
             .update();
     }
 
@@ -242,7 +245,7 @@ class OutboxStore {
     void markAmbiguous(UUID companyId, UUID id, Instant now) {
         jdbc.sql("UPDATE outbox SET ambiguous = true, updated_at = ? WHERE company_id = ? AND id = ?"
                 + " AND status IN ('PENDING', 'HELD')")
-            .params(TriggerStore.ts(now), companyId, id)
+            .params(ts(now), companyId, id)
             .update();
     }
 
@@ -251,7 +254,7 @@ class OutboxStore {
         jdbc.sql("""
                 UPDATE outbox SET status = 'HELD', claimed_until = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND status = 'PENDING'""")
-            .params(TriggerStore.ts(now), companyId, id)
+            .params(ts(now), companyId, id)
             .update();
     }
 
@@ -267,7 +270,7 @@ class OutboxStore {
                 UPDATE outbox SET status = 'DROPPED', dropped_reason = ?, attempts = ?, claimed_until = NULL,
                                   updated_at = ?
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
-            .params(cut(reason, 2000), Math.min(attempts, 10), TriggerStore.ts(now), companyId, id)
+            .params(cut(reason, 2000), Math.min(attempts, 10), ts(now), companyId, id)
             .update() == 1;
     }
 
@@ -276,7 +279,7 @@ class OutboxStore {
         return jdbc.sql("""
                 UPDATE outbox SET next_attempt_at = NULL, updated_at = ?
                  WHERE company_id = ? AND binding_id = ? AND status = 'PENDING' AND next_attempt_at IS NOT NULL""")
-            .params(TriggerStore.ts(now), companyId, bindingId)
+            .params(ts(now), companyId, bindingId)
             .update();
     }
 
@@ -302,7 +305,7 @@ class OutboxStore {
         return jdbc.sql("""
                 UPDATE outbox SET next_attempt_at = NULL, updated_at = ?
                  WHERE company_id = ? AND system_id = ? AND status = 'PENDING' AND next_attempt_at > ?""")
-            .params(TriggerStore.ts(now), companyId, systemId, TriggerStore.ts(now))
+            .params(ts(now), companyId, systemId, ts(now))
             .update();
     }
 
@@ -311,7 +314,7 @@ class OutboxStore {
         return jdbc.sql("""
                 UPDATE outbox SET next_attempt_at = NULL, updated_at = ?
                  WHERE company_id = ? AND status = 'PENDING' AND next_attempt_at > ?""")
-            .params(TriggerStore.ts(now), companyId, TriggerStore.ts(now))
+            .params(ts(now), companyId, ts(now))
             .update();
     }
 
@@ -324,7 +327,7 @@ class OutboxStore {
                 UPDATE outbox SET next_attempt_at = NULL, updated_at = :now
                  WHERE company_id = :companyId AND conversation_id IN (:ids) AND status = 'PENDING'
                    AND next_attempt_at IS NOT NULL""")
-            .param("now", TriggerStore.ts(now))
+            .param("now", ts(now))
             .param("companyId", companyId)
             .param("ids", Set.copyOf(conversationIds))
             .update();
@@ -338,7 +341,7 @@ class OutboxStore {
                 INSERT INTO outbox_review (decision_id, company_id, conversation_id, run_id, writes, created_at)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?)""")
             .params(decisionId, companyId, conversationId, runId, JSON.writeValueAsString(rows),
-                    TriggerStore.ts(now))
+                    ts(now))
             .update();
     }
 
@@ -418,11 +421,10 @@ class OutboxStore {
                 rs.getObject("decision_id", UUID.class), rs.getObject("output_id", UUID.class),
                 rs.getObject("attachment_id", UUID.class), rs.getObject("message_id", UUID.class),
                 rs.getString("body"), rs.getString("value"), rs.getString("url"), rs.getInt("attempts"),
-                rs.getBoolean("ambiguous"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getBoolean("ambiguous"), instant(rs, "created_at"),
                 rs.getString("target_external_id"));
-        OffsetDateTime next = rs.getObject("next_attempt_at", OffsetDateTime.class);
         return new Stored(row, rs.getString("cause_key"), rs.getString("status"),
-                next != null ? next.toInstant() : null, rs.getString("last_error"), rs.getString("external_id"));
+                nullableInstant(rs, "next_attempt_at"), rs.getString("last_error"), rs.getString("external_id"));
     }
 
     static String cut(String text, int max) {

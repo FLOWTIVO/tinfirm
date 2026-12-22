@@ -1,10 +1,13 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -362,19 +365,19 @@ class SystemStore {
                 rs.getString("oauth_client_id"), rs.getObject("oauth_client_secret_id", UUID.class),
                 rs.getString("oauth_scopes"), metadata != null ? Json.parse(metadata) : null,
                 settings != null ? settings : Json.tree(Map.of()), rs.getString("status"), rs.getString("last_error"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"),
                 Optional.ofNullable(rs.getObject("paused_at", OffsetDateTime.class)).map(OffsetDateTime::toInstant)
                     .orElse(null),
                 lastTest(rs), rs.getBoolean("accounts_required"), SecurityLevel.valueOf(rs.getString("security_level")));
     }
 
     private static @Nullable LastTest lastTest(ResultSet rs) throws SQLException {
-        OffsetDateTime at = rs.getObject("last_tested_at", OffsetDateTime.class);
+        Instant at = nullableInstant(rs, "last_tested_at");
         if (at == null) {
             return null;
         }
-        return new LastTest(at.toInstant(), rs.getBoolean("last_test_ok"), rs.getString("last_test_error"),
+        return new LastTest(at, rs.getBoolean("last_test_ok"), rs.getString("last_test_error"),
                 rs.getBoolean("last_test_with_account"), rs.getObject("last_tested_by_principal_id", UUID.class),
                 rs.getObject("last_test_account_id", UUID.class));
     }
@@ -418,11 +421,7 @@ class SystemStore {
 
     private static PauseRow pauseRow(ResultSet rs, int row) throws SQLException {
         return new PauseRow(rs.getObject("id", UUID.class), rs.getString("name"),
-                rs.getObject("paused_at", OffsetDateTime.class).toInstant(), rs.getObject("paused_by", UUID.class),
+                instant(rs, "paused_at"), rs.getObject("paused_by", UUID.class),
                 rs.getString("paused_reason"));
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.text.Normalizer;
@@ -1711,8 +1713,7 @@ class SystemService {
                 .deliveryId(webhook.pointer(WebhookSystems.MappingField.DELIVERY_ID)))
             .maxPerMinute(webhook.maxPerMinute())
             .perMinute(perMinute)
-            .secretSetAt(webhook.secretSetAt() != null ? webhook.secretSetAt().atOffset(java.time.ZoneOffset.UTC)
-                    : null)
+            .secretSetAt(ts(webhook.secretSetAt()))
             .previousUntil(webhook.previousUntil() != null && webhook.previousUntil().isAfter(time.now())
                     ? webhook.previousUntil().atOffset(java.time.ZoneOffset.UTC) : null);
     }

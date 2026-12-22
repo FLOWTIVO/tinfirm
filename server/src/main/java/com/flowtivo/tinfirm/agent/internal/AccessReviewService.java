@@ -1,9 +1,10 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -290,7 +291,7 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
             items.add(new DueAccessReview(row.agentId(), row.name(), ts(row.from().plus(Duration.ofDays(interval))))
                 .ownerPrincipalId(row.ownerPrincipalId())
                 .ownerName(row.ownerPrincipalId() != null ? owners.get(row.ownerPrincipalId()) : null)
-                .lastReviewedAt(nullableTs(row.reviewedAt())));
+                .lastReviewedAt(ts(row.reviewedAt())));
         }
         return new DueAccessReviews(items, rows.size() < DUE_LIMIT ? rows.size() : reviews.countDue(companyId, startedBy));
     }
@@ -432,10 +433,10 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
         UUID by = review.reviewedBy();
         return new AccessReview(agentId, row.version(), WINDOW_DAYS, interval, dueAt != null && !dueAt.isAfter(now),
                 items(companyId, agentId, definition, now), seen, hidden)
-            .lastReviewedAt(nullableTs(review.reviewedAt()))
+            .lastReviewedAt(ts(review.reviewedAt()))
             .lastReviewedBy(by)
             .lastReviewedByName(by != null ? users.displayNames(List.of(by)).get(by) : null)
-            .dueAt(nullableTs(dueAt));
+            .dueAt(ts(dueAt));
     }
 
     /** Whether the agent can reach anything: a system (its tools and repositories) or a network host. */
@@ -523,13 +524,5 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
             throw ApiException.invalid("A removal of this kind names " + field, field);
         }
         return value;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
-    }
-
-    private static @Nullable OffsetDateTime nullableTs(@Nullable Instant instant) {
-        return instant != null ? ts(instant) : null;
     }
 }

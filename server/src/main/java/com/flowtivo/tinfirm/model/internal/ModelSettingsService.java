@@ -1,11 +1,11 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -355,7 +355,6 @@ class ModelSettingsService {
                 gateways.ensureTeam(gateway, Gateway.teamId(companyId), target.companyName(),
                         () -> adapter.ensureTeam(gateway, Gateway.teamId(companyId), companyId, target.companyName()));
 
-
                 names = adapter.models(gateway);
             }
             catch (LiteLlmException ex) {
@@ -692,10 +691,6 @@ class ModelSettingsService {
         long seconds = duration.toSeconds();
         return seconds > 0 && seconds % 86_400 == 0 && duration.getNano() == 0 ? "P" + seconds / 86_400 + "D"
                 : duration.toString();
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 
     private static @Nullable String blankToNull(@Nullable String value) {

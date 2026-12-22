@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,7 +54,7 @@ class PlaceStore {
                 ON CONFLICT ON CONSTRAINT message_external_uq DO NOTHING""")
             .params(id, companyId, conversationId, kind, authorPrincipalId, text, answersOpenQuestions,
                     ConversationStore.cut(externalId, 255), ConversationJson.write(externalAuthor),
-                    ConversationStore.ts(now))
+                    ts(now))
             .update();
         if (inserted == 0) {
             return Optional.empty();

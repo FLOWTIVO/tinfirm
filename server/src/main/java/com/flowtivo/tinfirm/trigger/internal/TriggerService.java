@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -51,7 +53,6 @@ import com.flowtivo.tinfirm.shared.api.model.AgentSettings;
 import com.flowtivo.tinfirm.shared.api.model.AgentSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.CompanySettings;
 import com.flowtivo.tinfirm.shared.api.model.FiringLimits;
-import com.flowtivo.tinfirm.shared.api.model.WebhookDeliveryLimits;
 import com.flowtivo.tinfirm.shared.api.model.Trigger;
 import com.flowtivo.tinfirm.shared.api.model.TriggerAccountInput;
 import com.flowtivo.tinfirm.shared.api.model.TriggerAccountsRequest;
@@ -73,8 +74,8 @@ import com.flowtivo.tinfirm.shared.api.model.TriggerPollList;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPreview;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPreviewAccount;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPreviewRequest;
-import com.flowtivo.tinfirm.shared.api.model.TriggerReassignRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerProposalCounts;
+import com.flowtivo.tinfirm.shared.api.model.TriggerReassignRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerRights;
 import com.flowtivo.tinfirm.shared.api.model.TriggerSubjectHit;
 import com.flowtivo.tinfirm.shared.api.model.TriggerSubjectList;
@@ -82,20 +83,22 @@ import com.flowtivo.tinfirm.shared.api.model.TriggerSummary;
 import com.flowtivo.tinfirm.shared.api.model.TriggerSystemRef;
 import com.flowtivo.tinfirm.shared.api.model.TriggerUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerWaitingReason;
+import com.flowtivo.tinfirm.shared.api.model.WebhookDeliveryLimits;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
+import com.flowtivo.tinfirm.shared.time.Timestamps;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.WebhookSystems;
+import com.flowtivo.tinfirm.trigger.ChannelSources;
 import com.flowtivo.tinfirm.trigger.FiringOutcome;
 import com.flowtivo.tinfirm.trigger.PausedReason;
-import com.flowtivo.tinfirm.trigger.ChannelSources;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
 import com.flowtivo.tinfirm.trigger.TriggerEvents;
 import com.flowtivo.tinfirm.trigger.TriggerGate;
@@ -350,8 +353,8 @@ class TriggerService {
                     TriggerViews.sentence(trigger, names.system(trigger.systemId()), names.agent(trigger.agentId())),
                     com.flowtivo.tinfirm.shared.api.model.TriggerSource.fromValue(trigger.source().name()),
                     trigger.agentId(), com.flowtivo.tinfirm.shared.api.model.TriggerStatus.fromValue(
-                            trigger.status().name()), trigger.authorPrincipalId(), TriggerViews.ts(trigger.createdAt()),
-                    TriggerViews.ts(trigger.updatedAt()))
+                            trigger.status().name()), trigger.authorPrincipalId(), ts(trigger.createdAt()),
+                    ts(trigger.updatedAt()))
                 .systemId(trigger.systemId())
                 .systemName(names.system(trigger.systemId()))
                 .agentName(names.agent(trigger.agentId()))
@@ -436,13 +439,13 @@ class TriggerService {
                 trigger.agentId(), accepted, current, wideningPending, trigger.instruction(),
                 trigger.authorPrincipalId(), TriggerViews.results(trigger.results()), trigger.maxFiringsPerHour(),
                 com.flowtivo.tinfirm.shared.api.model.TriggerStatus.fromValue(trigger.status().name()),
-                TriggerViews.ts(trigger.armedAt()), trigger.missedCount(), trigger.rateSkippedCount(), accountViews,
+                ts(trigger.armedAt()), trigger.missedCount(), trigger.rateSkippedCount(), accountViews,
                 unavailable, noAccount, new TriggerRights(rights.edits(), rights.runs(), rights.pauses(),
                         rights.resumes(), rights.deletes(), rights.reassigns())
                     // ADR-0126: whoever edits it enters shadow mode; only its author leaves it (decision 10).
                     .entersShadow(rights.edits() && trigger.source() != TriggerSource.CHANNEL)
-                    .leavesShadow(caller.author(trigger)), TriggerViews.ts(trigger.createdAt()),
-                TriggerViews.ts(trigger.updatedAt()))
+                    .leavesShadow(caller.author(trigger)), ts(trigger.createdAt()),
+                ts(trigger.updatedAt()))
             .systemId(trigger.systemId())
             .systemName(names.system(trigger.systemId()))
             .scope(trigger.scope())
@@ -452,15 +455,15 @@ class TriggerService {
             .teamName(names.group(trigger.teamGroupId()))
             .pausedReason(trigger.pausedReason() != null
                     ? TriggerPausedReason.fromValue(trigger.pausedReason().name()) : null)
-            .pausedAt(TriggerViews.ts(trigger.pausedAt()))
+            .pausedAt(ts(trigger.pausedAt()))
             .waitingReason(trigger.waitingReason() != null
                     ? TriggerWaitingReason.fromValue(trigger.waitingReason().name()) : null)
-            .waitingSince(TriggerViews.ts(trigger.waitingSince()))
-            .openEventsAcknowledgedAt(TriggerViews.ts(trigger.openEventsAcknowledgedAt()))
+            .waitingSince(ts(trigger.waitingSince()))
+            .openEventsAcknowledgedAt(ts(trigger.openEventsAcknowledgedAt()))
             .openConversations(conversations.openOf(companyId, trigger.id()).size())
             .shadow(trigger.shadow())
             .proposals(proposalCounts(shadows.counts(companyId, trigger.id())))
-            .deletedAt(TriggerViews.ts(trigger.deletedAt()));
+            .deletedAt(ts(trigger.deletedAt()));
         if (trigger.source() == TriggerSource.CHANNEL && trigger.systemId() != null) {
             List<TriggerStore.ChannelRow> channels = store.channels(companyId, trigger.id());
             Map<String, String> channelNames = new HashMap<>();
@@ -498,9 +501,9 @@ class TriggerService {
                             schedule.overlap().name()),
                     com.flowtivo.tinfirm.shared.api.model.TriggerSchedule.CatchUpEnum.fromValue(
                             schedule.catchUp().name()),
-                    new ArrayList<>(next.stream().map(TriggerViews::ts).toList()))
-                .nextRunAt(TriggerViews.ts(schedule.nextRunAt()))
-                .lastRunAt(TriggerViews.ts(schedule.lastRunAt()))
+                    new ArrayList<>(next.stream().map(Timestamps::ts).toList()))
+                .nextRunAt(ts(schedule.nextRunAt()))
+                .lastRunAt(ts(schedule.lastRunAt()))
                 .lastOutcome(schedule.lastOutcome() != null
                         ? com.flowtivo.tinfirm.shared.api.model.TriggerFiringOutcome.fromValue(
                                 schedule.lastOutcome().name()) : null));
@@ -596,20 +599,20 @@ class TriggerService {
             // share, the credential (ADR-0072).
             UUID holder = poll.holderPrincipalId();
             items.add(new TriggerPoll(poll.id(), poll.accountId(), TriggerPoll.StatusEnum.fromValue(poll.status()),
-                    new ArrayList<>(poll.triggerIds()), TriggerViews.ts(poll.nextPollAt()), poll.failures())
+                    new ArrayList<>(poll.triggerIds()), ts(poll.nextPollAt()), poll.failures())
                 .holderPrincipalId(holder)
                 .holderName(holder != null ? names.get(holder) : null)
                 .credentialName(holder == null ? accounts.find(companyId, poll.accountId())
                     .filter(AccountInfo::credential)
                     .map(AccountInfo::name)
                     .orElse(null) : null)
-                .lastPolledAt(TriggerViews.ts(poll.lastPolledAt()))
+                .lastPolledAt(ts(poll.lastPolledAt()))
                 .lastError(poll.lastError())
-                .backoffUntil(TriggerViews.ts(poll.backoffUntil()))
-                .failingSince(TriggerViews.ts(poll.failingSince()))
+                .backoffUntil(ts(poll.backoffUntil()))
+                .failingSince(ts(poll.failingSince()))
                 .rateLimit(poll.rateLimit())
                 .rateRemaining(poll.rateRemaining())
-                .rateResetsAt(TriggerViews.ts(poll.rateResetsAt())));
+                .rateResetsAt(ts(poll.rateResetsAt())));
         }
         return new TriggerPollList(items);
     }
@@ -792,7 +795,7 @@ class TriggerService {
                     checked.payer().kind() == PrincipalKind.SERVICE, checked.modelAccess(), checked.payment()),
                 hosts, TriggerViews.sentence(shape, checked.definition().system() != null
                         ? checked.definition().system().name() : null, checked.agent().name()),
-                new ArrayList<>(checked.nextFirings().stream().map(TriggerViews::ts).toList()));
+                new ArrayList<>(checked.nextFirings().stream().map(Timestamps::ts).toList()));
         if (checked.definition().source() == TriggerSource.WEBHOOK && checked.definition().system() != null) {
             // Echoes (§5.12): a write back to the sender comes back as a delivery.
             boolean keyed = webhookSystems.find(companyId, checked.definition().system().id())

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -183,15 +185,11 @@ class WebhookService implements WebhookReads {
         if (poll == null) {
             return state;
         }
-        return state.lastReadAt(offset(poll.lastReadAt()))
-            .nextReadAt(reading ? offset(poll.nextReadAt()) : null)
-            .seededAt(offset(poll.seededAt()))
+        return state.lastReadAt(ts(poll.lastReadAt()))
+            .nextReadAt(reading ? ts(poll.nextReadAt()) : null)
+            .seededAt(ts(poll.seededAt()))
             .lastError(poll.lastError())
-            .lastErrorAt(offset(poll.lastErrorAt()));
-    }
-
-    private static java.time.@Nullable OffsetDateTime offset(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
+            .lastErrorAt(ts(poll.lastErrorAt()));
     }
 
     /**
@@ -226,7 +224,7 @@ class WebhookService implements WebhookReads {
         WebhookDelivery delivery = new WebhookDelivery(row.id(), row.deliveryId(),
                 row.receivedAt().atOffset(ZoneOffset.UTC), WebhookDelivery.StatusEnum.fromValue(row.status()),
                 row.firings(), row.bodyBytes())
-            .signedAt(row.signedAt() != null ? row.signedAt().atOffset(ZoneOffset.UTC) : null)
+            .signedAt(ts(row.signedAt()))
             .event(row.event())
             .subjectKey(row.subjectKey())
             .failure(row.failure());

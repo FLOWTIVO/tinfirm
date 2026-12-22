@@ -1,9 +1,12 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,7 +66,7 @@ class OutputStore {
             .params(row.id(), row.companyId(), row.conversationId(), row.runId(), row.kind().name(), row.title(),
                     row.url(), row.attachmentId(), row.repositoryId(), row.externalNumber(),
                     row.changeRequestState() != null ? row.changeRequestState().name() : null, row.requestId(),
-                    AttachmentStore.ts(row.createdAt()))
+                    ts(row.createdAt()))
             .update() == 1;
         if (inserted) {
             signals.changed(row.conversationId(), ConversationSignals.Part.OUTPUTS);
@@ -112,14 +115,13 @@ class OutputStore {
     private static OutputRow row(ResultSet rs, int row) throws SQLException {
         String state = rs.getString("change_request_state");
         String title = rs.getString("title");
-        OffsetDateTime purgedAt = rs.getObject("purged_at", OffsetDateTime.class);
         return new OutputRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("conversation_id", UUID.class), rs.getObject("run_id", UUID.class),
                 ConversationOutputs.Kind.valueOf(rs.getString("kind")), title != null ? title : "", rs.getString("url"),
                 rs.getObject("attachment_id", UUID.class), rs.getObject("repository_id", UUID.class),
                 rs.getString("external_number"),
                 state != null ? ConversationOutputs.ChangeRequestState.valueOf(state) : null,
-                rs.getObject("request_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                purgedAt != null ? purgedAt.toInstant() : null);
+                rs.getObject("request_id", UUID.class), instant(rs, "created_at"),
+                nullableInstant(rs, "purged_at"));
     }
 }

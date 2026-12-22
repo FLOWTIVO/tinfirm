@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -348,7 +350,7 @@ class AgentStore {
                 + " AND deleted_at IS NULL ORDER BY paused_at DESC, id")
             .param(companyId)
             .query((rs, row) -> new com.flowtivo.tinfirm.agent.Agents.PausedAgent(rs.getObject("id", UUID.class),
-                    rs.getString("name"), rs.getObject("paused_at", java.time.OffsetDateTime.class).toInstant(),
+                    rs.getString("name"), instant(rs, "paused_at"),
                     rs.getObject("paused_by", UUID.class)))
             .list();
     }
@@ -716,18 +718,5 @@ class AgentStore {
             runtimes.add(RuntimeKind.valueOf((String) runtime));
         }
         return runtimes;
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    private static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

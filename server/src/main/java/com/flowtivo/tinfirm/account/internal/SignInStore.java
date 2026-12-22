@@ -1,9 +1,11 @@
 package com.flowtivo.tinfirm.account.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -53,7 +55,7 @@ class SignInStore {
         jdbc.sql("INSERT INTO oauth_authorization_request (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .params(request.stateHash(), request.companyId(), request.systemId(), request.principalId(),
                     request.credentialId(), request.credentialName(), request.userId(), request.sessionHash(),
-                    request.returnTo(), AccountStore.ts(request.createdAt()), AccountStore.ts(request.expiresAt()))
+                    request.returnTo(), ts(request.createdAt()), ts(request.expiresAt()))
             .update();
     }
 
@@ -94,7 +96,7 @@ class SignInStore {
     /** Sweeps the requests that expired; returns how many. */
     int deleteExpired(Instant now) {
         return jdbc.sql("DELETE FROM oauth_authorization_request WHERE expires_at <= ?")
-            .param(AccountStore.ts(now))
+            .param(ts(now))
             .update();
     }
 
@@ -103,7 +105,7 @@ class SignInStore {
                 rs.getObject("system_id", UUID.class), rs.getObject("principal_id", UUID.class),
                 rs.getObject("credential_id", UUID.class), rs.getString("credential_name"),
                 rs.getObject("user_id", UUID.class), rs.getString("session_hash"), rs.getString("return_to"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("expires_at", OffsetDateTime.class).toInstant());
+                instant(rs, "created_at"),
+                instant(rs, "expires_at"));
     }
 }

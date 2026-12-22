@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -148,7 +150,7 @@ class FeedPolls {
         Instant now = time.now();
         List<UUID[]> due = transactions.unscoped(() -> jdbc.sql(
                 "SELECT system_id, company_id FROM feed_poll_due(?, ?)")
-            .params(TriggerStore.ts(now), BATCH)
+            .params(ts(now), BATCH)
             .query((rs, n) -> new UUID[] {rs.getObject("system_id", UUID.class),
                     rs.getObject("company_id", UUID.class)})
             .list());

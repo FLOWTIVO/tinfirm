@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.account.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -440,37 +442,31 @@ class AccountStore {
     }
 
     static AccountRow account(ResultSet rs, int row) throws SQLException {
-        OffsetDateTime expires = rs.getObject("access_expires_at", OffsetDateTime.class);
-        OffsetDateTime used = rs.getObject("last_used_at", OffsetDateTime.class);
         String principalKind = rs.getString("principal_kind");
         return new AccountRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("system_id", UUID.class), rs.getObject("principal_id", UUID.class),
                 SYSTEM_KIND.equals(principalKind) ? null : PrincipalKind.valueOf(principalKind), rs.getString("name"),
                 rs.getBoolean("enabled"), AccountInfo.Kind.valueOf(rs.getString("kind")),
                 rs.getObject("secret_id", UUID.class), rs.getString("external_id"), rs.getString("external_login"),
-                rs.getString("api_base_url"), rs.getString("scopes"), expires != null ? expires.toInstant() : null,
+                rs.getString("api_base_url"), rs.getString("scopes"), nullableInstant(rs, "access_expires_at"),
                 AccountInfo.Status.valueOf(rs.getString("status")), rs.getString("last_error"),
-                rs.getObject("connected_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("connected_by", UUID.class), used != null ? used.toInstant() : null);
+                instant(rs, "connected_at"),
+                rs.getObject("connected_by", UUID.class), nullableInstant(rs, "last_used_at"));
     }
 
     private static LendingRow lending(ResultSet rs, int row) throws SQLException {
         return new LendingRow(rs.getObject("company_id", UUID.class), rs.getObject("principal_id", UUID.class),
                 rs.getObject("system_id", UUID.class), rs.getObject("account_id", UUID.class),
                 GrantInfo.Access.valueOf(rs.getString("access")),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant());
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"));
     }
 
     private static GrantRow grant(ResultSet rs, int row) throws SQLException {
         return new GrantRow(new GrantInfo(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("account_id", UUID.class), rs.getObject("system_id", UUID.class),
                 rs.getObject("group_id", UUID.class), GrantInfo.Access.valueOf(rs.getString("access"))),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant());
-    }
-
-    static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"));
     }
 }

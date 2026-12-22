@@ -1,8 +1,8 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -153,9 +153,5 @@ class AgentSkillStore {
     /** Whether the database refused a switch of a skill the agent does not have (I4). */
     static boolean widens(DataAccessException ex) {
         return Constraints.violated(ex, SWITCH_KEY);
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

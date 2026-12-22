@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.audit.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -450,8 +452,8 @@ class AuditAnchorService implements AuditAnchors, DisposableBean {
             .location(sink != null ? sink.location() : null)
             .activeKeyId(keys.activeId().orElse(null));
         store.state().ifPresent(state -> status.instanceId(state.instanceId())
-            .lastSuccessAt(state.lastSuccessAt() != null ? state.lastSuccessAt().atOffset(ZoneOffset.UTC) : null)
-            .lastFailureAt(state.lastFailureAt() != null ? state.lastFailureAt().atOffset(ZoneOffset.UTC) : null)
+            .lastSuccessAt(ts(state.lastSuccessAt()))
+            .lastFailureAt(ts(state.lastFailureAt()))
             .lastFailure(state.lastFailure())
             .consecutiveFailures(state.consecutiveFailures()));
         // The writer's own latest write, not the newest row: a row is only a record (decision 2).

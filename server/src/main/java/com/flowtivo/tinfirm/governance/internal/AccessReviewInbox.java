@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.List;
 
@@ -35,8 +37,7 @@ class AccessReviewInbox implements InboxItems {
             .map(due -> new Item(due.dueAt(), new InboxItem(InboxItemKind.ACCESS_REVIEW,
                     due.dueAt().atOffset(ZoneOffset.UTC))
                 .accessReview(new InboxAccessReview(due.agentId(), due.name(), due.dueAt().atOffset(ZoneOffset.UTC))
-                    .lastReviewedAt(due.lastReviewedAt() != null ? due.lastReviewedAt().atOffset(ZoneOffset.UTC)
-                            : null))
+                    .lastReviewedAt(ts(due.lastReviewedAt())))
                 .noticeKey(InboxItems.key(InboxItemKind.ACCESS_REVIEW, due.agentId(), due.dueAt()))
                 .dismissible(false)))
             .toList();

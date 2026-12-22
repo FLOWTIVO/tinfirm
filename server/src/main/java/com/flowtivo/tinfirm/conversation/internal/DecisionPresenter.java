@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -280,9 +282,9 @@ class DecisionPresenter {
             .decidedByPrincipalId(row.decidedByPrincipalId())
             .decidedByName(row.decidedByPrincipalId() != null ? names.get(row.decidedByPrincipalId())
                     : row.decidedByName())
-            .decidedAt(row.decidedAt() != null ? row.decidedAt().atOffset(ZoneOffset.UTC) : null)
+            .decidedAt(ts(row.decidedAt()))
             .cancelCause(row.cancelCause())
-            .purgedAt(row.purgedAt() != null ? row.purgedAt().atOffset(ZoneOffset.UTC) : null);
+            .purgedAt(ts(row.purgedAt()));
         DecisionSubject subject = row.subject();
         if (subject != null) {
             var out = new com.flowtivo.tinfirm.shared.api.model.DecisionSubject(

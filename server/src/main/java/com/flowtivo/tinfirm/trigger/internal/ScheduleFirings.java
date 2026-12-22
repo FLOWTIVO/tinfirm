@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -116,7 +118,7 @@ class ScheduleFirings {
         Instant now = time.now();
         List<UUID[]> due = transactions.unscoped(() -> jdbc.sql(
                 "SELECT trigger_id, company_id FROM trigger_schedule_due(?, ?)")
-            .params(TriggerStore.ts(now), BATCH)
+            .params(ts(now), BATCH)
             .query((rs, n) -> new UUID[] {rs.getObject("trigger_id", UUID.class),
                 rs.getObject("company_id", UUID.class)})
             .list());

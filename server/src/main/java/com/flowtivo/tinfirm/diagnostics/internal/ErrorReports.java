@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -80,7 +82,7 @@ class ErrorReports {
         Installation installation = new Installation(store.settings().instanceId(), reporting.label(),
                 build.version());
         return new ErrorReportExport(ErrorReportExport.FormatEnum.TINFIRM_ERROR_REPORTS_1, installation.instanceId(),
-                build.version(), ErrorReportViews.offset(time.now()),
+                build.version(), ts(time.now()),
                 store.all(properties.maxReports() + properties.maxWebReports()).stream().map(row -> SentryEvents.event(row, installation)).toList())
             .label(installation.label())
             .commit(build.commit());

@@ -1,8 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -71,9 +71,5 @@ class InboxDismissalStore {
         return jdbc.sql("DELETE FROM inbox_dismissal WHERE company_id = ? AND dismissed_at < ?")
             .params(companyId, ts(before))
             .update();
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

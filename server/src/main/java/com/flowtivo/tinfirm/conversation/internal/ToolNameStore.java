@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -62,7 +64,7 @@ class ToolNameStore {
             int inserted = jdbc.sql("""
                     INSERT INTO conversation_tool_name (company_id, conversation_id, name, system_id, tool, created_at)
                     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""")
-                .params(companyId, conversationId, candidate, systemId, tool, DecisionStore.ts(now))
+                .params(companyId, conversationId, candidate, systemId, tool, ts(now))
                 .update();
             if (inserted == 1) {
                 return candidate;

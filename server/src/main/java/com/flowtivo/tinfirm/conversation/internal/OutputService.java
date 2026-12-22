@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashMap;
@@ -286,9 +288,9 @@ class OutputService implements ArtifactRequests, ConversationOutputs {
     public List<Output> outputViews(UUID companyId, UUID conversationId) {
         return outputs(companyId, conversationId).stream()
             .map(output -> new Output(output.id(), output.conversationId(), Output.KindEnum.fromValue(
-                    output.kind().name()), output.title(), AttachmentStore.ts(output.createdAt()))
+                    output.kind().name()), output.title(), ts(output.createdAt()))
                 .runId(output.runId())
-                .purgedAt(output.purgedAt() != null ? AttachmentStore.ts(output.purgedAt()) : null)
+                .purgedAt(ts(output.purgedAt()))
                 .url(output.url())
                 .attachmentId(output.attachmentId())
                 .repositoryId(output.repositoryId())

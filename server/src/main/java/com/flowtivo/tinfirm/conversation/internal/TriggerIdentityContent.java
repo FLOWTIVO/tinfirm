@@ -1,8 +1,9 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,7 +102,7 @@ class TriggerIdentityContent implements IdentityContent {
         return jdbc.sql("SELECT m.id, m.conversation_id, m.created_at " + WORDS)
             .params(companyId, systemId, externalId)
             .query((rs, row) -> new Comment(rs.getObject("id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
     }
 
@@ -136,9 +137,5 @@ class TriggerIdentityContent implements IdentityContent {
 
     /** An identity's comment in a trigger's conversation. */
     private record Comment(UUID id, UUID conversationId, Instant createdAt) {
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

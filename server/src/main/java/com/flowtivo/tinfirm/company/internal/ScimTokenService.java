@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -151,8 +153,8 @@ class ScimTokenService {
         return new ScimToken(row.id(), row.name(), row.createdAt().atOffset(java.time.ZoneOffset.UTC))
             .createdBy(row.createdBy())
             .createdByName(creator != null ? creator.displayName() : null)
-            .expiresAt(row.expiresAt() != null ? row.expiresAt().atOffset(java.time.ZoneOffset.UTC) : null)
-            .lastUsedAt(row.lastUsedAt() != null ? row.lastUsedAt().atOffset(java.time.ZoneOffset.UTC) : null)
-            .revokedAt(row.revokedAt() != null ? row.revokedAt().atOffset(java.time.ZoneOffset.UTC) : null);
+            .expiresAt(ts(row.expiresAt()))
+            .lastUsedAt(ts(row.lastUsedAt()))
+            .revokedAt(ts(row.revokedAt()));
     }
 }
