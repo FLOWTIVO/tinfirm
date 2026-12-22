@@ -7,13 +7,8 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
-import {
-  deleteRunnerHost,
-  listRunnerHosts,
-  updateRunnerHost,
-} from '../../../api/generated/functions';
-import type { RunnerHost, RunnerHostUpdateRequest } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
+import { deleteRunnerHost, listRunnerHosts } from '../../../api/generated/functions';
+import type { RunnerHost } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
@@ -24,6 +19,7 @@ import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
+import { HostCapacity } from '../../../shared/runner-hosts/host-capacity';
 import { PoolScheduleDialog } from '../../../shared/runner-hosts/pool-schedule-dialog';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
 import { RunnerHostCard } from '../../../shared/runner-hosts/runner-host-card';
@@ -116,64 +112,7 @@ export class RunnerHosts {
     this.notify.success(`${host.name} registered`, 'It shows online once it connects.');
   }
 
-  // --- Capacity (archived v1 CONVENTIONS §14.8) -----------------------------------------------
-
-  /** Values picked here that the server has not answered yet; a failure reverts to the server's. */
-  private readonly drafts = signal<ReadonlyMap<string, number | null>>(new Map());
-  protected readonly capacityErrors = signal<ReadonlyMap<string, string>>(new Map());
-  /** Saves in flight, and the newest value picked meanwhile (sent when the current save ends). */
-  private readonly inFlight = new Set<string>();
-  private readonly queued = new Map<string, () => Promise<void>>();
-
-  protected desired(host: RunnerHost): number | null {
-    const drafts = this.drafts();
-    return drafts.has(host.id)
-      ? (drafts.get(host.id) ?? null)
-      : (host.desiredMaxConcurrentRuns ?? null);
-  }
-
-  protected setCapacity(host: RunnerHost, value: number | null): void {
-    const companyId = this.current.id();
-    if (!companyId) return;
-    const body: RunnerHostUpdateRequest =
-      value === null
-        ? { clearDesiredMaxConcurrentRuns: true }
-        : { desiredMaxConcurrentRuns: value };
-    const key = host.id;
-    this.drafts.update((m) => new Map(m).set(key, value));
-    this.capacityErrors.update((m) => without(m, key));
-
-    const run = async (): Promise<void> => {
-      this.inFlight.add(key);
-      try {
-        const updated = await this.api.invoke(updateRunnerHost, {
-          companyId,
-          runnerHostId: host.id,
-          body,
-        });
-        this.hosts.update((items) => items.map((h) => (h.id === updated.id ? updated : h)));
-        if (!this.queued.has(key)) this.drafts.update((m) => without(m, key));
-      } catch (error) {
-        // A newer pick is on its way; only its outcome matters.
-        if (!this.queued.has(key)) {
-          this.drafts.update((m) => without(m, key));
-          this.capacityErrors.update((m) =>
-            new Map(m).set(key, problemMessage(error, CAPACITY_ERRORS)),
-          );
-        }
-      } finally {
-        this.inFlight.delete(key);
-        const next = this.queued.get(key);
-        if (next) {
-          this.queued.delete(key);
-          void next();
-        }
-      }
-    };
-
-    if (this.inFlight.has(key)) this.queued.set(key, run);
-    else void run();
-  }
+  protected readonly capacity = new HostCapacity(this.hosts, CAPACITY_ERRORS);
 
   // --- Ready sandboxes (ADR-0099) -------------------------------------------------------------
 
@@ -212,11 +151,4 @@ export class RunnerHosts {
     this.hosts.update((items) => items.filter((h) => h.id !== host.id));
     this.notify.success(`${host.name} removed`, 'Its token no longer works.');
   }
-}
-
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  if (!map.has(key)) return map;
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
 }
