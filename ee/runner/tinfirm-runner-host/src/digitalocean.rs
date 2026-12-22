@@ -47,7 +47,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL};
+use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL, labels_param, str_param};
 
 /// The tag of every sandbox Droplet: the firewall is on it, and the driver lists and deletes
 /// only Droplets that carry it.
@@ -866,19 +866,6 @@ impl DigitalOcean {
             .map(|d| self.view(d))
             .collect();
         Ok(json!({ "vms": vms }))
-    }
-}
-
-fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
-    params[key]
-        .as_str()
-        .with_context(|| format!("the parameter `{key}` is missing"))
-}
-
-fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
-    match &params["labels"] {
-        Value::Null => Ok(BTreeMap::new()),
-        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
     }
 }
 
