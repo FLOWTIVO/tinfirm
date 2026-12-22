@@ -6,9 +6,9 @@ import type {
   SystemCredential,
 } from '../../../api/generated/models';
 import { problemDetail, problemMessage, toProblem } from '../../../api/problem';
-import { plural } from '../../../shared/labels';
 import type { SegmentedOption } from '../../../shared/segmented';
 import { accountProblemMessage } from '../../../shared/token-hints';
+import { plural } from '../../../shared/words';
 import { isChatKind, systemKind } from './system-kinds';
 
 /**
@@ -125,9 +125,7 @@ export function triggersFollowing(
 export function memberAccountsLine(count: MemberAccountCount, systemName: string): string {
   const total = count.ok + count.notOk;
   if (!total) return `No member connects their own account on ${systemName} yet.`;
-  const again = count.notOk
-    ? ` (${count.notOk} ${count.notOk === 1 ? 'needs' : 'need'} signing in again)`
-    : '';
+  const again = count.notOk ? ` (${plural(count.notOk, 'needs', 'need')} signing in again)` : '';
   return `${plural(total, 'member')} ${total === 1 ? 'connects' : 'connect'} their own account on ${systemName}${again}.`;
 }
 

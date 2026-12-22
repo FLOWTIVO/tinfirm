@@ -15,17 +15,16 @@ import { Api } from '../../../api/generated/api';
 import { enterTriggerShadow, leaveTriggerShadow } from '../../../api/generated/functions';
 import type { Trigger, TriggerProposalCounts } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
+import { plural } from '../../../shared/words';
 
 /** "Its proposals matched 12 of 15 times", and how many nobody marked yet (ADR-0126, decision 9). */
 export function proposalRecord(counts: TriggerProposalCounts | null | undefined): string {
   if (!counts || counts.total === 0) return 'It has recorded no proposal yet.';
   const unmarked = counts.total - counts.marked;
   const waiting =
-    unmarked === 0
-      ? ''
-      : ` ${unmarked} ${unmarked === 1 ? 'proposal is' : 'proposals are'} not marked yet.`;
+    unmarked === 0 ? '' : ` ${plural(unmarked, 'proposal is', 'proposals are')} not marked yet.`;
   if (counts.marked === 0) {
-    return `It recorded ${counts.total} ${counts.total === 1 ? 'proposal' : 'proposals'}; none is marked yet.`;
+    return `It recorded ${plural(counts.total, 'proposal')}; none is marked yet.`;
   }
   return `Its proposals matched ${counts.matched} of ${counts.marked} ${
     counts.marked === 1 ? 'time' : 'times'

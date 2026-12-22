@@ -28,9 +28,9 @@ import type {
 } from '../../../../api/generated/models';
 import { pagedResource, sameParams } from '../../../../core/paged-resource';
 import { ErrorState } from '../../../../shared/error-state';
-import { plural } from '../../../../shared/labels';
 import { ListSkeleton } from '../../../../shared/list-skeleton';
 import { Time } from '../../../../shared/time';
+import { plural } from '../../../../shared/words';
 
 const PAGE_SIZE = 25;
 

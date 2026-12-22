@@ -1,3 +1,4 @@
+import { plural } from './words';
 /**
  * The 5-field cron of a schedule (ADR-0032, CONVENTIONS §15.15), read the way the server reads
  * it: `minute hour day-of-month month day-of-week`, each `*`, a number, a range `a-b`, a step
@@ -160,7 +161,7 @@ export function tooOften(cron: Cron): string | null {
 }
 
 function tooOftenMessage(from: number, to: number, gap: number): string {
-  return `It fires at minute ${from} and at minute ${to}, ${gap} ${gap === 1 ? 'minute' : 'minutes'} apart; a routine fires at most every 15 minutes.`;
+  return `It fires at minute ${from} and at minute ${to}, ${plural(gap, 'minute')} apart; a routine fires at most every 15 minutes.`;
 }
 
 function firesOn(cron: Cron, year: number, month: number, day: number, weekday: number): boolean {

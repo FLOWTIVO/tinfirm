@@ -39,7 +39,6 @@ import { isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { initials } from '../../../shared/forms';
-import { plural } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
@@ -47,6 +46,7 @@ import { formatCost, formatTokens } from '../../../shared/run-status';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
 import { WaitingOnBadge } from '../../../shared/waiting-on';
+import { plural } from '../../../shared/words';
 import {
   type ConversationFilters,
   conversationTitle,

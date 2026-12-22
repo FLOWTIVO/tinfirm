@@ -22,6 +22,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { plural } from '../../../shared/words';
 import { MembersData } from '../members/members-data';
 import { GroupDialog, type GroupTarget } from './group-dialog';
 import { accountLines, type GroupUsageState } from './group-usage';
@@ -96,7 +97,7 @@ export class Groups {
   // --- A row ---------------------------------------------------------------------------------
 
   protected count(n: number): string {
-    return `${n} ${n === 1 ? 'member' : 'members'}`;
+    return plural(n, 'member');
   }
 
   /** The members' initials to stack, once the group's members are read; null before. */

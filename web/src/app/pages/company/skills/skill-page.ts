@@ -36,9 +36,9 @@ import { ErrorState } from '../../../shared/error-state';
 import { fileSize } from '../../../shared/files/file-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Time } from '../../../shared/time';
+import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
 import {
-  count,
   emptyUpload,
   frontMatterName,
   ownerText,
@@ -251,7 +251,7 @@ const NOT_EDITABLE = {
                   } @else if (version(); as ver) {
                     <div class="flex min-w-0 flex-col gap-1.5">
                       <h3 class="text-sm font-semibold" id="version-files">
-                        {{ countText(ver.files.length, 'file', 'files') }}
+                        {{ plural(ver.files.length, 'file') }}
                       </h3>
                       <ul
                         class="flex flex-col divide-y rounded-lg border"
@@ -322,9 +322,7 @@ const NOT_EDITABLE = {
                         <span class="text-muted-foreground text-xs" data-meta>
                           {{ v.createdByName ? 'by ' + v.createdByName + ' · ' : '' }}
                           <app-time [value]="v.createdAt" /> ·
-                          <span class="font-mono">{{
-                            countText(v.fileCount, 'file', 'files')
-                          }}</span>
+                          <span class="font-mono">{{ plural(v.fileCount, 'file') }}</span>
                           ·
                           <span class="font-mono">{{ size(v.sizeBytes) }}</span>
                         </span>
@@ -453,12 +451,9 @@ export class SkillPage {
   protected readonly meta = computed(() => {
     const s = this.skill();
     if (!s) return '';
-    const parts = [
-      ownerText(s.ownerName),
-      count(s.versions.length || s.latestVersion, 'version', 'versions'),
-    ];
+    const parts = [ownerText(s.ownerName), plural(s.versions.length || s.latestVersion, 'version')];
     const text = parts.join(' · ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return capitalised(text);
   });
 
   // --- The version in view ---------------------------------------------------------------------
@@ -506,9 +501,7 @@ export class SkillPage {
     return zipName(this.skill()?.name ?? 'skill', version);
   }
 
-  protected countText(n: number, one: string, many: string): string {
-    return count(n, one, many);
-  }
+  protected readonly plural = plural;
 
   // --- A new version ---------------------------------------------------------------------------
 
@@ -601,7 +594,7 @@ export class SkillPage {
     const n = this.skill()?.agentCount;
     return n === null || n === undefined
       ? 'the agents that pin it'
-      : `the ${count(n, 'agent', 'agents')} that pin it`;
+      : `the ${plural(n, 'agent')} that pin it`;
   });
   protected readonly deleteText = computed(() => {
     const n = this.skill()?.agentCount;
@@ -609,7 +602,7 @@ export class SkillPage {
       const agents =
         n === null || n === undefined
           ? 'Agents that pin it'
-          : `The ${count(n, 'agent', 'agents')} that pin it`;
+          : `The ${plural(n, 'agent')} that pin it`;
       return `${agents} lose it at their next turn. It leaves the library: nobody can add it to an agent again, and its name is free again. You can’t undo this.`;
     }
     const agents =
@@ -617,7 +610,7 @@ export class SkillPage {
         ? 'Agents that pin a version of it keep that version'
         : n === 0
           ? 'No agent pins it now; one that did would keep its version'
-          : `The ${count(n, 'agent', 'agents')} that pin a version of it keep that version`;
+          : `The ${plural(n, 'agent')} that pin a version of it keep that version`;
     return `${agents}, and their runs still get it. It leaves the library: nobody can add it to an agent or move a pin to another of its versions, and its name is free again. You can’t undo this.`;
   });
 

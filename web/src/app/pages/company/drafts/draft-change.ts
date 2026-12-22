@@ -15,6 +15,7 @@ import type {
   Trigger,
 } from '../../../api/generated/models';
 import { ACCESS_LABELS, RUNTIME_LABELS } from '../../../shared/labels';
+import { plural } from '../../../shared/words';
 import {
   type AgentDraft,
   type DraftRepository,
@@ -441,7 +442,7 @@ function systemRows(
       key: `system:${was.systemId}`,
       label: was.name,
       before: [
-        `With ${was.tools.length} ${was.tools.length === 1 ? 'tool' : 'tools'}`,
+        `With ${plural(was.tools.length, 'tool')}`,
         ...(repositories.length > 0 ? [`and ${repositories.map((r) => r.name).join(', ')}`] : []),
       ].join(' '),
       after: null,

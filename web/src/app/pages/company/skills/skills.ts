@@ -25,6 +25,7 @@ import { mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
+import { capitalised } from '../../../shared/words';
 import { ownerText, skillSharingText, usedByText } from './skill-labels';
 
 const PAGE_SIZE = 100;
@@ -251,7 +252,7 @@ export class Skills {
     const used = usedByText(skill.agentCount);
     if (used) parts.push(used.charAt(0).toLowerCase() + used.slice(1));
     const text = parts.join(' · ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return capitalised(text);
   }
 
   protected onType(value: string): void {

@@ -33,8 +33,8 @@ import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
 
