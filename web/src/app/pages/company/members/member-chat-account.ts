@@ -1,14 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideUnlink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
 import { removeMemberChatAccount } from '../../../api/generated/functions';
 import type { MemberAccount } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 
 /**
  * An admin removes a member's account on a chat system, their link or their Slack sign-in (package
@@ -31,21 +30,21 @@ import { ConfirmDialog } from '../../../shared/confirm-dialog';
       class="max-sm:h-10"
       aria-haspopup="dialog"
       data-testid="remove-member-chat-account"
-      (click)="openRemove()"
+      (click)="removing.ask(account())"
     >
       <ng-icon name="lucideUnlink" aria-hidden="true" />
       Remove link<span class="sr-only"> on {{ account().systemName }}</span>
     </button>
 
     <app-confirm-dialog
-      [open]="open()"
+      [open]="removing.open()"
       heading="Remove the {{ account().systemName }} link of {{ name() }}?"
       confirmLabel="Remove the link"
-      [busy]="busy()"
-      [error]="error()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       confirmTestId="confirm-remove-member-chat-account"
       (confirm)="remove()"
-      (closed)="open.set(false)"
+      (closed)="removing.close()"
     >
       For a chat account that is not {{ name() }}'s any more, or was taken over. The bot refuses its
       direct messages until {{ name() }} links again; their open direct-message conversations stay,
@@ -64,38 +63,21 @@ export class MemberChatAccount {
   /** The link is gone: the list reads the member's accounts again. */
   readonly removed = output<void>();
 
-  protected readonly open = signal(false);
-  protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
-
-  protected openRemove(): void {
-    this.error.set(null);
-    this.open.set(true);
-  }
+  protected readonly removing = new Confirmation<MemberAccount>();
 
   protected async remove(): Promise<void> {
     const companyId = this.current.id();
-    if (!companyId || this.busy()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    try {
-      await this.api.invoke(removeMemberChatAccount, {
-        companyId,
-        userId: this.userId(),
-        systemId: this.account().systemId,
-      });
-      this.open.set(false);
-      this.removed.emit();
-      this.notify.success(`The ${this.account().systemName} link of ${this.name()} is removed`);
-    } catch (error) {
-      this.error.set(
-        problemMessage(error, {
-          'status:404': `${this.name()} holds no link there any more.`,
-          'status:403': 'Only owners and admins remove a member’s chat link.',
-        }),
-      );
-    } finally {
-      this.busy.set(false);
-    }
+    if (!companyId) return;
+    const account = await this.removing.run(
+      ({ systemId }) =>
+        this.api.invoke(removeMemberChatAccount, { companyId, userId: this.userId(), systemId }),
+      {
+        'status:404': `${this.name()} holds no link there any more.`,
+        'status:403': 'Only owners and admins remove a member’s chat link.',
+      },
+    );
+    if (!account) return;
+    this.removed.emit();
+    this.notify.success(`The ${account.systemName} link of ${this.name()} is removed`);
   }
 }

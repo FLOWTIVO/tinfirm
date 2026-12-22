@@ -1,21 +1,12 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideLogIn, lucideMessagesSquare, lucideUnlink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
 import { disconnectMyAccount } from '../../../api/generated/functions';
 import type { MyAccount } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { SYSTEM_KIND_LABELS } from '../../../shared/labels';
 import { Time } from '../../../shared/time';
 import { MyChatAgent } from './my-chat-agent';
@@ -174,7 +165,7 @@ export function chatLinkView(item: MyAccount): ChatLinkView {
               class="w-fit sm:shrink-0"
               data-testid="chat-unlink"
               [attr.aria-label]="'Unlink your ' + v.name + ' user'"
-              (click)="askUnlink(row.item)"
+              (click)="unlinking.ask(row.item)"
             >
               <ng-icon name="lucideUnlink" aria-hidden="true" />
               Unlink
@@ -189,16 +180,16 @@ export function chatLinkView(item: MyAccount): ChatLinkView {
     }
 
     <app-confirm-dialog
-      [open]="unlinkOpen()"
-      heading="Unlink your {{ unlinking()?.system?.name }} user?"
+      [open]="unlinking.open()"
+      heading="Unlink your {{ unlinking.subject()?.system?.name }} user?"
       confirmLabel="Unlink"
-      [busy]="unlinkBusy()"
-      [error]="unlinkError()"
+      [busy]="unlinking.busy()"
+      [error]="unlinking.error()"
       confirmTestId="confirm-chat-unlink"
       (confirm)="confirmUnlink()"
-      (closed)="unlinkOpen.set(false)"
+      (closed)="unlinking.close()"
     >
-      @if (unlinking()?.account?.kind === 'OAUTH') {
+      @if (unlinking.subject()?.account?.kind === 'OAUTH') {
         The bot refuses your direct messages until you link again, and agents no longer read Slack
         as you.
       } @else {
@@ -229,34 +220,17 @@ export class MyChatLinks {
     this.items().map((item) => ({ item, view: chatLinkView(item) })),
   );
 
-  protected readonly unlinking = signal<MyAccount | null>(null);
-  protected readonly unlinkOpen = signal(false);
-  protected readonly unlinkBusy = signal(false);
-  protected readonly unlinkError = signal<string | null>(null);
-
-  protected askUnlink(item: MyAccount): void {
-    this.unlinking.set(item);
-    this.unlinkError.set(null);
-    this.unlinkOpen.set(true);
-  }
+  protected readonly unlinking = new Confirmation<MyAccount>();
 
   protected async confirmUnlink(): Promise<void> {
-    const item = this.unlinking();
-    if (!item || this.unlinkBusy()) return;
-    this.unlinkBusy.set(true);
-    this.unlinkError.set(null);
-    try {
-      await this.api.invoke(disconnectMyAccount, {
+    const item = await this.unlinking.run((item) =>
+      this.api.invoke(disconnectMyAccount, {
         companyId: this.companyId(),
         systemId: item.system.id,
-      });
-      this.unlinkOpen.set(false);
-      this.unlinked.emit(item.system.id);
-      this.notify.success(`Your ${item.system.name} user is unlinked`);
-    } catch (error) {
-      this.unlinkError.set(problemMessage(error));
-    } finally {
-      this.unlinkBusy.set(false);
-    }
+      }),
+    );
+    if (!item) return;
+    this.unlinked.emit(item.system.id);
+    this.notify.success(`Your ${item.system.name} user is unlinked`);
   }
 }

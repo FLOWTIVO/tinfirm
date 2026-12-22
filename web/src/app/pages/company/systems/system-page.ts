@@ -63,7 +63,7 @@ import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { managesCompany } from '../../../core/permissions';
 import { tabKeyTarget } from '../../../core/tab-keys';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ReasonDialog } from '../../../shared/reason-dialog';
 import { Time } from '../../../shared/time';
@@ -1233,7 +1233,7 @@ export function removalEffects(
             type="button"
             class="items-start gap-2.5 px-2.5 py-2 text-start"
             data-testid="delete-system"
-            (triggered)="openDelete()"
+            (triggered)="deleting.ask(s)"
           >
             <ng-icon name="lucideTrash2" class="mt-0.5" aria-hidden="true" />
             <span class="flex min-w-0 flex-col">
@@ -1330,15 +1330,15 @@ export function removalEffects(
       <app-system-dialog [(open)]="editOpen" [system]="s" (saved)="onChanged($event)" />
 
       <app-confirm-dialog
-        [open]="deleteOpen()"
+        [open]="deleting.open()"
         heading="Remove {{ s.name }}?"
         confirmLabel="Remove {{ s.name }}"
         [wide]="true"
-        [busy]="deleteBusy()"
-        [error]="deleteError()"
+        [busy]="deleting.busy()"
+        [error]="deleting.error()"
         confirmTestId="confirm-delete-system"
         (confirm)="confirmDelete()"
-        (closed)="deleteOpen.set(false)"
+        (closed)="deleting.close()"
       >
         This cannot be undone. What stops at once:
         <div confirmDetails class="grid gap-4">
@@ -1838,8 +1838,10 @@ export class SystemPage {
       case 'resume':
         this.openResume();
         return;
-      default:
-        this.openDelete();
+      default: {
+        const system = this.system();
+        if (system) this.deleting.ask(system);
+      }
     }
   }
 
@@ -1943,9 +1945,7 @@ export class SystemPage {
 
   // --- Remove -------------------------------------------------------------------------------
 
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
+  protected readonly deleting = new Confirmation<ExternalSystem>();
   /** The menu item's one line: what a removal does first. */
   protected readonly removeHint = computed(() => {
     const system = this.system();
@@ -1966,28 +1966,17 @@ export class SystemPage {
       : [];
   });
 
-  protected openDelete(): void {
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
-  }
-
   protected async confirmDelete(): Promise<void> {
     const key = this.key();
-    const system = this.system();
-    if (!key || !system || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteSystem, key);
-      this.deleteOpen.set(false);
-      this.notify.success(`${system.name} is removed`);
-      const back = this.back();
-      await this.router.navigate(back.link, { queryParams: back.query });
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, SYSTEM_PAGE_MESSAGES));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!key) return;
+    const system = await this.deleting.run(
+      () => this.api.invoke(deleteSystem, key),
+      SYSTEM_PAGE_MESSAGES,
+    );
+    if (!system) return;
+    this.notify.success(`${system.name} is removed`);
+    const back = this.back();
+    await this.router.navigate(back.link, { queryParams: back.query });
   }
 }
 

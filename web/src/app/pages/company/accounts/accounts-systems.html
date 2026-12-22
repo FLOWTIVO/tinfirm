@@ -151,7 +151,7 @@
             type="button"
             data-testid="account-disconnect"
             [attr.aria-label]="'Disconnect your ' + v.name + ' account'"
-            (click)="askDisconnect(item)"
+            (click)="disconnecting.ask(item)"
           >
             <ng-icon name="lucideUnplug" aria-hidden="true" />
             Disconnect
@@ -324,19 +324,19 @@
 </hlm-dialog>
 
 <app-confirm-dialog
-  [open]="disconnectOpen()"
-  heading="Disconnect your {{ disconnecting()?.system.name }} account?"
+  [open]="disconnecting.open()"
+  heading="Disconnect your {{ disconnecting.subject()?.system.name }} account?"
   confirmLabel="Disconnect"
-  [busy]="disconnectBusy()"
-  [error]="disconnectError()"
+  [busy]="disconnecting.busy()"
+  [error]="disconnecting.error()"
   confirmTestId="confirm-disconnect"
   errorTestId="disconnect-error"
   (confirm)="confirmDisconnect()"
-  (closed)="disconnectOpen.set(false)"
+  (closed)="disconnecting.close()"
 >
   Tinfirm deletes your credential, and revokes a sign-in at the system where it can. Conversations
   that act as you there wait until you connect again.
-  @if (disconnecting()?.grants.length) {
+  @if (disconnecting.subject()?.grants.length) {
     New ones act through the grant of your group instead.
   }
 </app-confirm-dialog>

@@ -26,9 +26,9 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { removeSystemApp, setSystemApp } from '../../../api/generated/functions';
 import type { ExternalSystem, SystemAppRequest } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage, toProblem } from '../../../api/problem';
+import { mapSubmissionError, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
 import { firstError } from '../../../shared/forms';
 import { SettingRow } from '../settings/setting-row';
@@ -143,7 +143,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
                 class="max-sm:h-11"
                 type="button"
                 data-testid="remove-app"
-                (click)="removeOpen.set(true)"
+                (click)="removing.ask(s)"
               >
                 <ng-icon name="lucideTrash2" aria-hidden="true" />
                 Remove the app
@@ -347,13 +347,13 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
     </hlm-dialog>
 
     <app-confirm-dialog
-      [open]="removeOpen()"
+      [open]="removing.open()"
       heading="Remove the app of {{ s.name }}?"
       confirmLabel="Remove the app"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
       @if (slack()) {
         Nobody signs in to {{ s.name }} with it any more. Accounts that signed in stay until Slack
@@ -462,24 +462,16 @@ export class SystemApp {
 
   // --- Remove -------------------------------------------------------------------------------
 
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
+  protected readonly removing = new Confirmation<ExternalSystem>();
 
   protected async confirmRemove(): Promise<void> {
-    if (this.removeBusy()) return;
-    const system = this.system();
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(removeSystemApp, { companyId: this.companyId(), systemId: system.id });
-      this.removeOpen.set(false);
-      this.changed.emit({ ...system, app: null, oauthAvailable: false });
-      this.notify.success(`The app of ${system.name} is removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const system = await this.removing.run(
+      (system) =>
+        this.api.invoke(removeSystemApp, { companyId: this.companyId(), systemId: system.id }),
+      FORBIDDEN,
+    );
+    if (!system) return;
+    this.changed.emit({ ...this.system(), app: null, oauthAvailable: false });
+    this.notify.success(`The app of ${system.name} is removed`);
   }
 }

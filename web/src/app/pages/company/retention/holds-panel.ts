@@ -26,7 +26,7 @@ import type { LegalHold } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { conversationIdOf } from '../../../shared/governance-labels';
 import { EditionBadge } from '../../../shared/edition-badge';
 import { ReasonDialog } from '../../../shared/reason-dialog';
@@ -186,7 +186,7 @@ function initialsOf(name: string): string {
                 type="button"
                 class="shrink-0 max-sm:h-11"
                 [attr.aria-label]="'Lift the hold on ' + row.target"
-                (click)="askLift(row.hold)"
+                (click)="lifting.ask(row.hold)"
               >
                 <ng-icon name="lucideLockOpen" aria-hidden="true" />
                 Lift
@@ -314,15 +314,15 @@ function initialsOf(name: string): string {
     </app-reason-dialog>
 
     <app-confirm-dialog
-      [open]="liftOpen()"
-      heading="Lift the hold on {{ lifting() ? target(lifting()!) : '' }}?"
+      [open]="lifting.open()"
+      heading="Lift the hold on {{ lifting.subject() ? target(lifting.subject()!) : '' }}?"
       confirmLabel="Lift the hold"
-      [busy]="liftBusy()"
-      [error]="liftError()"
+      [busy]="lifting.busy()"
+      [error]="lifting.error()"
       testId="lift-hold-dialog"
       confirmTestId="confirm-lift-hold"
       (confirm)="lift()"
-      (closed)="liftOpen.set(false)"
+      (closed)="lifting.close()"
     >
       What it held is removed by retention and may be erased again, as anything else. Nobody is
       told.
@@ -437,31 +437,16 @@ export class HoldsPanel {
     }
   }
 
-  protected readonly lifting = signal<LegalHold | null>(null);
-  protected readonly liftOpen = signal(false);
-  protected readonly liftBusy = signal(false);
-  protected readonly liftError = signal<string | null>(null);
-
-  protected askLift(hold: LegalHold): void {
-    this.lifting.set(hold);
-    this.liftError.set(null);
-    this.liftOpen.set(true);
-  }
+  protected readonly lifting = new Confirmation<LegalHold>();
 
   protected async lift(): Promise<void> {
     const companyId = this.current.id();
-    const hold = this.lifting();
-    if (!companyId || !hold || this.liftBusy()) return;
-    this.liftBusy.set(true);
-    try {
-      await this.api.invoke(liftHold, { companyId, holdId: hold.id });
-      this.liftOpen.set(false);
-      this.notify.success(`The hold on ${holdTarget(hold)} is lifted`);
-      this.changed.emit();
-    } catch (error) {
-      this.liftError.set(problemMessage(error));
-    } finally {
-      this.liftBusy.set(false);
-    }
+    if (!companyId) return;
+    const hold = await this.lifting.run((hold) =>
+      this.api.invoke(liftHold, { companyId, holdId: hold.id }),
+    );
+    if (!hold) return;
+    this.notify.success(`The hold on ${holdTarget(hold)} is lifted`);
+    this.changed.emit();
   }
 }

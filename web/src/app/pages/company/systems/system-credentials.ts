@@ -59,7 +59,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { Segmented } from '../../../shared/segmented';
 import { signInReturn } from '../../../shared/sign-in-result';
@@ -712,7 +712,7 @@ export function withdrawalText(
           type="button"
           class="items-start gap-2.5 px-2.5 py-2 text-start"
           data-testid="credential-remove"
-          (triggered)="askRemove(c)"
+          (triggered)="removing.ask(c)"
         >
           <ng-icon name="lucideTrash2" class="mt-0.5" aria-hidden="true" />
           <span class="flex min-w-0 flex-col">
@@ -790,15 +790,15 @@ export function withdrawalText(
     </hlm-dialog>
 
     <app-confirm-dialog
-      [open]="removeOpen()"
-      heading="Remove {{ removing()?.name }}?"
-      confirmLabel="Remove {{ removing()?.name }}"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.name }}?"
+      confirmLabel="Remove {{ removing.subject()?.name }}"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       testId="remove-credential-dialog"
       confirmTestId="confirm-remove-credential"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
       This cannot be undone.
       <ul
@@ -813,17 +813,17 @@ export function withdrawalText(
     </app-confirm-dialog>
 
     <app-confirm-dialog
-      [open]="withdrawOpen()"
-      heading="Withdraw {{ withdrawing()?.credential?.name }} from {{
-        withdrawing()?.lending?.name
+      [open]="withdrawing.open()"
+      heading="Withdraw {{ withdrawing.subject()?.credential?.name }} from {{
+        withdrawing.subject()?.lending?.name
       }}?"
       confirmLabel="Withdraw"
-      [busy]="withdrawBusy()"
-      [error]="withdrawError()"
+      [busy]="withdrawing.busy()"
+      [error]="withdrawing.error()"
       testId="withdraw-dialog"
       confirmTestId="confirm-withdraw"
       (confirm)="confirmWithdraw()"
-      (closed)="withdrawOpen.set(false)"
+      (closed)="withdrawing.close()"
     >
       <span data-testid="withdraw-effects">{{ withdrawText() }}</span>
     </app-confirm-dialog>
@@ -1064,39 +1064,24 @@ export class SystemCredentials {
 
   // --- Remove ---------------------------------------------------------------------------------
 
-  protected readonly removeOpen = signal(false);
-  protected readonly removing = signal<SystemCredential | null>(null);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
+  protected readonly removing = new Confirmation<SystemCredential>();
   protected readonly removeLines = computed(() => {
-    const credential = this.removing();
+    const credential = this.removing.subject();
     return credential ? removalLines(credential, this.system().name) : [];
   });
 
-  protected askRemove(credential: SystemCredential): void {
-    this.removing.set(credential);
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
-
   protected async confirmRemove(): Promise<void> {
-    const credential = this.removing();
-    if (!credential || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(removeSystemCredential, {
-        ...this.key(),
-        credentialId: credential.id,
-      });
-      this.removeOpen.set(false);
-      this.credentialsRes.reload();
-      this.notify.success(`${credential.name} is removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, CREDENTIAL_MESSAGES));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const credential = await this.removing.run(
+      (credential) =>
+        this.api.invoke(removeSystemCredential, {
+          ...this.key(),
+          credentialId: credential.id,
+        }),
+      CREDENTIAL_MESSAGES,
+    );
+    if (!credential) return;
+    this.credentialsRes.reload();
+    this.notify.success(`${credential.name} is removed`);
   }
 
   // --- Lend -----------------------------------------------------------------------------------
@@ -1201,46 +1186,34 @@ export class SystemCredentials {
     }
   }
 
-  protected readonly withdrawOpen = signal(false);
-  protected readonly withdrawing = signal<{
+  protected readonly withdrawing = new Confirmation<{
     credential: SystemCredential;
     lending: CredentialLending;
-  } | null>(null);
-  protected readonly withdrawBusy = signal(false);
-  protected readonly withdrawError = signal<string | null>(null);
+  }>();
   protected readonly withdrawText = computed(() => {
-    const target = this.withdrawing();
+    const target = this.withdrawing.subject();
     return target ? withdrawalText(target.lending, this.system().name) : '';
   });
 
   protected askWithdraw(credential: SystemCredential, lending: CredentialLending): void {
-    this.withdrawing.set({ credential, lending });
-    this.withdrawError.set(null);
-    this.withdrawOpen.set(true);
+    this.withdrawing.ask({ credential, lending });
   }
 
   protected async confirmWithdraw(): Promise<void> {
-    const target = this.withdrawing();
-    if (!target || this.withdrawBusy()) return;
-    this.withdrawBusy.set(true);
-    this.withdrawError.set(null);
-    try {
-      await this.api.invoke(withdrawSystemCredential, {
-        ...this.key(),
-        credentialId: target.credential.id,
-        serviceIdentityId: target.lending.serviceIdentityId,
-      });
-      this.withdrawOpen.set(false);
-      this.credentialsRes.reload();
-      this.notify.success(`${target.credential.name} is withdrawn from ${target.lending.name}`);
-    } catch (error) {
-      this.withdrawError.set(
+    const target = await this.withdrawing.run(
+      (target) =>
+        this.api.invoke(withdrawSystemCredential, {
+          ...this.key(),
+          credentialId: target.credential.id,
+          serviceIdentityId: target.lending.serviceIdentityId,
+        }),
+      (error, target) =>
         toProblem(error).status === 404
           ? `${target.lending.name} no longer borrows ${target.credential.name}. Reload the page.`
           : problemMessage(error, CREDENTIAL_MESSAGES),
-      );
-    } finally {
-      this.withdrawBusy.set(false);
-    }
+    );
+    if (!target) return;
+    this.credentialsRes.reload();
+    this.notify.success(`${target.credential.name} is withdrawn from ${target.lending.name}`);
   }
 }

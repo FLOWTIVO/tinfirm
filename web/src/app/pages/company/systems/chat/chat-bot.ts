@@ -28,7 +28,7 @@ import {
 import type { ExternalSystem, ServiceIdentity } from '../../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
-import { ConfirmDialog } from '../../../../shared/confirm-dialog';
+import { Confirmation, ConfirmDialog } from '../../../../shared/confirm-dialog';
 import { firstError } from '../../../../shared/forms';
 import { refusalReason } from '../../../../shared/token-hints';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
@@ -123,7 +123,7 @@ export interface BotHolder {
                 class="max-sm:h-11"
                 type="button"
                 data-testid="remove-bot"
-                (click)="openRemove()"
+                (click)="removing.ask(s)"
               >
                 <ng-icon name="lucideTrash2" aria-hidden="true" />
                 Remove
@@ -316,14 +316,14 @@ export interface BotHolder {
     </hlm-dialog>
 
     <app-confirm-dialog
-      [open]="removeOpen()"
+      [open]="removing.open()"
       heading="Remove the bot of {{ s.name }}?"
       confirmLabel="Remove the bot"
-      [busy]="removeBusy()"
-      [error]="removeError()"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
       confirmTestId="confirm-remove-bot"
       (confirm)="confirmRemove()"
-      (closed)="removeOpen.set(false)"
+      (closed)="removing.close()"
     >
       Its {{ tokenWord() }} is deleted. Until a bot is set again, what people write to Tinfirm in
       {{ platform() }} is checked and dropped, and never answered later. Open conversations stay,
@@ -438,30 +438,17 @@ export class ChatBot {
 
   // --- Remove ---------------------------------------------------------------------------------
 
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
-
-  protected openRemove(): void {
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
+  protected readonly removing = new Confirmation<ExternalSystem>();
 
   protected async confirmRemove(): Promise<void> {
-    if (this.removeBusy()) return;
-    const system = this.system();
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(removeChatBot, { companyId: this.companyId(), systemId: system.id });
-      this.removeOpen.set(false);
-      this.changed.emit();
-      this.notify.success(`The bot of ${system.name} is removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, CHAT_SYSTEM_MESSAGES));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const system = await this.removing.run(
+      (system) =>
+        this.api.invoke(removeChatBot, { companyId: this.companyId(), systemId: system.id }),
+      CHAT_SYSTEM_MESSAGES,
+    );
+    if (!system) return;
+    this.changed.emit();
+    this.notify.success(`The bot of ${system.name} is removed`);
   }
 }
 
