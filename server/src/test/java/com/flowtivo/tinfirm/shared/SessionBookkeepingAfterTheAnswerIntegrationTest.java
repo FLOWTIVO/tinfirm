@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +23,6 @@ import com.flowtivo.tinfirm.shared.web.ServerBusy;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.ConnectionWatch;
-import com.flowtivo.tinfirm.support.IntegrationTest;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * which do not ask the pool again. The pool's refusal is the test fixture's ({@link ConnectionWatch#timeOutAt}).
  */
 @ExtendWith(OutputCaptureExtension.class)
-class SessionBookkeepingAfterTheAnswerIntegrationTest extends IntegrationTest {
+class SessionBookkeepingAfterTheAnswerIntegrationTest extends LargeAnswerTestSupport {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -49,28 +47,6 @@ class SessionBookkeepingAfterTheAnswerIntegrationTest extends IntegrationTest {
 
     /** Spring Session's lookup of the requested session. */
     private static final String LOOKUP = "org.springframework.session.jdbc.JdbcIndexedSessionRepository.findById";
-
-    /** Instructions larger than the response's buffer (8 KiB), with a mark to look for in a body. */
-    private static final String MARK = "instructions-mark-";
-
-    private record Setup(TestCompany company, ApiClient member, String name, String instructions) {
-    }
-
-    private Setup setup() {
-        TestCompany company = companyWithRoles();
-        ApiClient member = loginAs(company.email("MEMBER"));
-        String instructions = (MARK + UUID.randomUUID() + " ").repeat(1_500);
-        return new Setup(company, member, unique("Helper"), instructions);
-    }
-
-    private ApiResponse createAgent(Setup setup) {
-        return setup.member().post(setup.company().path("/agents"), agent(setup));
-    }
-
-    private static Map<String, Object> agent(Setup setup) {
-        return Map.of("name", setup.name(), "runtimes", List.of("CLAUDE_CODE"), "instructions",
-                setup.instructions(), "systems", List.of(), "repositories", List.of(), "shareGroupIds", List.of());
-    }
 
     // ---- (b) the commit at the end of Spring Session's filter, after the answer was committed ---------------------
 
@@ -317,10 +293,5 @@ class SessionBookkeepingAfterTheAnswerIntegrationTest extends IntegrationTest {
     private static List<String> askedAfterRefusal() throws InterruptedException {
         Thread.sleep(500);
         return ConnectionWatch.askedAfterRefusal();
-    }
-
-    private static String abbreviated(ApiResponse response) {
-        String body = response.body();
-        return response.status() + " " + (body.length() > 400 ? body.substring(0, 400) + "…" : body);
     }
 }
