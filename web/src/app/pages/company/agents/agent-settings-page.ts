@@ -27,22 +27,17 @@ import {
   getAgent,
   getAgentReadiness,
   getMyAgentSettings,
-  listGatewayModels,
   listMyAccounts,
-  listSystems,
-  listSystemTools,
   putMyAgentSettings,
   resetMyAgentSettings,
 } from '../../../api/generated/functions';
 import type { AgentSettings } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CallerPrincipal } from '../../../core/caller-principal';
-import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { AgentSettingsForm } from '../../../shared/agent-settings-form';
 import {
-  type OwnServerOption,
   settingsChanges,
   type SettingsDraft,
   settingsDraftOf,
@@ -54,9 +49,9 @@ import {
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
+import { gatewayModels, ownServers } from '../../../shared/gateway-models';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MemoryNotesPanel, type MemoryOwner } from '../../../shared/memory-notes';
-import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { budgetLeft, fromReadiness } from '../../../shared/who-acts-who-pays-view';
 import { NotFound } from '../../not-found';
@@ -311,8 +306,8 @@ const GATEWAY_REASONS: Record<string, string> = {
                 [allowedModels]="caller.modelAccess()?.models ?? []"
                 [budgetDetail]="budgetDetail()"
                 [budgetUnavailable]="budgetUnavailable()"
-                [gatewayModels]="gatewayModels()"
-                [modelHosting]="modelHosting()"
+                [gatewayModels]="gateway.models()"
+                [modelHosting]="gateway.hosting()"
                 [modelsUnavailable]="modelsUnavailable()"
                 [ownServers]="ownServers()"
                 [accountsLink]="companyId ? ['/c', companyId, 'accounts'] : null"
@@ -414,61 +409,21 @@ export class AgentSettingsPage {
   );
   protected readonly readinessError = computed(() => problemMessage(this.readiness.error()));
 
-  private readonly modelsRes = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(listGatewayModels, { companyId }),
-  });
-  protected readonly gatewayModels = computed(() =>
-    this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
-  );
-  /** Where each model runs (ADR-0131), for the model picker's marks. */
-  protected readonly modelHosting = computed(() =>
-    modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
-  );
-  private readonly gatewayProblem = computed(() => {
-    const error = this.modelsRes.error();
-    return error ? toProblem(error) : null;
-  });
+  protected readonly gateway = gatewayModels();
   /** Why no model can be picked: the gateway is not configured (409) or does not answer. */
-  protected readonly modelsUnavailable = computed(() => {
-    const problem = this.gatewayProblem();
-    if (!problem) return null;
-    return (
-      GATEWAY_REASONS[problem.code ?? ''] ??
-      `The gateway’s models could not be read: ${problemMessage(this.modelsRes.error())}`
-    );
-  });
+  protected readonly modelsUnavailable = computed(
+    () => GATEWAY_REASONS[this.gateway.code() ?? ''] ?? this.gateway.failure(),
+  );
   /** Without a gateway, a budget cannot pay at all; only a subscription can. */
   protected readonly budgetUnavailable = computed(() =>
-    this.gatewayProblem()?.code === 'GATEWAY_NOT_CONFIGURED'
+    this.gateway.code() === 'GATEWAY_NOT_CONFIGURED'
       ? 'Needs the company’s model gateway, which is not set up yet'
       : null,
   );
   protected readonly budgetDetail = computed(() => budgetLeft(this.caller.modelAccess()));
 
   /** The reader's own MCP servers, with the tools each serves. */
-  private readonly ownServersRes = resource({
-    params: () => this.current.id(),
-    loader: async ({ params: companyId }): Promise<OwnServerOption[]> => {
-      const systems = await loadAll((cursor) =>
-        this.api.invoke(listSystems, { companyId, limit: 100, cursor }),
-      );
-      return Promise.all(
-        systems
-          .filter((s) => s.personal && s.kind === 'MCP')
-          .map(async (system) => ({
-            system,
-            tools: await this.api
-              .invoke(listSystemTools, { companyId, systemId: system.id })
-              .then((list) => list.items)
-              .catch(() => null),
-          })),
-      );
-    },
-  });
-  protected readonly ownServers = computed(() =>
-    this.ownServersRes.hasValue() ? (this.ownServersRes.value() ?? []) : [],
-  );
+  protected readonly ownServers = ownServers();
 
   private readonly accountsRes = resource({
     params: () => this.current.id(),
