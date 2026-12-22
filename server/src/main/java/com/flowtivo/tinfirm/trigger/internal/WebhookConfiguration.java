@@ -6,12 +6,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
-import com.flowtivo.tinfirm.shared.security.SecurityHeaders;
+import com.flowtivo.tinfirm.shared.security.SelfVerifiedEndpoints;
 
 /**
  * The webhook's settings ({@link WebhookProperties}), and the security chain of a webhook's deliveries (the package 5 contract, §5.12): {@code /api/hooks/**} is outside
@@ -27,16 +25,6 @@ class WebhookConfiguration {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 2)
     SecurityFilterChain webhookInboundSecurityFilterChain(HttpSecurity http, TinfirmProperties tinfirm) throws Exception {
-        http.securityMatcher(INBOUND)
-            .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-            .csrf(AbstractHttpConfigurer::disable)
-            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .requestCache(AbstractHttpConfigurer::disable)
-            .securityContext(AbstractHttpConfigurer::disable)
-            .formLogin(AbstractHttpConfigurer::disable)
-            .httpBasic(AbstractHttpConfigurer::disable)
-            .logout(AbstractHttpConfigurer::disable)
-            .headers(headers -> SecurityHeaders.apply(headers, tinfirm));
-        return http.build();
+        return SelfVerifiedEndpoints.chain(http, INBOUND, tinfirm);
     }
 }

@@ -6,12 +6,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
-import com.flowtivo.tinfirm.shared.security.SecurityHeaders;
+import com.flowtivo.tinfirm.shared.security.SelfVerifiedEndpoints;
 
 /**
  * The Gmail add-on's settings, and the security chain of Google's requests (ADR-0083): {@code /api/gmail/**} is outside
@@ -27,16 +25,6 @@ class GmailConfiguration {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 2)
     SecurityFilterChain gmailAddOnSecurityFilterChain(HttpSecurity http, TinfirmProperties tinfirm) throws Exception {
-        http.securityMatcher(INBOUND)
-            .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-            .csrf(AbstractHttpConfigurer::disable)
-            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .requestCache(AbstractHttpConfigurer::disable)
-            .securityContext(AbstractHttpConfigurer::disable)
-            .formLogin(AbstractHttpConfigurer::disable)
-            .httpBasic(AbstractHttpConfigurer::disable)
-            .logout(AbstractHttpConfigurer::disable)
-            .headers(headers -> SecurityHeaders.apply(headers, tinfirm));
-        return http.build();
+        return SelfVerifiedEndpoints.chain(http, INBOUND, tinfirm);
     }
 }
