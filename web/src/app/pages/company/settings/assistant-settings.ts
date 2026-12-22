@@ -17,7 +17,7 @@ import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
 import { putAssistant } from '../../../api/generated/functions';
 import type { AssistantSettings } from '../../../api/generated/models';
-import { problemMessage, toProblem } from '../../../api/problem';
+import { problemMessage, validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { ErrorState } from '../../../shared/error-state';
@@ -308,14 +308,10 @@ export class AssistantSettingsSection {
       this.data.assistant.set(saved);
       this.notify.success('Saved', assistantDetail(saved));
     } catch (error) {
-      const problem = toProblem(error);
       this.error.set(
-        problem.code === 'VALIDATION_FAILED' && problem.detail
-          ? problem.detail
-          : problemMessage(error, {
-              MODEL_NOT_ALLOWED:
-                'The company key does not allow this model. Widen its models first.',
-            }),
+        validationMessage(error, {
+          MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
+        }),
       );
     } finally {
       this.saving.set(false);

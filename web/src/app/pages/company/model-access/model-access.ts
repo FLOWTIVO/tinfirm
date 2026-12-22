@@ -55,7 +55,7 @@ import type {
   ModelSettings,
   ServiceIdentity,
 } from '../../../api/generated/models';
-import { isStatus, problemMessage, toProblem } from '../../../api/problem';
+import { isStatus, problemMessage, validationMessage } from '../../../api/problem';
 import { loadAll, loadEach } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
@@ -153,13 +153,6 @@ interface MemberBudget {
   readonly member: Member;
   readonly access: ModelAccessView | null;
   readonly error: string | null;
-}
-
-/** The server's own words for a 400 without field errors (the model settings name the field in `detail`). */
-function saveMessage(error: unknown): string {
-  const problem = toProblem(error);
-  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
-  return problemMessage(error, FORBIDDEN);
 }
 
 /**
@@ -475,7 +468,7 @@ export class ModelAccess {
       this.identities.reload();
       this.companyKey.reload();
     } catch (error) {
-      this.saveError.set(saveMessage(error));
+      this.saveError.set(validationMessage(error, FORBIDDEN));
     } finally {
       this.saving.set(false);
     }

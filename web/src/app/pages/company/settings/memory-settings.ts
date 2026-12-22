@@ -15,7 +15,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
 import { putMemorySettings } from '../../../api/generated/functions';
 import type { ModelAccessView } from '../../../api/generated/models';
-import { problemMessage, toProblem } from '../../../api/problem';
+import { validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { ErrorState } from '../../../shared/error-state';
@@ -32,14 +32,9 @@ const KEY_NOTES: Record<NonNullable<ModelAccessView['keyStatus']>, string | null
   ERROR: 'The gateway refuses the company key, or cannot be reached.',
 };
 
-/** The server's own words for a 400 without field errors (it names the model in `detail`). */
-function saveMessage(error: unknown): string {
-  const problem = toProblem(error);
-  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
-  return problemMessage(error, {
-    MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
-  });
-}
+const SAVE_ERRORS = {
+  MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
+};
 
 /**
  * The settings' Memory section (ADR-0063, ADR-0065): the model that tidies agents' memories once
@@ -207,7 +202,7 @@ export class MemorySettingsSection {
           : 'Agents’ memories are only cleared of duplicates.',
       );
     } catch (error) {
-      this.error.set(saveMessage(error));
+      this.error.set(validationMessage(error, SAVE_ERRORS));
     } finally {
       this.saving.set(false);
     }

@@ -720,3 +720,13 @@ export function mapSubmissionError<T extends object>(
     message: allMapped ? null : problemMessage(error, options.overrides),
   };
 }
+
+/**
+ * As `problemMessage`, for a form whose 400 names no field: the server's `detail` then says what it
+ * refused (the model, the time zone), which the general message for the code would hide.
+ */
+export function validationMessage(error: unknown, overrides: Record<string, string> = {}): string {
+  const problem = toProblem(error);
+  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
+  return problemMessage(error, overrides);
+}

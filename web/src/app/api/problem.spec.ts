@@ -10,6 +10,7 @@ import {
   problemReason,
   SAVED_THEN_FAILED,
   toProblem,
+  validationMessage,
 } from './problem';
 
 const httpError = (status: number, body: unknown) =>
@@ -28,6 +29,17 @@ describe('problem details', () => {
       { field: 'role', message: 'bad' },
     ]);
     expect(toProblem(httpError(502, '<html>bad gateway</html>')).code).toBeUndefined();
+  });
+
+  it('says what a form’s 400 refused in the server’s own words', () => {
+    const zone = { code: 'VALIDATION_FAILED', detail: 'Unknown time zone: Mars/Base' };
+    expect(validationMessage(httpError(400, zone))).toBe('Unknown time zone: Mars/Base');
+    expect(validationMessage(httpError(400, { code: 'VALIDATION_FAILED' }))).toBe(
+      'Some fields are invalid. Check the form and try again.',
+    );
+    expect(validationMessage(httpError(403, null), { 'status:403': 'Admins only.' })).toBe(
+      'Admins only.',
+    );
   });
 
   it('prefers overrides, then known codes, then the detail, then the status', () => {
