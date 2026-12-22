@@ -225,12 +225,6 @@ abstract class ToolJournalBench extends ConversationBench {
                 replay, ToolJournal.sha256(JSON.valueToTree(arguments)));
     }
 
-    /** The system's handle on the bench's Jira: its tools are listed as {@code {handle}_{tool}}. */
-    String handle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
-    }
-
     /** The run of the conversation ends, as the run module tells the conversation in the run's end. */
     void runEnds(Conversation conversation) {
         Bench bench = conversation.bench();

@@ -521,18 +521,4 @@ class AgentMemoryIntegrationTest extends ConversationBench {
         assertThat(bench.person().delete(path + "/3").json().get("notes")).hasSize(1);
         assertThat(bench.person().get(bench.path("/inbox")).json().toString()).doesNotContain("MEMORY_REVIEW");
     }
-
-    private String jiraHandle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
-    }
-
-    private String systemName(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT name FROM external_system WHERE id = ?",
-                bench.jiraId()).get("name"));
-    }
-
-    private String displayName(Bench bench) {
-        return "User " + bench.company().email("MEMBER");
-    }
 }

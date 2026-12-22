@@ -312,4 +312,21 @@ abstract class ConversationBench extends IntegrationTest {
         RunnerMessages.ToolResult result = (RunnerMessages.ToolResult) java.util.Objects.requireNonNull(ack.payload());
         return result.content().getFirst().text();
     }
+
+    /** The handle of the bench's Jira system. */
+    static String jiraHandle(Bench bench) {
+        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
+                bench.jiraId()).get("handle"));
+    }
+
+    /** The name of the bench's Jira system. */
+    static String systemName(Bench bench) {
+        return String.valueOf(row(bench.companyId(), "SELECT name FROM external_system WHERE id = ?",
+                bench.jiraId()).get("name"));
+    }
+
+    /** The display name of the bench's person. */
+    static String displayName(Bench bench) {
+        return "User " + bench.company().email("MEMBER");
+    }
 }

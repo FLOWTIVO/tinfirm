@@ -48,7 +48,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-again", "joan");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-again", "SHOP-21", "Journal", 0);
         UUID requestId = UUID.randomUUID();
 
@@ -85,7 +85,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-wait", "walt");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         // Jira takes its time: the request is sent again, to another replica, while the call runs.
         stubIssue(bench, "test-journal-wait", "SHOP-23", "Slow", 1500);
         UUID requestId = UUID.randomUUID();
@@ -115,7 +115,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-end", "erin");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-end", "SHOP-25", "Ending", 0);
         UUID requestId = UUID.randomUUID();
         assertThat(outcome(call(conversation, requestId, handle + "_get", Map.of("key", "SHOP-25"))))
@@ -140,7 +140,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-paused", "paula");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-paused", "SHOP-27", "Paused", 0);
         UUID requestId = UUID.randomUUID();
         // An admin pauses Jira between the call's check and its use of the binding (package 6, §5.4).
@@ -173,7 +173,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench(List.of(Map.of("name", "comment", "mode", "ALLOW")));
         connectOwnJira(bench, "test-journal-settled", "seth");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-28/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1028"))));
         UUID requestId = UUID.randomUUID();
@@ -205,7 +205,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-ended", "enid");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-ended", "SHOP-29", "Ending", 0);
 
         // The run ends while its call runs: the end clears the rows it finds, and the call's record stores no answer.
@@ -276,7 +276,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         UUID bot = createServiceIdentity(bench.owner(), bench.company(), unique("bot"));
         // A trigger's conversation has no person, and its runs are paid by a service identity here.
         Conversation conversation = triggerConversation(bench, accountId, bot);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-trigger", "SHOP-30", "Scheduled", 0);
         UUID requestId = UUID.randomUUID();
 
@@ -312,7 +312,7 @@ class ToolCallJournalIntegrationTest extends ToolJournalBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-journal-large", "lara");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-journal-large", "SHOP-31", "Large", 0);
         UUID requestId = UUID.randomUUID();
         // {"key":"SHOP-31","note":"…"}, one byte more than 64 KiB as JSON in UTF-8.
