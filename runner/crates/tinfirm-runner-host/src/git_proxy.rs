@@ -77,11 +77,12 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bollard::Docker;
 use bollard::models::NetworkInspect;
-use http_body_util::{BodyExt, Empty, Full, LengthLimitError, Limited};
+use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use tinfirm_bridge::secret_eq;
 use tinfirm_protocol::Secret;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
@@ -95,8 +96,9 @@ use crate::front::head::{
 use crate::front::sandbox::{SandboxFront, Serving};
 use crate::front::wire::{FrontLimits, GitRouteSpec, McpRouteSpec};
 use crate::mcp::{self, RunTools};
+use crate::proxy_http::caused_by;
 use crate::sandbox::Executor;
-use crate::secret_eq::secret_eq;
+use crate::util::lock;
 
 /// Largest request body passed upstream. A fetch negotiation is far smaller.
 pub const MAX_REQUEST_BODY: u64 = 64 * 1024 * 1024;
@@ -168,10 +170,6 @@ impl Default for ListenerLimits {
             idle_timeout: IDLE_TIMEOUT,
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // ----- where the proxy listens ---------------------------------------------------------
@@ -1245,16 +1243,7 @@ impl Body for Deadline {
 }
 
 fn text(status: StatusCode, message: &str) -> Response<ProxyBody> {
-    let body = Full::new(Bytes::from(format!("{message}\n")))
-        .map_err(|never| match never {})
-        .boxed_unsync();
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    response
+    crate::proxy_http::text_answer(status, format!("{message}\n"))
 }
 
 async fn forward(
@@ -1322,7 +1311,7 @@ async fn forward(
 
     let response = match send(inner, upstream, outgoing).await {
         Ok(response) => response,
-        Err(e) if body_too_large(e.as_ref()) => {
+        Err(e) if caused_by::<LengthLimitError>(e.as_ref()) => {
             return text(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "the request body is too large",
@@ -1335,7 +1324,7 @@ async fn forward(
                 "the request body does not have the length its head declared",
             );
         }
-        Err(e) if body_timed_out(e.as_ref()) => {
+        Err(e) if caused_by::<BodyTimeout>(e.as_ref()) => {
             tracing::warn!(run_id = %route.run_id, "git proxy: the request body was not sent in time");
             return text(
                 StatusCode::REQUEST_TIMEOUT,
@@ -1394,30 +1383,6 @@ pub(crate) fn authorization_value(authorization: &Secret) -> Option<HeaderValue>
     let mut value = HeaderValue::from_str(authorization.expose()).ok()?;
     value.set_sensitive(true);
     Some(value)
-}
-
-/// `true` when the request body hit [`MAX_REQUEST_BODY`] while it was sent.
-fn body_too_large(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if e.is::<LengthLimitError>() {
-            return true;
-        }
-        current = e.source();
-    }
-    false
-}
-
-/// `true` when the request body missed its deadline ([`Deadline`]).
-fn body_timed_out(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if e.is::<BodyTimeout>() {
-            return true;
-        }
-        current = e.source();
-    }
-    false
 }
 
 /// One request on a new connection to the upstream (git sends only a few per fetch).
@@ -1773,66 +1738,32 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Tracked<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proxy_http::testing::{FakeServer, Mode, Seen, in_both, read_head};
+    use http_body_util::Full;
     use std::sync::atomic::AtomicUsize;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const HOST_AUTHORIZATION: &str = "Basic eC1hY2Nlc3MtdG9rZW46VEVTVC1PTkxZ";
 
-    /// What the fake upstream received.
-    #[derive(Debug, Clone)]
-    struct Seen {
-        method: Method,
-        uri: String,
-        headers: hyper::HeaderMap,
-        body: Bytes,
-    }
-
     type Reply = Arc<dyn Fn(&Seen) -> Response<Full<Bytes>> + Send + Sync>;
 
+    /// A code host.
     struct FakeUpstream {
         url: String,
-        seen: Arc<Mutex<Vec<Seen>>>,
+        server: FakeServer,
     }
 
     impl FakeUpstream {
         async fn start(reply: Reply) -> FakeUpstream {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let seen = Arc::new(Mutex::new(Vec::new()));
-            let seen_task = seen.clone();
-            tokio::spawn(async move {
-                while let Ok((stream, _)) = listener.accept().await {
-                    let seen = seen_task.clone();
-                    let reply = reply.clone();
-                    tokio::spawn(async move {
-                        let service = hyper::service::service_fn(move |req: Request<Incoming>| {
-                            let seen = seen.clone();
-                            let reply = reply.clone();
-                            async move {
-                                let (parts, body) = req.into_parts();
-                                let body = body.collect().await.unwrap().to_bytes();
-                                let request = Seen {
-                                    method: parts.method,
-                                    uri: parts.uri.to_string(),
-                                    headers: parts.headers,
-                                    body,
-                                };
-                                let response = reply(&request);
-                                lock(&seen).push(request);
-                                Ok::<_, Infallible>(response)
-                            }
-                        });
-                        let _ = hyper::server::conn::http1::Builder::new()
-                            .serve_connection(TokioIo::new(stream), service)
-                            .await;
-                    });
-                }
-            });
-            FakeUpstream { url, seen }
+            let server = FakeServer::start("127.0.0.1", move |seen| reply(seen)).await;
+            FakeUpstream {
+                url: format!("http://{}", server.addr),
+                server,
+            }
         }
 
         fn seen(&self) -> Vec<Seen> {
-            lock(&self.seen).clone()
+            self.server.seen()
         }
     }
 
@@ -1874,14 +1805,6 @@ mod tests {
         )
         .await
         .unwrap()
-    }
-
-    /// Where a test's front half runs: in this process (the shared listener), or in a front
-    /// of its own (a run's own listener, as on a host with the bridge).
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Mode {
-        Run,
-        Front,
     }
 
     /// A proxy of a test, with what keeps its front, when it has one.
@@ -2761,24 +2684,6 @@ mod tests {
             .unwrap();
         let answer = read_until_closed(&mut stream).await;
         assert!(answer.starts_with("HTTP/1.1 408"), "{answer}");
-    }
-
-    /// An answer's head: what comes until its blank line, the connection's end or an error,
-    /// however many reads it takes.
-    async fn read_head(stream: &mut (impl AsyncRead + Unpin)) -> String {
-        let mut out = Vec::new();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            let mut buf = [0u8; 4096];
-            while !out.windows(4).any(|w| w == b"\r\n\r\n") {
-                match stream.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => out.extend_from_slice(&buf[..n]),
-                }
-            }
-        })
-        .await
-        .expect("the proxy answers");
-        String::from_utf8_lossy(&out).into_owned()
     }
 
     /// A tool call's body over the bound is refused with 413 whether its head declares it
@@ -3905,28 +3810,6 @@ mod tests {
                 64.0 / p50.as_secs_f64()
             );
         }
-    }
-
-    /// The tests of the proxy's traffic, with the front half in this process and in a front.
-    macro_rules! in_both {
-        ($($name:ident),* $(,)?) => {
-            mod in_run {
-                $(
-                    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-                    async fn $name() {
-                        super::$name(super::Mode::Run).await
-                    }
-                )*
-            }
-            mod in_a_front {
-                $(
-                    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-                    async fn $name() {
-                        super::$name(super::Mode::Front).await
-                    }
-                )*
-            }
-        };
     }
 
     in_both!(
