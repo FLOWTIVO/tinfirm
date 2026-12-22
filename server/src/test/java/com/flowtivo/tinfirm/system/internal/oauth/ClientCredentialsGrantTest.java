@@ -8,23 +8,17 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
-import org.springframework.mock.env.MockEnvironment;
 
 import com.flowtivo.tinfirm.support.JiraStub;
+import com.flowtivo.tinfirm.support.TestOutbound;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.OAuthTokens;
 import com.flowtivo.tinfirm.system.SystemKind;
-import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
-import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
-import com.flowtivo.tinfirm.system.internal.http.PersonalStubHosts;
 
 /**
  * The {@code client_credentials} grant (RFC 6749 §4.4) of an Atlassian service account's OAuth 2.0 credential, on a
@@ -35,14 +29,6 @@ import com.flowtivo.tinfirm.system.internal.http.PersonalStubHosts;
 class ClientCredentialsGrantTest {
 
     private static final Instant NOW = Instant.parse("2026-10-26T10:00:00Z");
-
-    private static OutboundHttp http() {
-        MockEnvironment environment = new MockEnvironment();
-        environment.setActiveProfiles("test");
-        return new OutboundHttp(new OutboundProperties(true, false, Duration.ofSeconds(5), Duration.ofSeconds(10),
-                Set.of("localhost"), Set.of()), environment,
-                new DefaultListableBeanFactory().getBeanProvider(PersonalStubHosts.class));
-    }
 
     /** Jira Cloud's profile, with its token endpoint on the stub. */
     private static OAuthProfile profile(String tokenEndpoint) {
@@ -59,7 +45,7 @@ class ClientCredentialsGrantTest {
                 "refresh_token", "test-never-kept"))));
         OAuthProfile profile = profile("http://localhost:" + JiraStub.server().port() + path);
 
-        CallResult<OAuthTokens> minted = new OAuthClient(http()).clientCredentials(profile,
+        CallResult<OAuthTokens> minted = new OAuthClient(TestOutbound.http()).clientCredentials(profile,
                 new OAuthClient.Client("test-client", "test-secret", profile.secretAuth()), NOW);
 
         assertThat(minted.failure()).as("%s", minted.failureMessage()).isNull();
@@ -81,7 +67,7 @@ class ClientCredentialsGrantTest {
             .withBody("{\"error\":\"access_denied\",\"error_description\":\"Unauthorized test-secret\"}")));
         OAuthProfile profile = profile("http://localhost:" + JiraStub.server().port() + path);
 
-        CallResult<OAuthTokens> minted = new OAuthClient(http()).clientCredentials(profile,
+        CallResult<OAuthTokens> minted = new OAuthClient(TestOutbound.http()).clientCredentials(profile,
                 new OAuthClient.Client("test-client", "test-secret", profile.secretAuth()), NOW);
 
         assertThat(minted.failure()).isNotNull();
@@ -97,7 +83,7 @@ class ClientCredentialsGrantTest {
                 "test-minted", "token_type", "Bearer"))));
         OAuthProfile profile = profile("http://localhost:" + JiraStub.server().port() + path);
 
-        CallResult<OAuthTokens> minted = new OAuthClient(http()).clientCredentials(profile,
+        CallResult<OAuthTokens> minted = new OAuthClient(TestOutbound.http()).clientCredentials(profile,
                 new OAuthClient.Client("test-client", "test-secret", profile.secretAuth()), NOW);
 
         assertThat(minted.failure()).isNotNull();
@@ -109,7 +95,7 @@ class ClientCredentialsGrantTest {
     void aClientWithoutASecretSendsNothing() {
         OAuthProfile profile = profile("http://localhost:" + JiraStub.server().port() + "/never");
 
-        CallResult<OAuthTokens> minted = new OAuthClient(http()).clientCredentials(profile,
+        CallResult<OAuthTokens> minted = new OAuthClient(TestOutbound.http()).clientCredentials(profile,
                 new OAuthClient.Client("test-client", null, profile.secretAuth()), NOW);
 
         assertThat(minted.failure()).isNotNull();

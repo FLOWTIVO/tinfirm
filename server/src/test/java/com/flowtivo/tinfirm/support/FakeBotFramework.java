@@ -32,14 +32,8 @@ import org.jspecify.annotations.Nullable;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
-import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -62,12 +56,12 @@ public final class FakeBotFramework {
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    private static final RSAKey TEAMS_KEY = key("test-teams-key");
+    private static final RSAKey TEAMS_KEY = TestKeys.rsa("test-teams-key");
 
-    private static final RSAKey OTHER_CHANNEL_KEY = key("test-other-channel-key");
+    private static final RSAKey OTHER_CHANNEL_KEY = TestKeys.rsa("test-other-channel-key");
 
     /** Signs, with a kid the JWK set does not name. */
-    private static final RSAKey UNKNOWN_KEY = key("test-unknown-key");
+    private static final RSAKey UNKNOWN_KEY = TestKeys.rsa("test-unknown-key");
 
     static {
         SERVER.start();
@@ -82,15 +76,6 @@ public final class FakeBotFramework {
     }
 
     private FakeBotFramework() {
-    }
-
-    private static RSAKey key(String kid) {
-        try {
-            return new RSAKeyGenerator(2048).keyID(kid).generate();
-        }
-        catch (JOSEException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     public static WireMockServer server() {
@@ -306,7 +291,7 @@ public final class FakeBotFramework {
 
     /** A token with any issuer. */
     public static String tokenOfIssuer(String issuer, String audience, String serviceUrl) {
-        return sign(TEAMS_KEY, new JWTClaimsSet.Builder().issuer(issuer).audience(audience)
+        return TestKeys.sign(TEAMS_KEY, new JWTClaimsSet.Builder().issuer(issuer).audience(audience)
             .expirationTime(Date.from(Instant.now().plusSeconds(3600)))
             .notBeforeTime(Date.from(Instant.now().minusSeconds(60)))
             .claim("serviceurl", serviceUrl)
@@ -314,24 +299,12 @@ public final class FakeBotFramework {
     }
 
     private static String token(RSAKey key, String audience, String serviceUrl, Instant expires) {
-        return sign(key, new JWTClaimsSet.Builder().issuer("https://api.botframework.com").audience(audience)
+        return TestKeys.sign(key, new JWTClaimsSet.Builder().issuer("https://api.botframework.com").audience(audience)
             .expirationTime(Date.from(expires))
             .notBeforeTime(Date.from(Instant.now().minusSeconds(60)))
             .issueTime(Date.from(Instant.now().minusSeconds(60)))
             .claim("serviceurl", serviceUrl)
             .build());
-    }
-
-    private static String sign(RSAKey key, JWTClaimsSet claims) {
-        try {
-            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(),
-                    claims);
-            jwt.sign(new RSASSASigner(key));
-            return jwt.serialize();
-        }
-        catch (JOSEException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     public static Answer deliver(int port, UUID systemId, Map<String, Object> activity, @Nullable String token) {

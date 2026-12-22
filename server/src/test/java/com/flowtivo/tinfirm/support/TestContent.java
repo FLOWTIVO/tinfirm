@@ -213,7 +213,13 @@ public final class TestContent {
         return instant.atOffset(ZoneOffset.UTC);
     }
 
-    private static String sha256(byte[] content) {
+    /** The SHA-256 of the text's UTF-8 bytes, in hex. */
+    public static String sha256(String text) {
+        return sha256(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The content's SHA-256 in lower-case hex, computed apart from the server's own code. */
+    public static String sha256(byte[] content) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
         }
