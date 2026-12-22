@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.audit;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -213,7 +214,7 @@ class AuditAtCommitTest extends IntegrationTest {
                     }
                 });
             }));
-            await().atMost(WAIT).until(() -> waiting(id, "UPDATE company%") == 1);
+            await().atMost(WAIT).until(() -> waitingForLock("UPDATE company%") == 1);
             assertThat(headFree(id)).as("the head, while the commit waits for the company's row").isTrue();
             holder.commit();
             committed.get(30, TimeUnit.SECONDS);
@@ -243,7 +244,7 @@ class AuditAtCommitTest extends IntegrationTest {
                 });
             }));
             // It is appended in the transaction, before its commit: the change is not committed while it waits.
-            await().atMost(WAIT).until(() -> waiting(id, "%FROM audit_chain_head%FOR UPDATE%") == 1);
+            await().atMost(WAIT).until(() -> waitingForLock("%FROM audit_chain_head%FOR UPDATE%") == 1);
             try (TenantSql reader = TenantSql.in(id)) {
                 assertThat(reader.count("SELECT count(*) FROM company WHERE id = ? AND updated_at = ?", id, marker))
                     .as("the transaction's change, while its event waits for the head").isZero();
@@ -298,14 +299,6 @@ class AuditAtCommitTest extends IntegrationTest {
     /** The {@code step} details of the events, whatever their action. */
     private static List<String> anySteps(List<JsonNode> events) {
         return events.stream().map(event -> event.path("details").path("step").asString("")).toList();
-    }
-
-    /** The backends of this database that wait for a lock in a statement like the pattern. */
-    static long waiting(UUID companyId, String statement) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock' AND query ILIKE ?", statement);
-        }
     }
 
     /** Whether another transaction can lock the company's chain head at once. */

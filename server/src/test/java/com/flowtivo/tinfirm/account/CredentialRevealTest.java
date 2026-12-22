@@ -1,13 +1,10 @@
 package com.flowtivo.tinfirm.account;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +24,6 @@ import com.flowtivo.tinfirm.support.JiraStub;
 import com.flowtivo.tinfirm.support.OAuthStubs;
 import com.flowtivo.tinfirm.support.RecordedEvents;
 import com.flowtivo.tinfirm.support.TenantSql;
-import com.flowtivo.tinfirm.support.TestDatabase;
 
 import tools.jackson.databind.JsonNode;
 
@@ -316,7 +312,8 @@ class CredentialRevealTest extends IntegrationTest {
             try (TenantSql refusal = TenantSql.in(company.id())) {
                 assertThat(refusal.column("SELECT id FROM account WHERE id = ? FOR UPDATE", accountId)).hasSize(1);
                 revealed = calls.submit(() -> reveal(company, accountId, bot, "test-call:order"));
-                await().atMost(Duration.ofSeconds(20)).until(() -> waitsForTheAccountsRow());
+                await().atMost(Duration.ofSeconds(20))
+                .until(() -> waitingForLock("UPDATE account SET last_used_at%") > 0);
                 assertThat(refusal.column("SELECT last_seq FROM audit_chain_head WHERE company_id = ? FOR UPDATE",
                         company.id())).hasSize(1);
             }
@@ -325,19 +322,6 @@ class CredentialRevealTest extends IntegrationTest {
         }
         assertThat(transactions.inCompany(company.id(), () -> accounts.find(company.id(), accountId)).orElseThrow()
             .status()).isEqualTo(AccountInfo.Status.OK);
-    }
-
-    /** Whether a transaction of this test database waits for a lock to write an account's last use. */
-    private static boolean waitsForTheAccountsRow() throws SQLException {
-        try (Connection superuser = TestDatabase.connectAsSuperuser(TestDatabase.jdbcUrl());
-                PreparedStatement select = superuser.prepareStatement("""
-                        SELECT count(*) FROM pg_stat_activity
-                         WHERE datname = current_database() AND wait_event_type = 'Lock'
-                           AND query LIKE 'UPDATE account SET last_used_at%'""");
-                ResultSet row = select.executeQuery()) {
-            row.next();
-            return row.getLong(1) > 0;
-        }
     }
 
     @Test
