@@ -1,17 +1,17 @@
 package com.flowtivo.tinfirm.identity.internal;
 
+import static com.flowtivo.tinfirm.support.McpCalls.challenge;
+import static com.flowtivo.tinfirm.support.UrlForms.form;
+import static com.flowtivo.tinfirm.support.UrlForms.query;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
-import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +36,7 @@ import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.ConnectionWatch;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.TestDatabase;
+import com.flowtivo.tinfirm.support.UrlForms;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 
@@ -119,29 +120,6 @@ class OAuthAuthorizationServerIntegrationTest extends IntegrationTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static String challenge(String verifier) {
-        try {
-            return Base64.getUrlEncoder()
-                .withoutPadding()
-                .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
-        }
-        catch (Exception ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
-
-    private static String form(Map<String, ?> parameters) {
-        List<String> pairs = new ArrayList<>();
-        parameters.forEach((name, value) -> {
-            List<?> values = value instanceof List<?> list ? list : List.of(value);
-            for (Object single : values) {
-                pairs.add(URLEncoder.encode(name, StandardCharsets.UTF_8) + "="
-                        + URLEncoder.encode(String.valueOf(single), StandardCharsets.UTF_8));
-            }
-        });
-        return String.join("&", pairs);
-    }
-
     private static String authorizePath(String clientId, String redirectUri, String scope, String resource,
             String state, String verifier) {
         Map<String, String> parameters = new LinkedHashMap<>();
@@ -163,22 +141,9 @@ class OAuthAuthorizationServerIntegrationTest extends IntegrationTest {
         return uri.getRawQuery() != null ? uri.getRawPath() + "?" + uri.getRawQuery() : uri.getRawPath();
     }
 
-    private static Map<String, String> query(String url) {
-        String raw = URI.create(url).getRawQuery();
-        Map<String, String> parameters = new LinkedHashMap<>();
-        if (raw != null) {
-            for (String pair : raw.split("&")) {
-                int equals = pair.indexOf('=');
-                parameters.put(URLDecoder.decode(pair.substring(0, equals), StandardCharsets.UTF_8),
-                        URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8));
-            }
-        }
-        return parameters;
-    }
-
     private ApiResponse postForm(ApiClient client, String path, Map<String, ?> parameters) {
         return client.send("POST", path, form(parameters),
-                Map.of("Content-Type", "application/x-www-form-urlencoded"));
+                UrlForms.CONTENT_TYPE);
     }
 
     /** Signs in through the consent page: authorize, consent to {@code approved}, and return the code's redirect. */
