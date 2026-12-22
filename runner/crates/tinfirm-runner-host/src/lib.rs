@@ -33,6 +33,7 @@ pub mod images;
 pub mod isolation;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/kubernetes/mod.rs"]
 pub mod kubernetes;
+pub mod leases;
 pub mod limits;
 pub mod maintenance;
 pub mod mapper;
