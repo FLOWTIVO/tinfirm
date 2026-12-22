@@ -39,10 +39,8 @@ import {
   getTriggerChoices,
   getTriggerSettings,
   listAgents,
-  listGatewayModels,
   listGroups,
   listSystems,
-  listSystemTools,
   previewTrigger,
   replaceTriggerAccounts,
   saveTriggerSettings,
@@ -64,20 +62,17 @@ import { isRetryable } from '../../../core/submission-key';
 import { AgentSettingsForm } from '../../../shared/agent-settings-form';
 import {
   askOnEveryWrite,
-  type OwnServerOption,
   type SettingsDraft,
   settingsRequest,
   settingsSystemRows,
   toolChoice,
-  withoutPriceOf,
-  writingModelsOf,
 } from '../../../shared/agent-settings-model';
 import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
+import { gatewayModels, ownServers } from '../../../shared/gateway-models';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
 import { type Section, SectionNav } from '../../../shared/section-nav';
-import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
@@ -722,9 +717,9 @@ function failureTarget(failure: TriggerFailure): string {
                               [allowSubscriptions]="allowSubscriptions()"
                               [subscriptionsNote]="subscriptionsNote()"
                               [allowedModels]="payerModels()"
-                              [gatewayModels]="gatewayModels()"
-                              [modelHosting]="modelHosting()"
-                              [modelsWithoutPrice]="modelsWithoutPrice()"
+                              [gatewayModels]="gateway.models()"
+                              [modelHosting]="gateway.hosting()"
+                              [modelsWithoutPrice]="gateway.withoutPrice()"
                               [modelsUnavailable]="modelsUnavailable()"
                               [ownServers]="ownServers()"
                               [ownServersAllowed]="ownAllowed()"
@@ -1129,53 +1124,16 @@ export class TriggerEditor {
   );
   protected readonly choicesError = computed(() => problemMessage(this.choicesRes.error()));
 
-  private readonly modelsRes = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(listGatewayModels, { companyId }),
-  });
-  protected readonly gatewayModels = computed(() =>
-    writingModelsOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
-  );
-  /** Where each model runs (ADR-0131), for the model picker's marks. */
-  protected readonly modelHosting = computed(() =>
-    modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
-  );
-  /** The models without a price (ADR-0135), for the same picker. */
-  protected readonly modelsWithoutPrice = computed(() =>
-    withoutPriceOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
-  );
+  protected readonly gateway = gatewayModels();
   protected readonly modelsUnavailable = computed(() =>
-    this.modelsRes.error()
-      ? toProblem(this.modelsRes.error()).code === 'GATEWAY_NOT_CONFIGURED'
-        ? this.subscriptionsOn()
-          ? 'The company’s model gateway is not set up yet, so no model can be picked: only a subscription can pay.'
-          : 'The company’s model gateway is not set up yet, so no model can be picked: a trigger pays with a budget, which needs the gateway.'
-        : `The gateway’s models could not be read: ${problemMessage(this.modelsRes.error())}`
-      : null,
+    this.gateway.code() !== 'GATEWAY_NOT_CONFIGURED'
+      ? this.gateway.failure()
+      : this.subscriptionsOn()
+        ? 'The company’s model gateway is not set up yet, so no model can be picked: only a subscription can pay.'
+        : 'The company’s model gateway is not set up yet, so no model can be picked: a trigger pays with a budget, which needs the gateway.',
   );
 
-  private readonly ownServersRes = resource({
-    params: () => this.current.id(),
-    loader: async ({ params: companyId }): Promise<OwnServerOption[]> => {
-      const systems = await loadAll((cursor) =>
-        this.api.invoke(listSystems, { companyId, limit: 100, cursor }),
-      );
-      return Promise.all(
-        systems
-          .filter((s) => s.personal && s.kind === 'MCP')
-          .map(async (system) => ({
-            system,
-            tools: await this.api
-              .invoke(listSystemTools, { companyId, systemId: system.id })
-              .then((list) => list.items)
-              .catch(() => null),
-          })),
-      );
-    },
-  });
-  protected readonly ownServers = computed(() =>
-    this.ownServersRes.hasValue() ? (this.ownServersRes.value() ?? []) : [],
-  );
+  protected readonly ownServers = ownServers();
 
   // --- The draft ---------------------------------------------------------------------------------
 
