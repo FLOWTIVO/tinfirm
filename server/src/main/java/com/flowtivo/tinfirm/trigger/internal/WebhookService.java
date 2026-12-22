@@ -31,7 +31,6 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;

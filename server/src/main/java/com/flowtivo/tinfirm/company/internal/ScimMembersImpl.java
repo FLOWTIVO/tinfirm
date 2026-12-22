@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -74,8 +73,6 @@ class ScimMembersImpl implements ScimMembers {
         this.time = time;
         this.jdbc = jdbc;
     }
-
-
 
     /** Serialises the company's membership changes until the transaction ends (the last-owner checks). */
     @Override
@@ -304,7 +301,6 @@ class ScimMembersImpl implements ScimMembers {
             .query((rs, row) -> new Elsewhere(rs.getInt("memberships"), rs.getInt("active_memberships")))
             .single();
     }
-
 
     private MembershipEntity require(UUID companyId, UUID userId) {
         return memberships.findByCompanyIdAndUserId(companyId, userId)
