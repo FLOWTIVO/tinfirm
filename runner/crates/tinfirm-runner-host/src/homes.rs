@@ -21,14 +21,13 @@
 //!   session bundle that the home's session folders were last stored as or restored from
 //!   ([`crate::session_bundles`]); it goes with the home.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
 
-use crate::util::dir_size;
+use crate::leases::{Lease, Leases};
+use crate::util::{dir_size, subdirs};
 
 /// Suffix of the file next to a home that holds its last use (RFC 3339).
 const STAMP_SUFFIX: &str = ".last-used";
@@ -41,42 +40,11 @@ pub(crate) const DELETE_PREFIX: &str = ".tmp-delete-";
 /// Prefix of a directory that a run which holds a home works in beside it ([`scratch_dir`]).
 const SCRATCH_PREFIX: &str = ".tmp-scratch-";
 
-type Active = Arc<Mutex<HashMap<PathBuf, usize>>>;
-
-fn lock(active: &Active) -> std::sync::MutexGuard<'_, HashMap<PathBuf, usize>> {
-    active.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// The session homes of this host, and which of them runs hold right now.
 #[derive(Debug, Clone)]
 pub struct SessionHomes {
     dir: PathBuf,
-    active: Active,
-}
-
-/// A home in use by a run. Dropping it releases the home.
-#[derive(Debug)]
-pub struct HomeLease {
-    active: Active,
-    path: PathBuf,
-}
-
-impl HomeLease {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for HomeLease {
-    fn drop(&mut self) {
-        let mut active = lock(&self.active);
-        if let Some(count) = active.get_mut(&self.path) {
-            *count -= 1;
-            if *count == 0 {
-                active.remove(&self.path);
-            }
-        }
-    }
+    leases: Leases,
 }
 
 /// A home on disk.
@@ -140,26 +108,15 @@ fn beside(home: &Path, suffix: &str) -> PathBuf {
     home.with_file_name(name)
 }
 
-/// Sub-directories of `dir` that are neither hidden nor symlinks, by name.
-fn subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<(String, PathBuf)> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .filter(|(name, _)| !name.starts_with('.'))
-        .collect();
-    dirs.sort();
-    dirs
+fn is_visible(name: &str) -> bool {
+    !name.starts_with('.')
 }
 
 impl SessionHomes {
     pub fn new(dir: impl Into<PathBuf>) -> SessionHomes {
         SessionHomes {
             dir: dir.into(),
-            active: Arc::default(),
+            leases: Leases::default(),
         }
     }
 
@@ -177,16 +134,13 @@ impl SessionHomes {
     /// Marks the home of `agent_id` on `task_id` as in use until the lease is dropped, and
     /// records the time. Maintenance never deletes a leased home; one that it deleted just
     /// before is created again by the run.
-    pub fn lease(&self, agent_id: Uuid, task_id: Uuid) -> HomeLease {
+    pub fn lease(&self, agent_id: Uuid, task_id: Uuid) -> Lease {
         let path = self.path(agent_id, task_id);
-        *lock(&self.active).entry(path.clone()).or_default() += 1;
+        let lease = self.leases.take(path.clone());
         if let Err(e) = self.record_use(&path, Utc::now()) {
             tracing::warn!(home = %path.display(), error = %e, "cannot record the use of a session home");
         }
-        HomeLease {
-            active: self.active.clone(),
-            path,
-        }
+        lease
     }
 
     /// Records that a run used `home` at `at`.
@@ -208,14 +162,14 @@ impl SessionHomes {
 
     /// `true` while a run holds `home`.
     pub fn is_active(&self, home: &Path) -> bool {
-        lock(&self.active).contains_key(home)
+        self.leases.held().contains_key(home)
     }
 
     /// The homes on disk, by agent and task.
     pub fn list(&self) -> Vec<HomeInfo> {
         let mut homes = Vec::new();
-        for (agent, agent_dir) in subdirs(&self.dir) {
-            for (task, path) in subdirs(&agent_dir) {
+        for (agent, agent_dir) in subdirs(&self.dir, is_visible) {
+            for (task, path) in subdirs(&agent_dir, is_visible) {
                 homes.push(HomeInfo {
                     last_used: self.last_used(&path),
                     agent: agent.clone(),
@@ -247,7 +201,7 @@ impl SessionHomes {
                 } else if let Some(rest) = name.strip_prefix(SCRATCH_PREFIX) {
                     // Checked and renamed under the lease registry's lock: a run that leases
                     // the home after this collects into a directory of its own.
-                    let active = lock(&self.active);
+                    let active = self.leases.held();
                     let in_use = active.keys().any(|home| {
                         home.parent() == Some(agent_dir.as_path())
                             && home.file_name().is_some_and(|home| {
@@ -298,7 +252,7 @@ impl SessionHomes {
             let retired = {
                 // Checked and renamed under the lease registry's lock: a run that leases the
                 // home after this gets a new one.
-                let active = lock(&self.active);
+                let active = self.leases.held();
                 if active.contains_key(&home.path) {
                     report.active += 1;
                     continue;
@@ -365,7 +319,7 @@ impl SessionHomes {
         let Ok(agents) = std::fs::read_dir(&self.dir) else {
             return;
         };
-        let active = lock(&self.active);
+        let active = self.leases.held();
         for agent in agents.filter_map(|e| e.ok()) {
             let agent_dir = agent.path();
             if !agent.file_type().is_ok_and(|t| t.is_dir())

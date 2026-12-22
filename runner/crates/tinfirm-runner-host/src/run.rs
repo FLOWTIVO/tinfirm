@@ -801,7 +801,7 @@ struct RunDirs {
     output_root: Option<OutputRoot>,
     output: Option<PathBuf>,
     /// Held until the run ends, so maintenance never deletes the home under it.
-    _home_lease: crate::homes::HomeLease,
+    _home_lease: crate::leases::Lease,
     home: PathBuf,
     /// A new home holds no earlier session: a failed session/load there is NO_SESSION.
     new_home: bool,
@@ -2089,7 +2089,7 @@ struct TakenBackDirs {
     /// the fields drop in this order.
     output_root: Option<OutputRoot>,
     /// Held until the run ends, so maintenance never deletes the home under it.
-    _home_lease: crate::homes::HomeLease,
+    _home_lease: crate::leases::Lease,
     home: PathBuf,
     layout: Layout,
 }

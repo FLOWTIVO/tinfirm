@@ -1,6 +1,6 @@
 //! Small helpers: truncation per the schema limits, time conversions, locks.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use chrono::{DateTime, TimeZone, Utc};
@@ -124,6 +124,21 @@ fn truncate_json_arrays(value: &mut Value, max_items: usize) {
             .for_each(|v| truncate_json_arrays(v, max_items)),
         _ => {}
     }
+}
+
+/// Sub-directories of `dir` (never links) whose names pass `wanted`, by name.
+pub(crate) fn subdirs(dir: &Path, wanted: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<(String, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .filter(|(name, _)| wanted(name))
+        .collect();
+    dirs.sort();
+    dirs
 }
 
 /// Bytes of the files under `path`, without following symlinks; 0 when it does not exist.

@@ -43,12 +43,11 @@
 //! The local test executor has no mounts: such a host does not list the feature
 //! ([`crate::host::features`]) and refuses an assignment with skills.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, anyhow, bail};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -61,8 +60,9 @@ use tinfirm_protocol::{
 use uuid::Uuid;
 
 use crate::attachments;
+use crate::leases::{Lease, Leases};
 use crate::sandbox::Bind;
-use crate::util::dir_size;
+use crate::util::{dir_size, subdirs};
 
 /// Most files of a skill (the upload's limit).
 pub const MAX_FILES: usize = 200;
@@ -211,42 +211,11 @@ pub fn summary(runtime: Runtime, skills: &[ProvidedSkill]) -> String {
 // The cache
 // ---------------------------------------------------------------------------------------
 
-type Active = Arc<Mutex<HashMap<PathBuf, usize>>>;
-
-fn lock(active: &Active) -> std::sync::MutexGuard<'_, HashMap<PathBuf, usize>> {
-    active.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// The unpacked skills of this host (`<data>/skills`), and which of them runs hold.
 #[derive(Debug, Clone)]
 pub struct SkillCache {
     dir: PathBuf,
-    active: Active,
-}
-
-/// An entry of the cache in use by a run. Dropping it releases the entry.
-#[derive(Debug)]
-pub struct SkillLease {
-    active: Active,
-    path: PathBuf,
-}
-
-impl SkillLease {
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for SkillLease {
-    fn drop(&mut self) {
-        let mut active = lock(&self.active);
-        if let Some(count) = active.get_mut(&self.path) {
-            *count -= 1;
-            if *count == 0 {
-                active.remove(&self.path);
-            }
-        }
-    }
+    leases: Leases,
 }
 
 /// An entry on disk.
@@ -289,21 +258,6 @@ fn is_real_dir(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-/// Sub-directories of `dir` (never links) whose names pass `wanted`, by name.
-fn subdirs(dir: &Path, wanted: impl Fn(&str) -> bool) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut dirs: Vec<(String, PathBuf)> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .filter(|(name, _)| wanted(name))
-        .collect();
-    dirs.sort();
-    dirs
-}
-
 fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     fs::set_permissions(path, Permissions::from_mode(mode))
 }
@@ -318,7 +272,7 @@ impl SkillCache {
     pub fn new(dir: impl Into<PathBuf>) -> SkillCache {
         SkillCache {
             dir: dir.into(),
-            active: Arc::default(),
+            leases: Leases::default(),
         }
     }
 
@@ -334,16 +288,13 @@ impl SkillCache {
     /// Marks the entry of `sha256` and `name` as in use until the lease is dropped, and
     /// records the time. Maintenance never deletes a leased entry; one that it deleted just
     /// before is unpacked again by the run.
-    pub fn lease(&self, sha256: &str, name: &str) -> SkillLease {
+    pub fn lease(&self, sha256: &str, name: &str) -> Lease {
         let path = self.entry(sha256, name);
-        *lock(&self.active).entry(path.clone()).or_default() += 1;
+        let lease = self.leases.take(path.clone());
         if let Err(e) = self.record_use(&path, Utc::now()) {
             tracing::warn!(skill = %path.display(), error = %format!("{e:#}"), "cannot record the use of a skill");
         }
-        SkillLease {
-            active: self.active.clone(),
-            path,
-        }
+        lease
     }
 
     /// Records that a run used `entry` at `at`.
@@ -366,7 +317,7 @@ impl SkillCache {
 
     /// `true` while a run holds `entry`.
     pub fn is_active(&self, entry: &Path) -> bool {
-        lock(&self.active).contains_key(entry)
+        self.leases.held().contains_key(entry)
     }
 
     /// `<data>/skills` (0700) and the directory of one hash in it (0700), never links.
@@ -485,7 +436,7 @@ impl SkillCache {
             let retired = {
                 // Checked and renamed under the lease registry's lock: a run that leases the
                 // entry after this unpacks it again.
-                let active = lock(&self.active);
+                let active = self.leases.held();
                 if active.contains_key(&entry.path) {
                     report.active += 1;
                     continue;
@@ -535,7 +486,7 @@ impl SkillCache {
     /// Removes stamps without an entry and hash directories without entries, unless a run
     /// holds an entry there.
     fn remove_orphans(&self) {
-        let active = lock(&self.active);
+        let active = self.leases.held();
         for (_, hash_dir) in subdirs(&self.dir, is_sha256) {
             if active
                 .keys()
@@ -573,7 +524,7 @@ pub struct ProvidedSkill {
     pub path: PathBuf,
     /// Found in the cache: nothing was downloaded.
     pub cached: bool,
-    _lease: SkillLease,
+    _lease: Lease,
 }
 
 #[cfg(test)]
@@ -948,6 +899,8 @@ fn plain_dir(path: &Path, shown_path: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
     use crate::util::sha256_hex;
     use std::io::{Cursor, Write};
