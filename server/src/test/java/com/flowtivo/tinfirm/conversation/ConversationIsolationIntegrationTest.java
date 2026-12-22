@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.conversation;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.util.List;
 import java.util.Map;
@@ -27,11 +26,7 @@ class ConversationIsolationIntegrationTest extends ConversationTestBench {
     /** A company host that reports a level, connected and configured; its name in {@code names}. */
     private FakeRunner leveledHost(Bench bench, String name, String level, String hardened) {
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), name, "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.send(FakeRunner.helloWithIsolation(level, hardened));
-        runner.expect("welcome");
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
+        return connectConfigured(host, FakeRunner.helloWithIsolation(level, hardened));
     }
 
     private UUID hostId(Bench bench, String name) {

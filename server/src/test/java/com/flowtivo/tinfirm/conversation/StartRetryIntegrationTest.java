@@ -288,10 +288,8 @@ class StartRetryIntegrationTest extends ConversationTestBench {
         void reconnect(List<Map<String, Object>> activeRuns) {
             runner.abort();
             await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
-            runner = FakeRunner.connect(port, ref.token());
+            runner = connectConfigured(ref, FakeRunner.helloV2(credentials, activeRuns, RUNNER_VERSION, 4));
             opened.add(runner);
-            runner.helloV2AndWelcome(credentials, activeRuns, RUNNER_VERSION, 4);
-            await().atMost(WAIT).until(() -> connections.isConfigured(ref.id()));
         }
     }
 
@@ -300,10 +298,8 @@ class StartRetryIntegrationTest extends ConversationTestBench {
     }
 
     private Host connect(RunnerHostRef ref, List<Map<String, Object>> credentials) {
-        FakeRunner runner = FakeRunner.connect(port, ref.token());
+        FakeRunner runner = connectConfigured(ref, FakeRunner.helloV2(credentials, List.of(), RUNNER_VERSION, 4));
         opened.add(runner);
-        runner.helloV2AndWelcome(credentials, List.of(), RUNNER_VERSION, 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(ref.id()));
         return new Host(ref, credentials, runner);
     }
 
@@ -402,17 +398,5 @@ class StartRetryIntegrationTest extends ConversationTestBench {
         JsonNode assign = host.runner().expect("run.assign");
         assertThat(assign.get("runId").asString()).isEqualTo(runId);
         return assign;
-    }
-
-    /** The body of the conversation's latest SYSTEM message. */
-    private static String lastSystem(JsonNode conversation) {
-        String body = null;
-        for (JsonNode message : conversation.get("messages")) {
-            if ("SYSTEM".equals(message.get("kind").asString())) {
-                body = message.get("body").asString();
-            }
-        }
-        assertThat(body).isNotNull();
-        return body;
     }
 }

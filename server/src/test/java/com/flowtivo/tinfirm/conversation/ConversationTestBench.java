@@ -10,9 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Autowired;
-
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
@@ -36,12 +33,8 @@ abstract class ConversationTestBench extends IntegrationTest {
     static final Duration WAIT = Duration.ofSeconds(20);
 
     /** The runner version its hosts say in {@code hello}: any, since it decides nothing (ADR-0109). */
-    static final String RUNNER_VERSION = "0.2.0";
 
     final FakeLiteLlm litellm = FakeLiteLlm.bundled();
-
-    @Autowired
-    RunnerConnections connections;
 
     /** A company, its clients and principals by role. */
     record Bench(TestCompany company, ApiClient owner, ApiClient admin, ApiClient member, UUID ownerPrincipal,
@@ -66,8 +59,7 @@ abstract class ConversationTestBench extends IntegrationTest {
         if (gateway) {
             ModelGateways.configureBundled(owner, company);
             for (UUID principal : List.of(bench.ownerPrincipal(), bench.adminPrincipal(), bench.memberPrincipal())) {
-                ModelGateways.awaitKey(litellm, company, principal);
-                ModelGateways.awaitStatus(owner, company, principal, "OK");
+                ModelGateways.awaitUsableKey(litellm, owner, company, principal);
             }
         }
         return bench;
@@ -75,11 +67,7 @@ abstract class ConversationTestBench extends IntegrationTest {
 
     /** A company runner host connected over protocol v2, with this many slots, configured. */
     FakeRunner companyHost(Bench bench, int slots) {
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, slots);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
+        return companyHost(bench.owner(), bench.id(), slots);
     }
 
     /**
@@ -88,13 +76,9 @@ abstract class ConversationTestBench extends IntegrationTest {
      */
     FakeRunner steeringHost(Bench bench, int slots) {
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
         Map<String, Object> hello = FakeRunner.helloV2(List.of(), List.of(), RUNNER_VERSION, slots);
         hello.put("features", List.of("run.steer"));
-        runner.send(hello);
-        runner.expect("welcome");
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
+        return connectConfigured(host, hello);
     }
 
     /** A code host of kind GIT, whose tokens are taken as they are, with one repository; answers both ids. */
@@ -176,5 +160,17 @@ abstract class ConversationTestBench extends IntegrationTest {
                 "summary", summary, "sessionId", "session-" + runId.substring(0, 8), "git", List.of(),
                 "result", Map.of("outcome", "COMPLETED", "summary", summary, "nextSteps", List.of(),
                         "openQuestions", List.of()));
+    }
+
+    /** The body of the conversation's latest SYSTEM message. */
+    static String lastSystem(JsonNode conversation) {
+        String body = null;
+        for (JsonNode message : conversation.get("messages")) {
+            if ("SYSTEM".equals(message.get("kind").asString())) {
+                body = message.get("body").asString();
+            }
+        }
+        assertThat(body).isNotNull();
+        return body;
     }
 }

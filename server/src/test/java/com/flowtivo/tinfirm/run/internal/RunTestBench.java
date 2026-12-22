@@ -56,8 +56,6 @@ abstract class RunTestBench extends IntegrationTest {
     static final Duration WAIT = Duration.ofSeconds(20);
 
     /** The runner version its hosts say in {@code hello}: any, since it decides nothing (ADR-0109). */
-    static final String RUNNER_VERSION = "0.2.0";
-
     static final String MESSAGES = "/api/runner/v1/model/anthropic/v1/messages";
 
     static final JsonMapper JSON = JsonMapper.builder().build();
@@ -112,8 +110,7 @@ abstract class RunTestBench extends IntegrationTest {
         UUID principalId = principalOf(company.id(), company.userIds().get("MEMBER"));
         if (gateway) {
             ModelGateways.configureBundled(owner, company);
-            ModelGateways.awaitKey(litellm, company, principalId);
-            ModelGateways.awaitStatus(owner, company, principalId, "OK");
+            ModelGateways.awaitUsableKey(litellm, owner, company, principalId);
         }
         String agentName = unique("Builder");
         ApiResponse agent = person.post(company.path("/agents"), Map.of("name", agentName, "runtimes",
@@ -136,19 +133,8 @@ abstract class RunTestBench extends IntegrationTest {
     }
 
     FakeRunner connect(RunnerHostRef host, String version, int slots) {
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), version, slots);
-        awaitConfigured(host.id());
-        return runner;
+        return connectConfigured(host, FakeRunner.helloV2(List.of(), List.of(), version, slots));
     }
-
-    /** Waits until the host confirmed its capacity on its connection (it takes runs from then on). */
-    void awaitConfigured(UUID hostId) {
-        await().atMost(WAIT).until(() -> connections.isConfigured(hostId));
-    }
-
-    @Autowired
-    com.flowtivo.tinfirm.runner.RunnerConnections connections;
 
     /** A new conversation's first turn, paid by the person's budget. */
     Turn start(Bench bench) {
@@ -310,14 +296,6 @@ abstract class RunTestBench extends IntegrationTest {
             assertThat(row.next()).as("runner host %s", hostId).isTrue();
         }
         return connection;
-    }
-
-    /** The backends of this database that wait for a lock while running a statement that contains this text. */
-    static long waitingIn(UUID companyId, String statement) {
-        return (Long) query(companyId, """
-                SELECT count(*) FROM pg_stat_activity
-                 WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE ?""",
-                "%" + statement + "%");
     }
 
     /** The backends of this database that wait for a lock the backend with this process id holds. */

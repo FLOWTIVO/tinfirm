@@ -73,10 +73,7 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
         ApiClient person = loginAs(company.email("MEMBER"));
-        ApiResponse agent = person.post(company.path("/agents"), Map.of("name", unique("Analyst"), "runtimes",
-                List.of("CLAUDE_CODE")));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
-        UUID agentId = UUID.fromString(agent.json().get("id").asString());
+        UUID agentId = createAgent(person, company);
         ApiResponse on = person.put(company.path("/agents/" + agentId + "/settings/me"), Map.of("memory", true));
         assertThat(on.status()).as("%s", on).isEqualTo(200);
         UUID personPrincipalId = memberPrincipal(company, company.userId("MEMBER"));
@@ -90,10 +87,7 @@ class AgentMemoryGovernanceTest extends IntegrationTest {
     /** The same person's memory of another agent of theirs, in the same company. */
     private Memory anotherMemory(Memory memory) throws SQLException {
         ApiClient person = loginAs(memory.company().email("MEMBER"));
-        ApiResponse agent = person.post(memory.company().path("/agents"), Map.of("name", unique("Tester"),
-                "runtimes", List.of("CLAUDE_CODE")));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
-        UUID agentId = UUID.fromString(agent.json().get("id").asString());
+        UUID agentId = createAgent(person, memory.company());
         ApiResponse on = person.put(memory.company().path("/agents/" + agentId + "/settings/me"),
                 Map.of("memory", true));
         assertThat(on.status()).as("%s", on).isEqualTo(200);

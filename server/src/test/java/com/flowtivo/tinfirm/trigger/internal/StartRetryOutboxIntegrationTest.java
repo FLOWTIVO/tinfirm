@@ -5,7 +5,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -38,7 +37,7 @@ class StartRetryOutboxIntegrationTest extends OutboxTestSupport {
             .asBoolean()).isFalse();
 
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = connect(host);
+        FakeRunner runner = connectConfigured(host, 4);
         try {
             UUID conversationId = start(bench, triggerId, jira.system(), "10001", KEY, jira.stub().baseUrl()
                     + "/browse/" + KEY).conversation().id();
@@ -71,18 +70,11 @@ class StartRetryOutboxIntegrationTest extends OutboxTestSupport {
         }
     }
 
-    private FakeRunner connect(RunnerHostRef host) {
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
-    }
-
     /** The host's process died and started again: its hello lists none of its earlier runs. */
     private FakeRunner restart(FakeRunner runner, RunnerHostRef host) {
         runner.abort();
         await().atMost(WAIT).until(() -> !connections.isConnected(host.id()));
-        return connect(host);
+        return connectConfigured(host, 4);
     }
 
     /** A STATUS event of the run, once the server stored it. */
@@ -94,27 +86,5 @@ class StartRetryOutboxIntegrationTest extends OutboxTestSupport {
                     .isEmpty();
             }
         });
-    }
-
-    /** The conversation's queued run that waits {@code RETRY_SCHEDULED}, or null. */
-    private static UUID scheduled(UUID companyId, UUID conversationId) {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            List<Object> ids = sql.column("SELECT id FROM run WHERE conversation_id = ? AND status = 'QUEUED' AND "
-                    + "queue_reason = 'RETRY_SCHEDULED' AND dispatch_after > now()", conversationId);
-            return ids.isEmpty() ? null : (UUID) ids.getFirst();
-        }
-        catch (SQLException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
-
-    private static void sql(UUID companyId, String statement, Object... params) {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            assertThat(sql.update(statement, params)).isEqualTo(1);
-            sql.commit();
-        }
-        catch (SQLException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 }
