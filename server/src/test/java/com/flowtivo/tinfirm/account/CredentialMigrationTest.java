@@ -1,18 +1,16 @@
 package com.flowtivo.tinfirm.account;
 
+import static com.flowtivo.tinfirm.support.MigrationDatabase.migrate;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.row;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.update;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.support.TestDatabase;
@@ -74,16 +72,6 @@ class CredentialMigrationTest {
             assertThat(row(sql, "SELECT holder_principal_id FROM trigger_poll WHERE id = ?", ids.memberPoll))
                 .containsEntry("holder_principal_id", ids.member);
         }
-    }
-
-    private static void migrate(String url, String target) {
-        Flyway.configure()
-            .dataSource(url, TestDatabase.OWNER, TestDatabase.OWNER_PASSWORD)
-            .locations("classpath:db/migration")
-            .placeholders(Map.of("app_role", TestDatabase.APP))
-            .target(target)
-            .load()
-            .migrate();
     }
 
     /** The ids the seed gives its rows. */
@@ -180,35 +168,6 @@ class CredentialMigrationTest {
                 VALUES (?, ?, ?, ?, ?, now(), now(), now())""";
         update(sql, poll, ids.servicePoll, ids.company, ids.jira, ids.serviceAccount, ids.service);
         update(sql, poll, ids.memberPoll, ids.company, ids.jira, ids.memberAccount, ids.member);
-    }
-
-    private static void update(Connection sql, String statement, Object... params) throws SQLException {
-        try (PreparedStatement prepared = sql.prepareStatement(statement)) {
-            for (int i = 0; i < params.length; i++) {
-                prepared.setObject(i + 1, params[i]);
-            }
-            prepared.executeUpdate();
-        }
-    }
-
-    private static Map<String, Object> row(Connection sql, String query, Object... params) throws SQLException {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        try (PreparedStatement prepared = sql.prepareStatement(query)) {
-            for (int i = 0; i < params.length; i++) {
-                prepared.setObject(i + 1, params[i]);
-            }
-            try (ResultSet result = prepared.executeQuery()) {
-                while (result.next()) {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    for (int column = 1; column <= result.getMetaData().getColumnCount(); column++) {
-                        row.put(result.getMetaData().getColumnLabel(column), result.getObject(column));
-                    }
-                    rows.add(row);
-                }
-            }
-        }
-        assertThat(rows).as(query).hasSize(1);
-        return rows.getFirst();
     }
 
     private static long count(Connection sql, String query) throws SQLException {

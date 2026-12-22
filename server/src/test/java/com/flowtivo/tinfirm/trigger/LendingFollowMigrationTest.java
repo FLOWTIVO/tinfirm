@@ -1,16 +1,16 @@
 package com.flowtivo.tinfirm.trigger;
 
+import static com.flowtivo.tinfirm.support.MigrationDatabase.migrate;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.row;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.update;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.support.TestDatabase;
@@ -110,44 +110,16 @@ class LendingFollowMigrationTest {
         migrate(url, "latest");
 
         try (Connection sql = TestDatabase.connectAsSuperuser(url)) {
-            assertThat(row(sql, followed)).containsEntry("account_id", second).containsEntry("external_id",
+            assertThat(account(sql, followed)).containsEntry("account_id", second).containsEntry("external_id",
                     "bot-second");
-            assertThat(row(sql, still)).containsEntry("account_id", first).containsEntry("external_id", "bot-first");
-            assertThat(row(sql, deleted)).containsEntry("account_id", first);
-        }
-    }
-
-    private static void migrate(String url, String target) {
-        Flyway.configure()
-            .dataSource(url, TestDatabase.OWNER, TestDatabase.OWNER_PASSWORD)
-            .locations("classpath:db/migration")
-            .placeholders(Map.of("app_role", TestDatabase.APP))
-            .target(target)
-            .load()
-            .migrate();
-    }
-
-    private static void update(Connection sql, String statement, Object... params) throws SQLException {
-        try (PreparedStatement prepared = sql.prepareStatement(statement)) {
-            for (int i = 0; i < params.length; i++) {
-                prepared.setObject(i + 1, params[i]);
-            }
-            prepared.executeUpdate();
+            assertThat(account(sql, still)).containsEntry("account_id", first).containsEntry("external_id",
+                    "bot-first");
+            assertThat(account(sql, deleted)).containsEntry("account_id", first);
         }
     }
 
     /** The trigger's row's credential and identity. */
-    private static Map<String, Object> row(Connection sql, UUID triggerId) throws SQLException {
-        try (PreparedStatement prepared = sql.prepareStatement(
-                "SELECT account_id, external_id FROM trigger_account WHERE trigger_id = ?")) {
-            prepared.setObject(1, triggerId);
-            try (ResultSet result = prepared.executeQuery()) {
-                assertThat(result.next()).as("the row of %s", triggerId).isTrue();
-                Map<String, Object> row = new java.util.HashMap<>();
-                row.put("account_id", result.getObject("account_id"));
-                row.put("external_id", result.getObject("external_id"));
-                return row;
-            }
-        }
+    private static Map<String, Object> account(Connection sql, UUID triggerId) throws SQLException {
+        return row(sql, "SELECT account_id, external_id FROM trigger_account WHERE trigger_id = ?", triggerId);
     }
 }
