@@ -48,6 +48,7 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
+import { tabKeyTarget } from '../../../core/tab-keys';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { EditionBadge } from '../../../shared/edition-badge';
 import { ErrorState } from '../../../shared/error-state';
@@ -91,26 +92,6 @@ const SECTIONS: readonly { id: SectionId; label: string; icon: string }[] = [
   { id: 'holds', label: 'Legal holds', icon: 'lucideLock' },
   { id: 'erase', label: 'Erase on request', icon: 'lucideEraser' },
 ];
-
-/** The section one arrow key, Home or End moves to in the rail, or null for another key. */
-function tabKeyTarget(key: string, current: SectionId): SectionId | null {
-  const ids = SECTIONS.map((s) => s.id);
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length]!;
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length]!;
-    case 'Home':
-      return ids[0]!;
-    case 'End':
-      return ids[ids.length - 1]!;
-    default:
-      return null;
-  }
-}
 
 /**
  * Retention (the package 6 contract, §5.9; CONVENTIONS §15.11), the Owner's, one section at a time
@@ -246,7 +227,11 @@ export class RetentionPage {
   }
 
   protected onTabKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(event.key, this.section());
+    const to = tabKeyTarget(
+      event.key,
+      SECTIONS.map((s) => s.id),
+      this.section(),
+    );
     if (!to) return;
     event.preventDefault();
     this.section.set(to);
