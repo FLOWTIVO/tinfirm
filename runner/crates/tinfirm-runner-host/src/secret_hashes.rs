@@ -25,6 +25,7 @@ use anyhow::{Context, Result, bail};
 use ring::digest::{SHA256, digest};
 use ring::rand::SecureRandom;
 use serde::{Deserialize, Serialize};
+use tinfirm_bridge::{from_hex, to_hex};
 
 /// The bits of the rolling hash a form keeps: the pre-filter, and all that the tag gives away.
 pub const TAG_BITS: u32 = 12;
@@ -58,20 +59,6 @@ pub struct HashedForm {
     pub tag: u16,
     /// SHA-256 over the salt's bytes and the form, hex.
     pub sha256: String,
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
 }
 
 /// The tag of a rolling hash: its top [`TAG_BITS`] bits, which depend on every byte.
@@ -115,13 +102,13 @@ impl SecretHashes {
             .fill(&mut salt)
             .expect("the system's random source works");
         SecretHashes {
-            salt: hex(&salt),
+            salt: to_hex(&salt),
             forms: Vec::new(),
         }
     }
 
     fn salt_bytes(&self) -> Option<Vec<u8>> {
-        unhex(&self.salt).filter(|salt| salt.len() == SALT_BYTES)
+        from_hex(&self.salt).filter(|salt| salt.len() == SALT_BYTES)
     }
 
     /// Adds every form of `secret` that the redactor would match and that is not here yet.
@@ -145,7 +132,7 @@ impl SecretHashes {
                 );
                 return;
             }
-            let sha256 = hex(&salted(&salt, form.as_bytes()));
+            let sha256 = to_hex(&salted(&salt, form.as_bytes()));
             if self.forms.iter().any(|f| f.sha256 == sha256) {
                 continue;
             }
@@ -232,7 +219,7 @@ impl HashedMatcher {
         let mut by_len: BTreeMap<usize, OfLength> = BTreeMap::new();
         for form in &hashes.forms {
             let len = form.len as usize;
-            let proof: [u8; 32] = unhex(&form.sha256)
+            let proof: [u8; 32] = from_hex(&form.sha256)
                 .and_then(|bytes| bytes.try_into().ok())
                 .context("a hash is not SHA-256 in hex")?;
             let entry = by_len.entry(len).or_insert_with(|| OfLength {

@@ -89,7 +89,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::util::lock;
+use crate::util::{lock, sha256_hex};
 use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL};
 
 /// `--vm-driver node`.
@@ -475,15 +475,6 @@ pub fn is_own_host(host: &str) -> bool {
 
 // ----- TLS ---------------------------------------------------------------------------------
 
-/// The SHA-256 of a certificate's DER, in lower-case hex: its pin.
-fn pin_hex(cert: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, cert)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// `node identity`: writes a new key (PKCS #8 DER, mode 0600) to `key` and its self-signed
 /// certificate (DER, mode 0644) to `cert`, and answers the certificate's pin. Neither file may
 /// exist, and neither is followed if it is a symbolic link; where the certificate cannot be
@@ -541,12 +532,12 @@ fn write_identity_with(
         let _ = std::fs::remove_file(key);
         return Err(e);
     }
-    Ok(pin_hex(&cert_der))
+    Ok(sha256_hex(&cert_der))
 }
 
 /// `node fingerprint`: the pin of a certificate file (DER, at most 64 KiB, not empty).
 pub fn fingerprint(cert: &Path) -> Result<String> {
-    Ok(pin_hex(&read_small(cert)?))
+    Ok(sha256_hex(&read_small(cert)?))
 }
 
 fn tls_config(pin: [u8; 32], cert: Vec<u8>, key: Vec<u8>) -> Result<Arc<rustls::ClientConfig>> {

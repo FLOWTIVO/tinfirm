@@ -5,6 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
+use tinfirm_bridge::to_hex;
 
 /// Tool input strings longer than this are truncated (schema: EventPayloadToolCall.input).
 pub const TOOL_INPUT_STRING_MAX: usize = 4 * 1024;
@@ -25,6 +26,11 @@ pub const EVENT_PAYLOAD_MAX: usize = 256 * 1024;
 /// whole after each statement, and one task's panic does not take the host's other runs with it.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The SHA-256 of `bytes` in lower-case hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    to_hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 /// Largest char boundary `<= max`.

@@ -30,6 +30,7 @@ use http_body_util::{BodyExt, Empty, StreamBody};
 use hyper::body::{Bytes, Frame, Incoming};
 use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
+use tinfirm_bridge::to_hex;
 use tinfirm_protocol::{AttachmentSpec, RunAssign};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -278,7 +279,7 @@ pub async fn download_all(
             file.write_all(&chunk)?;
         }
         file.sync_all()?;
-        let actual = hex(digest.finish().as_ref());
+        let actual = to_hex(digest.finish().as_ref());
         if size != attachment.size_bytes || actual != attachment.sha256 {
             bail!(
                 "attachment `{}` does not match its size and sha256",
@@ -588,10 +589,6 @@ where
         .await
         .map_err(|_| anyhow!("the server did not answer in time"))?
         .map_err(anyhow::Error::from)
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(unix)]

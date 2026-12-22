@@ -14,13 +14,12 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ring::digest;
 use tinfirm_protocol::{PSL_CONTENT_MAX_LEN, PSL_MAX_BYTES, PslUpdate};
 
 use crate::egress_proxy::Rule;
 use crate::paths::Paths;
 use crate::secure_fs;
-use crate::util::lock;
+use crate::util::{lock, sha256_hex};
 
 /// The file in the data directory that holds the list as the server sent it (uncompressed).
 pub const FILE_NAME: &str = "public_suffix_list.dat";
@@ -212,7 +211,7 @@ impl PublicSuffixStore {
         list.looks_like_psl()?;
         Ok(Held {
             list,
-            sha256: hex(digest::digest(&digest::SHA256, bytes).as_ref()),
+            sha256: sha256_hex(bytes),
             announced_at: None,
         })
     }
@@ -339,14 +338,6 @@ fn decode(update: &PslUpdate) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::Write;
@@ -391,10 +382,6 @@ pub(crate) mod tests {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(bytes).unwrap();
         STANDARD.encode(encoder.finish().unwrap())
-    }
-
-    pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-        hex(digest::digest(&digest::SHA256, bytes).as_ref())
     }
 
     pub(crate) fn update_of(bytes: &[u8]) -> PslUpdate {

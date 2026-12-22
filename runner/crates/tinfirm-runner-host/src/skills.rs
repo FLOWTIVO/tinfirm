@@ -53,6 +53,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, anyhow, bail};
 use chrono::{DateTime, TimeDelta, Utc};
 use http_body_util::BodyExt;
+use tinfirm_bridge::to_hex;
 use tinfirm_protocol::{
     AssignedSkill, MAX_SKILLS, RunAssign, Runtime, SKILL_MAX_BYTES, SKILL_NAME_MAX_LEN,
     is_valid_skill_name,
@@ -684,7 +685,7 @@ pub async fn download(
     if zip.len() as u64 != skill.size_bytes {
         bail!("the zip has {} bytes, not {}", zip.len(), skill.size_bytes);
     }
-    if attachments::hex(digest.finish().as_ref()) != skill.sha256 {
+    if to_hex(digest.finish().as_ref()) != skill.sha256 {
         bail!("the zip does not match its sha256");
     }
     Ok(zip)
@@ -948,6 +949,7 @@ fn plain_dir(path: &Path, shown_path: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::sha256_hex;
     use std::io::{Cursor, Write};
     use std::os::unix::fs::symlink;
     use zip::write::SimpleFileOptions;
@@ -1622,7 +1624,7 @@ mod tests {
             skill_id: Uuid::new_v4(),
             version: 3,
             name: name.into(),
-            sha256: attachments::hex(ring::digest::digest(&ring::digest::SHA256, zip).as_ref()),
+            sha256: sha256_hex(zip),
             size_bytes: zip.len() as u64,
         }
     }

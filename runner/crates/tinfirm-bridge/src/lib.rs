@@ -55,16 +55,17 @@ pub fn random_token() -> anyhow::Result<String> {
     Ok(to_hex(&bytes))
 }
 
-/// Whether a ticket, session key or pin is the expected one, in time that tells nothing
-/// about either value beyond their lengths.
+/// Whether a secret that somebody sent (a ticket, session key or pin, or the secret of a run's
+/// proxy) is the expected one, in time that tells nothing about either value beyond their
+/// lengths.
 ///
 /// Both values are signed with HMAC-SHA256 under a random key of this process, and the tags
-/// are compared, as the runner host's proxies compare their secrets. However the compiler or
-/// the CPU times that comparison, it can only tell how much of two tags matches, and whoever
-/// sends a guess cannot compute its tag without the key. A plain loop over the bytes stays
-/// constant-time only while the optimizer leaves it as written, which `std::hint::black_box`
-/// promises on a best-effort basis only. Unequal lengths answer at once, before any hashing:
-/// a ticket's, key's or pin's length is no secret, and a long guess costs nothing.
+/// are compared. However the compiler or the CPU times that comparison, it can only tell how
+/// much of two tags matches, and whoever sends a guess cannot compute its tag without the key.
+/// A plain loop over the bytes stays constant-time only while the optimizer leaves it as
+/// written, which `std::hint::black_box` promises on a best-effort basis only. Unequal lengths
+/// answer at once, before any hashing: a secret's length is no secret, and a long guess costs
+/// nothing.
 pub fn secret_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -82,7 +83,8 @@ pub(crate) fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, 
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn to_hex(bytes: &[u8]) -> String {
+/// `bytes` in lower-case hex.
+pub fn to_hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -92,7 +94,8 @@ pub(crate) fn to_hex(bytes: &[u8]) -> String {
     out
 }
 
-pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
+/// The bytes that `text` names in hex, of either case; `None` when it is not hex.
+pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     let text = text.as_bytes();
     if !text.len().is_multiple_of(2) {
         return None;

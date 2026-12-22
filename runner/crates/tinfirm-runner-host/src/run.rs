@@ -2735,7 +2735,7 @@ async fn store_session_bundle(
             return Outcome::Failed;
         }
     };
-    let sha256 = session_bundles::sha256_hex(&bundle);
+    let sha256 = crate::util::sha256_hex(&bundle);
     match session_bundles::upload(
         &shared.config.server_url,
         shared.config.token.expose(),
