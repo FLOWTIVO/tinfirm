@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
-import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
 import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.time.Instant;
@@ -122,7 +121,7 @@ class ChatThreadIdentityContent implements IdentityContent {
         long authors = jdbc.sql("UPDATE message SET external_author = '{}'::jsonb WHERE id = ANY (CAST(? AS uuid[]))")
             .params((Object) reached.namedIds())
             .update();
-        return erased(messages, decisions, authors, titles, runsQuoting(companyId, reached.said()));
+        return erased(messages, decisions, authors, titles, QuotedMessage.runsQuoting(jdbc, companyId, reached.said()));
     }
 
     @Override
@@ -148,34 +147,19 @@ class ChatThreadIdentityContent implements IdentityContent {
             .single();
         // Their messages and the linked member's: the erasure changes each of them.
         return erased(reached.said().size(), decisions, reached.namedIds().length, titles,
-                runsQuoting(companyId, reached.said()));
+                QuotedMessage.runsQuoting(jdbc, companyId, reached.said()));
     }
 
     /** What of theirs the chat's threads hold: their messages, a linked member's messages named for them, presses. */
     private Reached reached(UUID companyId, UUID systemId, String externalId) {
         Object[] params = {companyId, systemId.toString(), externalId};
-        List<Said> said = jdbc.sql("SELECT m.id, m.conversation_id, m.created_at" + WORDS)
+        List<QuotedMessage> said = jdbc.sql("SELECT " + QuotedMessage.COLUMNS + WORDS)
             .params(params)
-            .query((rs, row) -> new Said(rs.getObject("id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                    instant(rs, "created_at")))
+            .query(QuotedMessage::of)
             .list();
         List<UUID> named = jdbc.sql("SELECT m.id" + NAMED).params(params).query(UUID.class).list();
         List<UUID> pressed = jdbc.sql("SELECT d.id" + PRESSED).params(params).query(UUID.class).list();
         return new Reached(said, named, pressed);
-    }
-
-    /** The runs whose prompts may have quoted their messages: each conversation's from their first message on. */
-    private Set<UUID> runsQuoting(UUID companyId, List<Said> said) {
-        Map<UUID, Instant> first = new LinkedHashMap<>();
-        said.forEach(message -> first.merge(message.conversationId(), message.createdAt(),
-                (a, b) -> a.isBefore(b) ? a : b));
-        Set<UUID> runs = new HashSet<>();
-        first.forEach((conversationId, since) -> runs.addAll(jdbc.sql("""
-                SELECT id FROM run WHERE company_id = ? AND conversation_id = ? AND created_at >= ?""")
-            .params(companyId, conversationId, ts(since))
-            .query(UUID.class)
-            .list()));
-        return runs;
     }
 
     private static Erased erased(long messages, long decisions, long authors, long titles, Set<UUID> runs) {
@@ -191,12 +175,8 @@ class ChatThreadIdentityContent implements IdentityContent {
         return new Erased(counts, runs);
     }
 
-    /** A chat user's message in a chat thread's conversation. */
-    private record Said(UUID id, UUID conversationId, Instant createdAt) {
-    }
-
     /** What of a chat user's the chat's threads hold. */
-    private record Reached(List<Said> said, List<UUID> named, List<UUID> pressed) {
+    private record Reached(List<QuotedMessage> said, List<UUID> named, List<UUID> pressed) {
 
         boolean none() {
             return said.isEmpty() && named.isEmpty() && pressed.isEmpty();
