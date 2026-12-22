@@ -14,8 +14,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -25,20 +23,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import tools.jackson.databind.json.JsonMapper;
@@ -62,14 +52,6 @@ class ErrorDeliveryTest {
 
     private static final String TIMED_OUT = "The destination localhost could not be reached: HttpTimeoutException";
 
-    /** Released by a test, or when it ends: the stalled destination ends its body after it. */
-    private final CountDownLatch resume = new CountDownLatch(1);
-
-    private final AtomicInteger requests = new AtomicInteger();
-
-    /** What the destination does with the next request; a test sets it. */
-    private final AtomicReference<HttpHandler> behaviour = new AtomicReference<>();
-
     private final ErrorReportingSettings reporting = mock(ErrorReportingSettings.class);
 
     private final ErrorReportStore store = mock(ErrorReportStore.class);
@@ -85,21 +67,14 @@ class ErrorDeliveryTest {
             1, 0, Instant.parse("2026-10-27T09:00:00Z"), Instant.parse("2026-10-27T09:30:00Z"), "0.1.0", "0.1.0",
             null, null);
 
-    private HttpServer server;
+    private ErrorDestination destination;
 
     private ErrorDelivery delivery;
 
     @BeforeEach
     void start() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-        server.createContext("/api/42/envelope/", exchange -> {
-            requests.incrementAndGet();
-            behaviour.get().handle(exchange);
-        });
-        server.start();
-        Dsn dsn = Dsn.parse("http://0123456789abcdef0123456789abcdef@localhost:" + server.getAddress().getPort()
-                + "/42");
+        destination = new ErrorDestination();
+        Dsn dsn = destination.dsn();
 
         when(reporting.delivering()).thenReturn(true);
         when(reporting.destination()).thenReturn(dsn);
@@ -123,16 +98,15 @@ class ErrorDeliveryTest {
 
     @AfterEach
     void stop() {
-        resume.countDown();
-        server.stop(0);
+        destination.close();
     }
 
     @Test
     void aStalledSendEndsAtTheDeadlineAndALaterAutomaticPassProceeds() {
-        behaviour.set(this::stalled);
+        destination.stalls();
 
         delivery.scheduledDelivery();
-        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(requests).hasValue(1));
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(destination.requests()).hasValue(1));
         // The send is in flight: a tick meanwhile is skipped, since one pass runs at a time on a replica.
         delivery.scheduledDelivery();
 
@@ -140,10 +114,11 @@ class ErrorDeliveryTest {
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> verify(store).finishDelivery(any(), eq(TIMED_OUT),
                 isNull()));
         verify(locks, times(1)).lock(any());
-        assertThat(requests).as("the skipped tick reached neither the lock nor the destination").hasValue(1);
+        assertThat(destination.requests()).as("the skipped tick reached neither the lock nor the destination")
+                .hasValue(1);
 
         // A later tick runs its pass: the destination answers now, and the report is delivered.
-        behaviour.set(exchange -> answer(exchange, 200, "{\"id\":\"x\"}".getBytes(StandardCharsets.UTF_8)));
+        destination.answers(200, "{\"id\":\"x\"}".getBytes(StandardCharsets.UTF_8));
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
             delivery.scheduledDelivery();
             verify(locks, atLeast(2)).lock(any());
@@ -151,32 +126,6 @@ class ErrorDeliveryTest {
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> verify(store, atLeastOnce())
             .delivered(eq(row.id()), eq(row.occurrences()), any()));
         verify(store, times(1)).finishDelivery(any(), eq(TIMED_OUT), isNull());
-        assertThat(requests.get()).isGreaterThanOrEqualTo(2);
-    }
-
-    private static void answer(HttpExchange exchange, int status, byte[] body) throws IOException {
-        try (exchange) {
-            exchange.getRequestBody().readAllBytes();
-            exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
-            exchange.getResponseBody().write(body);
-        }
-    }
-
-    /** Answers {@code 200} with 16 bytes of a body without a length, then nothing until {@link #resume}. */
-    private void stalled(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            exchange.getRequestBody().readAllBytes();
-            exchange.sendResponseHeaders(200, 0);
-            OutputStream out = exchange.getResponseBody();
-            out.write("sixteen bytes...".getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            resume.await(30, TimeUnit.SECONDS);
-        }
-        catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
-        catch (IOException ex) {
-            // The client closed the connection at its deadline: the end of this answer.
-        }
+        assertThat(destination.requests().get()).isGreaterThanOrEqualTo(2);
     }
 }
