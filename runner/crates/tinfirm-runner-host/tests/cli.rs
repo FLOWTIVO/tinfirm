@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use chrono::{TimeDelta, Utc};
+use common::output_text;
 use tinfirm_runner_host::mirror::{self, Mirrors, mirror_key};
 
 const BIN: &str = env!("CARGO_BIN_EXE_tinfirm-runner-host");
@@ -42,14 +43,6 @@ fn run(dir: &Path, args: &[&str], stdin: Option<&str>, path: Option<&str>) -> Ou
     child.wait_with_output().unwrap()
 }
 
-fn text(output: &Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
 fn mode(path: &Path) -> u32 {
     std::fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -64,9 +57,13 @@ fn login_reads_the_token_from_stdin_without_a_warning() {
         Some(&format!("{HOST_TOKEN}\n")),
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(!text(&out).contains("omit --token"), "{}", text(&out));
-    assert!(!text(&out).contains(HOST_TOKEN));
+    assert!(out.status.success(), "{}", output_text(&out));
+    assert!(
+        !output_text(&out).contains("omit --token"),
+        "{}",
+        output_text(&out)
+    );
+    assert!(!output_text(&out).contains(HOST_TOKEN));
     // The next steps of every host, and a credential only for a personal one (O-2).
     let printed = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -118,14 +115,14 @@ fn login_and_credentials() {
         None,
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     // I8 of the security review of 2026-10-27: the token on the command line is warned about,
     // and stdin recommended.
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("omit --token")
             && String::from_utf8_lossy(&out.stderr).contains("stdin"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
     let config = dir.join("config/config.json");
     assert_eq!(mode(&config), 0o600);
@@ -134,7 +131,10 @@ fn login_and_credentials() {
         serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
     assert_eq!(saved["serverUrl"], "http://127.0.0.1:9");
     assert_eq!(saved["token"], HOST_TOKEN);
-    assert!(!text(&out).contains(HOST_TOKEN), "the token is not echoed");
+    assert!(
+        !output_text(&out).contains(HOST_TOKEN),
+        "the token is not echoed"
+    );
 
     // A Claude login is Claude Code's own sign-in into the credential's directory. With
     // neither `claude` nor `docker` on the PATH, the command explains how to sign in elsewhere
@@ -148,9 +148,17 @@ fn login_and_credentials() {
         None,
         Some(no_tools),
     );
-    assert!(!out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("claude auth login"), "{}", text(&out));
-    assert!(text(&out).contains("is missing"), "{}", text(&out));
+    assert!(!out.status.success(), "{}", output_text(&out));
+    assert!(
+        output_text(&out).contains("claude auth login"),
+        "{}",
+        output_text(&out)
+    );
+    assert!(
+        output_text(&out).contains("is missing"),
+        "{}",
+        output_text(&out)
+    );
     assert!(!dir.join("config/credentials/claude-main.json").exists());
 
     let login = dir.join("data/claude-logins/claude-main");
@@ -168,9 +176,9 @@ fn login_and_credentials() {
         None,
         Some(no_tools),
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     assert!(
-        !text(&out).contains(CLAUDE_TOKEN),
+        !output_text(&out).contains(CLAUDE_TOKEN),
         "the host reads nothing from the login"
     );
     let file = dir.join("config/credentials/claude-main.json");
@@ -194,7 +202,7 @@ fn login_and_credentials() {
         Some("sk-TEST-ONLY-openai-0123456789abcdef\n"),
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     let out = run(
         dir,
         &["credential", "add", "claude", "--label", "Bad Label"],
@@ -204,7 +212,7 @@ fn login_and_credentials() {
     assert!(!out.status.success());
 
     let out = run(dir, &["credential", "list"], None, None);
-    let listing = text(&out);
+    let listing = output_text(&out);
     assert!(
         listing.contains("claude-main")
             && listing.contains("CLAUDE_LOGIN")
@@ -241,7 +249,7 @@ fn codex_login_uses_a_dedicated_codex_home() {
         None,
         Some(&path),
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     let home = dir.join("data/codex-homes/codex-main");
     assert_eq!(mode(&home), 0o700);
     let args = std::fs::read_to_string(home.join("args.txt")).unwrap();
@@ -273,7 +281,7 @@ fn codex_login_uses_a_dedicated_codex_home() {
         Some("/usr/bin:/bin"),
     );
     assert!(!out.status.success());
-    let message = text(&out);
+    let message = output_text(&out);
     assert!(
         message.contains("not installed") && message.contains("auth.json"),
         "{message}"
@@ -307,9 +315,9 @@ fn doctor_reports_failures() {
         out.status.success(),
         "a format warning does not block storing the key"
     );
-    assert!(text(&out).contains("does not start with `sk-ant-api`"));
+    assert!(output_text(&out).contains("does not start with `sk-ant-api`"));
     let out = run(dir, &["doctor"], None, None);
-    let report = text(&out);
+    let report = output_text(&out);
     assert!(!out.status.success(), "{report}");
     assert!(report.contains("[ ok ] git"), "{report}");
     assert!(report.contains("[ ok ] mirrors dir"), "{report}");
@@ -324,7 +332,7 @@ fn doctor_reports_failures() {
     let mirrors = dir.join("data/mirrors");
     std::fs::create_dir_all(&mirrors).unwrap();
     std::fs::set_permissions(&mirrors, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let report = text(&run(dir, &["doctor"], None, None));
+    let report = output_text(&run(dir, &["doctor"], None, None));
     assert!(report.contains("[warn] mirrors dir"), "{report}");
     assert!(report.contains("mode 755"), "{report}");
 }
@@ -353,7 +361,7 @@ fn doctor_takes_the_server_and_token_file_that_run_takes() {
     };
 
     // Without them and without `login`, nothing to check the server with.
-    let report = text(&doctor(&[], &[]));
+    let report = output_text(&doctor(&[], &[]));
     assert!(report.contains("[FAIL] server: not logged in"), "{report}");
 
     // With the variables, or the options, the server is asked with that token.
@@ -364,7 +372,7 @@ fn doctor_takes_the_server_and_token_file_that_run_takes() {
             &[][..],
         ),
     ] {
-        let report = text(&doctor(&args, env));
+        let report = output_text(&doctor(&args, env));
         assert!(!report.contains("not logged in"), "{report}");
         assert!(
             report.contains("[FAIL] server: ws://127.0.0.1:9/"),
@@ -376,7 +384,7 @@ fn doctor_takes_the_server_and_token_file_that_run_takes() {
     // A file that holds no token, and one option without the other, are refused as by `run`.
     let not_a_token = dir.join("not-a-token");
     std::fs::write(&not_a_token, "hello").unwrap();
-    let report = text(&doctor(
+    let report = output_text(&doctor(
         &[],
         &[
             ("TINFIRM_RUNNER_SERVER", "http://127.0.0.1:9"),
@@ -389,7 +397,11 @@ fn doctor_takes_the_server_and_token_file_that_run_takes() {
     );
     let out = doctor(&["--server", "http://127.0.0.1:9"], &[]);
     assert!(!out.status.success());
-    assert!(text(&out).contains("--token-file"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("--token-file"),
+        "{}",
+        output_text(&out)
+    );
 
     // A `run` of this config directory holds run.lock: no second connection, a warning.
     let config = dir.join("config");
@@ -401,7 +413,7 @@ fn doctor_takes_the_server_and_token_file_that_run_takes() {
         .open(config.join("run.lock"))
         .unwrap();
     lock.try_lock().unwrap();
-    let report = text(&doctor(&[], &env));
+    let report = output_text(&doctor(&[], &env));
     assert!(
         report.contains("[warn] server: a `run` process is active"),
         "{report}"
@@ -414,15 +426,15 @@ fn run_without_login_fails_clearly() {
     let tmp = tempfile::tempdir().unwrap();
     let out = run(tmp.path(), &["run"], None, None);
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"));
+    assert!(output_text(&out).contains("not logged in"));
     // An ordinary failure: status 1, after which a service manager starts `run` again. Only
     // a rejected token and a host that another process took have statuses of their own
     // (`exit`).
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        !text(&out).contains("exiting with status"),
+        !output_text(&out).contains("exiting with status"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
 }
 
@@ -436,7 +448,7 @@ fn spawn_run_logged_in_to(dir: &Path, server_url: &str) -> tokio::process::Child
         Some(&format!("{HOST_TOKEN}\n")),
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     let driver = format!("node {}", common::fake_vm_driver_script().display());
     let agent =
         serde_json::to_string(&["node", &common::fake_agent_script().to_string_lossy()]).unwrap();
@@ -477,8 +489,8 @@ async fn ended(child: tokio::process::Child) -> (Option<i32>, String) {
         .await
         .expect("`run` exits")
         .unwrap();
-    assert!(!text(&out).contains(HOST_TOKEN));
-    (out.status.code(), text(&out))
+    assert!(!output_text(&out).contains(HOST_TOKEN));
+    (out.status.code(), output_text(&out))
 }
 
 /// The real binary: the exit status of `run` is what a service manager reads. A rejected
@@ -556,8 +568,12 @@ fn mirrors_list_and_prune() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let out = run(dir, &["mirrors", "list"], None, None);
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("No mirrors in"), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
+    assert!(
+        output_text(&out).contains("No mirrors in"),
+        "{}",
+        output_text(&out)
+    );
 
     // Two mirrors, as runs leave them: one last used 45 days ago, one just now.
     let idle = common::TestRepo::new();
@@ -575,7 +591,7 @@ fn mirrors_list_and_prune() {
     let (idle_key, fresh_key) = (mirror_key(&idle.url, None), mirror_key(&fresh.url, None));
 
     let out = run(dir, &["mirrors", "list"], None, None);
-    let listing = text(&out);
+    let listing = output_text(&out);
     assert!(out.status.success(), "{listing}");
     assert!(listing.contains("LAST USED"), "{listing}");
     let line = listing
@@ -593,7 +609,7 @@ fn mirrors_list_and_prune() {
     assert!(listing.contains("2 mirror(s)"), "{listing}");
 
     let out = run(dir, &["mirrors", "prune", "--dry-run"], None, None);
-    let report = text(&out);
+    let report = output_text(&out);
     assert!(out.status.success(), "{report}");
     let line = report
         .lines()
@@ -617,8 +633,12 @@ fn mirrors_list_and_prune() {
         None,
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("Deleted 0 mirror(s)"), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
+    assert!(
+        output_text(&out).contains("Deleted 0 mirror(s)"),
+        "{}",
+        output_text(&out)
+    );
     assert!(idle_path.exists());
 
     // While `run` holds run.lock, pruning is refused (a dry run still works).
@@ -626,19 +646,19 @@ fn mirrors_list_and_prune() {
     let lock = std::fs::File::create(dir.join("config/run.lock")).unwrap();
     lock.try_lock().unwrap();
     let out = run(dir, &["mirrors", "prune"], None, None);
-    assert!(!out.status.success(), "{}", text(&out));
+    assert!(!out.status.success(), "{}", output_text(&out));
     assert!(
-        text(&out).contains("`tinfirm-runner-host run` process is active"),
+        output_text(&out).contains("`tinfirm-runner-host run` process is active"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
     assert!(idle_path.exists());
     let out = run(dir, &["mirrors", "prune", "--dry-run"], None, None);
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     drop(lock);
 
     let out = run(dir, &["mirrors", "prune"], None, None);
-    let report = text(&out);
+    let report = output_text(&out);
     assert!(out.status.success(), "{report}");
     let line = report
         .lines()
@@ -649,7 +669,7 @@ fn mirrors_list_and_prune() {
     assert!(report.contains("1 mirror(s),"), "{report}");
     assert!(!idle_path.exists());
     assert!(mirrors.path_for(&fresh.url, None).exists());
-    let listing = text(&run(dir, &["mirrors", "list"], None, None));
+    let listing = output_text(&run(dir, &["mirrors", "list"], None, None));
     assert!(
         !listing.contains(&idle_key) && listing.contains("1 mirror(s)"),
         "{listing}"
@@ -667,7 +687,11 @@ fn run_takes_up_to_16_concurrent_runs_with_docker_and_1000_with_a_vm_per_run() {
             None,
         );
         assert!(!out.status.success());
-        assert!(text(&out).contains("1..=1000"), "{}", text(&out));
+        assert!(
+            output_text(&out).contains("1..=1000"),
+            "{}",
+            output_text(&out)
+        );
     }
     // Above 16 only with a VM per run (D12): the machine runs every sandbox with Docker.
     let out = run(
@@ -678,9 +702,9 @@ fn run_takes_up_to_16_concurrent_runs_with_docker_and_1000_with_a_vm_per_run() {
     );
     assert!(!out.status.success());
     assert!(
-        text(&out).contains("at most 16 with Docker"),
+        output_text(&out).contains("at most 16 with Docker"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
     // 16 passes the check; this `run` then stops because it is not logged in.
     let out = run(
@@ -690,7 +714,11 @@ fn run_takes_up_to_16_concurrent_runs_with_docker_and_1000_with_a_vm_per_run() {
         None,
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
 }
 
 #[test]
@@ -700,15 +728,19 @@ fn run_takes_protocol_version_1_or_2() {
         let out = run(tmp.path(), &["run", "--protocol-version", bad], None, None);
         assert!(!out.status.success());
         assert!(
-            text(&out).contains("1..=2") || text(&out).contains("invalid value"),
+            output_text(&out).contains("1..=2") || output_text(&out).contains("invalid value"),
             "{}",
-            text(&out)
+            output_text(&out)
         );
     }
     // 2 passes the check; this `run` then stops because it is not logged in.
     let out = run(tmp.path(), &["run", "--protocol-version", "2"], None, None);
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
     // The environment variable works the same way.
     let out = run_with_env(
         tmp.path(),
@@ -716,7 +748,7 @@ fn run_takes_protocol_version_1_or_2() {
         &[("TINFIRM_RUNNER_PROTOCOL_VERSION", "3")],
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("1..=2"), "{}", text(&out));
+    assert!(output_text(&out).contains("1..=2"), "{}", output_text(&out));
 }
 
 /// Like [`run`], with extra environment variables.
@@ -779,7 +811,7 @@ fn the_model_proxy_is_always_on_and_its_old_option_does_nothing() {
     ] {
         let out = run_with_env(dir, args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(
             message.contains("not logged in"),
             "{args:?} {env:?}: {message}"
@@ -791,15 +823,30 @@ fn the_model_proxy_is_always_on_and_its_old_option_does_nothing() {
     }
     // Without it, no warning.
     let out = run_with_env(dir, &["run"], &[]);
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
-    assert!(!text(&out).contains(IGNORED), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
+    assert!(
+        !output_text(&out).contains(IGNORED),
+        "{}",
+        output_text(&out)
+    );
     // --egress-allow-private widens the model proxy's addresses, so it needs no other option.
     let out = run_with_env(dir, &["run", "--egress-allow-private"], &[]);
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
     // --help says so.
     let out = run_with_env(dir, &["run", "--help"], &[]);
-    assert!(out.status.success(), "{}", text(&out));
-    let help = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(out.status.success(), "{}", output_text(&out));
+    let help = output_text(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(
         help.contains(
             "Deprecated, no effect: the model proxy is always on, and nothing turns it off"
@@ -834,13 +881,13 @@ fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
             &[info][..],
         ),
     ] {
-        let message = text(&run_with_env(dir, args, env));
+        let message = output_text(&run_with_env(dir, args, env));
         assert!(message.contains("not logged in"), "{args:?}: {message}");
         assert!(message.contains(NO_EFFECT), "{args:?}: {message}");
         assert!(!message.contains(OFF), "{args:?}: {message}");
     }
     // An explicit 0 of the old variable is an open network, warned; --open-network says it.
-    let message = text(&run_with_env(
+    let message = output_text(&run_with_env(
         dir,
         &["run"],
         &[("TINFIRM_RUNNER_EGRESS_PROXY", "0")],
@@ -862,7 +909,7 @@ fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
             &[][..],
         ),
     ] {
-        let message = text(&run_with_env(dir, args, env));
+        let message = output_text(&run_with_env(dir, args, env));
         assert!(message.contains("not logged in"), "{args:?}: {message}");
         assert!(
             !message.contains(NO_EFFECT) && !message.contains(OFF),
@@ -903,13 +950,13 @@ fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
         ),
     ] {
         let out = run_with_env(dir, args, env);
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(!out.status.success(), "{args:?}");
         assert!(message.contains(refusal), "{args:?}: {message}");
         assert!(!message.contains("not logged in"), "{args:?}: {message}");
     }
     // An operator's own proxy is for an open network.
-    let message = text(&run_with_env(
+    let message = output_text(&run_with_env(
         dir,
         &[
             "run",
@@ -922,8 +969,11 @@ fn the_egress_proxy_is_the_default_and_open_network_turns_it_off() {
     assert!(message.contains("not logged in"), "{message}");
     // --help says so.
     let out = run_with_env(dir, &["run", "--help"], &[]);
-    assert!(out.status.success(), "{}", text(&out));
-    let help = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(out.status.success(), "{}", output_text(&out));
+    let help = output_text(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     for wanted in [
         "--open-network",
         "--egress-allow-public",
@@ -967,7 +1017,11 @@ fn the_model_proxys_local_gateway_is_checked_at_start() {
     ] {
         let out = run_with_env(dir, args, env);
         assert!(!out.status.success());
-        assert!(text(&out).contains("not logged in"), "{}", text(&out));
+        assert!(
+            output_text(&out).contains("not logged in"),
+            "{}",
+            output_text(&out)
+        );
     }
     // Refused at once, before the login is read, without repeating the value.
     for (value, why) in [
@@ -982,7 +1036,7 @@ fn the_model_proxys_local_gateway_is_checked_at_start() {
     ] {
         let out = run_with_env(dir, &["run", "--model-proxy-local-gateway", value], &[]);
         assert!(!out.status.success(), "{value}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(
             message.contains("--model-proxy-local-gateway: ") && message.contains(why),
             "{value}: {message}"
@@ -1016,7 +1070,7 @@ fn docker_in_the_sandbox_is_refused_without_a_kata_runtime() {
     ] {
         let out = run_with_env(dir, args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out);
+        let message = output_text(&out);
         // Refused at once, before the login is even read.
         assert!(
             message.contains("--sandbox-docker needs a Kata"),
@@ -1045,7 +1099,11 @@ fn docker_in_the_sandbox_is_refused_without_a_kata_runtime() {
     ] {
         let out = run_with_env(dir, args, env);
         assert!(!out.status.success());
-        assert!(text(&out).contains("not logged in"), "{}", text(&out));
+        assert!(
+            output_text(&out).contains("not logged in"),
+            "{}",
+            output_text(&out)
+        );
     }
 }
 
@@ -1066,7 +1124,11 @@ fn sandbox_env_is_checked() {
         ],
         &[],
     );
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
     // One entry per line in the environment variable; empty lines are skipped.
     let out = run_with_env(
         dir,
@@ -1079,7 +1141,11 @@ fn sandbox_env_is_checked() {
             ("TINFIRM_RUNNER_OPEN_NETWORK", "1"),
         ],
     );
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
 
     for (entry, why) in [
         ("NPM_TOKEN=npm_secret_value", "looks like a credential"),
@@ -1092,7 +1158,7 @@ fn sandbox_env_is_checked() {
     ] {
         let out = run_with_env(dir, &["run", "--sandbox-env", entry], &[]);
         assert!(!out.status.success(), "{entry}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(message.contains(why), "{entry}: {message}");
         assert!(
             !message.contains("hunter2") && !message.contains("npm_secret_value"),
@@ -1111,9 +1177,9 @@ fn sandbox_env_is_checked() {
         &[],
     );
     assert!(
-        text(&out).contains("sets NO_PROXY more than once"),
+        output_text(&out).contains("sets NO_PROXY more than once"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
 }
 
@@ -1133,7 +1199,7 @@ fn images_build_checks_its_build_args_before_docker() {
         &env,
     );
     assert!(!out.status.success());
-    let message = text(&out);
+    let message = output_text(&out);
     assert!(
         message.contains("no build argument NPM_REGISTERY"),
         "{message}"
@@ -1145,7 +1211,11 @@ fn images_build_checks_its_build_args_before_docker() {
         &env,
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("expected KEY=VALUE"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("expected KEY=VALUE"),
+        "{}",
+        output_text(&out)
+    );
     let out = run_with_env(
         tmp.path(),
         &[
@@ -1157,7 +1227,7 @@ fn images_build_checks_its_build_args_before_docker() {
         &env,
     );
     assert!(!out.status.success());
-    let message = text(&out);
+    let message = output_text(&out);
     assert!(message.contains("user name or password"), "{message}");
     assert!(!message.contains("hunter2"), "{message}");
     // Valid arguments get as far as Docker.
@@ -1174,7 +1244,11 @@ fn images_build_checks_its_build_args_before_docker() {
         &env,
     );
     assert!(!out.status.success());
-    assert!(!text(&out).contains("build argument"), "{}", text(&out));
+    assert!(
+        !output_text(&out).contains("build argument"),
+        "{}",
+        output_text(&out)
+    );
 }
 
 #[test]
@@ -1197,9 +1271,9 @@ fn credential_pools_are_between_1_and_16() {
         );
         assert!(!out.status.success());
         assert!(
-            text(&out).contains("--pool must be between 1 and 16"),
+            output_text(&out).contains("--pool must be between 1 and 16"),
             "{}",
-            text(&out)
+            output_text(&out)
         );
     }
     assert!(
@@ -1215,22 +1289,34 @@ fn drain_without_a_run_has_nothing_to_drain() {
     let dir = tmp.path();
     for args in [&["drain"][..], &["drain", "--no-wait"][..]] {
         let out = run(dir, args, None, None);
-        assert!(out.status.success(), "{}", text(&out));
-        assert!(text(&out).contains("Nothing to drain"), "{}", text(&out));
+        assert!(out.status.success(), "{}", output_text(&out));
+        assert!(
+            output_text(&out).contains("Nothing to drain"),
+            "{}",
+            output_text(&out)
+        );
     }
     // The run.lock of a `run` that has ended: nobody holds it, so no PID is read and no
     // signal is sent (this number is above every PID limit anyway).
     std::fs::create_dir_all(dir.join("config")).unwrap();
     std::fs::write(dir.join("config/run.lock"), "999999999\n").unwrap();
     let out = run(dir, &["drain"], None, None);
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("Nothing to drain"), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
+    assert!(
+        output_text(&out).contains("Nothing to drain"),
+        "{}",
+        output_text(&out)
+    );
     // Held, but without a PID (as by `mirrors prune`): nothing is signalled.
     let lock = std::fs::File::create(dir.join("config/run.lock")).unwrap();
     lock.try_lock().unwrap();
     let out = run(dir, &["drain"], None, None);
-    assert!(!out.status.success(), "{}", text(&out));
-    assert!(text(&out).contains("holds no PID"), "{}", text(&out));
+    assert!(!out.status.success(), "{}", output_text(&out));
+    assert!(
+        output_text(&out).contains("holds no PID"),
+        "{}",
+        output_text(&out)
+    );
     drop(lock);
 }
 
@@ -1239,7 +1325,11 @@ fn bridge_is_hidden_and_needs_its_settings() {
     let tmp = tempfile::tempdir().unwrap();
     let help = run(tmp.path(), &["--help"], None, None);
     assert!(help.status.success());
-    assert!(!text(&help).contains("bridge"), "{}", text(&help));
+    assert!(
+        !output_text(&help).contains("bridge"),
+        "{}",
+        output_text(&help)
+    );
     // Outside a sandbox there are no TINFIRM_BRIDGE_* settings: the bridge says which.
     let out = Command::new(BIN)
         .arg("bridge")
@@ -1251,9 +1341,9 @@ fn bridge_is_hidden_and_needs_its_settings() {
         .unwrap();
     assert_eq!(out.status.code(), Some(70));
     assert!(
-        text(&out).contains("TINFIRM_BRIDGE_ADDR is not set"),
+        output_text(&out).contains("TINFIRM_BRIDGE_ADDR is not set"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
     // A pin that is not one is refused before anything connects.
     let out = Command::new(BIN)
@@ -1265,7 +1355,11 @@ fn bridge_is_hidden_and_needs_its_settings() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(70));
-    assert!(text(&out).contains("TINFIRM_BRIDGE_PIN"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("TINFIRM_BRIDGE_PIN"),
+        "{}",
+        output_text(&out)
+    );
 }
 
 #[test]
@@ -1311,7 +1405,7 @@ fn the_vm_executor_needs_its_driver_and_template_and_no_docker_runtime() {
     ] {
         let out = run_with_env(dir, args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(message.contains(expected), "{message}");
         // Refused at once, before the login is even read.
         assert!(!message.contains("not logged in"), "{message}");
@@ -1335,7 +1429,11 @@ fn the_vm_executor_needs_its_driver_and_template_and_no_docker_runtime() {
         &[],
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
 }
 
 #[test]
@@ -1358,7 +1456,11 @@ fn vm_boot_refuses_user_data_that_is_not_tinfirms() {
             None,
         );
         assert!(!out.status.success());
-        assert!(text(&out).contains(expected), "{}", text(&out));
+        assert!(
+            output_text(&out).contains(expected),
+            "{}",
+            output_text(&out)
+        );
     }
 }
 
@@ -1408,7 +1510,7 @@ fn a_stated_level_of_isolation_is_only_for_a_driver_of_ones_own() {
     ] {
         let out = run_with_env(dir, &args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(message.contains(expected), "{args:?}: {message}");
         // Refused at once, before the login is even read.
         assert!(!message.contains("not logged in"), "{message}");
@@ -1429,14 +1531,18 @@ fn a_stated_level_of_isolation_is_only_for_a_driver_of_ones_own() {
         &[],
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
 }
 
 #[test]
 fn doctor_says_what_an_escape_reaches() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let doctor = |env: &[(&str, &str)]| text(&run_with_env(dir, &["doctor"], env));
+    let doctor = |env: &[(&str, &str)]| output_text(&run_with_env(dir, &["doctor"], env));
     let report = doctor(&[]);
     assert!(
         report.contains("[info] isolation: reports container, hardened no"),
@@ -1583,17 +1689,21 @@ fn the_node_driver_reports_what_its_nodes_configuration_reaches() {
     ] {
         let out = run_with_env(dir, args, &[("TINFIRM_NODE_DRIVER_CONFIG", config)]);
         assert!(!out.status.success(), "{args:?} {config}");
-        let message = text(&out);
+        let message = output_text(&out);
         assert!(message.contains(expected), "{config}: {message}");
         assert!(!message.contains("not logged in"), "{message}");
     }
     // A configuration of sockets passes the checks; this `run` then stops: not logged in.
     let out = run_with_env(dir, &node, &[("TINFIRM_NODE_DRIVER_CONFIG", &sockets)]);
     assert!(!out.status.success());
-    assert!(text(&out).contains("not logged in"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("not logged in"),
+        "{}",
+        output_text(&out)
+    );
     // `doctor` says what such a host reports, and fails on a mixed configuration.
     let doctor = |config: &str| {
-        text(&run_with_env(
+        output_text(&run_with_env(
             dir,
             &["doctor"],
             &[
@@ -1621,7 +1731,7 @@ fn doctor_refuses_the_ceiling_that_run_refuses_for_its_executor() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let no_docker = ("DOCKER_HOST", "unix:///nonexistent/docker.sock");
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &["doctor", "--max-concurrent-runs", "17"],
         &[no_docker],
@@ -1636,14 +1746,14 @@ fn doctor_refuses_the_ceiling_that_run_refuses_for_its_executor() {
     let out = run_with_env(dir, &["run", "--max-concurrent-runs", "17"], &[no_docker]);
     assert!(!out.status.success());
     assert!(
-        text(&out).contains("--max-concurrent-runs is at most 16 with Docker"),
+        output_text(&out).contains("--max-concurrent-runs is at most 16 with Docker"),
         "{}",
-        text(&out)
+        output_text(&out)
     );
-    let report = text(&run_with_env(dir, &["doctor"], &[no_docker]));
+    let report = output_text(&run_with_env(dir, &["doctor"], &[no_docker]));
     assert!(report.contains("[ ok ] max concurrent runs: 2"), "{report}");
     // With a VM per run, 17 is a ceiling `run` takes.
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &[
             "doctor",
@@ -1683,7 +1793,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
     ];
     // No Docker on this host: a socket that is not there.
     let no_docker = ("DOCKER_HOST", "unix:///nonexistent/docker.sock");
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &vm,
         &[no_docker, ("FAKE_VM_SLOTS", "4")],
@@ -1700,7 +1810,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
     // as `run` would refuse to start.
     let mut more = vm.to_vec();
     more.extend(["--max-concurrent-runs", "5"]);
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &more,
         &[no_docker, ("FAKE_VM_SLOTS", "4")],
@@ -1710,7 +1820,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
         "{report}"
     );
     let problems = r#"["the firewall allows outbound tcp to 0.0.0.0/0"]"#;
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &vm,
         &[no_docker, ("FAKE_VM_PROBLEMS", problems)],
@@ -1729,7 +1839,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
             ("TINFIRM_RUNNER_VM_DRIVER", driver.as_str()),
         ],
     );
-    let report = text(&out);
+    let report = output_text(&out);
     assert!(!out.status.success());
     assert!(
         report.contains("[FAIL] vm driver: --executor vm needs --vm-template"),
@@ -1761,7 +1871,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
         "sandbox-4c8g",
     ];
     let config = config.to_string_lossy().into_owned();
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &node,
         &[no_docker, ("TINFIRM_NODE_DRIVER_CONFIG", config.as_str())],
@@ -1775,7 +1885,7 @@ fn doctor_on_a_vm_host_checks_the_driver_and_not_docker() {
     // A key of this user's alone: the configuration passes, and the node, which is not there,
     // gives no room.
     std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let report = text(&run_with_env(
+    let report = output_text(&run_with_env(
         dir,
         &node,
         &[no_docker, ("TINFIRM_NODE_DRIVER_CONFIG", config.as_str())],
@@ -1876,7 +1986,7 @@ fn every_host_with_the_bridge_refuses_a_reader_and_a_front_it_cannot_confine() {
         Some(&format!("{HOST_TOKEN}\n")),
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     // No Docker: a host that gets past the reader stops there.
     let no_docker = ("DOCKER_HOST", "unix:///nonexistent/docker.sock");
     let vm = [
@@ -1898,7 +2008,10 @@ fn every_host_with_the_bridge_refuses_a_reader_and_a_front_it_cannot_confine() {
     ] {
         let out = run_without_landlock(dir, args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+        let message = output_text(&out)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
             message.contains("cannot confine the reader")
                 && message.contains("no Landlock 2")
@@ -1933,7 +2046,10 @@ fn every_host_with_the_bridge_refuses_a_reader_and_a_front_it_cannot_confine() {
     ] {
         let out = run_without_landlock(dir, args, env);
         assert!(!out.status.success(), "{args:?} {env:?}");
-        let message = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+        let message = output_text(&out)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
             message.contains("cannot confine the reader")
                 && message.contains("--allow-unconfined-reader accepts this")
@@ -1948,7 +2064,7 @@ fn every_host_with_the_bridge_refuses_a_reader_and_a_front_it_cannot_confine() {
     // A Docker host without the bridge uses no reader and no front, and checks neither.
     let out = run_without_landlock(dir, &["run"], &[no_docker]);
     assert!(!out.status.success());
-    let message = text(&out);
+    let message = output_text(&out);
     assert!(!message.contains("reader"), "{message}");
     assert!(!message.contains("front"), "{message}");
     assert!(message.contains("DOCKER_HOST"), "{message}");
@@ -1965,7 +2081,7 @@ fn a_host_with_the_bridge_refuses_a_front_it_cannot_confine_beside_a_confined_re
         Some(&format!("{HOST_TOKEN}\n")),
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     // `kill` refused: the reader still confines itself, but a front cannot signal its own
     // process group, which it must be able to, so its probe does not count as confined.
     let refused = [libc::SYS_kill];
@@ -1985,7 +2101,10 @@ fn a_host_with_the_bridge_refuses_a_front_it_cannot_confine_beside_a_confined_re
     ] {
         let out = run_refusing(dir, &refused, args, env);
         assert!(!out.status.success(), "{args:?}");
-        let message = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+        let message = output_text(&out)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         assert!(
             message.contains("this system cannot confine the front process of a sandbox (Landlock ABI")
                 && message.contains("but it could not signal its own process group")
@@ -2007,7 +2126,10 @@ fn a_host_with_the_bridge_refuses_a_front_it_cannot_confine_beside_a_confined_re
         &[no_docker],
     );
     assert!(!out.status.success());
-    let message = text(&out).split_whitespace().collect::<Vec<_>>().join(" ");
+    let message = output_text(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(
         message.contains("this system cannot confine the front process of a sandbox")
             && message.contains(
@@ -2020,7 +2142,7 @@ fn a_host_with_the_bridge_refuses_a_front_it_cannot_confine_beside_a_confined_re
     // `doctor` gives the same outcome: the reader passes, the front fails, or is a warning
     // with the flag.
     let doctor = |env: &[(&str, &str)]| {
-        text(&run_refusing(dir, &refused, &["doctor"], env))
+        output_text(&run_refusing(dir, &refused, &["doctor"], env))
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -2051,7 +2173,7 @@ fn doctor_fails_where_run_would_refuse_an_unconfined_reader_or_front() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let doctor = |env: &[(&str, &str)]| {
-        text(&run_without_landlock(dir, &["doctor"], env))
+        output_text(&run_without_landlock(dir, &["doctor"], env))
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -2115,7 +2237,7 @@ fn node_identity_writes_a_key_and_certificate_once_and_fingerprint_prints_its_pi
         None,
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     let pin = String::from_utf8(out.stdout).unwrap();
     assert_eq!(pin.len(), 65, "{pin}");
     assert!(
@@ -2130,7 +2252,7 @@ fn node_identity_writes_a_key_and_certificate_once_and_fingerprint_prints_its_pi
         None,
         None,
     );
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     assert_eq!(String::from_utf8(out.stdout).unwrap(), pin);
     // A second identity on the same files is refused, and the first stays.
     let out = run(
@@ -2140,7 +2262,11 @@ fn node_identity_writes_a_key_and_certificate_once_and_fingerprint_prints_its_pi
         None,
     );
     assert!(!out.status.success());
-    assert!(text(&out).contains("exists"), "{}", text(&out));
+    assert!(
+        output_text(&out).contains("exists"),
+        "{}",
+        output_text(&out)
+    );
     let out = run(
         dir,
         &["node", "fingerprint", "--cert", cert_arg],
@@ -2190,25 +2316,25 @@ fn the_node_driver_answers_a_line_that_is_no_request_with_an_error() {
 
     // A line that is not JSON: a parse error with a null id, and a failure.
     let out = driver("{'jsonrpc': '2.0'}\n");
-    assert!(!out.status.success(), "{}", text(&out));
+    assert!(!out.status.success(), "{}", output_text(&out));
     let got = answers(&out);
-    assert_eq!(got.len(), 1, "{}", text(&out));
+    assert_eq!(got.len(), 1, "{}", output_text(&out));
     assert_eq!(got[0]["jsonrpc"], "2.0");
     assert_eq!(got[0]["id"], serde_json::Value::Null);
     assert_eq!(got[0]["error"]["code"], -32700);
 
     // JSON that is no request: an invalid request.
     let out = driver("{\"jsonrpc\": \"2.0\", \"id\": 3}\n");
-    assert!(!out.status.success(), "{}", text(&out));
+    assert!(!out.status.success(), "{}", output_text(&out));
     let got = answers(&out);
-    assert_eq!(got[0]["error"]["code"], -32600, "{}", text(&out));
+    assert_eq!(got[0]["error"]["code"], -32600, "{}", output_text(&out));
     assert_eq!(got[0]["id"], 3);
 
     // With a request besides: both answered, and success.
     let out = driver("not json\n{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"hello\"}\n");
-    assert!(out.status.success(), "{}", text(&out));
+    assert!(out.status.success(), "{}", output_text(&out));
     let got = answers(&out);
-    assert_eq!(got.len(), 2, "{}", text(&out));
+    assert_eq!(got.len(), 2, "{}", output_text(&out));
     let hello = got.iter().find(|a| a["id"] == 1).unwrap();
     assert_eq!(hello["result"]["driver"], "node");
     assert_eq!(hello["result"]["protocol"], 1);
@@ -2216,7 +2342,7 @@ fn the_node_driver_answers_a_line_that_is_no_request_with_an_error() {
     // No line, or an empty one: nothing, and success, as before.
     for input in ["", "\n"] {
         let out = driver(input);
-        assert!(out.status.success(), "{}", text(&out));
-        assert!(out.stdout.is_empty(), "{}", text(&out));
+        assert!(out.status.success(), "{}", output_text(&out));
+        assert!(out.stdout.is_empty(), "{}", output_text(&out));
     }
 }

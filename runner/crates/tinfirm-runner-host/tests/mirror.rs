@@ -6,7 +6,6 @@
 mod common;
 
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -40,18 +39,6 @@ fn spec(repo_url: &str) -> WorkspaceSpec {
     }
 }
 
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_mirror_is_created_atomically_then_fetched_and_pruned() {
     with_timeout(120, async {
@@ -83,10 +70,10 @@ async fn a_mirror_is_created_atomically_then_fetched_and_pruned() {
             0o700
         );
         assert_eq!(
-            git(&lease.path, &["rev-parse", "--is-bare-repository"]).trim(),
+            git(&lease.path, &["rev-parse", "--is-bare-repository"]),
             "true"
         );
-        assert_eq!(git(&lease.path, &["config", "gc.auto"]).trim(), "0");
+        assert_eq!(git(&lease.path, &["config", "gc.auto"]), "0");
         // No credentials and no remote in the mirror's config: every fetch names the URL.
         let config = std::fs::read_to_string(lease.path.join("config")).unwrap();
         assert!(
@@ -259,10 +246,7 @@ async fn two_principals_never_share_a_mirror() {
         repo.delete_branch("secret");
         drop(mirrors.update(&repo.url, Some(&alice)).await.unwrap());
         // Alice's mirror still holds the object, unreachable.
-        assert_eq!(
-            git(&alice_path, &["cat-file", "-t", &secret]).trim(),
-            "commit"
-        );
+        assert_eq!(git(&alice_path, &["cat-file", "-t", &secret]), "commit");
 
         let of_bob = mirrors.update(&repo.url, Some(&bob)).await.unwrap();
         assert_ne!(of_bob.path, alice_path, "a mirror of its own");
@@ -326,13 +310,10 @@ async fn a_workspace_is_a_copy_with_no_link_to_the_mirror() {
         assert_eq!(server.seen().len(), requests, "the clone needs no network");
         assert_eq!(head, repo.branch_head("main").unwrap());
         assert_eq!(
-            git(&workspace, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            git(&workspace, &["rev-parse", "--abbrev-ref", "HEAD"]),
             "agent/TEST-1"
         );
-        assert_eq!(
-            git(&workspace, &["remote", "get-url", "origin"]).trim(),
-            url
-        );
+        assert_eq!(git(&workspace, &["remote", "get-url", "origin"]), url);
         assert!(!workspace.join(".git/objects/info/alternates").exists());
         let config = std::fs::read_to_string(workspace.join(".git/config")).unwrap();
         assert!(
@@ -392,7 +373,7 @@ async fn forged_remote_tracking_refs_do_not_hide_a_credential_from_the_scan() {
         .unwrap();
         git(&workspace, &["add", "config.env"]);
         git(&workspace, &["commit", "-q", "-m", "Add config"]);
-        let leaking = git(&workspace, &["rev-parse", "HEAD"]).trim().to_string();
+        let leaking = git(&workspace, &["rev-parse", "HEAD"]);
         git(
             &workspace,
             &["update-ref", "refs/remotes/origin/x", &leaking],
@@ -401,9 +382,7 @@ async fn forged_remote_tracking_refs_do_not_hide_a_credential_from_the_scan() {
             &workspace,
             &["update-ref", "refs/remotes/origin/main", &leaking],
         );
-        let clean_tree = git(&workspace, &["rev-parse", "HEAD~1^{tree}"])
-            .trim()
-            .to_string();
+        let clean_tree = git(&workspace, &["rev-parse", "HEAD~1^{tree}"]);
         let clean = git(
             &workspace,
             &[
@@ -414,14 +393,12 @@ async fn forged_remote_tracking_refs_do_not_hide_a_credential_from_the_scan() {
                 "-m",
                 "Add config",
             ],
-        )
-        .trim()
-        .to_string();
+        );
         git(&workspace, &["replace", &leaking, &clean]);
         std::fs::write(workspace.join("clean.txt"), "clean\n").unwrap();
         git(&workspace, &["add", "clean.txt"]);
         git(&workspace, &["commit", "-q", "-m", "Clean change"]);
-        let shallow = git(&workspace, &["rev-parse", "HEAD"]).trim().to_string();
+        let shallow = git(&workspace, &["rev-parse", "HEAD"]);
         std::fs::write(workspace.join(".git/shallow"), format!("{shallow}\n")).unwrap();
 
         host_git.sanitize().unwrap();
@@ -516,7 +493,7 @@ async fn a_bundle_larger_than_the_pack_window_imports() {
         std::fs::write(sandbox.join("file07.txt"), "changed\n").unwrap();
         git(&sandbox, &["add", "-A"]);
         git(&sandbox, &["commit", "-q", "-m", "Add data"]);
-        let head = git(&sandbox, &["rev-parse", "HEAD"]).trim().to_string();
+        let head = git(&sandbox, &["rev-parse", "HEAD"]);
         let bundle = scratch.path().join("repository-0.bundle");
         let bundle_arg = bundle.to_string_lossy().into_owned();
         git(
@@ -565,7 +542,7 @@ async fn a_bundle_larger_than_the_pack_window_imports() {
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(git(&workspace, &["rev-parse", "HEAD"]).trim(), head);
+        assert_eq!(git(&workspace, &["rev-parse", "HEAD"]), head);
         git(&workspace, &["fsck", "--strict", "--no-dangling"]);
     })
     .await;

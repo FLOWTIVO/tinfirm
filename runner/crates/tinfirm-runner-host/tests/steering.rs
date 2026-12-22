@@ -64,7 +64,7 @@ async fn a_steer_reaches_the_running_turn_before_it_ends() {
         assert_eq!(ack["status"], "DELIVERED", "{ack}");
 
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         assert!(
             text.contains("Steered: Use the staging database."),
@@ -90,8 +90,7 @@ async fn a_steer_reaches_the_running_turn_before_it_ends() {
         let ack = ack_of(&mut conn, late).await;
         assert_eq!(ack["status"], "REFUSED");
         assert_eq!(ack["code"], "NOT_RUNNING");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -99,11 +98,8 @@ async fn a_steer_reaches_the_running_turn_before_it_ends() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_steer_before_the_prompt_goes_with_the_prompt() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         // No steering in the agent: the prompt carries the message all the same.
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("steer", None);
         conn.send(spec.to_json());
         let early = Uuid::new_v4();
@@ -111,7 +107,7 @@ async fn a_steer_before_the_prompt_goes_with_the_prompt() {
         let ack = ack_of(&mut conn, early).await;
         assert_eq!(ack["status"], "DELIVERED", "{ack}");
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             t.agent_text().contains("Prompt had [done]."),
             "{}",
@@ -123,8 +119,7 @@ async fn a_steer_before_the_prompt_goes_with_the_prompt() {
             "{}",
             t.text()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -132,10 +127,7 @@ async fn a_steer_before_the_prompt_goes_with_the_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_without_steering_and_an_unknown_run_refuse() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("slow", None);
         conn.send(spec.to_json());
         conn.wait_running(spec.run_id).await;
@@ -162,8 +154,7 @@ async fn an_agent_without_steering_and_an_unknown_run_refuse() {
         conn.send(json!({"type": "run.cancel", "runId": spec.run_id, "epoch": 1}));
         let t = conn.until_finished(spec.run_id).await;
         assert_eq!(t.finished()["outcome"], "CANCELLED");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -177,8 +168,7 @@ async fn a_v1_host_lists_no_features() {
         let hello = conn.handshake(5).await;
         assert_eq!(hello["protocolVersion"], 1);
         assert!(hello.get("features").is_none(), "{hello}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

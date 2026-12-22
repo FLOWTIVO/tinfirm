@@ -28,15 +28,6 @@ use tinfirm_runner_host::git_push::{Outcome, PushClient, PushSettings};
 use tinfirm_runner_host::reader::Reader;
 use uuid::Uuid;
 
-const BIN: &str = env!("CARGO_BIN_EXE_tinfirm-runner-host");
-
-/// The binary that is the reader: the build's, or `TINFIRM_TEST_BIN` where the user who runs
-/// the tests cannot reach the build's directory.
-fn bin() -> PathBuf {
-    std::env::var_os("TINFIRM_TEST_BIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(BIN))
-}
 const BRANCH: &str = "agent/TEST-1";
 
 /// The run's reason for a push whose lease no longer holds
@@ -156,7 +147,7 @@ impl Scene {
         if refs.is_empty() {
             let fmt = format!(
                 "--object-format={}",
-                git(&self.bare, &["rev-parse", "--show-object-format"]).trim()
+                git(&self.bare, &["rev-parse", "--show-object-format"])
             );
             git(
                 parent,
@@ -242,8 +233,6 @@ impl Scene {
             &self.bare,
             &["commit-tree", tree.trim(), "-p", "main", "-m", &message],
         )
-        .trim()
-        .to_string()
     }
 
     fn set_branch(&self, sha: Option<&str>) {
@@ -256,7 +245,7 @@ impl Scene {
 }
 
 fn head(dir: &Path) -> String {
-    git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+    git(dir, &["rev-parse", "HEAD"])
 }
 
 fn refs_of(bare: &Path) -> Vec<MirrorRef> {
@@ -660,9 +649,7 @@ async fn a_pack_cut_short_is_never_taken() {
         incompressible(&scene.work.join("z.bin"), 1 << 20, 2);
         git(&scene.work, &["add", "-A"]);
         git(&scene.work, &["commit", "-q", "-m", "the blob that breaks"]);
-        let blob = git(&scene.work, &["rev-parse", "HEAD:z.bin"])
-            .trim()
-            .to_string();
+        let blob = git(&scene.work, &["rev-parse", "HEAD:z.bin"]);
         std::fs::remove_file(scene.work.join("z.bin")).unwrap();
         incompressible(&scene.work.join("a.bin"), 3 << 20, 1);
         git(&scene.work, &["add", "-A"]);

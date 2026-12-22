@@ -71,26 +71,14 @@ async fn docker_ready() -> Option<Docker> {
 }
 
 fn docker_setup(docker: Docker) -> HostSetup {
-    let mut overrides = HashMap::new();
-    overrides.insert(Runtime::ClaudeCode, FAKE_IMAGE.to_string());
-    overrides.insert(Runtime::Codex, FAKE_IMAGE.to_string());
     HostSetup {
         executor: Executor::Docker(docker),
-        max_concurrent_runs: 2,
-        wall_clock_cap: None,
-        image_overrides: overrides,
-        sandbox_network: None,
-        inactivity_timeout: None,
-        repository_request_timeout: None,
-        tool_request_timeout: None,
-        maintenance_every: None,
-        credentials: Vec::new(),
-        protocol_version: 1,
-        model_proxy: ModelProxySettings::default(),
+        image_overrides: HashMap::from([
+            (Runtime::ClaudeCode, FAKE_IMAGE.to_string()),
+            (Runtime::Codex, FAKE_IMAGE.to_string()),
+        ]),
         bridge: None,
-        egress: None,
-        sandbox: None,
-        options: None,
+        ..HostSetup::local()
     }
 }
 
@@ -111,8 +99,7 @@ async fn docker_happy_path() {
         assert_eq!(runtimes[0]["version"], "fake-agent 1.0.0");
 
         let spec = AssignSpec::new("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         let finished = t.finished();
@@ -151,8 +138,7 @@ async fn docker_happy_path() {
             d.inspect_container(&name, None).await.is_err(),
             "container removed"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -164,10 +150,7 @@ async fn docker_container_settings_and_cancel() {
     };
     with_timeout(300, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, docker_setup(docker.clone())).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(docker_setup(docker.clone()), 5).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -274,8 +257,7 @@ async fn docker_container_settings_and_cancel() {
                 .await
                 .is_err()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -287,14 +269,10 @@ async fn docker_leak_and_codex_usage() {
     };
     with_timeout(300, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, docker_setup(docker)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(docker_setup(docker), 5).await;
 
         let leak = AssignSpec::new("leak", Some(&repo.url));
-        conn.send(leak.to_json());
-        let t = conn.until_finished(leak.run_id).await;
+        let t = conn.run(&leak).await;
         t.assert_no_secrets();
         assert!(t.text().contains("[REDACTED]"));
         assert_eq!(t.finished()["failureClass"], "CREDENTIAL_LEAK");
@@ -303,16 +281,14 @@ async fn docker_leak_and_codex_usage() {
         let mut codex = AssignSpec::new("codex-usage", None);
         codex.runtime = "CODEX";
         codex.credential = "openai-test";
-        conn.send(codex.to_json());
-        let t = conn.until_finished(codex.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        let t = conn.run(&codex).await;
+        t.assert_succeeded();
         let usage = &t.finished()["usage"];
         let total = usage["inputTokens"].as_u64().unwrap()
             + usage["outputTokens"].as_u64().unwrap()
             + usage["cachedInputTokens"].as_u64().unwrap();
         assert_eq!(total, 7000);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -357,8 +333,7 @@ async fn docker_orphan_containers_are_removed_after_welcome() {
             );
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -374,10 +349,7 @@ async fn docker_binary_sigterm_cancels_runs() {
         let repo = TestRepo::new();
         let mut server = FakeServer::start().await;
         let dir = tempfile::tempdir().unwrap();
-        let paths = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        );
+        let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
         write_config(&paths, &server.url);
         let (mut child, mut logs) = spawn_run(&paths, 1);
         let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
@@ -497,14 +469,6 @@ fn drain_command(
     command
 }
 
-fn output_text(output: &std::process::Output) -> String {
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
 /// Starts a `gate` run on the binary and waits until its agent runs.
 async fn start_gate(conn: &mut Conn) -> AssignSpec<'static> {
     let spec = AssignSpec::new("gate", None);
@@ -543,10 +507,7 @@ async fn docker_binary_sighup_drains_and_exits_0() {
     with_timeout(300, async {
         let mut server = FakeServer::start().await;
         let dir = tempfile::tempdir().unwrap();
-        let paths = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        );
+        let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
         write_config(&paths, &server.url);
         let (mut child, mut logs) = spawn_run(&paths, 2);
         let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
@@ -622,10 +583,7 @@ async fn docker_binary_sighup_without_stderr_drains_and_exits_0() {
     with_timeout(120, async {
         let mut server = FakeServer::start().await;
         let dir = tempfile::tempdir().unwrap();
-        let paths = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        );
+        let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
         write_config(&paths, &server.url);
         let (mut child, mut logs) = spawn_run(&paths, 2);
         let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
@@ -666,10 +624,7 @@ async fn docker_drain_command_waits_for_run_to_exit() {
     with_timeout(300, async {
         let mut server = FakeServer::start().await;
         let dir = tempfile::tempdir().unwrap();
-        let paths = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        );
+        let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
         write_config(&paths, &server.url);
         let (mut child, mut logs) = spawn_run(&paths, 2);
         let mut conn = accept_run(&mut server, &mut child, &mut logs).await;
@@ -739,14 +694,11 @@ async fn docker_admission_rejects_a_missing_image() {
         return;
     };
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         let mut setup = docker_setup(docker);
         setup
             .image_overrides
             .insert(Runtime::ClaudeCode, "tinfirm-runner-missing:test".into());
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let spec = AssignSpec::new("happy", None);
         conn.send(spec.to_json());
         let r = conn.take_run("run.rejected", spec.run_id).await;
@@ -758,8 +710,7 @@ async fn docker_admission_rejects_a_missing_image() {
                 .contains("tinfirm-runner-missing:test is missing"),
             "{r}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -782,6 +733,53 @@ async fn until_all_finished(conn: &mut Conn, runs: &[Uuid]) -> Transcript {
         all.push(frame);
     }
     all
+}
+/// The host's hello names a version of each of these runtimes' images.
+fn assert_offers(hello: &serde_json::Value, runtimes: &[&str]) {
+    let versions: Vec<&str> = hello["runtimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["version"].as_str().unwrap())
+        .collect();
+    eprintln!("runtimes: {versions:?}");
+    for runtime in runtimes {
+        assert!(versions.iter().any(|v| v.starts_with(runtime)), "{runtime}");
+    }
+}
+
+/// The run's real adapter opened a session, and then failed: offline, no model call succeeds.
+fn assert_starts_and_fails_offline(all: &Transcript, run: &AssignSpec<'_>) {
+    let id = run.run_id.to_string();
+    let frames: Vec<serde_json::Value> = all
+        .frames
+        .iter()
+        .filter(|f| f["runId"] == id)
+        .cloned()
+        .collect();
+    let t = Transcript { frames };
+    let logs: Vec<String> = t
+        .events_of("LOG")
+        .iter()
+        .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
+        .collect();
+    let fin = t.finished();
+    eprintln!(
+        "{} {}: {} {:?} {:?}",
+        run.runtime, id, fin["outcome"], fin["failureClass"], fin["failureMessage"]
+    );
+    for line in logs.iter().rev().take(6).rev() {
+        eprintln!("  log: {line}");
+    }
+    assert!(
+        logs.iter().any(|l| l.starts_with("started session ")),
+        "session/new must succeed against the real adapter"
+    );
+    assert_eq!(
+        fin["outcome"], "FAILED",
+        "offline, the model call cannot succeed"
+    );
+    assert!(t.statuses().contains(&"running".to_string()));
 }
 
 /// Smoke test of the REAL runner images (`images build` first), fully offline: the sandbox
@@ -806,35 +804,15 @@ async fn real_images_offline_smoke() {
         let repo = TestRepo::new();
         let mut server = FakeServer::start().await;
         let setup = HostSetup {
-            executor: Executor::Docker(docker),
-            max_concurrent_runs: 2,
             wall_clock_cap: Some(Duration::from_secs(40)),
             image_overrides: HashMap::new(),
             sandbox_network: Some("none".into()),
-            inactivity_timeout: None,
-            repository_request_timeout: None,
-            tool_request_timeout: None,
-            maintenance_every: None,
-            credentials: Vec::new(),
-            protocol_version: 1,
-            model_proxy: ModelProxySettings::default(),
-            bridge: None,
-            egress: None,
-            sandbox: None,
-            options: None,
+            ..docker_setup(docker)
         };
         let host = start_host(&server.url, setup).await;
         let mut conn = server.accept().await;
         let hello = conn.handshake(5).await;
-        let versions: Vec<&str> = hello["runtimes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r["version"].as_str().unwrap())
-            .collect();
-        eprintln!("runtimes: {versions:?}");
-        assert!(versions.iter().any(|v| v.starts_with("claude-code ")));
-        assert!(versions.iter().any(|v| v.starts_with("codex ")));
+        assert_offers(&hello, &["claude-code ", "codex "]);
 
         let mut claude = AssignSpec::new("happy", Some(&repo.url));
         claude.task_key = "REAL-1";
@@ -846,40 +824,9 @@ async fn real_images_offline_smoke() {
         conn.send(codex.to_json());
         let all = until_all_finished(&mut conn, &[claude.run_id, codex.run_id]).await;
         all.assert_no_secrets();
-        for run in [&claude, &codex] {
-            let id = run.run_id.to_string();
-            let frames: Vec<serde_json::Value> = all
-                .frames
-                .iter()
-                .filter(|f| f["runId"] == id)
-                .cloned()
-                .collect();
-            let t = Transcript { frames };
-            let logs: Vec<String> = t
-                .events_of("LOG")
-                .iter()
-                .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
-                .collect();
-            let fin = t.finished();
-            eprintln!(
-                "{} {}: {} {:?} {:?}",
-                run.runtime, id, fin["outcome"], fin["failureClass"], fin["failureMessage"]
-            );
-            for line in logs.iter().rev().take(6).rev() {
-                eprintln!("  log: {line}");
-            }
-            assert!(
-                logs.iter().any(|l| l.starts_with("started session ")),
-                "session/new must succeed against the real adapter"
-            );
-            assert_eq!(
-                fin["outcome"], "FAILED",
-                "offline, the model call cannot succeed"
-            );
-            assert!(t.statuses().contains(&"running".to_string()));
-        }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        assert_starts_and_fails_offline(&all, &claude);
+        assert_starts_and_fails_offline(&all, &codex);
+        host.stop().await;
     })
     .await;
 }
@@ -905,15 +852,9 @@ async fn real_pi_and_opencode_images_offline_smoke() {
         let repo = TestRepo::new();
         let mut server = FakeServer::start().await;
         let setup = HostSetup {
-            executor: Executor::Docker(docker),
-            max_concurrent_runs: 2,
             wall_clock_cap: Some(Duration::from_secs(60)),
             image_overrides: HashMap::new(),
             sandbox_network: Some("none".into()),
-            inactivity_timeout: None,
-            repository_request_timeout: None,
-            tool_request_timeout: None,
-            maintenance_every: None,
             // One key pays both runs, which run at once: `openai-test` with a pool of 2 in place
             // of the pool of 1 of `write_config`, which takes one run and rejects the other as
             // `POOL_FULL`.
@@ -925,24 +866,12 @@ async fn real_pi_and_opencode_images_offline_smoke() {
                 secret: Some(Secret::new(TEST_OPENAI_KEY)),
             }],
             protocol_version: 2,
-            model_proxy: ModelProxySettings::default(),
-            bridge: None,
-            egress: None,
-            sandbox: None,
-            options: None,
+            ..docker_setup(docker)
         };
         let host = start_host(&server.url, setup).await;
         let mut conn = server.accept().await;
         let hello = conn.handshake(5).await;
-        let versions: Vec<&str> = hello["runtimes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|r| r["version"].as_str().unwrap())
-            .collect();
-        eprintln!("runtimes: {versions:?}");
-        assert!(versions.iter().any(|v| v.starts_with("pi ")));
-        assert!(versions.iter().any(|v| v.starts_with("opencode ")));
+        assert_offers(&hello, &["pi ", "opencode "]);
 
         // The host's own OpenAI API key, not a gateway: a gateway's run needs its model proxy,
         // which a sandbox without a network cannot reach, so it would fail before the adapter
@@ -962,39 +891,9 @@ async fn real_pi_and_opencode_images_offline_smoke() {
         let all = until_all_finished(&mut conn, &[pi.run_id, opencode.run_id]).await;
         all.assert_no_secrets();
         assert!(!all.text().contains(TEST_OPENAI_KEY));
-        for run in [&pi, &opencode] {
-            let id = run.run_id.to_string();
-            let frames: Vec<serde_json::Value> = all
-                .frames
-                .iter()
-                .filter(|f| f["runId"] == id)
-                .cloned()
-                .collect();
-            let t = Transcript { frames };
-            let logs: Vec<String> = t
-                .events_of("LOG")
-                .iter()
-                .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
-                .collect();
-            let fin = t.finished();
-            eprintln!(
-                "{} {}: {} {:?} {:?}",
-                run.runtime, id, fin["outcome"], fin["failureClass"], fin["failureMessage"]
-            );
-            for line in logs.iter().rev().take(6).rev() {
-                eprintln!("  log: {line}");
-            }
-            assert!(
-                logs.iter().any(|l| l.starts_with("started session ")),
-                "session/new must succeed against the real adapter"
-            );
-            assert_eq!(
-                fin["outcome"], "FAILED",
-                "offline, the model call cannot succeed"
-            );
-        }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        assert_starts_and_fails_offline(&all, &pi);
+        assert_starts_and_fails_offline(&all, &opencode);
+        host.stop().await;
     })
     .await;
 }
@@ -1026,15 +925,11 @@ async fn docker_inactivity_guard_stops_a_hung_container() {
     };
     with_timeout(300, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = docker_setup(docker.clone());
         setup.inactivity_timeout = Some(Duration::from_secs(2));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let spec = AssignSpec::new("hang", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["failureClass"], "GUARD_STOPPED");
         assert!(
             t.finished()["failureMessage"]
@@ -1049,8 +944,7 @@ async fn docker_inactivity_guard_stops_a_hung_container() {
                 .await
                 .is_err()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1066,18 +960,14 @@ async fn docker_several_repositories_and_the_platform_tools() {
     with_timeout(300, async {
         let server_repo = TestRepo::new();
         let web_repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, docker_setup(docker)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(docker_setup(docker), 5).await;
         let workspaces = vec![
             WorkspaceEntry::new("server", "Server", &server_repo.url),
             WorkspaceEntry::new("web-app", "Web App", &web_repo.url),
         ];
         let mut spec = AssignSpec::with_workspaces("multi", workspaces);
         spec.prompt_extra = " [commit:server] [wip:web-app]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.agent_text();
         let finished = t.finished();
@@ -1133,8 +1023,7 @@ async fn docker_several_repositories_and_the_platform_tools() {
             );
         }
         assert!(text.contains("/[REDACTED]/mcp"), "{text}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1191,23 +1080,6 @@ async fn the_engine_accepts_the_container_of_a_sandbox_with_docker() {
     assert_eq!(hc.privileged, Some(false));
 }
 
-/// The canonical zip of a skill: `SKILL.md` and a script, deflated.
-fn skill_zip(name: &str) -> Vec<u8> {
-    use std::io::Write;
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    writer.start_file("SKILL.md", options).unwrap();
-    write!(
-        writer,
-        "---\nname: {name}\ndescription: Fills PDF forms.\n---\nRun scripts/fill.py.\n"
-    )
-    .unwrap();
-    writer.start_file("scripts/fill.py", options).unwrap();
-    writer.write_all(b"print('filled')\n").unwrap();
-    writer.finish().unwrap().into_inner()
-}
-
 /// ADR-0064: the skill is downloaded, unpacked into the cache and mounted read-only at
 /// `~/.claude/skills/<name>`, where the runtime still writes its own files in `~/.claude`;
 /// the next run of the home without the skill no longer has its empty mount point.
@@ -1235,22 +1107,13 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
             ])
         );
 
-        let zip = skill_zip("pdf");
-        let sha256 = sha256_hex(&zip);
-        let skill_id = Uuid::new_v4();
-        server
-            .files
-            .lock()
-            .unwrap()
-            .insert(skill_id.to_string(), zip.clone());
+        let skill = server.offer_skill("pdf");
         let spec = AssignSpec::v2("skills", None);
         let mut frame = spec.to_json();
-        frame["skills"] = json!([
-            {"skillId": skill_id, "version": 2, "name": "pdf", "sha256": sha256, "sizeBytes": zip.len()}
-        ]);
+        frame["skills"] = json!([&skill]);
         conn.send(frame);
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             t.text()
                 .contains("1 skill in /home/agent/.claude/skills: pdf v2"),
@@ -1268,8 +1131,9 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
         assert_eq!(
             downloads[0].path,
             format!(
-                "/api/runner/v1/runs/{}/skills/{skill_id}/versions/2?epoch=1",
-                spec.run_id
+                "/api/runner/v1/runs/{}/skills/{}/versions/2?epoch=1",
+                spec.run_id,
+                skill["skillId"].as_str().unwrap()
             )
         );
         assert_eq!(
@@ -1281,7 +1145,7 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
         assert!(home.join(".claude/skills/pdf").is_dir());
         assert!(
             host.paths
-                .skill(&sha256, "pdf")
+                .skill(skill["sha256"].as_str().unwrap(), "pdf")
                 .join("scripts/fill.py")
                 .is_file()
         );
@@ -1290,9 +1154,8 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
         let mut next = AssignSpec::v2("skills", None);
         next.agent_id = spec.agent_id;
         next.task_id = spec.task_id;
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
         assert!(
             t.agent_text().ends_with("skills: []; home writable"),
             "{}",
@@ -1301,8 +1164,7 @@ async fn docker_skills_are_mounted_read_only_where_the_runtime_reads_them() {
         assert!(!home.join(".claude/skills/pdf").exists());
         assert!(home.join(".claude/skills").is_dir());
         assert_eq!(server.downloads.lock().unwrap().len(), 1);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

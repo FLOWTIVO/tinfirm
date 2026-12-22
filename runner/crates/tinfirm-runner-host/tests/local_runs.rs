@@ -42,8 +42,7 @@ async fn happy_path_clones_runs_commits_and_pushes() {
         // The server pings every heartbeat interval; the host answers with pongs.
         conn.ping();
         let spec = AssignSpec::new("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert!(
             conn.pongs.load(std::sync::atomic::Ordering::SeqCst) >= 1,
             "no pong"
@@ -180,8 +179,7 @@ async fn happy_path_clones_runs_commits_and_pushes() {
 
         // The token never reached .git/config; the workspace was deleted after success.
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -190,14 +188,10 @@ async fn happy_path_clones_runs_commits_and_pushes() {
 async fn follow_up_run_resumes_the_session_and_the_branch() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         let first = AssignSpec::new("happy", Some(&repo.url));
-        conn.send(first.to_json());
-        let t1 = conn.until_finished(first.run_id).await;
+        let t1 = conn.run(&first).await;
         let session_id = t1.finished()["sessionId"].as_str().unwrap().to_string();
         let head1 = repo.branch_head("agent/TEST-1").unwrap();
 
@@ -252,8 +246,7 @@ async fn follow_up_run_resumes_the_session_and_the_branch() {
             repo.file_at("agent/TEST-1", "hello.txt").unwrap(),
             "hello from the fake agent\n"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -266,14 +259,10 @@ async fn credential_in_agent_output_is_redacted_and_stops_the_run() {
     }
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         let spec = AssignSpec::new("leak", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.text();
         assert!(text.contains("[REDACTED]"));
@@ -303,8 +292,7 @@ async fn credential_in_agent_output_is_redacted_and_stops_the_run() {
                 .join(spec.run_id.to_string())
                 .exists()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -317,20 +305,15 @@ async fn credential_in_a_commit_blocks_the_push() {
     }
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("leak-commit", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         assert_eq!(t.finished()["outcome"], "FAILED");
         assert_eq!(t.finished()["failureClass"], "CREDENTIAL_LEAK");
         assert_eq!(t.finished()["git"][0]["pushed"], false);
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -343,10 +326,7 @@ async fn a_leak_after_a_cancel_still_keeps_the_run_on_the_host() {
     }
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("leak-on-cancel", Some(&repo.url));
         conn.send(spec.to_json());
         conn.wait_running(spec.run_id).await;
@@ -365,8 +345,7 @@ async fn a_leak_after_a_cancel_still_keeps_the_run_on_the_host() {
         );
         assert!(server.uploads.lock().unwrap().is_empty());
         assert!(finished["artifacts"].as_array().is_none_or(Vec::is_empty));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -401,26 +380,21 @@ async fn guard_run_as(
     wall_clock: Option<Duration>,
 ) -> Transcript {
     let repo = TestRepo::new();
-    let mut server = FakeServer::start().await;
     let mut setup = if protocol_version >= 2 {
         HostSetup::v2()
     } else {
         HostSetup::local()
     };
     setup.wall_clock_cap = wall_clock;
-    let host = start_host(&server.url, setup).await;
-    let mut conn = server.accept().await;
-    conn.handshake(5).await;
+    let (_server, host, mut conn) = connected(setup, 5).await;
     let mut spec = if protocol_version >= 2 {
         AssignSpec::v2(scenario, Some(&repo.url))
     } else {
         AssignSpec::new(scenario, Some(&repo.url))
     };
     spec.max_turns = max_turns;
-    conn.send(spec.to_json());
-    let t = conn.until_finished(spec.run_id).await;
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    let t = conn.run(&spec).await;
+    host.stop().await;
     t
 }
 
@@ -510,17 +484,13 @@ async fn a_clone_that_stalls_ends_at_the_runs_time_limit() {
                 }
             }
         });
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::v2();
         setup.max_concurrent_runs = 1;
         setup.wall_clock_cap = Some(Duration::from_secs(3));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let spec = AssignSpec::v2("happy", Some(&stalled));
         let started = std::time::Instant::now();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let took = started.elapsed();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED", "{}", t.text());
@@ -557,11 +527,9 @@ async fn a_clone_that_stalls_ends_at_the_runs_time_limit() {
         // The one slot is free again: the next run clones and succeeds.
         let repo = TestRepo::new();
         let next = AssignSpec::v2("happy", Some(&repo.url));
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -570,10 +538,7 @@ async fn a_clone_that_stalls_ends_at_the_runs_time_limit() {
 async fn run_cancel_pushes_wip_and_reports_cancelled() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 1).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         // Heartbeats renew the lease while the run is active (welcome said every 1 s).
@@ -618,8 +583,7 @@ async fn run_cancel_pushes_wip_and_reports_cancelled() {
                 .count(),
             1
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -628,13 +592,9 @@ async fn run_cancel_pushes_wip_and_reports_cancelled() {
 async fn claude_usage_limit_puts_the_credential_in_cooldown() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("usage-limit", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
         assert_eq!(finished["failureClass"], "USAGE_LIMIT");
@@ -664,8 +624,7 @@ async fn claude_usage_limit_puts_the_credential_in_cooldown() {
         assert_eq!(rejected["runId"], next.run_id.to_string());
         assert!(rejected["reason"].as_str().unwrap().contains("cooldown"));
         assert_eq!(rejected["code"], "CREDENTIAL_UNAVAILABLE");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -674,20 +633,16 @@ async fn claude_usage_limit_puts_the_credential_in_cooldown() {
 async fn model_access_reaches_the_sandbox_as_the_runtimes_variables() {
     use tinfirm_runner_host::model_proxy::DUMMY_KEY;
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         // The host's defaults: the model proxy is always on, and no setting turns it off.
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         // Claude Code with a gateway: the run's model proxy as its base URL (its secret masked)
         // and the proxy's dummy key as a bearer token; never the gateway or its key, and no
         // credential of the host.
         let spec = AssignSpec::new("model-env", None).with_model_access("anthropic");
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         for expected in [
             format!("ANTHROPIC_BASE_URL={}", listener_url()),
@@ -715,10 +670,9 @@ async fn model_access_reaches_the_sandbox_as_the_runtimes_variables() {
         // URL: a provider of its own, without WebSockets.
         let mut spec = AssignSpec::new("model-env", None).with_model_access("openai");
         spec.runtime = "CODEX";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         for expected in [
             format!("OPENAI_BASE_URL={}", listener_url()),
@@ -777,8 +731,7 @@ async fn model_access_reaches_the_sandbox_as_the_runtimes_variables() {
             assert!(!rejected.to_string().contains(TEST_MODEL_KEY));
         }
         assert!(t.of_type("credential.status").is_empty());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -796,11 +749,8 @@ fn reported_port(text: &str) -> u16 {
 async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
     use tinfirm_runner_host::model_proxy::DUMMY_KEY;
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         // The host's defaults: nothing turns the model proxy on, or off.
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         // A gateway on a documentation address: the proxy refuses to connect there, so its
         // answer shows that the run's listener answered, without a gateway in the test.
         let gateway = |format: &str| {
@@ -811,10 +761,9 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
         // answers while the run lasts.
         let mut spec = AssignSpec::new("model-proxy", None);
         spec.model_access = Some(gateway("anthropic"));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         assert!(text.contains(&format!("model-key={DUMMY_KEY}")), "{text}");
         assert!(text.contains("messages=502"), "{text}");
@@ -837,10 +786,9 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
         // The variables: the listener (its secret masked) and the dummy key, never the gateway.
         let mut spec = AssignSpec::new("model-env", None);
         spec.model_access = Some(gateway("anthropic"));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         for expected in [
             format!("ANTHROPIC_BASE_URL={}", listener_url()),
@@ -866,10 +814,9 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
             "baseUrl": "https://192.0.2.10:8443/api/runner/v1/model/anthropic",
             "apiKey": TEST_MODEL_KEY
         }));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             t.text().contains("model relay at another origin"),
             "{}",
@@ -882,10 +829,9 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
             "format": "openai", "baseUrl": "https://192.0.2.10:8443/v1", "apiKey": TEST_MODEL_KEY
         }));
         spec.runtime = "CODEX";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         for expected in [
             r#""model_provider":"tinfirm""#.to_string(),
@@ -907,8 +853,7 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
         spec.model_access = Some(json!({
             "format": "anthropic", "baseUrl": "https://192.0.2.10:8443/?tenant=a", "apiKey": TEST_MODEL_KEY
         }));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED", "{}", t.text());
@@ -930,8 +875,7 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
         conn.send(spec.to_json());
         let rejected = conn.take_run("run.rejected", spec.run_id).await;
         assert_eq!(rejected["code"], "INVALID_ASSIGNMENT");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -940,10 +884,7 @@ async fn the_model_proxy_is_always_on_and_a_gateways_key_stays_on_the_host() {
 async fn model_access_without_a_base_url_never_reaches_the_sandbox() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         // A provider's own key (no gateway, so no model proxy) would be in the sandbox's
         // environment: the host refuses the run (I8 of the security review of 2026-10-27).
@@ -957,9 +898,8 @@ async fn model_access_without_a_base_url_never_reaches_the_sandbox() {
 
         // The key belonged to that run only: a later run's output does not know it.
         let next = AssignSpec::new("model-env", None);
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
         // Without a gateway too, no run may have the provider run a tool (ADR-0108): Claude
         // Code's WebSearch is off.
         assert!(
@@ -976,8 +916,7 @@ async fn model_access_without_a_base_url_never_reaches_the_sandbox() {
                 .redact(TEST_MODEL_KEY)
                 .contains("[REDACTED]")
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -985,15 +924,11 @@ async fn model_access_without_a_base_url_never_reaches_the_sandbox() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_usage_limit_of_model_access_reports_the_reset_and_cools_down_nothing_on_the_host() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         // Claude's rate limit meta gives the reset time (in 2 hours).
         let spec = AssignSpec::new("usage-limit", None).with_model_access("anthropic");
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
@@ -1017,8 +952,7 @@ async fn a_usage_limit_of_model_access_reports_the_reset_and_cools_down_nothing_
         // Codex: the reset time parsed from the error text.
         let mut spec = AssignSpec::new("codex-usage-limit", None).with_model_access("openai");
         spec.runtime = "CODEX";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["failureClass"], "USAGE_LIMIT");
         let reported = t.events_of("RATE_LIMIT");
         let resets = reported.last().unwrap()["payload"]["resetsAt"]
@@ -1034,9 +968,8 @@ async fn a_usage_limit_of_model_access_reports_the_reset_and_cools_down_nothing_
 
         // The host's own credentials stay available, and its runs get no model variables.
         let next = AssignSpec::new("model-env", None);
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
         let text = t.agent_text();
         // A Claude login is the mounted credentials file, never a variable (ADR-0085); the
         // local executor points the agent at the login's directory instead.
@@ -1046,8 +979,7 @@ async fn a_usage_limit_of_model_access_reports_the_reset_and_cools_down_nothing_
         }
         assert!(text.contains("ANTHROPIC_BASE_URL=-"), "{text}");
         assert!(text.contains("ANTHROPIC_AUTH_TOKEN=-"), "{text}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1055,10 +987,7 @@ async fn a_usage_limit_of_model_access_reports_the_reset_and_cools_down_nothing_
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_assignment_without_exactly_one_credential_or_with_the_wrong_format_is_refused() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         // Both a label and model access.
         let spec = AssignSpec::new("happy", None);
@@ -1080,8 +1009,7 @@ async fn an_assignment_without_exactly_one_credential_or_with_the_wrong_format_i
                 .contains("does not serve runtime CLAUDE_CODE")
         );
         assert!(!rejected.to_string().contains(TEST_MODEL_KEY));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1115,8 +1043,7 @@ async fn codex_refresh_race_is_retried_but_a_stale_login_is_expired() {
         let mut race = AssignSpec::new("codex-refresh-race", None);
         race.runtime = "CODEX";
         race.credential = "codex-test";
-        conn.send(race.to_json());
-        let t = conn.until_finished(race.run_id).await;
+        let t = conn.run(&race).await;
         let finished = t.finished();
         assert_eq!(finished["failureClass"], "SERVER_LIMITED", "{finished}");
         assert!(
@@ -1128,8 +1055,7 @@ async fn codex_refresh_race_is_retried_but_a_stale_login_is_expired() {
         let mut stale = AssignSpec::new("codex-refresh-stale", None);
         stale.runtime = "CODEX";
         stale.credential = "codex-test";
-        conn.send(stale.to_json());
-        let t = conn.until_finished(stale.run_id).await;
+        let t = conn.run(&stale).await;
         let finished = t.finished();
         assert_eq!(finished["failureClass"], "LOGIN_EXPIRED", "{finished}");
         assert!(
@@ -1148,15 +1074,11 @@ async fn codex_refresh_race_is_retried_but_a_stale_login_is_expired() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn codex_usage_limit_error_is_classified() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("codex-usage-limit", None);
         spec.runtime = "CODEX";
         spec.credential = "openai-test";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["failureClass"], "USAGE_LIMIT");
@@ -1176,8 +1098,7 @@ async fn codex_usage_limit_error_is_classified() {
             (145..=151).contains(&minutes),
             "parsed 'try again in 2 hours 30 minutes': {minutes}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1185,15 +1106,11 @@ async fn codex_usage_limit_error_is_classified() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn codex_per_request_usage_is_accumulated() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("codex-usage", None);
         spec.runtime = "CODEX";
         spec.credential = "openai-test";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "SUCCEEDED");
         let usage = &finished["usage"];
@@ -1224,8 +1141,7 @@ async fn codex_per_request_usage_is_accumulated() {
         assert_eq!(totals, vec![1000, 3000, 7000, 7000]);
         assert!(totals.windows(2).all(|w| w[0] <= w[1]));
         assert_eq!(t.events_of("USAGE").last().unwrap()["payload"], *usage);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1256,10 +1172,7 @@ fn prompt_blocks(t: &Transcript) -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_gets_the_prompt_once_and_not_the_title() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let title = "Say hello [scenario:echo-prompt] [mark:one]";
         let cases = [
             // A one-line first message: the title is the message itself.
@@ -1276,7 +1189,7 @@ async fn the_agent_gets_the_prompt_once_and_not_the_title() {
             assign["prompt"] = json!(prompt);
             conn.send(assign);
             let t = conn.until_finished(spec.run_id).await;
-            assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+            t.assert_succeeded();
             assert_eq!(
                 prompt_blocks(&t),
                 json!([{"type": "text", "text": prompt}]),
@@ -1302,7 +1215,7 @@ async fn the_agent_gets_the_prompt_once_and_not_the_title() {
         assign["prompt"] = json!(first_prompt("> Wave again [scenario:echo-prompt] [mark:three]"));
         conn.send(assign);
         let t = conn.until_finished(resumed.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert_eq!(t.finished()["resumed"], true, "{}", t.text());
         assert_eq!(
             prompt_blocks(&t),
@@ -1310,8 +1223,7 @@ async fn the_agent_gets_the_prompt_once_and_not_the_title() {
             "{}",
             t.text()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1322,17 +1234,13 @@ async fn the_agent_gets_the_prompt_once_and_not_the_title() {
 async fn opencode_usage_follows_the_version_that_initialize_names() {
     with_timeout(120, async {
         for (version, estimated) in [("2.0.29", false), ("1.18.34", true)] {
-            let mut server = FakeServer::start().await;
             let mut setup = HostSetup::v2();
             setup.executor = local_executor_with(&format!("--agent-version={version}"));
-            let host = start_host(&server.url, setup).await;
-            let mut conn = server.accept().await;
-            conn.handshake(5).await;
+            let (_server, host, mut conn) = connected(setup, 5).await;
             let mut spec = AssignSpec::v2("turn-usage", None).with_model_access("anthropic");
             spec.runtime = "OPENCODE";
-            conn.send(spec.to_json());
-            let t = conn.until_finished(spec.run_id).await;
-            assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+            let t = conn.run(&spec).await;
+            t.assert_succeeded();
             let usage = &t.finished()["usage"];
             assert_eq!(usage["totalTokens"], 5000, "{version}: {usage}");
             assert_eq!(usage["cacheWriteTokens"], 100, "{version}: {usage}");
@@ -1346,14 +1254,12 @@ async fn opencode_usage_follows_the_version_that_initialize_names() {
             resumed.agent_id = spec.agent_id;
             resumed.task_id = spec.task_id;
             resumed.resume_session_id = Some(session_id);
-            conn.send(resumed.to_json());
-            let t = conn.until_finished(resumed.run_id).await;
+            let t = conn.run(&resumed).await;
             assert_eq!(t.finished()["resumed"], true, "{}", t.text());
             let usage = &t.finished()["usage"];
             assert_eq!(usage["totalTokens"], 5000, "{version}: {usage}");
             assert!(usage.get("costUsd").is_none(), "{version}: {usage}");
-            host.shutdown.cancel();
-            host.handle.await.unwrap().unwrap();
+            host.stop().await;
         }
     })
     .await;
@@ -1363,10 +1269,7 @@ async fn opencode_usage_follows_the_version_that_initialize_names() {
 async fn reconnect_keeps_the_run_and_flushes_buffered_events() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (mut server, host, mut conn) = connected(HostSetup::local(), 1).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         let mut ticks = 0;
@@ -1429,8 +1332,7 @@ async fn reconnect_keeps_the_run_and_flushes_buffered_events() {
         seqs.dedup();
         let last = t2.finished()["lastSeq"].as_u64().unwrap();
         assert_eq!(seqs, (1..=last).collect::<Vec<_>>());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1439,12 +1341,9 @@ async fn reconnect_keeps_the_run_and_flushes_buffered_events() {
 async fn admission_rejects_unknown_credentials_mismatched_runtimes_and_full_hosts() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.max_concurrent_runs = 1;
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
 
         let mut unknown = AssignSpec::new("happy", None);
         unknown.credential = "nope";
@@ -1495,8 +1394,7 @@ async fn admission_rejects_unknown_credentials_mismatched_runtimes_and_full_host
         conn.send(json!({"type": "run.cancel", "runId": slow.run_id, "epoch": 1}));
         let t = conn.until_finished(slow.run_id).await;
         assert_eq!(t.finished()["outcome"], "CANCELLED");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1508,12 +1406,9 @@ async fn admission_rejects_unknown_credentials_mismatched_runtimes_and_full_host
 async fn a_host_whose_disk_is_low_rejects_runs() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.options = Some(Box::new(|opts| opts.min_free_disk = u64::MAX));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let spec = AssignSpec::new("happy", Some(&repo.url));
         conn.send(spec.to_json());
         let r = conn.expect("run.rejected").await;
@@ -1530,20 +1425,14 @@ async fn a_host_whose_disk_is_low_rejects_runs() {
         assert!(
             std::fs::read_dir(host.paths.mirrors_dir()).map_or(true, |mut d| d.next().is_none())
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
 
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.options = Some(Box::new(|opts| opts.min_free_disk = 1));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let (_server, host, mut conn) = connected(setup, 1).await;
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -1552,10 +1441,7 @@ async fn a_host_whose_disk_is_low_rejects_runs() {
 async fn stale_epoch_aborts_the_run_without_pushing_or_reporting() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -1577,8 +1463,7 @@ async fn stale_epoch_aborts_the_run_without_pushing_or_reporting() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         while conn.next().await.is_some() {}
         assert!(conn.frames.iter().all(|f| f["type"] != "run.finished"));
         assert!(repo.branch_head("agent/TEST-1").is_none(), "an aborted run must not push");
@@ -1590,10 +1475,7 @@ async fn stale_epoch_aborts_the_run_without_pushing_or_reporting() {
 async fn graceful_shutdown_cancels_runs_and_reports_before_exit() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -1621,14 +1503,10 @@ async fn graceful_shutdown_cancels_runs_and_reports_before_exit() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn crash_auth_and_bad_token() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
 
         let crash = AssignSpec::new("crash", None);
-        conn.send(crash.to_json());
-        let t = conn.until_finished(crash.run_id).await;
+        let t = conn.run(&crash).await;
         assert_eq!(t.finished()["failureClass"], "PROTOCOL_ERROR");
         assert!(
             t.finished()["failureMessage"]
@@ -1638,8 +1516,7 @@ async fn crash_auth_and_bad_token() {
         );
 
         let auth = AssignSpec::new("auth", None);
-        conn.send(auth.to_json());
-        let t = conn.until_finished(auth.run_id).await;
+        let t = conn.run(&auth).await;
         assert_eq!(t.finished()["failureClass"], "LOGIN_EXPIRED");
         let status = t.of_type("credential.status");
         assert_eq!(status[0]["status"], "INVALID");
@@ -1676,10 +1553,7 @@ fn runtime_usage_modes() {
 async fn newer_epoch_replaces_the_running_copy() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -1729,8 +1603,7 @@ async fn newer_epoch_replaces_the_running_copy() {
                 .count(),
             1
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1738,22 +1611,17 @@ async fn newer_epoch_replaces_the_running_copy() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unknown_resume_session_falls_back_to_a_new_session() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("codex-usage", None);
         spec.resume_session_id = Some("fake-does-not-exist".into());
         spec.resume_prompt = Some("[scenario:happy] RESUME-ONLY".into());
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert!(t.text().contains("started session fake-"));
         // session/load failed, so the full prompt was sent, not the resume prompt.
         assert!(!t.agent_text().contains("RESUME-ONLY"));
         assert!(t.agent_text().contains("Do the test task."));
         assert_ne!(t.finished()["sessionId"], "fake-does-not-exist");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1761,13 +1629,9 @@ async fn unknown_resume_session_falls_back_to_a_new_session() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deleted_session_home_is_created_again_and_starts_a_new_session() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let first = AssignSpec::new("codex-usage", None);
-        conn.send(first.to_json());
-        let t1 = conn.until_finished(first.run_id).await;
+        let t1 = conn.run(&first).await;
         let session_id = t1.finished()["sessionId"].as_str().unwrap().to_string();
         let home = host.paths.session_home(first.agent_id, first.task_id);
         assert!(
@@ -1812,9 +1676,8 @@ async fn a_deleted_session_home_is_created_again_and_starts_a_new_session() {
         third.task_id = first.task_id;
         third.resume_session_id = Some(session_id.clone());
         third.resume_prompt = Some("[scenario:codex-usage] RESUME-ONLY".into());
-        conn.send(third.to_json());
-        let t3 = conn.until_finished(third.run_id).await;
-        assert_eq!(t3.finished()["outcome"], "SUCCEEDED", "{}", t3.text());
+        let t3 = conn.run(&third).await;
+        t3.assert_succeeded();
         assert!(!t3.text().contains("resumed session"));
         assert!(t3.text().contains("started session fake-"));
         assert!(!t3.agent_text().contains("RESUME-ONLY"));
@@ -1823,8 +1686,7 @@ async fn a_deleted_session_home_is_created_again_and_starts_a_new_session() {
         assert!(home.is_dir(), "the run created the home again");
         let used = host.host.homes.last_used(&home).unwrap();
         assert!((Utc::now() - used).num_seconds().abs() < 60);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1843,8 +1705,7 @@ async fn only_the_last_five_failed_workspaces_are_kept() {
         let mut conn = server.accept().await;
         conn.handshake(5).await;
         let spec = AssignSpec::new("crash", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["outcome"], "FAILED");
         let mut kept: Vec<String> = std::fs::read_dir(&failed)
             .unwrap()
@@ -1857,8 +1718,7 @@ async fn only_the_last_five_failed_workspaces_are_kept() {
             "the newest failure is kept"
         );
         assert!(!kept.contains(&"old-0".to_string()) && !kept.contains(&"old-2".to_string()));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1866,10 +1726,7 @@ async fn only_the_last_five_failed_workspaces_are_kept() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn credential_becomes_available_after_the_cooldown() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let until = chrono::Utc::now() + chrono::Duration::seconds(1);
         host.host
             .set_cooldown("claude-test", until, "test cooldown".into());
@@ -1878,8 +1735,7 @@ async fn credential_becomes_available_after_the_cooldown() {
         let available = conn.expect("credential.status").await;
         assert_eq!(available["label"], "claude-test");
         assert_eq!(available["status"], "AVAILABLE");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1887,14 +1743,10 @@ async fn credential_becomes_available_after_the_cooldown() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn oversized_agent_output_stays_under_the_frame_limit() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("huge", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         assert!(
             conn.max_frame < 300 * 1024,
             "largest frame {} bytes",
@@ -1905,8 +1757,7 @@ async fn oversized_agent_output_stays_under_the_frame_limit() {
         assert_eq!(text.matches('x').count(), 300_000);
         let plan = &t.events_of("PLAN")[0]["payload"]["entries"];
         assert!(!plan.as_array().unwrap().is_empty());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1939,10 +1790,7 @@ async fn close_4401_right_after_the_upgrade_is_fatal() {
 async fn close_4409_stops_without_reconnecting_or_pushing() {
     with_timeout(60, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (mut server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -1978,10 +1826,7 @@ async fn close_4409_stops_without_reconnecting_or_pushing() {
 async fn stale_epoch_without_error_epoch_falls_back_to_the_run_cancel() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -1999,8 +1844,7 @@ async fn stale_epoch_without_error_epoch_falls_back_to_the_run_cancel() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         while conn.next().await.is_some() {}
         assert!(conn.frames.iter().all(|f| f["type"] != "run.finished"), "a stale execution is not reported");
         assert!(repo.branch_head("agent/TEST-1").is_none());
@@ -2012,12 +1856,9 @@ async fn stale_epoch_without_error_epoch_falls_back_to_the_run_cancel() {
 async fn inactivity_guard_stops_a_hung_agent() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.inactivity_timeout = Some(Duration::from_secs(2));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let spec = AssignSpec::new("hang", Some(&repo.url));
         conn.send(spec.to_json());
         let started = tokio::time::Instant::now();
@@ -2042,8 +1883,7 @@ async fn inactivity_guard_stops_a_hung_agent() {
             "started before hanging\n"
         );
         assert!(t.of_type("credential.status").is_empty());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2051,20 +1891,15 @@ async fn inactivity_guard_stops_a_hung_agent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn long_tool_call_with_updates_does_not_trip_the_inactivity_guard() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         // The tool runs ~3 s but reports progress every 300 ms.
         setup.inactivity_timeout = Some(Duration::from_secs(1));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let spec = AssignSpec::new("long-tool", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.finished());
         assert_eq!(t.finished()["summary"], "Tests passed.");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2072,13 +1907,9 @@ async fn long_tool_call_with_updates_does_not_trip_the_inactivity_guard() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn model_refusal_is_model_refused_and_keeps_the_credential() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("refusal", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
         assert_eq!(finished["failureClass"], "MODEL_REFUSED");
@@ -2095,11 +1926,9 @@ async fn model_refusal_is_model_refused_and_keeps_the_credential() {
         );
         // The credential is immediately usable again.
         let next = AssignSpec::new("codex-usage", None);
-        conn.send(next.to_json());
-        let t2 = conn.until_finished(next.run_id).await;
-        assert_eq!(t2.finished()["outcome"], "SUCCEEDED");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let t2 = conn.run(&next).await;
+        t2.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -2136,10 +1965,7 @@ async fn several_repositories_are_cloned_committed_and_pushed_one_by_one() {
         let server_http =
             GitHttpServer::start(server_repo.dir.path(), Some(authorization.clone())).await;
         let web_http = GitHttpServer::start(web_repo.dir.path(), Some(authorization.clone())).await;
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let workspaces = vec![
             WorkspaceEntry::new(
                 "server",
@@ -2155,8 +1981,7 @@ async fn several_repositories_are_cloned_committed_and_pushed_one_by_one() {
         ];
         let mut spec = AssignSpec::with_workspaces("multi", workspaces.clone());
         spec.prompt_extra = " [commit:server] [wip:web-app]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         let finished = t.finished();
@@ -2289,8 +2114,7 @@ async fn several_repositories_are_cloned_committed_and_pushed_one_by_one() {
         again.task_id = spec.task_id;
         again.agent_id = spec.agent_id;
         again.prompt_extra = " [commit:docs]".into();
-        conn.send(again.to_json());
-        let t2 = conn.until_finished(again.run_id).await;
+        let t2 = conn.run(&again).await;
         let finished = t2.finished();
         assert_eq!(finished["outcome"], "SUCCEEDED", "{finished:#}");
         assert_eq!(
@@ -2301,8 +2125,7 @@ async fn several_repositories_are_cloned_committed_and_pushed_one_by_one() {
         assert_eq!(finished["git"][2]["commits"], 1);
         assert_eq!(finished["git"][2]["pushed"], true);
         assert!(docs_repo.branch_head("agent/TEST-1").is_some());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2318,10 +2141,7 @@ async fn a_failed_push_does_not_stop_the_other_repositories() {
         let closed_http =
             GitHttpServer::start(closed_repo.dir.path(), Some(authorization.clone())).await;
         let open_http = GitHttpServer::start(open_repo.dir.path(), Some(authorization)).await;
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let workspaces = vec![
             WorkspaceEntry::new(
                 "server",
@@ -2332,8 +2152,7 @@ async fn a_failed_push_does_not_stop_the_other_repositories() {
         ];
         let mut spec = AssignSpec::with_workspaces("multi", workspaces);
         spec.prompt_extra = " [commit:server] [commit:web]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
@@ -2373,8 +2192,7 @@ async fn a_failed_push_does_not_stop_the_other_repositories() {
                 .join("server/.git")
                 .exists()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2389,10 +2207,7 @@ async fn a_read_only_repository_is_never_pushed() {
         let docs_http =
             GitHttpServer::start(docs_repo.dir.path(), Some(authorization.clone())).await;
         let web_http = GitHttpServer::start(web_repo.dir.path(), Some(authorization)).await;
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut docs =
             WorkspaceEntry::new("docs", "Docs", &format!("{}/origin.git", docs_http.url));
         docs.read_only = true;
@@ -2402,8 +2217,7 @@ async fn a_read_only_repository_is_never_pushed() {
         ];
         let mut spec = AssignSpec::with_workspaces("multi", workspaces);
         spec.prompt_extra = " [commit:docs] [commit:web]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "SUCCEEDED", "{finished}");
@@ -2422,8 +2236,7 @@ async fn a_read_only_repository_is_never_pushed() {
             .filter(|(_, a)| a == "pushed")
             .collect();
         assert_eq!(pushed, vec![("web".to_string(), "pushed".to_string())]);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2450,13 +2263,9 @@ async fn the_agent_rebases_its_branch_and_the_host_pushes_it_with_a_lease() {
         let main = repo.commit_to_main("upstream.txt", "from upstream\n", "Upstream change");
         let http = GitHttpServer::start(repo.dir.path(), Some(test_git_authorization())).await;
         let url = format!("{}/origin.git", http.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let spec = AssignSpec::new("rebase", Some(&url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         let finished = t.finished();
@@ -2481,10 +2290,7 @@ async fn the_agent_rebases_its_branch_and_the_host_pushes_it_with_a_lease() {
         let head = repo.branch_head("agent/TEST-1").unwrap();
         assert_ne!(head, earlier);
         assert_eq!(finished["git"][0]["headSha"], head);
-        assert_eq!(
-            git(&repo.bare, &["rev-parse", "agent/TEST-1^"]).trim(),
-            main
-        );
+        assert_eq!(git(&repo.bare, &["rev-parse", "agent/TEST-1^"]), main);
         assert_eq!(
             repo.subjects("agent/TEST-1"),
             vec!["Earlier work", "Upstream change", "Initial commit"]
@@ -2500,8 +2306,7 @@ async fn the_agent_rebases_its_branch_and_the_host_pushes_it_with_a_lease() {
         );
         assert_eq!(receive_packs(&http.seen()), 1);
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2549,10 +2354,7 @@ async fn the_branch_changes_during_the_run_with(
     repo.commit_to_main("upstream.txt", "from upstream\n", "Upstream change");
     let http = GitHttpServer::start(repo.dir.path(), Some(test_git_authorization())).await;
     let url = format!("{}/origin.git", http.url);
-    let mut server = FakeServer::start().await;
-    let host = start_host(&server.url, setup).await;
-    let mut conn = server.accept().await;
-    conn.handshake(5).await;
+    let (_server, host, mut conn) = connected(setup, 5).await;
     let mut spec = AssignSpec::new("rebase", Some(&url));
     spec.prompt_extra = " [commit:repo] [wait]".into();
     conn.send(spec.to_json());
@@ -2618,8 +2420,7 @@ async fn the_branch_changes_during_the_run_with(
         std::fs::read_to_string(kept.join("repo.txt")).unwrap(),
         "change in repo\n"
     );
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2728,13 +2529,9 @@ async fn the_hosts_own_push_client_pushes_a_rebased_branch_with_the_lease() {
         repo.commit_to_main("upstream.txt", "from upstream\n", "Upstream change");
         let http = GitHttpServer::start(repo.dir.path(), Some(test_git_authorization())).await;
         let url = format!("{}/origin.git", http.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, own_push_client()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(own_push_client(), 5).await;
         let spec = AssignSpec::new("rebase", Some(&url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         let finished = t.finished();
@@ -2760,8 +2557,7 @@ async fn the_hosts_own_push_client_pushes_a_rebased_branch_with_the_lease() {
             .filter(|r| r.query == "service=git-receive-pack")
             .count();
         assert_eq!(discoveries, 1, "{seen:?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2775,18 +2571,14 @@ async fn a_credential_behind_a_forged_remote_ref_blocks_every_push() {
     with_timeout(120, async {
         let leaky = TestRepo::new();
         let other = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let workspaces = vec![
             WorkspaceEntry::new("leaky", "Leaky", &leaky.url),
             WorkspaceEntry::new("other", "Other", &other.url),
         ];
         let mut spec = AssignSpec::with_workspaces("forge-remote-ref", workspaces);
         spec.prompt_extra = " [commit:other]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED", "{finished:#}");
@@ -2811,8 +2603,7 @@ async fn a_credential_behind_a_forged_remote_ref_blocks_every_push() {
             t.text()
         );
         assert!(t.events_of("GIT").iter().all(|e| e["payload"]["action"] != "pushed"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2825,14 +2616,10 @@ async fn a_token_that_no_longer_works_fails_the_run_before_the_agent_starts() {
         let http =
             GitHttpServer::start_forbidding(repo.dir.path(), Some(test_git_authorization())).await;
         let url = format!("{}/origin.git", http.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         // The first run creates the mirror.
         let first = AssignSpec::new("happy", Some(&url));
-        conn.send(first.to_json());
-        let t = conn.until_finished(first.run_id).await;
+        let t = conn.run(&first).await;
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.finished());
         let mirror = host.host.mirrors.path_for(
             &url,
@@ -2846,8 +2633,7 @@ async fn a_token_that_no_longer_works_fails_the_run_before_the_agent_starts() {
         let mut entry = WorkspaceEntry::new("repo", "Repo", &url);
         entry.token = Some(revoked.into());
         let second = AssignSpec::with_workspaces("happy", vec![entry]);
-        conn.send(second.to_json());
-        let t = conn.until_finished(second.run_id).await;
+        let t = conn.run(&second).await;
         t.assert_no_secrets();
         assert!(!t.text().contains(revoked));
         let finished = t.finished();
@@ -2869,8 +2655,7 @@ async fn a_token_that_no_longer_works_fails_the_run_before_the_agent_starts() {
             !t.statuses().contains(&"starting".to_string()),
             "no sandbox"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2879,10 +2664,7 @@ async fn a_token_that_no_longer_works_fails_the_run_before_the_agent_starts() {
 async fn admission_rejects_invalid_workspace_lists() {
     with_timeout(60, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let cases: Vec<(Vec<WorkspaceEntry>, &str)> = vec![
             (
                 vec![
@@ -2924,8 +2706,7 @@ async fn admission_rejects_invalid_workspace_lists() {
             assert_eq!(rejected["code"], "INVALID_ASSIGNMENT", "{rejected}");
         }
         assert_eq!(host.host.active_run_count(), 0);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2967,12 +2748,9 @@ const PENDING_MESSAGE: &str = "Requested the repository `Web`. The request is po
 async fn the_agent_requests_repositories_through_the_platform_tools() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.repository_request_timeout = Some(Duration::from_secs(1));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let mut spec = AssignSpec::new("request-repo", Some(&repo.url));
         let web = requestable("Web", false);
         spec.requestable = vec![web.clone(), requestable("Infra", true)];
@@ -3041,8 +2819,7 @@ async fn the_agent_requests_repositories_through_the_platform_tools() {
         assert_eq!(host.host.waiting_platform_requests(), 0);
         let proxy = host.host.git_proxy().await.unwrap().unwrap();
         assert_eq!(proxy.mcp_route_count(), 0);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3053,12 +2830,9 @@ const CREATED_MESSAGE: &str =
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_creates_tasks_through_the_platform_tools() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.repository_request_timeout = Some(Duration::from_secs(1));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.prompt_extra = " [task:Retry webhooks] [task:Too many] [task:Slow]".into();
         conn.send(spec.to_json());
@@ -3103,8 +2877,7 @@ async fn the_agent_creates_tasks_through_the_platform_tools() {
         conn.send(repository_ack(&requests[2], "PENDING", None, PENDING_MESSAGE));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(conn.frames.iter().all(|f| f["type"] != "error"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3114,12 +2887,9 @@ const ASK_MESSAGE: &str = "Your question is posted on the task, where a person a
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_asks_and_reports_its_result_through_the_platform_tools() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.repository_request_timeout = Some(Duration::from_secs(1));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.prompt_extra =
             " [ask:Retry 4xx answers too?] [ask:Too many] [ask:Slow] [finish:COMPLETED] [finish:BLOCKED]"
@@ -3176,8 +2946,7 @@ async fn the_agent_asks_and_reports_its_result_through_the_platform_tools() {
             "{finished:#}"
         );
         assert_eq!(host.host.waiting_platform_requests(), 0);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3185,14 +2954,10 @@ async fn the_agent_asks_and_reports_its_result_through_the_platform_tools() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_uploads_files_through_the_platform_tools() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.prompt_extra = " [upload:report.md] [upload:/etc/hostname]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.agent_text();
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{text}");
@@ -3223,8 +2988,7 @@ async fn the_agent_uploads_files_through_the_platform_tools() {
         assert!(body.contains("Content-Disposition: form-data; name=\"file\"; filename=\"report.md\"; filename*=UTF-8''report%2Emd\r\nContent-Type: text/markdown\r\n\r\nThe report report.md.\n\r\n"), "{body}");
         assert!(body.contains("Content-Disposition: form-data; name=\"note\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nAbout report.md.\r\n"), "{body}");
         assert!(body.ends_with(&format!("--{boundary}--\r\n")), "{body}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3232,19 +2996,15 @@ async fn the_agent_uploads_files_through_the_platform_tools() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_without_mcp_over_http_gets_no_platform_tools() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.executor = local_executor_without_mcp_http();
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.requestable = vec![requestable("Web", false)];
         spec.prompt_extra = " [request:Web]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let text = t.agent_text();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        t.assert_succeeded();
         assert_eq!(t.finished()["git"], json!([]));
         assert!(text.contains("mcp: 0 server(s) from session/new"), "{text}");
         assert!(text.contains("no tinfirm MCP server"), "{text}");
@@ -3261,8 +3021,7 @@ async fn an_agent_without_mcp_over_http_gets_no_platform_tools() {
             "{warnings:?}"
         );
         assert!(t.of_type("run.repository_request").is_empty());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3270,13 +3029,9 @@ async fn an_agent_without_mcp_over_http_gets_no_platform_tools() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_resumed_session_gets_the_platform_tools_in_session_load() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let first = AssignSpec::new("codex-usage", None);
-        conn.send(first.to_json());
-        let t = conn.until_finished(first.run_id).await;
+        let t = conn.run(&first).await;
         let session_id = t.finished()["sessionId"].as_str().unwrap().to_string();
 
         let mut second = AssignSpec::new("codex-usage", None);
@@ -3301,9 +3056,8 @@ async fn a_resumed_session_gets_the_platform_tools_in_session_load() {
             "{text}"
         );
         assert_eq!(requests.len(), 1);
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -3311,10 +3065,7 @@ async fn a_resumed_session_gets_the_platform_tools_in_session_load() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_waiting_repository_request_is_sent_again_after_a_reconnect() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (mut server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.requestable = vec![requestable("Web", false)];
         spec.prompt_extra = " [request:Web]".into();
@@ -3340,14 +3091,13 @@ async fn a_waiting_repository_request_is_sent_again_after_a_reconnect() {
             text.contains(&format!("request Web: ok: {PENDING_MESSAGE}")),
             "{text}"
         );
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        t.assert_succeeded();
         assert_eq!(host.host.waiting_platform_requests(), 0);
         // A late duplicate ack is ignored.
         conn2.send(repository_ack(&again, "PENDING", None, PENDING_MESSAGE));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(conn2.frames.iter().all(|f| f["type"] != "error"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3355,10 +3105,7 @@ async fn a_waiting_repository_request_is_sent_again_after_a_reconnect() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn downloads_the_attachments_before_the_agent_starts_and_removes_them_after() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (server, host, mut conn) = connected(HostSetup::local(), 1).await;
 
         let design = Uuid::new_v4();
         let deleted = Uuid::new_v4();
@@ -3373,10 +3120,9 @@ async fn downloads_the_attachments_before_the_agent_starts_and_removes_them_afte
             // Deleted on the server after the assignment: 404, skipped.
             json!({"id": deleted, "fileName": "gone.txt", "sizeBytes": 1, "sha256": "0".repeat(64)}),
         ];
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
 
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             t.agent_text()
                 .contains("attachments: design notes.md=design v2 (444)"),
@@ -3411,10 +3157,7 @@ async fn downloads_the_attachments_before_the_agent_starts_and_removes_them_afte
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_attachment_that_does_not_match_its_hash_fails_the_run_before_the_agent_starts() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (server, host, mut conn) = connected(HostSetup::local(), 1).await;
 
         let id = Uuid::new_v4();
         server
@@ -3426,8 +3169,7 @@ async fn an_attachment_that_does_not_match_its_hash_fails_the_run_before_the_age
         spec.attachments = vec![
             json!({"id": id, "fileName": "a.txt", "sizeBytes": 8, "sha256": sha256_hex(b"original")}),
         ];
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
 
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
@@ -3447,10 +3189,7 @@ async fn an_attachment_that_does_not_match_its_hash_fails_the_run_before_the_age
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_attachment_with_a_path_as_its_name_is_rejected() {
     with_timeout(60, async {
-        let mut server = FakeServer::start().await;
-        let _host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (server, __host, mut conn) = connected(HostSetup::local(), 1).await;
 
         let mut spec = AssignSpec::new("attachments", None);
         spec.attachments = vec![
@@ -3711,8 +3450,7 @@ async fn a_v2_host_uses_the_generic_request_the_server_tools_and_the_output_fold
         assert_eq!(finished["git"][0]["branch"], "agent/TEST-1");
         assert!(!host.paths.output(spec.run_id).exists());
         assert_eq!(host.host.waiting_platform_requests(), 0);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3720,10 +3458,7 @@ async fn a_v2_host_uses_the_generic_request_the_server_tools_and_the_output_fold
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agents_effort_reaches_each_runtime_its_own_way() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let run = |runtime: &'static str, access: &str, effort: Option<&'static str>| {
             let mut spec = AssignSpec::v2("model-env", None).with_model_access(access);
             spec.runtime = runtime;
@@ -3739,9 +3474,8 @@ async fn the_agents_effort_reaches_each_runtime_its_own_way() {
         ];
         for (runtime, access, expected) in cases {
             let spec = run(runtime, access, Some("XHIGH"));
-            conn.send(spec.to_json());
-            let t = conn.until_finished(spec.run_id).await;
-            assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+            let t = conn.run(&spec).await;
+            t.assert_succeeded();
             let text = t.agent_text();
             assert!(text.contains(expected), "{runtime}: {expected} in {text}");
             assert!(text.contains("effort-option=-"), "{runtime}: {text}");
@@ -3749,9 +3483,8 @@ async fn the_agents_effort_reaches_each_runtime_its_own_way() {
 
         // OpenCode over ACP: the model offers no xhigh, so the nearest level below it.
         let spec = run("OPENCODE", "anthropic", Some("XHIGH"));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         let text = t.agent_text();
         assert!(text.contains("effort-option=high"), "{text}");
         assert!(text.contains("CLAUDE_CODE_EFFORT_LEVEL=-"), "{text}");
@@ -3773,8 +3506,7 @@ async fn the_agents_effort_reaches_each_runtime_its_own_way() {
         resumed.agent_id = spec.agent_id;
         resumed.task_id = spec.task_id;
         resumed.resume_session_id = Some(session_id);
-        conn.send(resumed.to_json());
-        let t = conn.until_finished(resumed.run_id).await;
+        let t = conn.run(&resumed).await;
         assert_eq!(t.finished()["resumed"], true, "{}", t.text());
         let text = t.agent_text();
         assert!(text.contains("effort-option=default"), "{text}");
@@ -3790,13 +3522,11 @@ async fn the_agents_effort_reaches_each_runtime_its_own_way() {
 
         // A new thread without an effort: nothing is set anywhere.
         let spec = run("OPENCODE", "anthropic", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let text = t.agent_text();
         assert!(text.contains("effort-option=-"), "{text}");
         assert!(text.contains("CLAUDE_CODE_EFFORT_LEVEL=-"), "{text}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3808,14 +3538,10 @@ async fn a_credential_in_an_output_file_keeps_it_on_the_host_and_the_run_goes_on
         return;
     }
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let mut spec = AssignSpec::v2("platform-v2", None);
         spec.prompt_extra = " [output:ok.md] [output-secret:env.txt] [finish:COMPLETED]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let finished = t.finished();
         assert_eq!(finished["outcome"], "SUCCEEDED", "{}", t.text());
@@ -3837,8 +3563,7 @@ async fn a_credential_in_an_output_file_keeps_it_on_the_host_and_the_run_goes_on
                 "/output/env.txt was not saved: it holds a credential or a secret of this run, so it does not leave the runner host"
             ]
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3895,10 +3620,7 @@ async fn a_v2_host_ends_the_connection_when_the_welcome_has_no_version() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_v2_request_that_waits_is_sent_again_after_a_reconnect() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (mut server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let mut spec = AssignSpec::v2("platform-v2", None);
         spec.prompt_extra = " [tool:jira_get]".into();
         conn.send(spec.to_json());
@@ -3925,10 +3647,9 @@ async fn a_v2_request_that_waits_is_sent_again_after_a_reconnect() {
             "{}",
             t.agent_text()
         );
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        t.assert_succeeded();
         assert_eq!(host.host.waiting_platform_requests(), 0);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3936,14 +3657,10 @@ async fn a_v2_request_that_waits_is_sent_again_after_a_reconnect() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_v2_host_reports_whether_a_run_resumed_its_session() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let first = AssignSpec::v2("codex-usage", None);
-        conn.send(first.to_json());
-        let t1 = conn.until_finished(first.run_id).await;
-        assert_eq!(t1.finished()["outcome"], "SUCCEEDED", "{}", t1.text());
+        let t1 = conn.run(&first).await;
+        t1.assert_succeeded();
         assert_eq!(t1.finished()["resumed"], false);
         assert_eq!(t1.finished()["resumeOutcome"], "FIRST_RUN");
         let session_id = t1.finished()["sessionId"].as_str().unwrap().to_string();
@@ -3958,9 +3675,8 @@ async fn a_v2_host_reports_whether_a_run_resumed_its_session() {
             spec
         };
         let second = follow_up(&session_id);
-        conn.send(second.to_json());
-        let t2 = conn.until_finished(second.run_id).await;
-        assert_eq!(t2.finished()["outcome"], "SUCCEEDED", "{}", t2.text());
+        let t2 = conn.run(&second).await;
+        t2.assert_succeeded();
         assert!(t2.text().contains(&format!("resumed session {session_id}")));
         assert!(t2.agent_text().contains("RESUME-ONLY"));
         assert_eq!(t2.finished()["resumed"], true);
@@ -3968,9 +3684,8 @@ async fn a_v2_host_reports_whether_a_run_resumed_its_session() {
 
         // In the same home, the agent does not know the id (-32002): NO_SESSION.
         let third = follow_up("fake-not-in-this-home");
-        conn.send(third.to_json());
-        let t3 = conn.until_finished(third.run_id).await;
-        assert_eq!(t3.finished()["outcome"], "SUCCEEDED", "{}", t3.text());
+        let t3 = conn.run(&third).await;
+        t3.assert_succeeded();
         assert!(!t3.agent_text().contains("RESUME-ONLY"));
         assert!(t3.agent_text().contains("Do the test task."));
         assert_eq!(t3.finished()["resumed"], false);
@@ -3981,13 +3696,11 @@ async fn a_v2_host_reports_whether_a_run_resumed_its_session() {
         // previous turn: NO_SESSION.
         let mut elsewhere = follow_up(&session_id);
         elsewhere.task_id = Uuid::new_v4();
-        conn.send(elsewhere.to_json());
-        let t4 = conn.until_finished(elsewhere.run_id).await;
-        assert_eq!(t4.finished()["outcome"], "SUCCEEDED", "{}", t4.text());
+        let t4 = conn.run(&elsewhere).await;
+        t4.assert_succeeded();
         assert_eq!(t4.finished()["resumed"], false);
         assert_eq!(t4.finished()["resumeOutcome"], "NO_SESSION");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3996,14 +3709,10 @@ async fn a_v2_host_reports_whether_a_run_resumed_its_session() {
 async fn a_v2_host_reports_cache_writes_apart_from_input() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         let usage = &t.finished()["usage"];
         assert_eq!(usage["inputTokens"], 120);
         assert_eq!(usage["cachedInputTokens"], 30);
@@ -4016,13 +3725,11 @@ async fn a_v2_host_reports_cache_writes_apart_from_input() {
         let mut codex = AssignSpec::v2("codex-usage", None);
         codex.runtime = "CODEX";
         codex.credential = "openai-test";
-        conn.send(codex.to_json());
-        let t = conn.until_finished(codex.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&codex).await;
+        t.assert_succeeded();
         assert_eq!(t.finished()["usage"]["cacheWriteTokens"], 0);
         assert_eq!(t.finished()["usage"]["totalTokens"], 7000);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4030,29 +3737,23 @@ async fn a_v2_host_reports_cache_writes_apart_from_input() {
 /// A first run on the work item on a v2 host, then a follow-up run that tries to resume its
 /// session; the follow-up's transcript.
 async fn first_then_follow_up_v2(executor: tinfirm_runner_host::sandbox::Executor) -> Transcript {
-    let mut server = FakeServer::start().await;
     let mut setup = HostSetup::v2();
     setup.executor = executor;
-    let host = start_host(&server.url, setup).await;
-    let mut conn = server.accept().await;
-    conn.handshake(5).await;
+    let (_server, host, mut conn) = connected(setup, 5).await;
     let first = AssignSpec::v2("codex-usage", None);
-    conn.send(first.to_json());
-    let t1 = conn.until_finished(first.run_id).await;
+    let t1 = conn.run(&first).await;
     assert_eq!(t1.finished()["resumeOutcome"], "FIRST_RUN");
     let mut second = AssignSpec::v2("codex-usage", None);
     second.agent_id = first.agent_id;
     second.task_id = first.task_id;
     second.resume_session_id = Some(t1.finished()["sessionId"].as_str().unwrap().into());
     second.resume_prompt = Some("[scenario:codex-usage] RESUME-ONLY".into());
-    conn.send(second.to_json());
-    let t2 = conn.until_finished(second.run_id).await;
-    assert_eq!(t2.finished()["outcome"], "SUCCEEDED", "{}", t2.text());
+    let t2 = conn.run(&second).await;
+    t2.assert_succeeded();
     // Not resumed: the full prompt was sent.
     assert!(!t2.agent_text().contains("RESUME-ONLY"));
     assert!(t2.agent_text().contains("Do the test task."));
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
     t2
 }
 
@@ -4114,14 +3815,11 @@ fn session_bundle_upload(server: &FakeServer) -> Option<Upload> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_session_bundle_carries_the_session_to_another_host() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let first_host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, first_host, mut conn) = connected(HostSetup::v2(), 5).await;
         let first = AssignSpec::v2("skills", None);
         conn.send(with_session_bundle(&first, None));
         let t1 = conn.until_finished(first.run_id).await;
-        assert_eq!(t1.finished()["outcome"], "SUCCEEDED", "{}", t1.text());
+        t1.assert_succeeded();
         assert_eq!(t1.finished()["sessionBundle"], "STORED", "{}", t1.text());
         let session_id = t1.finished()["sessionId"].as_str().unwrap().to_string();
         let upload = session_bundle_upload(&server).expect("the host uploaded its bundle");
@@ -4150,14 +3848,10 @@ async fn a_session_bundle_carries_the_session_to_another_host() {
             tinfirm_runner_host::session_bundles::recorded(&home),
             Some(sha256_hex(&bundle))
         );
-        first_host.shutdown.cancel();
-        first_host.handle.await.unwrap().unwrap();
+        let _dirs = first_host.stop().await;
 
         // The next turn on another host, whose home for the conversation is new.
-        let mut server = FakeServer::start().await;
-        let second_host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, second_host, mut conn) = connected(HostSetup::v2(), 5).await;
         let mut second = AssignSpec::v2("skills", None);
         second.agent_id = first.agent_id;
         second.task_id = first.task_id;
@@ -4191,8 +3885,7 @@ async fn a_session_bundle_carries_the_session_to_another_host() {
             )
         );
         assert_eq!(download.authorization, format!("Bearer {TEST_HOST_TOKEN}"));
-        second_host.shutdown.cancel();
-        second_host.handle.await.unwrap().unwrap();
+        second_host.stop().await;
     })
     .await;
 }
@@ -4200,10 +3893,7 @@ async fn a_session_bundle_carries_the_session_to_another_host() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_session_bundle_that_does_not_match_its_assignment_is_left_out() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let mut spec = AssignSpec::v2("skills", None);
         spec.resume_session_id = Some("01a1-not-here".into());
         spec.resume_prompt = Some("[scenario:skills] again".into());
@@ -4214,7 +3904,7 @@ async fn a_session_bundle_that_does_not_match_its_assignment_is_left_out() {
         );
         conn.send(with_session_bundle(&spec, Some(b"the assigned bundle")));
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert_eq!(t.finished()["resumed"], false);
         assert_eq!(t.finished()["resumeOutcome"], "NO_SESSION");
         assert!(
@@ -4223,8 +3913,7 @@ async fn a_session_bundle_that_does_not_match_its_assignment_is_left_out() {
             "{}",
             t.text()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4232,17 +3921,14 @@ async fn a_session_bundle_that_does_not_match_its_assignment_is_left_out() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_refused_session_bundle_is_reported_and_a_run_without_one_uploads_none() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         server
             .refuse_session_bundles
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let refused = AssignSpec::v2("skills", None);
         conn.send(with_session_bundle(&refused, None));
         let t = conn.until_finished(refused.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert_eq!(t.finished()["sessionBundle"], "REFUSED");
         assert!(t.text().contains("DEPLOY_KEY"), "{}", t.text());
         let home = host.paths.session_home(refused.agent_id, refused.task_id);
@@ -4250,12 +3936,10 @@ async fn a_refused_session_bundle_is_reported_and_a_run_without_one_uploads_none
 
         server.uploads.lock().unwrap().clear();
         let plain = AssignSpec::v2("skills", None);
-        conn.send(plain.to_json());
-        let t = conn.until_finished(plain.run_id).await;
+        let t = conn.run(&plain).await;
         assert!(t.finished().get("sessionBundle").is_none());
         assert!(session_bundle_upload(&server).is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4272,16 +3956,13 @@ async fn a_run_without_a_session_to_keep_says_why() {
                 .map(|e| e["payload"]["message"].as_str().unwrap().to_string())
                 .collect()
         };
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         // The fake agent keeps its sessions where Claude Code does, never in OpenCode's folder.
         let mut spec = AssignSpec::v2("turn-usage", None).with_model_access("anthropic");
         spec.runtime = "OPENCODE";
         conn.send(with_session_bundle(&spec, None));
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert_eq!(t.finished()["sessionBundle"], "NONE", "{}", t.text());
         assert!(session_bundle_upload(&server).is_none());
         let logged = infos(&t);
@@ -4290,19 +3971,15 @@ async fn a_run_without_a_session_to_keep_says_why() {
                 == "no session folder of OpenCode to keep (.local/share/opencode): a turn on another host starts a new session"),
             "{logged:?}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
 
         // An agent that ends before it reports a session.
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::v2();
         setup.executor = tinfirm_runner_host::sandbox::Executor::Local {
             program: "node".into(),
             args: vec!["-e".into(), "process.exit(3)".into()],
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(setup, 5).await;
         let spec = AssignSpec::v2("happy", None);
         conn.send(with_session_bundle(&spec, None));
         let t = conn.until_finished(spec.run_id).await;
@@ -4315,8 +3992,7 @@ async fn a_run_without_a_session_to_keep_says_why() {
                 == "the agent reported no session, so no session bundle is kept: a turn on another host starts a new session"),
             "{logged:?}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4328,10 +4004,7 @@ async fn a_run_that_leaked_a_credential_stores_no_session_bundle() {
         return;
     }
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("leak", None);
         conn.send(with_session_bundle(&spec, None));
         let t = conn.until_finished(spec.run_id).await;
@@ -4344,8 +4017,7 @@ async fn a_run_that_leaked_a_credential_stores_no_session_bundle() {
         assert_eq!(t.finished()["sessionBundle"], "REFUSED");
         assert!(session_bundle_upload(&server).is_none());
         t.assert_no_secrets();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4360,10 +4032,7 @@ async fn a_credential_in_a_commit_stores_no_session_bundle() {
     }
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (server, host, mut conn) = connected(HostSetup::v2(), 5).await;
         let spec = AssignSpec::v2("leak-commit", Some(&repo.url));
         conn.send(with_session_bundle(&spec, None));
         let t = conn.until_finished(spec.run_id).await;
@@ -4378,8 +4047,7 @@ async fn a_credential_in_a_commit_stores_no_session_bundle() {
         assert_eq!(finished["sessionBundle"], "REFUSED", "{}", t.text());
         assert!(session_bundle_upload(&server).is_none());
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4412,10 +4080,7 @@ fn confirmations(conn: &Conn) -> Vec<serde_json::Value> {
 async fn a_confirmation_the_connection_lost_is_sent_after_the_next_welcome() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (mut server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let mut spec = AssignSpec::v2("rebase", Some(&repo.url));
         spec.prompt_extra = " [commit:repo] [wait]".into();
         let component = spec.workspaces[0].component_id;
@@ -4440,8 +4105,7 @@ async fn a_confirmation_the_connection_lost_is_sent_after_the_next_welcome() {
         let t = conn.until_finished(spec.run_id).await;
         assert_eq!(t.finished()["git"][0]["pushed"], false, "{}", t.text());
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4555,8 +4219,7 @@ async fn a_revoked_token_stops_the_sandboxs_next_fetch_and_the_push() {
         .await;
         assert!(host_errors(&conn).is_empty(), "{:#?}", host_errors(&conn));
         assert_eq!(confirmations(&conn).len(), 2);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4566,10 +4229,7 @@ async fn a_token_revoked_before_the_push_leaves_that_repository_alone_unpushed()
     with_timeout(120, async {
         let shop = TestRepo::new();
         let docs = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let mut spec = AssignSpec::with_workspaces(
             "rebase",
             vec![
@@ -4613,8 +4273,7 @@ async fn a_token_revoked_before_the_push_leaves_that_repository_alone_unpushed()
             docs.file_at("agent/TEST-1", "docs.txt").as_deref(),
             Some("change in docs\n")
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4627,10 +4286,7 @@ async fn a_revoked_token_stays_redacted_from_the_runs_events() {
         let git_server =
             GitHttpServer::start(repo.dir.path(), Some(test_git_authorization())).await;
         let repo_url = format!("{}/origin.git", git_server.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let spec = AssignSpec::v2("refetch", Some(&repo_url));
         conn.send(spec.to_json());
         conn.until_agent_says(spec.run_id, "waiting for release")
@@ -4663,8 +4319,7 @@ async fn a_revoked_token_stays_redacted_from_the_runs_events() {
         assert_eq!(finished["outcome"], "FAILED", "{finished:#}");
         assert_eq!(finished["failureClass"], "CREDENTIAL_LEAK");
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4702,8 +4357,7 @@ async fn a_host_of_protocol_1_knows_no_revocation_and_pushes_as_before() {
             repo.file_at("agent/TEST-1", "repo.txt").as_deref(),
             Some("change in repo\n")
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4712,10 +4366,7 @@ async fn a_host_of_protocol_1_knows_no_revocation_and_pushes_as_before() {
 async fn a_revocation_right_after_the_assignment_leaves_the_repository_unpushed() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let spec = AssignSpec::v2("happy", Some(&repo.url));
         conn.send(spec.to_json());
         // The host handles frames in order: this one comes before the clone or while it runs.
@@ -4746,8 +4397,7 @@ async fn a_revocation_right_after_the_assignment_leaves_the_repository_unpushed(
             t.text()
         );
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4859,8 +4509,7 @@ async fn a_token_that_expires_mid_run_is_renewed_before_it_is_used() {
             mirrors[0].key,
             tinfirm_runner_host::mirror::credential_mirror_key(&url, TEST_MIRROR_KEY)
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4873,10 +4522,7 @@ async fn a_renewal_refused_for_good_is_a_revocation() {
         let git_server =
             GitHttpServer::start(repo.dir.path(), Some(basic_of(TEST_APP_TOKEN))).await;
         let url = format!("{}/origin.git", git_server.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let spec = expiring_run("refetch", &url, TimeDelta::minutes(5));
         let component = spec.workspaces[0].component_id;
         conn.send(spec.to_json());
@@ -4916,8 +4562,7 @@ async fn a_renewal_refused_for_good_is_a_revocation() {
         );
         assert_eq!(git_server.seen().len(), requests);
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4926,10 +4571,7 @@ async fn a_renewal_refused_for_good_is_a_revocation() {
 async fn a_held_renewal_keeps_the_token_until_it_expires() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let mut spec = expiring_run("rebase", &repo.url, TimeDelta::minutes(5));
         spec.prompt_extra = " [commit:repo] [wait]".into();
         conn.send(spec.to_json());
@@ -4957,8 +4599,7 @@ async fn a_held_renewal_keeps_the_token_until_it_expires() {
             .filter(|f| f["type"] == "run.request" && f["kind"] == "GIT_TOKEN")
             .count();
         assert_eq!(asked, 1);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -4971,10 +4612,7 @@ async fn one_credentials_runs_share_a_mirror_whatever_their_tokens() {
         let git_server =
             GitHttpServer::start(repo.dir.path(), Some(basic_of(TEST_APP_TOKEN))).await;
         let url = format!("{}/origin.git", git_server.url);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::v2()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::v2(), 1).await;
         let keyed = tinfirm_runner_host::mirror::credential_mirror_key(&url, TEST_MIRROR_KEY);
 
         // Two runs of one credential, each with a token of its own.
@@ -4987,8 +4625,7 @@ async fn one_credentials_runs_share_a_mirror_whatever_their_tokens() {
                 Utc::now() + TimeDelta::minutes(60),
                 TEST_MIRROR_KEY,
             )];
-            conn.send(spec.to_json());
-            let t = conn.until_finished(spec.run_id).await;
+            let t = conn.run(&spec).await;
             t.assert_no_secrets();
             assert_eq!(t.finished()["git"][0]["pushed"], true, "{}", t.text());
             let mirrors = host.host.mirrors.list().unwrap();
@@ -5004,8 +4641,7 @@ async fn one_credentials_runs_share_a_mirror_whatever_their_tokens() {
         let mut entry = WorkspaceEntry::new("repo", "Repo", &url);
         entry.token = Some(TEST_RENEWED_TOKEN.into());
         spec.workspaces = vec![entry];
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["git"][0]["pushed"], true, "{}", t.text());
         let mirrors = host.host.mirrors.list().unwrap();
         assert_eq!(mirrors.len(), 2);
@@ -5014,8 +4650,7 @@ async fn one_credentials_runs_share_a_mirror_whatever_their_tokens() {
                 &url,
                 Some(&tinfirm_protocol::Secret::new(basic_of(TEST_RENEWED_TOKEN)))
             )));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

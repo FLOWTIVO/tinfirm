@@ -21,6 +21,7 @@ pub use tinfirm_runner_host::model_proxy::ModelProxySettings;
 use tinfirm_runner_host::paths::Paths;
 use tinfirm_runner_host::sandbox::Executor;
 pub use tinfirm_runner_host::sandbox::SandboxSettings;
+pub use tinfirm_runner_host::util::sha256_hex;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -436,6 +437,22 @@ impl FakeServer {
     }
 
     /// While refusing, new TCP connections are dropped before the WebSocket handshake.
+    /// Serves the skill `name` in its version 2 ([`skill_zip`]), and answers its entry of
+    /// `run.assign.skills`.
+    pub fn offer_skill(&self, name: &str) -> Value {
+        let zip = skill_zip(name);
+        let skill_id = Uuid::new_v4();
+        let entry = json!({
+            "skillId": skill_id,
+            "version": 2,
+            "name": name,
+            "sha256": sha256_hex(&zip),
+            "sizeBytes": zip.len(),
+        });
+        self.files.lock().unwrap().insert(skill_id.to_string(), zip);
+        entry
+    }
+
     pub fn set_refusing(&self, refusing: bool) {
         self.refusing
             .store(refusing, std::sync::atomic::Ordering::SeqCst);
@@ -621,15 +638,6 @@ async fn serve_upload(
         )
         .await;
     let _ = stream.shutdown().await;
-}
-
-/// Hex SHA-256, as `run.assign.attachments[].sha256` carries it.
-pub fn sha256_hex(content: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, content)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 impl Conn {
@@ -861,6 +869,12 @@ impl Conn {
         }
     }
 
+    /// Assigns the run of `spec`, and answers its frames until its `run.finished` (inclusive).
+    pub async fn run(&mut self, spec: &AssignSpec<'_>) -> Transcript {
+        self.send(spec.to_json());
+        self.until_finished(spec.run_id).await
+    }
+
     /// Frames of one run until its `run.finished` (inclusive).
     pub async fn until_finished(&mut self, run_id: Uuid) -> Transcript {
         let mut transcript = Transcript::default();
@@ -979,6 +993,12 @@ impl Transcript {
             .expect("run.finished")
     }
 
+    /// Asserts that the run ended as SUCCEEDED; where it did not, all its frames are shown.
+    #[track_caller]
+    pub fn assert_succeeded(&self) {
+        assert_eq!(self.finished()["outcome"], "SUCCEEDED", "{}", self.text());
+    }
+
     pub fn text(&self) -> String {
         self.frames
             .iter()
@@ -1046,6 +1066,7 @@ pub struct TestRepo {
     pub url: String,
 }
 
+/// Runs git in `cwd` as a test's committer, and answers what it wrote, without the last line's end.
 pub fn git(cwd: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args([
@@ -1068,7 +1089,65 @@ pub fn git(cwd: &Path, args: &[&str]) -> String {
         "git {args:?} failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    String::from_utf8_lossy(&out.stdout).trim_end().to_string()
+}
+
+/// Everything that a command wrote: its standard output, then its standard error.
+pub fn output_text(output: &std::process::Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+/// The names in a directory, sorted; none where it does not exist.
+pub fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// This crate's binary, for the tests that start a reader or a front: the build's, or
+/// `TINFIRM_TEST_BIN` where the user who runs the tests cannot reach the build's directory.
+pub fn bin() -> PathBuf {
+    std::env::var_os("TINFIRM_TEST_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_tinfirm-runner-host")))
+}
+
+/// A process outside the process group of every reader and front, standing for any process of
+/// the host's user: it must outlive their probes.
+pub fn bystander() -> std::process::Child {
+    use std::os::unix::process::CommandExt;
+    Command::new("sleep")
+        .arg("120")
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
+/// The canonical zip of a skill: `SKILL.md` and a script, deflated.
+pub fn skill_zip(name: &str) -> Vec<u8> {
+    use std::io::Write;
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer.start_file("SKILL.md", options).unwrap();
+    write!(
+        writer,
+        "---\nname: {name}\ndescription: Fills PDF forms.\n---\nRun scripts/fill.py.\n"
+    )
+    .unwrap();
+    writer.start_file("scripts/fill.py", options).unwrap();
+    writer.write_all(b"print('filled')\n").unwrap();
+    writer.finish().unwrap().into_inner()
 }
 
 impl TestRepo {
@@ -1380,6 +1459,26 @@ pub struct TestHost {
     pub handle: tokio::task::JoinHandle<anyhow::Result<()>>,
 }
 
+/// What a host that stopped leaves behind.
+pub struct StoppedHost {
+    pub dir: TempDir,
+    pub paths: Paths,
+    pub host: Host,
+}
+
+impl TestHost {
+    /// Asks the host to stop, and waits until it has, without an error.
+    pub async fn stop(self) -> StoppedHost {
+        self.shutdown.cancel();
+        self.handle.await.unwrap().unwrap();
+        StoppedHost {
+            dir: self.dir,
+            paths: self.paths,
+            host: self.host,
+        }
+    }
+}
+
 /// Writes a Claude login's `.credentials.json` the way `claude auth login` would, with a
 /// test-only token, so that the host accepts runs with the credential.
 pub fn write_fake_claude_login(paths: &Paths, label: &str) {
@@ -1436,6 +1535,46 @@ pub async fn start_host(server_url: &str, setup: HostSetup) -> TestHost {
     start_host_in(dir, &root, server_url, setup).await
 }
 
+/// A server with a host that has connected to it and got its `welcome`, which asks for a
+/// heartbeat every `heartbeat_seconds`.
+pub async fn connected(setup: HostSetup, heartbeat_seconds: u64) -> (FakeServer, TestHost, Conn) {
+    let mut server = FakeServer::start().await;
+    let host = start_host(&server.url, setup).await;
+    let mut conn = server.accept().await;
+    conn.handshake(heartbeat_seconds).await;
+    (server, host, conn)
+}
+
+/// Answers the host's hello as a server whose licence does not hold what the hello asks for: an
+/// error before the welcome, then 1008. The host ends with that error, which this answers, and
+/// does not connect again.
+pub async fn edition_refused(
+    server: &mut FakeServer,
+    host: TestHost,
+    conn: &Conn,
+) -> anyhow::Error {
+    conn.send(json!({
+        "type": "error",
+        "code": "EDITION_REQUIRED",
+        "message": "This server's licence does not hold elastic runners"
+    }));
+    conn.close_with(1008, "Edition required");
+    let err = host.handle.await.unwrap().expect_err("a fatal end");
+    let message = format!("{err:#}");
+    assert!(message.contains("EDITION_REQUIRED"), "{message}");
+    assert!(
+        message.contains("does not hold elastic runners"),
+        "{message}"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), server.accept())
+            .await
+            .is_err(),
+        "the host must not reconnect"
+    );
+    err
+}
+
 /// [`start_host`] with its directories under `root`, which outlives the host: a host started
 /// again on them is the earlier one restarted.
 pub async fn start_host_at(root: &Path, server_url: &str, setup: HostSetup) -> TestHost {
@@ -1443,7 +1582,7 @@ pub async fn start_host_at(root: &Path, server_url: &str, setup: HostSetup) -> T
 }
 
 async fn start_host_in(dir: TempDir, root: &Path, server_url: &str, setup: HostSetup) -> TestHost {
-    let paths = Paths::new(root.join("config"), root.join("data"));
+    let paths = Paths::under(root);
     write_config(&paths, server_url);
     for credential in &setup.credentials {
         CredentialStore::new(&paths).save(credential).unwrap();

@@ -40,10 +40,6 @@ fn frame(bytes: &[u8], sha256: &str) -> Value {
     })
 }
 
-fn sha256_of(bytes: &[u8]) -> String {
-    sha256_hex(bytes)
-}
-
 async fn wait_for(host: &Host, sha256: &str) {
     for _ in 0..100 {
         if host.public_suffix().sha256().as_deref() == Some(sha256) {
@@ -74,7 +70,7 @@ async fn a_psl_update_is_used_stored_and_reported_in_the_next_hello() {
         );
 
         let bytes = list_bytes();
-        let sha = sha256_of(&bytes);
+        let sha = sha256_hex(&bytes);
         let update = frame(&bytes, &sha);
         assert_schema_valid_version(&update, 2);
         conn.send(update);
@@ -95,13 +91,13 @@ async fn a_psl_update_is_used_stored_and_reported_in_the_next_hello() {
         assert_eq!(std::fs::read(&stored).unwrap(), bytes);
 
         // Invalid frames: a wrong SHA-256, bad gzip, not a list. The list stays, no answer.
-        let mut wrong = frame(&bytes, &sha256_of(b"other"));
+        let mut wrong = frame(&bytes, &sha256_hex(b"other"));
         conn.send(wrong.clone());
         wrong["sha256"] = json!(sha);
         wrong["content"] = json!(STANDARD.encode(b"not gzip"));
         conn.send(wrong);
         let tiny = b"com\n";
-        conn.send(frame(tiny, &sha256_of(tiny)));
+        conn.send(frame(tiny, &sha256_hex(tiny)));
         // The connection is alive and nothing was answered: a heartbeat-free round trip.
         let applied = conn.apply(host_config(1, Some(1), &[])).await;
         assert_eq!(applied["version"], 1);

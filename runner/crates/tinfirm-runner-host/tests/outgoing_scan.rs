@@ -8,37 +8,18 @@
 
 #![cfg(target_os = "linux")]
 
+mod common;
+
 use std::io::Write;
 use std::path::Path;
-use std::process::Command;
 
+use common::git;
 use tinfirm_protocol::WorkspaceSpec;
 use tinfirm_runner_host::git::Git;
 use tinfirm_runner_host::redact::Redactor;
 use uuid::Uuid;
 
 const SECRET: &str = "github_pat_TEST_ONLY_fake_scan_token_0123456789";
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
-        .args([
-            "-c",
-            "init.defaultBranch=main",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
 
 /// This process's peak resident memory, in bytes.
 fn peak() -> u64 {

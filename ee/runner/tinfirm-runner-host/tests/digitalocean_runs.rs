@@ -5,8 +5,6 @@
 #[path = "../../../../runner/crates/tinfirm-runner-host/tests/common/mod.rs"]
 mod common;
 
-use std::time::Duration;
-
 use common::*;
 use serde_json::json;
 
@@ -81,25 +79,7 @@ async fn a_host_with_a_paid_driver_lists_it_and_a_community_server_stops_the_hos
         assert!(hello.get("isolationStated").is_none(), "{hello}");
         assert!(!features.contains(&json!("host.isolation")), "{hello}");
         // A Community server (ADR-0114): an error before the welcome, then 1008.
-        conn.send(json!({
-            "type": "error",
-            "code": "EDITION_REQUIRED",
-            "message": "This server's licence does not hold elastic runners"
-        }));
-        conn.close_with(1008, "Edition required");
-        let err = host.handle.await.unwrap().expect_err("a fatal end");
-        let message = format!("{err:#}");
-        assert!(message.contains("EDITION_REQUIRED"), "{message}");
-        assert!(
-            message.contains("does not hold elastic runners"),
-            "{message}"
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(500), server.accept())
-                .await
-                .is_err(),
-            "the host must not reconnect"
-        );
+        edition_refused(&mut server, host, &conn).await;
     })
     .await;
 }

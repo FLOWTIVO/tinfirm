@@ -32,13 +32,9 @@ async fn a_run_in_a_vm_clones_runs_commits_pushes_and_deletes_its_vm() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm(&log, &[])).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (server, host, mut conn) = connected(HostSetup::vm(&log, &[]), 1).await;
         let spec = AssignSpec::new("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         let finished = t.finished();
@@ -101,8 +97,7 @@ async fn a_run_in_a_vm_clones_runs_commits_pushes_and_deletes_its_vm() {
         assert!(calls_of(&calls, "published").is_empty(), "{calls:#?}");
         // The VM's bridge was its front's: the host started no shared listener for it.
         assert!(host.host.started_bridge().await.is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -115,18 +110,11 @@ async fn a_vm_described_with_a_port_is_dialed_at_that_port() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
-        let host = start_host(
-            &server.url,
-            HostSetup::vm(&log, &[("FAKE_VM_PUBLISH", "1")]),
-        )
-        .await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) =
+            connected(HostSetup::vm(&log, &[("FAKE_VM_PUBLISH", "1")]), 1).await;
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         let calls = vm_driver_calls(&log);
         let published = calls_of(&calls, "published");
         assert_eq!(published.len(), 1, "{calls:#?}");
@@ -139,8 +127,7 @@ async fn a_vm_described_with_a_port_is_dialed_at_that_port() {
             "0.0.0.0:7443"
         );
         assert!(deleted(&calls, "vm-1"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -150,18 +137,14 @@ async fn the_agent_in_a_vm_gets_the_runs_environment_over_the_bridge_only() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm(&log, &[])).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm(&log, &[]), 1).await;
         // A key of the host, which reaches the agent in its environment; a Claude login is a file
         // that a VM cannot mount (ADR-0085), and the company host a VM runs on holds none.
         let mut spec = AssignSpec::new("bridge-env", None);
         spec.runtime = "CODEX";
         spec.credential = "openai-test";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         let report = t.agent_text();
         assert!(report.contains("token=set"), "{report}");
         assert!(report.contains("run=set"), "{report}");
@@ -172,8 +155,7 @@ async fn the_agent_in_a_vm_gets_the_runs_environment_over_the_bridge_only() {
             assert!(report.contains("parent-has-token=no"), "{report}");
         }
         t.assert_no_secrets();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -197,13 +179,9 @@ async fn a_vm_that_reaches_what_it_must_not_is_deleted_before_the_agent_starts()
                 addr: open_addr.clone(),
             },
         ];
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         let spec = AssignSpec::new("happy", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
         assert_eq!(finished["failureClass"], "INFRA");
@@ -220,8 +198,7 @@ async fn a_vm_that_reaches_what_it_must_not_is_deleted_before_the_agent_starts()
         assert!(t.events_of("AGENT_MESSAGE").is_empty());
         assert!(deleted(&vm_driver_calls(&log), "vm-1"));
         drop(open);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -237,20 +214,15 @@ async fn a_vm_that_does_not_come_up_fails_the_run_and_is_deleted() {
             let log = dir.path().join(format!("{template}.log"));
             let mut options = vm_options(&log, &[("FAKE_VM_TEMPLATE", template)]);
             options.start_timeout = Duration::from_secs(2);
-            let mut server = FakeServer::start().await;
-            let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-            let mut conn = server.accept().await;
-            conn.handshake(1).await;
+            let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
             let spec = AssignSpec::new("happy", None);
-            conn.send(spec.to_json());
-            let t = conn.until_finished(spec.run_id).await;
+            let t = conn.run(&spec).await;
             let finished = t.finished();
             assert_eq!(finished["outcome"], "FAILED", "{template}");
             assert_eq!(finished["failureClass"], "INFRA", "{template}");
             assert!(t.text().contains(expected), "{template}: {}", t.text());
             assert!(deleted(&vm_driver_calls(&log), "vm-1"), "{template}");
-            host.shutdown.cancel();
-            host.handle.await.unwrap().unwrap();
+            host.stop().await;
         }
     })
     .await;
@@ -271,13 +243,9 @@ async fn a_run_whose_vm_is_still_being_deleted_at_its_deadline_fails_with_its_vm
             &[("FAKE_VM_TEMPLATE", "stuck"), ("FAKE_VM_DELETE_MS", "3000")],
         );
         options.start_timeout = Duration::from_secs(1);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         let spec = AssignSpec::new("happy", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
         assert_eq!(finished["failureClass"], "INFRA");
@@ -295,8 +263,7 @@ async fn a_run_whose_vm_is_still_being_deleted_at_its_deadline_fails_with_its_vm
                 .any(|c| c["params"]["id"] == "vm-1"),
             "{calls:#?}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -342,8 +309,7 @@ async fn the_leftover_vms_of_this_host_are_deleted_and_no_other() {
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -384,8 +350,7 @@ async fn a_vm_host_of_a_driver_of_ones_own_says_container_and_takes_skills() {
         assert!(!features.contains(&json!("sandbox.pool")), "{features:?}");
         assert!(hello.get("pool").is_none(), "{hello}");
         assert!(!features.contains(&json!("host.isolation")), "{features:?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -422,8 +387,7 @@ async fn a_vm_host_reports_the_level_its_operator_states() {
                 .contains(&json!("host.isolation")),
             "{hello}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -907,9 +871,8 @@ async fn a_host_has_the_slots_of_the_nodes_that_answer_and_its_own_again_when_al
         let mut fourth = AssignSpec::new("bridge-env", None);
         fourth.runtime = "CODEX";
         fourth.credential = "openai-test";
-        conn.send(fourth.to_json());
-        let t = conn.until_finished(fourth.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&fourth).await;
+        t.assert_succeeded();
 
         for run in [&first, &second] {
             conn.send(json!({"type": "run.cancel", "runId": run.run_id, "epoch": 1}));
@@ -918,8 +881,7 @@ async fn a_host_has_the_slots_of_the_nodes_that_answer_and_its_own_again_when_al
             let finished = conn.take_run("run.finished", run.run_id).await;
             assert_eq!(finished["outcome"], "CANCELLED", "{finished}");
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -970,23 +932,6 @@ async fn with_the_node_driver_only_own_vms_on_nodes_of_the_template_count_as_roo
     assert_eq!(held, 1);
 }
 
-/// The canonical zip of a skill: `SKILL.md` and a script, deflated.
-fn skill_zip(name: &str) -> Vec<u8> {
-    use std::io::Write;
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    writer.start_file("SKILL.md", options).unwrap();
-    write!(
-        writer,
-        "---\nname: {name}\ndescription: Fills PDF forms.\n---\nRun scripts/fill.py.\n"
-    )
-    .unwrap();
-    writer.start_file("scripts/fill.py", options).unwrap();
-    writer.write_all(b"print('filled')\n").unwrap();
-    writer.finish().unwrap().into_inner()
-}
-
 /// ADR-0064 in a VM: the skill reaches the VM over the bridge, where the runtime reads it, and
 /// the session's own files come back to the host's home without it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -994,42 +939,33 @@ async fn a_vm_gets_the_runs_skills_over_the_bridge() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             protocol_version: 2,
             ..HostSetup::vm(&log, &[])
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
-        let zip = skill_zip("pdf");
-        let sha256 = sha256_hex(&zip);
-        let skill_id = Uuid::new_v4();
-        server
-            .files
-            .lock()
-            .unwrap()
-            .insert(skill_id.to_string(), zip.clone());
+        let (server, host, mut conn) = connected(setup, 5).await;
+        let skill = server.offer_skill("pdf");
         let spec = AssignSpec::v2("skills", None);
         let mut frame = spec.to_json();
-        frame["skills"] = json!([
-            {"skillId": skill_id, "version": 2, "name": "pdf", "sha256": sha256, "sizeBytes": zip.len()}
-        ]);
+        frame["skills"] = json!([skill]);
         conn.send(frame);
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             t.agent_text()
                 .contains("skills: [.claude/skills/pdf: name: pdf,"),
             "{}",
             t.agent_text()
         );
-        assert!(t.agent_text().ends_with("home writable"), "{}", t.agent_text());
+        assert!(
+            t.agent_text().ends_with("home writable"),
+            "{}",
+            t.agent_text()
+        );
         let home = host.paths.session_home(spec.agent_id, spec.task_id);
         assert!(home.join(".claude/fake-session.json").is_file());
         assert!(!home.join(".claude/skills/pdf/SKILL.md").exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1040,10 +976,7 @@ async fn a_cancelled_run_takes_its_work_back_and_deletes_its_vm() {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm(&log, &[])).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm(&log, &[]), 1).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         conn.wait_running(spec.run_id).await;
@@ -1054,8 +987,7 @@ async fn a_cancelled_run_takes_its_work_back_and_deletes_its_vm() {
         // The agent's file came back from the VM and went out as WIP.
         assert!(repo.file_at("agent/TEST-1", "slow.txt").is_some());
         assert!(deleted(&vm_driver_calls(&log), "vm-1"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1068,14 +1000,11 @@ async fn a_run_creates_its_vm_only_once_the_vm_of_a_cancelled_run_is_gone() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             max_concurrent_runs: 1,
             ..HostSetup::vm(&log, &[("FAKE_VM_BOOT_MS", "3000")])
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
 
         let mut cancelled = AssignSpec::new("bridge-env", None);
         cancelled.runtime = "CODEX";
@@ -1092,11 +1021,9 @@ async fn a_run_creates_its_vm_only_once_the_vm_of_a_cancelled_run_is_gone() {
         assert!(!deleted(&vm_driver_calls(&log), "vm-1"), "vm-1 still boots");
 
         let next = AssignSpec::new("bridge-env", None);
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
+        host.stop().await;
 
         let calls = vm_driver_calls(&log);
         let creates = calls_of(&calls, "create");
@@ -1330,8 +1257,7 @@ async fn a_host_that_restarted_takes_back_the_run(publish: bool, legacy: bool) {
             "a shared listener without a record of the version before"
         ),
     }
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1422,8 +1348,7 @@ async fn a_host_killed_in_the_end_of_a_vms_run_is_finished_by_the_next_with_the_
         );
         assert!(!record.exists());
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1501,7 +1426,7 @@ async fn without_ready_vms_each_run_creates_its_vm_and_none_is_kept() {
         conn.send(first.to_json());
         conn.send(second.to_json());
         let t = conn.until_finished(first.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.text().contains("the run started cold"), "{}", t.text());
         let second_id = second.run_id.to_string();
         let finished = match t
@@ -1526,8 +1451,7 @@ async fn without_ready_vms_each_run_creates_its_vm_and_none_is_kept() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let calls = vm_driver_calls(&log);
         assert_eq!(calls_of(&calls, "create").len(), 2, "{calls:#?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1546,10 +1470,7 @@ async fn a_driver_that_can_make_no_vm_fails_one_run_and_the_host_takes_none_unti
         let broken_path = broken.to_string_lossy().into_owned();
         let mut options = vm_options(&log, &[("FAKE_VM_BROKEN", &broken_path)]);
         options.recheck = Duration::from_millis(200);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         std::fs::write(
             &broken,
             r#"["node node-1: the node's own firewall table (inet tinfirm_node) is not loaded"]"#,
@@ -1558,8 +1479,7 @@ async fn a_driver_that_can_make_no_vm_fails_one_run_and_the_host_takes_none_unti
 
         // The run whose create fails: it fails, and says why.
         let first = AssignSpec::new("bridge-env", None);
-        conn.send(first.to_json());
-        let t = conn.until_finished(first.run_id).await;
+        let t = conn.run(&first).await;
         assert_eq!(t.finished()["outcome"], "FAILED", "{}", t.text());
         assert_eq!(t.finished()["failureClass"], "INFRA");
         assert!(
@@ -1610,9 +1530,8 @@ async fn a_driver_that_can_make_no_vm_fails_one_run_and_the_host_takes_none_unti
             .await;
         assert_eq!(answer["type"], "run.accepted", "{answer}");
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -1631,10 +1550,7 @@ async fn a_create_that_fails_for_the_run_alone_keeps_the_host_taking_runs() {
                 "the user data is over the provider's limit",
             )],
         );
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         for _ in 0..2 {
             let spec = AssignSpec::new("bridge-env", None);
             conn.send(spec.to_json());
@@ -1650,8 +1566,7 @@ async fn a_create_that_fails_for_the_run_alone_keeps_the_host_taking_runs() {
         // Each failed create was followed by a verify, which was clean.
         let calls = vm_driver_calls(&log);
         assert_eq!(calls_of(&calls, "create").len(), 2, "{calls:#?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1675,10 +1590,7 @@ async fn a_verify_that_fails_or_is_slow_after_a_failed_create_keeps_the_host_tak
                 ],
             );
             options.check_wait = Duration::from_millis(200);
-            let mut server = FakeServer::start().await;
-            let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-            let mut conn = server.accept().await;
-            conn.handshake(1).await;
+            let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
             std::fs::write(&verify, mode).unwrap();
             for _ in 0..2 {
                 let spec = AssignSpec::new("bridge-env", None);
@@ -1699,8 +1611,7 @@ async fn a_verify_that_fails_or_is_slow_after_a_failed_create_keeps_the_host_tak
                     sent.elapsed()
                 );
             }
-            host.shutdown.cancel();
-            host.handle.await.unwrap().unwrap();
+            host.stop().await;
         }
     })
     .await;
@@ -1728,14 +1639,10 @@ async fn with_a_slow_verify_a_run_is_rejected_at_once_with_the_known_cause() {
         );
         options.recheck = Duration::from_millis(200);
         options.check_wait = Duration::from_millis(300);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         std::fs::write(&broken, r#"["node node-1: the firewall table is missing"]"#).unwrap();
         let first = AssignSpec::new("bridge-env", None);
-        conn.send(first.to_json());
-        let t = conn.until_finished(first.run_id).await;
+        let t = conn.run(&first).await;
         assert_eq!(t.finished()["outcome"], "FAILED", "{}", t.text());
 
         // The driver's verify now takes 3 s: the run is rejected within the bound.
@@ -1768,7 +1675,7 @@ async fn with_a_slow_verify_a_run_is_rejected_at_once_with_the_known_cause() {
                 .await;
             if answer["type"] == "run.accepted" {
                 let t = conn.until_finished(spec.run_id).await;
-                assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+                t.assert_succeeded();
                 break;
             }
             assert!(
@@ -1777,8 +1684,7 @@ async fn with_a_slow_verify_a_run_is_rejected_at_once_with_the_known_cause() {
             );
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1805,18 +1711,14 @@ async fn a_no_vm_answer_older_than_a_vm_that_was_made_does_not_stop_the_host() {
             ],
         );
         options.check_wait = Duration::from_millis(200);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::vm_with(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::vm_with(options), 1).await;
         std::fs::write(&verify, "slow 3000").unwrap();
         std::fs::write(&broken, r#"["node node-1: the firewall table is missing"]"#).unwrap();
 
         // The create fails; its check's verify takes 3 s, and will answer "no VM".
         let first = AssignSpec::new("bridge-env", None);
         let sent = std::time::Instant::now();
-        conn.send(first.to_json());
-        let t = conn.until_finished(first.run_id).await;
+        let t = conn.run(&first).await;
         assert_eq!(t.finished()["outcome"], "FAILED", "{}", t.text());
         assert!(
             sent.elapsed() < Duration::from_secs(2),
@@ -1827,9 +1729,8 @@ async fn a_no_vm_answer_older_than_a_vm_that_was_made_does_not_stop_the_host() {
         // Fixed while that verify runs: the next run's VM is made.
         std::fs::remove_file(&broken).unwrap();
         let second = AssignSpec::new("bridge-env", None);
-        conn.send(second.to_json());
-        let t = conn.until_finished(second.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&second).await;
+        t.assert_succeeded();
 
         // The slow answer has come by now; it is older than the VM, and changes nothing.
         let wait = Duration::from_millis(3500).saturating_sub(sent.elapsed());
@@ -1844,9 +1745,8 @@ async fn a_no_vm_answer_older_than_a_vm_that_was_made_does_not_stop_the_host() {
             .await;
         assert_eq!(answer["type"], "run.accepted", "{answer}");
         let t = conn.until_finished(third.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -1980,8 +1880,7 @@ async fn a_host_whose_driver_can_make_no_vm_says_so_to_a_server_that_takes_host_
         assert_eq!(healthy["problems"], json!([]), "{healthy}");
         assert!(healthy.get("since").is_none(), "{healthy}");
         no_health(&mut conn, Duration::from_secs(6)).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2015,8 +1914,7 @@ async fn a_server_without_host_health_gets_no_health_frame() {
         assert_eq!(rejected["code"], "NO_FREE_SLOT", "{rejected}");
         std::fs::remove_file(&broken).unwrap();
         no_health(&mut conn, Duration::from_secs(2)).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2054,14 +1952,8 @@ async fn a_vm_that_dies_during_its_run_fails_the_run_as_infra_and_names_the_vm()
         let log = dir.path().join("driver.log");
         let die = dir.path().join("die");
         let die_env = die.to_string_lossy().into_owned();
-        let mut server = FakeServer::start().await;
-        let host = start_host(
-            &server.url,
-            vm_host_losing_soon(&log, &[("FAKE_VM_DIE", &die_env)]),
-        )
-        .await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) =
+            connected(vm_host_losing_soon(&log, &[("FAKE_VM_DIE", &die_env)]), 1).await;
         let spec = AssignSpec::new("slow", None);
         conn.send(spec.to_json());
         conn.until_agent_says(spec.run_id, "tick 1 ").await;
@@ -2081,8 +1973,7 @@ async fn a_vm_that_dies_during_its_run_fails_the_run_as_infra_and_names_the_vm()
         let calls = vm_driver_calls(&log);
         assert_eq!(calls_of(&calls, "died").len(), 1, "{calls:#?}");
         assert!(deleted(&calls, "vm-1"), "{calls:#?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2094,10 +1985,7 @@ async fn an_agent_in_a_vm_that_exits_by_itself_is_reported_as_the_agents_end() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, vm_host_losing_soon(&log, &[])).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(vm_host_losing_soon(&log, &[]), 1).await;
         let spec = AssignSpec::new("crash", None);
         conn.send(spec.to_json());
         conn.wait_running(spec.run_id).await;
@@ -2120,8 +2008,7 @@ async fn an_agent_in_a_vm_that_exits_by_itself_is_reported_as_the_agents_end() {
             "{calls:#?}"
         );
         assert!(deleted(&calls, "vm-1"), "{calls:#?}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2209,10 +2096,7 @@ async fn the_node_driver_is_asked_for_its_hardening_on_its_interval_one_call_at_
                 ("FAKE_VM_CREATE_FAILS", "the user data is over the limit"),
             ],
         );
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, v2_vm(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(v2_vm(options), 1).await;
         // On its interval, from the first call on: the driver's process starts with it.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         while verify_times(&log, 0).is_empty() {
@@ -2245,25 +2129,20 @@ async fn the_node_driver_is_asked_for_its_hardening_on_its_interval_one_call_at_
             // Each call is logged when it comes; the one before answered 400 ms after its own.
             assert!(pair[1] - pair[0] >= 380, "two calls at once: {times:?}");
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
 
         // An operator's own driver: no `verify` on a schedule.
         let log = dir.path().join("own.log");
         let mut options = vm_options(&log, &[]);
         options.hardening_every = Duration::from_millis(100);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, v2_vm(options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, _conn) = connected(v2_vm(options), 1).await;
         tokio::time::sleep(Duration::from_millis(1000)).await;
         assert!(
             verify_times(&log, 0).is_empty(),
             "{:#?}",
             vm_driver_calls(&log)
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2312,8 +2191,7 @@ async fn the_scheduled_verify_finds_that_the_driver_can_make_no_vm_before_a_run_
         std::fs::remove_file(&broken).unwrap();
         let healthy = next_health(&mut conn).await;
         assert_eq!(healthy["problems"], json!([]), "{healthy}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2400,13 +2278,12 @@ async fn a_change_of_the_nodes_hardening_reaches_the_server_by_a_new_hello_and_a
 
         release(&host.paths, spec.run_id);
         let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(
             !conn.frames.iter().any(|f| f["type"] == "run.accepted"),
             "accepted is not repeated"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

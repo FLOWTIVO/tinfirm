@@ -826,8 +826,7 @@ async fn two_runs(cert: Vec<u8>, key: Vec<u8>) {
                 streams.len()
             );
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     }
 }
 
@@ -869,8 +868,7 @@ async fn the_tap_catches_a_canary_that_run_sends_a_front() {
             on_streams.iter().any(|(_, at)| at.starts_with("stream")),
             "the tap missed the prompt on the adapter's stdin: {on_streams:?}"
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

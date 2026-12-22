@@ -67,7 +67,7 @@ async fn the_sandbox_s_user_writes_a_workspace_and_a_login_only_as_uid_1000() {
         return;
     };
     let tmp = tempfile::tempdir().unwrap();
-    let paths = Paths::new(tmp.path().join("config"), tmp.path().join("data"));
+    let paths = Paths::under(tmp.path());
     let targets = WriteTargets {
         workspace: true,
         login: true,
