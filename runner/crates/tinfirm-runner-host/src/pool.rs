@@ -46,6 +46,7 @@ use uuid::Uuid;
 use crate::egress_proxy::EgressGuard;
 use crate::front::session::FrontSession;
 use crate::host::{HostOptions, Shared};
+use crate::util::lock;
 use crate::vm::{VmGuard, Vms};
 
 /// A VM that came up at least this long before a run claims it is probed again then: a cheap
@@ -286,10 +287,6 @@ impl State {
             self.starting.swap_remove(i);
         }
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The VM executor's VMs: every VM of its runs comes from here.

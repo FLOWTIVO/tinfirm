@@ -37,6 +37,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::util::lock;
+
 /// The version of the driver protocol that this host speaks (`hello.protocol`).
 pub const DRIVER_PROTOCOL: u32 = 1;
 /// The version of the user data's format (`UserData::tinfirm`).
@@ -834,10 +836,6 @@ async fn read_answers(
     lock(&calls.pending).clear();
 }
 
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A method that failed at the driver, as this host reads it and as this binary's drivers
 /// answer it: the error's `message`, and its optional `data.roomComing`.
 #[derive(Debug, thiserror::Error)]
@@ -1059,6 +1057,21 @@ where
         );
     }
     Ok(())
+}
+
+/// A driver's parameter that is text.
+pub fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
+    params[key]
+        .as_str()
+        .with_context(|| format!("the parameter `{key}` is missing"))
+}
+
+/// A driver's `labels`: none where the request has none.
+pub fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
+    match &params["labels"] {
+        Value::Null => Ok(BTreeMap::new()),
+        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
+    }
 }
 
 // ----- the executor --------------------------------------------------------------------

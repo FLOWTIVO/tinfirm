@@ -28,6 +28,7 @@ use crate::control::{Control, Exec, Hidden, ProbeCheck, RefuseCode, Signal, Star
 use crate::files::{self, Limits, ReadOne, Unpacked};
 use crate::frame::{self, Frame, Kind};
 use crate::link::{self, Inbound, InboundReceiver, LinkHandle, Timing};
+use crate::lock;
 use crate::tls::Identity;
 use crate::tunnel::{
     HOST_STREAMS, HostTunnels, MAX_TUNNELS, Opened, Streams, TunnelEnd, next_event,
@@ -105,10 +106,6 @@ struct Established {
     session: Hidden,
     /// What the bridge said of its binary's version.
     build: Option<String>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl BridgeServer {
@@ -649,9 +646,7 @@ impl SessionCore {
 
     /// The sandbox's files and the host's commands there, for as long as the session lasts.
     pub fn files(&self) -> SandboxFiles {
-        SandboxFiles {
-            state: self.state.clone(),
-        }
+        self.control().files()
     }
 
     /// A handle for what may be done at any time while the session lasts, apart from the
@@ -749,22 +744,12 @@ impl SessionCore {
     }
 
     pub async fn signal(&self, signal: Signal) -> Result<()> {
-        self.state
-            .link
-            .send_control(&Control::Signal { signal })
-            .await
-            .map_err(|_| anyhow!("the sandbox bridge's link is closed"))
+        self.control().signal(signal).await
     }
 
     /// SIGTERM to the adapter's process group, SIGKILL after `grace`.
     pub async fn stop(&self, grace: Duration) -> Result<()> {
-        self.state
-            .link
-            .send_control(&Control::Stop {
-                grace_seconds: grace.as_secs().max(1),
-            })
-            .await
-            .map_err(|_| anyhow!("the sandbox bridge's link is closed"))
+        self.control().stop(grace).await
     }
 
     /// The agent that an earlier host started stops, and its further output is dropped
@@ -793,11 +778,7 @@ impl SessionCore {
 
     /// After the adapter has ended: the bridge ends. Waits up to `timeout` for its answer.
     pub async fn close(&self, timeout: Duration) {
-        if let Err(e) = self
-            .state
-            .request(|id| Control::Close { id }, timeout)
-            .await
-        {
+        if let Err(e) = self.control().close(timeout).await {
             tracing::debug!(error = %e, "the sandbox's bridge did not answer the close");
         }
     }

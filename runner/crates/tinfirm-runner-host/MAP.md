@@ -47,11 +47,11 @@ attaches to the container's stdio, and `run` itself serves the proxies.
 | `mapper.rs`, `usage.rs`, `limits.rs` | ACP updates to run events and guards; cumulative usage; usage limits and failure classes |
 | `steer.rs` | A person's messages to a running turn |
 | `attachments.rs`, `output.rs` | The run's files in; the files of `/output` out as artifacts |
-| `skills.rs`, `homes.rs` | The run's skills and their cache; session homes and their leases |
+| `skills.rs`, `homes.rs`, `leases.rs` | The run's skills and their cache; session homes; which of both are in use |
 | `ee/src/session_bundles.rs` (paid) | Session bundles between hosts |
 | `mcp.rs` | The platform tools of a run (`RunTools`) |
 | `credentials.rs`, `runtime_env.rs` | The host's credential store; the environment that gives a runtime its model |
-| `redact.rs`, `secret_hashes.rs`, `secret_eq.rs`, `secure_fs.rs`, `util.rs` | Redaction, by value and by salted hashes; secret comparison; private files; truncation |
+| `redact.rs`, `secret_hashes.rs`, `secure_fs.rs`, `util.rs` | Redaction, by value and by salted hashes; private files; truncation, locks and hashes |
 
 **Sandboxes and executors**
 
@@ -80,6 +80,7 @@ attaches to the container's stdio, and `run` itself serves the proxies.
 | `git_proxy.rs` | The fetch-only git proxy and the platform tools' endpoint: a route and an MCP guard per run |
 | `model_proxy.rs` | The model proxy, which keeps a gateway's key on the host |
 | `egress_proxy.rs` | The egress proxy, on by default (ADR-0119; `--open-network` turns it off), and `--egress-allow-public` |
+| `proxy_http.rs` | What the proxies do alike: serving a listener, their own answers, connecting to a checked address |
 
 **Git**
 

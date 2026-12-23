@@ -57,6 +57,7 @@ use tokio::net::TcpStream;
 use crate::front::head::{BoxError, ProxyBody};
 use crate::git::{GitOutput, MirrorRef};
 use crate::git_proxy::Upstream;
+use crate::util::lock;
 
 /// Which client pushes a run's work (`run --push-client`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1383,7 +1384,7 @@ impl PackBody {
         }
         let reader = tokio_util::io::ReaderStream::with_capacity(stdout, CHUNK);
         let fail = move |failure: &Mutex<Option<String>>, error: String| {
-            *failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(error.clone());
+            *lock(failure) = Some(error.clone());
             Some((Err(BoxError::from(error)), State::Done))
         };
         let stream = futures::stream::unfold(
@@ -1715,7 +1716,7 @@ pub async fn push_outcome_within(
                 {
                     // The report decides the push. The rest of the answer is read below, once
                     // the outcome is known, and can no longer fail the push.
-                    *tail.lock().unwrap_or_else(|p| p.into_inner()) = Some(Tail {
+                    *lock(&tail) = Some(Tail {
                         after: parser.after_report(),
                         body,
                         _connection: connection,
@@ -1728,7 +1729,7 @@ pub async fn push_outcome_within(
         let report = match exchange.await {
             Ok(report) => report,
             Err(error) => {
-                let failure = failure.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                let failure = lock(&failure).clone();
                 return Ok(Outcome::failed(failure.unwrap_or(error)));
             }
         };

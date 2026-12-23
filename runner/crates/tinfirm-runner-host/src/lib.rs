@@ -33,6 +33,7 @@ pub mod images;
 pub mod isolation;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/kubernetes/mod.rs"]
 pub mod kubernetes;
+pub mod leases;
 pub mod limits;
 pub mod maintenance;
 pub mod mapper;
@@ -44,6 +45,7 @@ pub mod outbox;
 pub mod output;
 pub mod paths;
 pub mod pool;
+mod proxy_http;
 pub mod public_suffix;
 pub mod reader;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/ready_vms.rs"]
@@ -54,7 +56,6 @@ pub mod runtime_env;
 pub mod sandbox;
 pub mod sandbox_files;
 pub mod sandbox_probe;
-pub mod secret_eq;
 pub mod secret_hashes;
 pub mod secure_fs;
 #[path = "../../../../ee/runner/tinfirm-runner-host/src/session_bundles.rs"]

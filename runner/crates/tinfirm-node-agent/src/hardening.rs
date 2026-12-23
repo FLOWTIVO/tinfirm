@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::egress::is_loopback;
 use crate::plan::{HardeningConfig, VmmProfile};
 
 /// The lines of the mark, in the order of the answer.
@@ -384,16 +385,6 @@ pub fn listening(text: &str, v6: bool) -> Result<Vec<(IpAddr, u16)>, usize> {
         }
     }
     Ok(found)
-}
-
-/// An address of the machine's loopback: `127.0.0.0/8`, `::1`, or `::ffff:127.x.y.z`.
-fn is_loopback(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
-        }
-    }
 }
 
 /// Who of those that must not may run a file of this mode, owner and group: `Some(None)` for
@@ -846,7 +837,7 @@ impl Checker {
         }
         let outside: Vec<&(IpAddr, u16)> = sockets
             .iter()
-            .filter(|(ip, port)| !is_loopback(ip) && *port != agent && *port != ssh)
+            .filter(|(ip, port)| !is_loopback(*ip) && *port != agent && *port != ssh)
             .collect();
         match outside.first() {
             None => Line::new(

@@ -89,7 +89,8 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWrite
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL};
+use crate::util::{lock, sha256_hex};
+use crate::vm::{DRIVER_PROTOCOL, HOST_LABEL, labels_param, str_param};
 
 /// `--vm-driver node`.
 pub const BUILTIN_NODE: &str = "node";
@@ -474,15 +475,6 @@ pub fn is_own_host(host: &str) -> bool {
 
 // ----- TLS ---------------------------------------------------------------------------------
 
-/// The SHA-256 of a certificate's DER, in lower-case hex: its pin.
-fn pin_hex(cert: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, cert)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// `node identity`: writes a new key (PKCS #8 DER, mode 0600) to `key` and its self-signed
 /// certificate (DER, mode 0644) to `cert`, and answers the certificate's pin. Neither file may
 /// exist, and neither is followed if it is a symbolic link; where the certificate cannot be
@@ -540,21 +532,22 @@ fn write_identity_with(
         let _ = std::fs::remove_file(key);
         return Err(e);
     }
-    Ok(pin_hex(&cert_der))
+    Ok(sha256_hex(&cert_der))
 }
 
 /// `node fingerprint`: the pin of a certificate file (DER, at most 64 KiB, not empty).
 pub fn fingerprint(cert: &Path) -> Result<String> {
-    Ok(pin_hex(&read_small(cert)?))
+    Ok(sha256_hex(&read_small(cert)?))
 }
 
 fn tls_config(pin: [u8; 32], cert: Vec<u8>, key: Vec<u8>) -> Result<Arc<rustls::ClientConfig>> {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     let provider = Arc::new(crate::connection::ring_provider());
-    let verifier = Arc::new(PinnedNode {
+    let verifier = Arc::new(tinfirm_bridge::tls::PinnedServer::new(
         pin,
-        provider: provider.clone(),
-    });
+        provider.clone(),
+        "the node's certificate does not match its pin",
+    ));
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .context("TLS 1.3 is not available")?
@@ -566,67 +559,6 @@ fn tls_config(pin: [u8; 32], cert: Vec<u8>, key: Vec<u8>) -> Result<Arc<rustls::
         )
         .context("cannot use this host's client certificate")?;
     Ok(Arc::new(config))
-}
-
-/// The node's certificate, by its SHA-256.
-#[derive(Debug)]
-struct PinnedNode {
-    pin: [u8; 32],
-    provider: Arc<rustls::crypto::CryptoProvider>,
-}
-
-impl rustls::client::danger::ServerCertVerifier for PinnedNode {
-    fn verify_server_cert(
-        &self,
-        end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let digest = ring::digest::digest(&ring::digest::SHA256, end_entity);
-        if digest.as_ref() == self.pin {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::General(
-                "the node's certificate does not match its pin".into(),
-            ))
-        }
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.provider.signature_verification_algorithms,
-        )
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.provider.signature_verification_algorithms,
-        )
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
 }
 
 // ----- one node's connection -----------------------------------------------------------------
@@ -701,10 +633,6 @@ type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, CallError>>>
 /// Where a node's connection says that it ended by itself, with why: the driver passes it on
 /// to the host as [`crate::vm::MACHINES_CHANGED`].
 type Gone = mpsc::UnboundedSender<String>;
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// A connection to a node's listener, after its `hello`.
 struct Conn {
@@ -1098,19 +1026,6 @@ impl Drop for Creating<'_> {
 /// The driver's id of a VM: the node's name and the agent's id.
 fn driver_id(node: &str, id: &str) -> String {
     format!("{node}:{id}")
-}
-
-fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
-    params[key]
-        .as_str()
-        .with_context(|| format!("the parameter `{key}` is missing"))
-}
-
-fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
-    match &params["labels"] {
-        Value::Null => Ok(BTreeMap::new()),
-        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
-    }
 }
 
 /// Why a node that offers the template gets no new VM.

@@ -82,10 +82,8 @@ async fn a_run_takes_a_ready_vm_and_its_replacement_starts_at_once() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, pool_host(vm_options(&log, &[]), quick())).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) =
+            connected(pool_host(vm_options(&log, &[]), quick()), 1).await;
         let pool = pool_of(&host);
         // Tinfirm's count: until it sends one, no VM waits.
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -95,9 +93,8 @@ async fn a_run_takes_a_ready_vm_and_its_replacement_starts_at_once() {
         assert_eq!(calls_of(&vm_driver_calls(&log), "create").len(), 1);
 
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         assert!(
             t.text().contains("took a ready sandbox VM (vm-1)"),
             "{}",
@@ -127,8 +124,7 @@ async fn a_run_takes_a_ready_vm_and_its_replacement_starts_at_once() {
         assert!(status.cold_start_p90.is_some());
 
         // A host that stops deletes its ready VMs.
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         assert!(deleted(&vm_driver_calls(&log), "vm-2"));
     })
     .await;
@@ -233,15 +229,13 @@ async fn after_a_host_restart_its_ready_vms_go_and_a_run_takes_a_new_one_through
         })
         .await;
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.text().contains("took a ready sandbox VM"), "{}", t.text());
         assert!(!t.text().contains(&format!("({old})")), "{}", t.text());
         assert!(host.host.started_bridge().await.is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -251,14 +245,11 @@ async fn a_run_of_another_runtime_starts_cold_and_the_ready_vm_makes_room() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             max_concurrent_runs: 1,
             ..pool_host(vm_options(&log, &[]), quick())
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -267,9 +258,8 @@ async fn a_run_of_another_runtime_starts_cold_and_the_ready_vm_makes_room() {
         let mut spec = AssignSpec::new("bridge-env", None);
         spec.runtime = "CODEX";
         spec.credential = "openai-test";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         assert!(t.text().contains("the run started cold"), "{}", t.text());
         let calls = vm_driver_calls(&log);
         let creates = calls_of(&calls, "create");
@@ -292,8 +282,7 @@ async fn a_run_of_another_runtime_starts_cold_and_the_ready_vm_makes_room() {
         assert_eq!(&order[..3], ["create", "delete", "create"], "{calls:#?}");
         // After the run, the pool is back to its count.
         until("the pool refilled", 30, || pool.status().ready == 1).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -305,14 +294,11 @@ async fn a_run_of_another_runtime_waits_for_room_while_the_ready_vm_starts() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             max_concurrent_runs: 1,
             ..pool_host(vm_options(&log, &[("FAKE_VM_BOOT_MS", "3000")]), quick())
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM starting", 30, || pool.status().starting == 1).await;
@@ -321,11 +307,9 @@ async fn a_run_of_another_runtime_waits_for_room_while_the_ready_vm_starts() {
         let mut spec = AssignSpec::new("bridge-env", None);
         spec.runtime = "CODEX";
         spec.credential = "openai-test";
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
+        host.stop().await;
 
         let calls = vm_driver_calls(&log);
         let creates = calls_of(&calls, "create");
@@ -355,14 +339,11 @@ async fn a_ready_vm_starts_only_once_the_vm_of_a_cancelled_run_is_gone() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             max_concurrent_runs: 1,
             ..pool_host(vm_options(&log, &[("FAKE_VM_BOOT_MS", "3000")]), quick())
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
 
         // The pool's VMs run Claude Code; a Codex run starts cold, and is cancelled while its
@@ -380,8 +361,7 @@ async fn a_ready_vm_starts_only_once_the_vm_of_a_cancelled_run_is_gone() {
 
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
 
         let calls = vm_driver_calls(&log);
         let creates = calls_of(&calls, "create");
@@ -457,14 +437,11 @@ async fn a_run_accepted_before_a_drain_gets_its_vm_during_the_drain() {
         let remote = HeldRemote::start(&git.url).await;
         let mut options = vm_options(&log, &[]);
         options.start_timeout = Duration::from_secs(10);
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             max_concurrent_runs: 2,
             ..pool_host(options, quick())
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
 
         let busy = AssignSpec::new("gate", None);
         conn.send(busy.to_json());
@@ -482,10 +459,10 @@ async fn a_run_accepted_before_a_drain_gets_its_vm_during_the_drain() {
         tokio::time::sleep(Duration::from_millis(500)).await;
         remote.open();
         let t = conn.until_finished(cloning.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         release(&host.paths, busy.run_id);
         let t = conn.until_finished(busy.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         tokio::time::timeout(Duration::from_secs(30), host.handle)
             .await
             .expect("the drain ends once both runs have")
@@ -503,7 +480,6 @@ async fn runs_of_another_runtime_never_take_the_host_above_its_pool_size() {
     with_timeout(240, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         // The ready VMs are of Codex's image, so that two runs of Claude Code can go at once
         // (the tests' Claude Code credential takes two runs, the OpenAI one a single run).
         let ready = ReadyVmOptions {
@@ -514,9 +490,7 @@ async fn runs_of_another_runtime_never_take_the_host_above_its_pool_size() {
             max_concurrent_runs: 3,
             ..pool_host(vm_options(&log, &[]), ready)
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
         // The ready VMs fill the pool: three.
         pool.set_scheduled(3);
@@ -531,7 +505,7 @@ async fn runs_of_another_runtime_never_take_the_host_above_its_pool_size() {
         conn.send(first.to_json());
         conn.send(second.to_json());
         let t = conn.until_finished(first.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.text().contains("the run started cold"), "{}", t.text());
         let second_id = second.run_id.to_string();
         let finished = match t
@@ -545,8 +519,7 @@ async fn runs_of_another_runtime_never_take_the_host_above_its_pool_size() {
         assert_eq!(finished["outcome"], "SUCCEEDED", "{finished}");
         // After the runs the pool is back to its count.
         until("the pool refilled", 60, || pool.status().ready == 3).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
 
         let calls = vm_driver_calls(&log);
         let images: Vec<String> = calls_of(&calls, "create")
@@ -595,7 +568,6 @@ async fn with_the_multi_runtime_image_a_run_of_any_runtime_takes_a_ready_vm() {
             bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let mut server = FakeServer::start().await;
         let pool_options = ReadyVmOptions {
             multi_runtime: true,
             ..quick()
@@ -604,9 +576,7 @@ async fn with_the_multi_runtime_image_a_run_of_any_runtime_takes_a_ready_vm() {
             max_concurrent_runs: 2,
             ..pool_host(vm_options(&log, &[("PATH", &path)]), pool_options)
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -621,9 +591,8 @@ async fn with_the_multi_runtime_image_a_run_of_any_runtime_takes_a_ready_vm() {
             let mut spec = AssignSpec::new("bridge-env", None);
             spec.runtime = runtime;
             spec.credential = credential;
-            conn.send(spec.to_json());
-            let t = conn.until_finished(spec.run_id).await;
-            assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+            let t = conn.run(&spec).await;
+            t.assert_succeeded();
             assert!(
                 t.text().contains(&format!("adapter={adapter}")),
                 "{}",
@@ -640,8 +609,7 @@ async fn with_the_multi_runtime_image_a_run_of_any_runtime_takes_a_ready_vm() {
                 tinfirm_runner_host::images::MULTI_IMAGE
             );
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -651,14 +619,12 @@ async fn the_ceiling_bounds_the_count_and_vms_above_the_target_or_too_old_go() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let pool_options = ReadyVmOptions {
             max_ready: 2,
             ..quick()
         };
-        let host = start_host(&server.url, pool_host(vm_options(&log, &[]), pool_options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, _conn) =
+            connected(pool_host(vm_options(&log, &[]), pool_options), 1).await;
         let pool = pool_of(&host);
         // Tinfirm asks for 3; the operator's ceiling is 2.
         pool.set_scheduled(3);
@@ -681,8 +647,7 @@ async fn the_ceiling_bounds_the_count_and_vms_above_the_target_or_too_old_go() {
         .await;
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(calls_of(&vm_driver_calls(&log), "delete").len(), 2);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -692,14 +657,12 @@ async fn a_ready_vm_older_than_its_max_age_is_replaced() {
     with_timeout(120, async {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let pool_options = ReadyVmOptions {
             max_age: Duration::from_secs(2),
             ..quick()
         };
-        let host = start_host(&server.url, pool_host(vm_options(&log, &[]), pool_options)).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, _conn) =
+            connected(pool_host(vm_options(&log, &[]), pool_options), 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -710,8 +673,7 @@ async fn a_ready_vm_older_than_its_max_age_is_replaced() {
                 && pool.status().ready == 1
         })
         .await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -730,14 +692,11 @@ async fn a_vm_that_waited_is_probed_again_when_a_run_claims_it() {
         options.probe = vec![ProbeCheck::Tcp {
             addr: drift.clone(),
         }];
-        let mut server = FakeServer::start().await;
-        let host = start_host(
-            &server.url,
+        let (_server, host, mut conn) = connected(
             pool_host_reprobing(options, quick(), Duration::from_millis(500)),
+            1,
         )
         .await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -745,8 +704,7 @@ async fn a_vm_that_waited_is_probed_again_when_a_run_claims_it() {
         tokio::time::sleep(Duration::from_millis(700)).await;
 
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED", "{}", t.text());
         assert_eq!(finished["failureClass"], "INFRA");
@@ -761,8 +719,7 @@ async fn a_vm_that_waited_is_probed_again_when_a_run_claims_it() {
         })
         .await;
         drop(open);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -792,7 +749,6 @@ async fn a_ready_vms_egress_proxy_is_reached_only_through_the_tunnel_of_the_run_
         let port = echo().await;
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("driver.log");
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             egress: Some(EgressSettings {
                 allow: vec![Rule::parse(&format!("localhost:{port}")).unwrap()],
@@ -801,9 +757,7 @@ async fn a_ready_vms_egress_proxy_is_reached_only_through_the_tunnel_of_the_run_
             }),
             ..pool_host(vm_options(&log, &[]), quick())
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -831,15 +785,13 @@ async fn a_ready_vms_egress_proxy_is_reached_only_through_the_tunnel_of_the_run_
         // tunnel.
         let mut spec = AssignSpec::new("egress", None);
         spec.prompt_extra = format!(" [target:localhost:{port}]");
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.agent_text();
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{text}");
         assert!(text.contains(&format!(":{listener_port}")), "{text}");
         assert!(text.contains("echo: hello through the tunnel"), "{text}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -851,10 +803,7 @@ async fn a_vm_that_cannot_be_created_pauses_the_pools_own_creations_but_not_a_ru
         let log = dir.path().join("driver.log");
         let mut options = vm_options(&log, &[("FAKE_VM_TEMPLATE", "failing")]);
         options.start_timeout = Duration::from_secs(5);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, pool_host(options, quick())).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(pool_host(options, quick()), 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("the first create", 30, || {
@@ -866,8 +815,7 @@ async fn a_vm_that_cannot_be_created_pauses_the_pools_own_creations_but_not_a_ru
         assert_eq!(calls_of(&vm_driver_calls(&log), "create").len(), 1);
         // A run still gets its own try, and fails with the provider's answer.
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         assert_eq!(t.finished()["failureClass"], "INFRA", "{}", t.text());
         assert!(
             t.text().contains("the provider could not start the VM"),
@@ -875,8 +823,7 @@ async fn a_vm_that_cannot_be_created_pauses_the_pools_own_creations_but_not_a_ru
             t.text()
         );
         assert_eq!(calls_of(&vm_driver_calls(&log), "create").len(), 2);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -948,8 +895,7 @@ async fn tinfirms_count_comes_in_host_config_and_the_host_reports_its_pool() {
             .await;
         assert_eq!(applied["pool"]["readyTarget"], 0);
         until("no VM ready", 30, || pool.status().ready == 0).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -957,17 +903,14 @@ async fn tinfirms_count_comes_in_host_config_and_the_host_reports_its_pool() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_window_fills_early_and_its_end_is_followed_without_the_server() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(
-            &server.url,
+        let (_server, host, mut conn) = connected(
             v2_pool_host(ReadyVmOptions {
                 lead_time_max: Duration::from_secs(120),
                 ..quick()
             }),
+            1,
         )
         .await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
         let pool = pool_of(&host);
         let at = |seconds: i64| {
             (chrono::Utc::now() + chrono::Duration::seconds(seconds))
@@ -988,8 +931,7 @@ async fn a_window_fills_early_and_its_end_is_followed_without_the_server() {
         ))
         .await;
         until("the window ended", 30, || pool.status().ready == 0).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1007,10 +949,7 @@ async fn a_vm_whose_delete_failed_while_its_node_was_down_is_deleted_once_it_ans
         let down_env = down.to_string_lossy().into_owned();
         let mut options = vm_options(&log, &[("FAKE_VM_DOWN", &down_env)]);
         options.delete_retry = Duration::from_millis(300);
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, pool_host(options, quick())).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(pool_host(options, quick()), 1).await;
         let pool = pool_of(&host);
         pool.set_scheduled(1);
         until("one VM ready", 30, || pool.status().ready == 1).await;
@@ -1024,9 +963,8 @@ async fn a_vm_whose_delete_failed_while_its_node_was_down_is_deleted_once_it_ans
         // A run that ends, in vm-2, while the node does not answer: its delete fails.
         std::fs::write(&down, "").unwrap();
         let ended = AssignSpec::new("bridge-env", None);
-        conn.send(ended.to_json());
-        let t = conn.until_finished(ended.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&ended).await;
+        t.assert_succeeded();
         assert!(
             t.text().contains("took a ready sandbox VM (vm-2)"),
             "{}",
@@ -1073,10 +1011,9 @@ async fn a_vm_whose_delete_failed_while_its_node_was_down_is_deleted_once_it_ans
         // The live run ends as usual, and its VM goes.
         release(&host.paths, live.run_id);
         let t = conn.until_finished(live.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(gone(&vm_driver_calls(&log), "vm-1"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

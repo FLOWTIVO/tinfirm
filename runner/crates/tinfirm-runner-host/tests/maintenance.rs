@@ -21,18 +21,6 @@ use tinfirm_runner_host::mirror::{self, MirrorState, Mirrors, mirror_key};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-fn entries(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .map(|entries| {
-            entries
-                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names
-}
-
 fn days_before(now: DateTime<Utc>, days: i64) -> DateTime<Utc> {
     now - TimeDelta::days(days)
 }
@@ -104,7 +92,7 @@ fn commit_on_branch(repo: &TestRepo, branch: &str) -> String {
         &work,
         &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")],
     );
-    git(&work, &["rev-parse", "HEAD"]).trim().to_string()
+    git(&work, &["rev-parse", "HEAD"])
 }
 
 fn spec(repo_url: &str) -> WorkspaceSpec {
@@ -317,7 +305,7 @@ async fn gc_packs_a_mirror_that_still_clones_afterwards() {
         assert!(!path.join("objects/info/commit-graph").exists());
         let packs = entries(&path.join("objects/pack"));
         assert!(packs.iter().all(|f| !f.ends_with(".bitmap")), "{packs:?}");
-        assert_eq!(git(&path, &["config", "gc.auto"]).trim(), "0");
+        assert_eq!(git(&path, &["config", "gc.auto"]), "0");
 
         // The mirror still serves runs: fetch and a clone into a workspace.
         let main = repo.commit_to_main("after-gc.txt", "after gc\n", "After the gc");
@@ -579,12 +567,9 @@ async fn the_running_host_maintains_mirrors_and_homes_in_the_background() {
     with_timeout(120, async {
         let idle_repo = TestRepo::new();
         let used_repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let mut setup = HostSetup::local();
         setup.maintenance_every = Some(Duration::from_millis(200));
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, _conn) = connected(setup, 5).await;
 
         // What runs 40 days ago left behind, next to what a run left yesterday.
         let long_ago = days_before(Utc::now(), 40);
@@ -620,8 +605,7 @@ async fn the_running_host_maintains_mirrors_and_homes_in_the_background() {
         }
         assert!(mirrors.path_for(&used_repo.url, None).exists());
         assert!(used_home.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }

@@ -44,7 +44,6 @@
 //! to it ([`EgressGuard::bind`]).
 
 use std::collections::BTreeSet;
-use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -53,20 +52,22 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, Full};
+use http_body_util::BodyExt;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
+use tinfirm_bridge::secret_eq;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::front::head::{BoxError, ProxyBody};
 use crate::front::sandbox::{SandboxFront, Serving};
 use crate::git_proxy::{Endpoint, new_secret};
-use crate::secret_eq::secret_eq;
+use crate::proxy_http::{self, Listener, NotConnected, text_answer};
+use crate::util::lock;
 
 /// Open connections per run; more wait until one closes.
 const MAX_CONNECTIONS: usize = 256;
@@ -74,9 +75,6 @@ const MAX_CONNECTIONS: usize = 256;
 const MAX_TUNNELS: usize = 256;
 /// The user name of the proxy credential.
 const PROXY_USER: &str = "tinfirm";
-const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
-const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Until the upstream of a plain HTTP request answers with its headers.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Denied destinations remembered per run (for the run's log).
@@ -94,13 +92,6 @@ pub const PROXY_ENV: [&str; 8] = [
     "no_proxy",
     "all_proxy",
 ];
-
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
-type ProxyBody = UnsyncBoxBody<Bytes, BoxError>;
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 // ----- the allowlist ---------------------------------------------------------------------
 
@@ -1020,70 +1011,40 @@ async fn connect_vetted(
             format!("tinfirm egress proxy: {why}\n"),
         )
     };
-    let addrs: Vec<SocketAddr> = match target.ip {
-        Some(ip) => vec![SocketAddr::new(ip, target.port)],
-        None => {
-            let lookup = tokio::net::lookup_host((target.host.as_str(), target.port));
-            match tokio::time::timeout(RESOLVE_TIMEOUT, lookup).await {
-                Ok(Ok(addrs)) => addrs.collect(),
-                Ok(Err(e)) => {
-                    return Err(bad_gateway(format!("cannot resolve {}: {e}", target.host)));
-                }
-                Err(_) => return Err(bad_gateway(format!("resolving {} timed out", target.host))),
-            }
-        }
-    };
-    if addrs.is_empty() {
-        return Err(bad_gateway(format!("{} has no address", target.host)));
-    }
-    let mut refused = None;
-    let mut last_error = None;
-    for addr in addrs {
+    let refusal = |addr: SocketAddr| {
         if addr.ip().to_canonical() == state.bind_ip.to_canonical() {
-            refused = Some("this host's own");
-            continue;
+            return Some("this host's own");
         }
         let why = match admitted {
             Admitted::ByEntry => refused_address(addr.ip(), &state.settings),
             Admitted::AsPublic => refused_public_address(addr.ip()),
         };
-        if let Some(why) = why {
-            refused = Some(why);
-            continue;
+        if why.is_some() {
+            return why;
         }
         // Any other address of this machine would reach its services (SSH, a Docker API on
         // TCP) as the bridge address does. (The test setting that allows loopback also allows
         // the machine's own addresses, as the test servers run on it; never for a destination
         // that only `--egress-allow-public` admits.)
-        if (!state.settings.allow_loopback || admitted == Admitted::AsPublic)
-            && is_local_address(addr.ip())
-        {
-            refused = Some("this host's own");
-            continue;
-        }
-        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
-            Ok(Ok(stream)) => {
-                let _ = stream.set_nodelay(true);
-                return Ok(stream);
+        ((!state.settings.allow_loopback || admitted == Admitted::AsPublic)
+            && is_local_address(addr.ip()))
+        .then_some("this host's own")
+    };
+    proxy_http::connect_vetted(&target.host, target.ip, target.port, refusal)
+        .await
+        .map_err(|e| match e {
+            NotConnected::Unresolved(why) => bad_gateway(why),
+            NotConnected::Unreachable(error) => {
+                bad_gateway(format!("cannot connect to {}: {error}", target.label()))
             }
-            Ok(Err(e)) => last_error = Some(e.to_string()),
-            Err(_) => last_error = Some("timed out".to_string()),
-        }
-    }
-    match (last_error, refused) {
-        (Some(error), _) => Err(bad_gateway(format!(
-            "cannot connect to {}: {error}",
-            target.label()
-        ))),
-        (None, why) => Err(Refusal::new(
-            StatusCode::FORBIDDEN,
-            format!(
-                "tinfirm egress proxy: {} resolves to a {} address, which no allowlist entry opens\n",
-                target.label(),
-                why.unwrap_or("refused")
+            NotConnected::Refused(why) => Refusal::new(
+                StatusCode::FORBIDDEN,
+                format!(
+                    "tinfirm egress proxy: {} resolves to a {why} address, which no allowlist entry opens\n",
+                    target.label()
+                ),
             ),
-        )),
-    }
+        })
 }
 
 /// A connection given for a destination; `held` (its tunnel's place, or the front's notice
@@ -1152,53 +1113,16 @@ impl FrontHalf {
 }
 
 /// Serves the proxy's HTTP on the connections of `acceptor` until the half's shutdown.
-pub async fn serve(mut acceptor: crate::front::conn::Acceptor, half: Arc<FrontHalf>) {
-    let limit = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-    loop {
-        let permit = tokio::select! {
-            _ = half.shutdown.cancelled() => break,
-            permit = limit.clone().acquire_owned() => match permit {
-                Ok(permit) => permit,
-                Err(_) => break,
-            },
-        };
-        let stream = tokio::select! {
-            _ = half.shutdown.cancelled() => break,
-            accepted = acceptor.accept() => match accepted {
-                None => break,
-                Some(Ok(stream)) => stream,
-                Some(Err(e)) => {
-                    tracing::warn!(error = %e, "egress proxy: accept failed");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            },
-        };
-        let half = half.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let shutdown = half.shutdown.clone();
-            let service = hyper::service::service_fn(move |req| {
-                let half = half.clone();
-                async move { Ok::<_, Infallible>(handle(half, req).await) }
-            });
-            let mut builder = hyper::server::conn::http1::Builder::new();
-            builder
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADER_READ_TIMEOUT);
-            let connection = builder
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades();
-            tokio::select! {
-                result = connection => {
-                    if let Err(e) = result {
-                        tracing::debug!(error = %e, "egress proxy: connection ended with an error");
-                    }
-                }
-                _ = shutdown.cancelled() => {}
-            }
-        });
-    }
+pub async fn serve(acceptor: crate::front::conn::Acceptor, half: Arc<FrontHalf>) {
+    let listener = Listener {
+        name: "egress proxy",
+        connections: MAX_CONNECTIONS,
+        tunnels: true,
+    };
+    proxy_http::serve(acceptor, half.shutdown.clone(), listener, move |req| {
+        handle(half.clone(), req)
+    })
+    .await;
 }
 
 fn basic_auth(secret: &str) -> String {
@@ -1208,23 +1132,10 @@ fn basic_auth(secret: &str) -> String {
     )
 }
 
-fn text(status: StatusCode, message: impl Into<String>) -> Response<ProxyBody> {
-    let body = Full::new(Bytes::from(message.into()))
-        .map_err(|never| match never {})
-        .boxed_unsync();
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    response
-}
-
 /// The answer to a refused destination; a refusal of the allowlist says so in a header.
 fn refused(refusal: Refusal) -> Response<ProxyBody> {
     let status = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_GATEWAY);
-    let mut response = text(status, refusal.message);
+    let mut response = text_answer(status, refusal.message);
     if refusal.off_allowlist {
         response
             .headers_mut()
@@ -1239,7 +1150,7 @@ async fn handle(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<ProxyB
         .get(header::PROXY_AUTHORIZATION)
         .is_some_and(|v| secret_eq(v.as_bytes(), half.expected_auth.as_bytes()));
     if !authorized {
-        let mut response = text(
+        let mut response = text_answer(
             StatusCode::PROXY_AUTHENTICATION_REQUIRED,
             "tinfirm egress proxy: this sandbox's proxy credential is missing or wrong\n",
         );
@@ -1255,7 +1166,7 @@ async fn handle(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<ProxyB
         .authority()
         .is_some_and(|authority| authority.as_str().contains('@'))
     {
-        return text(
+        return text_answer(
             StatusCode::BAD_REQUEST,
             "tinfirm egress proxy: a destination with a user name\n",
         );
@@ -1272,7 +1183,7 @@ async fn connect(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<Proxy
         .authority()
         .and_then(|authority| Target::from_authority(authority, None))
     else {
-        return text(
+        return text_answer(
             StatusCode::BAD_REQUEST,
             "tinfirm egress proxy: CONNECT needs host:port\n",
         );
@@ -1346,13 +1257,13 @@ pub(crate) fn strip_hop_by_hop(headers: &mut HeaderMap) {
 async fn forward(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<ProxyBody> {
     let uri = req.uri().clone();
     let (Some("http"), Some(authority)) = (uri.scheme_str(), uri.authority()) else {
-        return text(
+        return text_answer(
             StatusCode::BAD_REQUEST,
             "tinfirm egress proxy: this is a proxy; send CONNECT host:port, or a request with an http:// URL\n",
         );
     };
     let Some(target) = Target::from_authority(authority, Some(80)) else {
-        return text(StatusCode::BAD_REQUEST, "tinfirm egress proxy: no host\n");
+        return text_answer(StatusCode::BAD_REQUEST, "tinfirm egress proxy: no host\n");
     };
     let (mut parts, body) = req.into_parts();
     let origin_form = uri
@@ -1360,7 +1271,7 @@ async fn forward(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<Proxy
         .map_or("/", hyper::http::uri::PathAndQuery::as_str);
     parts.uri = match origin_form.parse() {
         Ok(uri) => uri,
-        Err(_) => return text(StatusCode::BAD_REQUEST, "tinfirm egress proxy: bad path\n"),
+        Err(_) => return text_answer(StatusCode::BAD_REQUEST, "tinfirm egress proxy: bad path\n"),
     };
     let granted = match half
         .connector
@@ -1377,7 +1288,7 @@ async fn forward(half: Arc<FrontHalf>, req: Request<Incoming>) -> Response<Proxy
         parts.headers.insert(header::HOST, host);
     }
     let bad_gateway = |why: String| {
-        text(
+        text_answer(
             StatusCode::BAD_GATEWAY,
             format!("tinfirm egress proxy: {why}\n"),
         )

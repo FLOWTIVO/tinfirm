@@ -57,6 +57,7 @@ use crate::takeback::{
     CollectedRecord, OutcomeRecord, RecordHandle, RepoRecord, RunRecord, SessionRecord,
 };
 use crate::usage::{UsageMode, prompt_usage};
+use crate::util::lock;
 use crate::util::{
     EVENT_PAYLOAD_MAX, LOG_MESSAGE_MAX, SUMMARY_MAX, shrink_json, truncate_with_marker,
     truncation_marker,
@@ -188,7 +189,7 @@ impl EventSink {
     }
 
     fn numbering(&self) -> std::sync::MutexGuard<'_, Numbering> {
-        self.numbering.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.numbering)
     }
 
     /// Keeps the run's record up to date from now on.
@@ -800,7 +801,7 @@ struct RunDirs {
     output_root: Option<OutputRoot>,
     output: Option<PathBuf>,
     /// Held until the run ends, so maintenance never deletes the home under it.
-    _home_lease: crate::homes::HomeLease,
+    _home_lease: crate::leases::Lease,
     home: PathBuf,
     /// A new home holds no earlier session: a failed session/load there is NO_SESSION.
     new_home: bool,
@@ -2088,7 +2089,7 @@ struct TakenBackDirs {
     /// the fields drop in this order.
     output_root: Option<OutputRoot>,
     /// Held until the run ends, so maintenance never deletes the home under it.
-    _home_lease: crate::homes::HomeLease,
+    _home_lease: crate::leases::Lease,
     home: PathBuf,
     layout: Layout,
 }
@@ -2734,7 +2735,7 @@ async fn store_session_bundle(
             return Outcome::Failed;
         }
     };
-    let sha256 = session_bundles::sha256_hex(&bundle);
+    let sha256 = crate::util::sha256_hex(&bundle);
     match session_bundles::upload(
         &shared.config.server_url,
         shared.config.token.expose(),
@@ -3948,7 +3949,7 @@ async fn emit_stdout_line(
         .trim_end_matches('\r')
         .to_string();
     if text.trim_start().starts_with('{') {
-        *activity.lock().unwrap_or_else(|e| e.into_inner()) = tokio::time::Instant::now();
+        *lock(activity) = tokio::time::Instant::now();
         let Ok(permit) = lines
             .budget
             .clone()
@@ -4429,7 +4430,7 @@ async fn run_agent(
             _ = async {
                 // Re-arms whenever a message arrived in the meantime.
                 loop {
-                    let last = *activity.lock().unwrap_or_else(|e| e.into_inner());
+                    let last = *lock(&activity);
                     let due = last + inactivity;
                     if tokio::time::Instant::now() >= due {
                         return;
@@ -5952,7 +5953,7 @@ mod tests {
     #[test]
     fn skills_are_bound_read_only_at_the_runtimes_directory_in_the_home() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = crate::paths::Paths::under(dir.path());
         // Never contacted: the spec is only built.
         let docker = crate::sandbox::Executor::Docker(
             bollard::Docker::connect_with_http(
@@ -6075,7 +6076,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_that_the_drain_finds_is_kept_in_the_take_back_record() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = crate::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = crate::paths::Paths::under(dir.path());
         let records = crate::takeback::Records::new(&paths);
         let local = crate::sandbox::Executor::Local {
             program: "false".into(),
@@ -6114,7 +6115,7 @@ mod tests {
     /// A host with a newer execution (epoch 3) of a run on it, which uses the run's workspace
     /// and attachments already, each with a file in it.
     fn a_newer_execution_on_the_host(dir: &Path, run_id: Uuid) -> (Arc<Shared>, PathBuf, PathBuf) {
-        let paths = crate::paths::Paths::new(dir.join("config"), dir.join("data"));
+        let paths = crate::paths::Paths::under(dir);
         let local = crate::sandbox::Executor::Local {
             program: "false".into(),
             args: Vec::new(),

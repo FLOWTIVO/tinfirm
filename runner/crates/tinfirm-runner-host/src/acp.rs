@@ -47,6 +47,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::limits::AgentError;
 use crate::steer::Steering;
+use crate::util::lock;
 
 /// The ACP extension request that gives a running turn a message of the person (the steering
 /// extension of claude-agent-acp and codex-acp, and of Tinfirm's pi adapter).
@@ -118,7 +119,7 @@ enum Entry {
 /// Takes the budget of the line the SDK is dispatching: the oldest held, every line before
 /// it having gone with its own dispatch or its probe.
 fn take_oldest(held: &Held) -> Option<OwnedSemaphorePermit> {
-    let mut held = held.lock().unwrap_or_else(|e| e.into_inner());
+    let mut held = lock(held);
     while let Some(entry) = held.pop_front() {
         if let Entry::Line(permit) = entry {
             return Some(permit);
@@ -130,7 +131,7 @@ fn take_oldest(held: &Held) -> Option<OwnedSemaphorePermit> {
 /// Gives back the budget of every line up to the probe `seq`, the SDK having taken them all:
 /// the probe's own line, when the SDK dispatched nothing for it.
 fn release_through(held: &Held, seq: Option<u64>) {
-    let mut held = held.lock().unwrap_or_else(|e| e.into_inner());
+    let mut held = lock(held);
     while let Some(entry) = held.pop_front() {
         if let Entry::Probe(found) = entry
             && Some(found) == seq
@@ -184,7 +185,7 @@ impl Stream for BudgetedLines {
         match this.rx.poll_recv(cx) {
             Poll::Ready(Some(Ok(line))) => {
                 this.seq += 1;
-                let mut held = this.held.lock().unwrap_or_else(|e| e.into_inner());
+                let mut held = lock(&this.held);
                 held.push_back(Entry::Line(line.permit));
                 held.push_back(Entry::Probe(this.seq));
                 drop(held);

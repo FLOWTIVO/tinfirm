@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ring::digest;
 use tinfirm_protocol::{PSL_CONTENT_MAX_LEN, PSL_MAX_BYTES, PslUpdate};
 
 use crate::egress_proxy::Rule;
 use crate::paths::Paths;
 use crate::secure_fs;
+use crate::util::{lock, sha256_hex};
 
 /// The file in the data directory that holds the list as the server sent it (uncompressed).
 pub const FILE_NAME: &str = "public_suffix_list.dat";
@@ -211,7 +211,7 @@ impl PublicSuffixStore {
         list.looks_like_psl()?;
         Ok(Held {
             list,
-            sha256: hex(digest::digest(&digest::SHA256, bytes).as_ref()),
+            sha256: sha256_hex(bytes),
             announced_at: None,
         })
     }
@@ -250,7 +250,7 @@ impl PublicSuffixStore {
     /// the log) the list the host held stays. A failure to write the file is only logged: the
     /// list is in use all the same.
     pub fn apply_update(&self, update: &PslUpdate) -> Result<(), String> {
-        let _serial = self.apply.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = lock(&self.apply);
         let bytes = decode(update)?;
         let mut held = Self::check(&bytes)?;
         if held.sha256 != update.sha256 {
@@ -338,14 +338,6 @@ fn decode(update: &PslUpdate) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::Write;
@@ -390,10 +382,6 @@ pub(crate) mod tests {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(bytes).unwrap();
         STANDARD.encode(encoder.finish().unwrap())
-    }
-
-    pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-        hex(digest::digest(&digest::SHA256, bytes).as_ref())
     }
 
     pub(crate) fn update_of(bytes: &[u8]) -> PslUpdate {
@@ -589,7 +577,7 @@ pub(crate) mod tests {
     #[test]
     fn a_restart_remembers_which_list_is_newer() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let newer_text = format!("{}\nnewer.test\n", sample_list());
         let older_text = format!("{}\nolder.test\n", sample_list());
         let mut newer = update_of(newer_text.as_bytes());
@@ -615,7 +603,7 @@ pub(crate) mod tests {
     fn a_valid_update_is_used_and_kept_in_a_private_file() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let store = PublicSuffixStore::load(&paths);
         assert!(!store.is_held(), "nothing is embedded");
         let bytes = sample_list().into_bytes();
@@ -651,7 +639,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stored_file_that_is_no_list_is_ignored() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         for content in [&b"not a list"[..], b"", &[0xff, 0xfe, 0x00][..]] {
             secure_fs::write_private_file(&paths.data_dir.join(FILE_NAME), content).unwrap();
             assert!(!PublicSuffixStore::load(&paths).is_held());
@@ -661,7 +649,7 @@ pub(crate) mod tests {
     #[test]
     fn an_invalid_update_keeps_the_list_the_host_holds() {
         let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::new(temp.path().join("config"), temp.path().join("data"));
+        let paths = Paths::under(temp.path());
         let store = PublicSuffixStore::load(&paths);
         let bytes = sample_list().into_bytes();
         store.apply_update(&update_of(&bytes)).unwrap();

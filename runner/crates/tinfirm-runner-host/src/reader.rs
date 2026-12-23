@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use tinfirm_bridge::files::{self, Limits, ReadOne, Unpacked};
 
 use crate::confine::{self, Guarded, Plan, Status};
+use crate::git::is_object_name;
 
 /// The hidden subcommand of this binary that is the reader.
 pub const SUBCOMMAND: &str = "reader";
@@ -1019,11 +1020,6 @@ fn clear_dir(dir: &Path) {
             }
         }
     }
-}
-
-/// A full hexadecimal object name (SHA-1 or SHA-256).
-fn is_object_name(value: &str) -> bool {
-    (value.len() == 40 || value.len() == 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The names of a pack's job: `head` and at most [`MAX_PACK_EXCLUDE`] tips to leave out, all full

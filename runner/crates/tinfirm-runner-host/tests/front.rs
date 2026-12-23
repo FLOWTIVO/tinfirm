@@ -5,25 +5,18 @@
 
 #![cfg(target_os = "linux")]
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use common::bystander;
 use tinfirm_runner_host::front::{self, Probe, ProbeJob};
 
 const BIN: &str = env!("CARGO_BIN_EXE_tinfirm-runner-host");
 const WAIT: Duration = Duration::from_secs(60);
-
-/// A process outside every front's group, standing for any process of the host's user.
-fn bystander() -> Child {
-    use std::os::unix::process::CommandExt;
-    Command::new("sleep")
-        .arg("120")
-        .process_group(0)
-        .spawn()
-        .unwrap()
-}
 
 /// A second front that stays until its stdin closes, standing for another sandbox's front.
 fn sibling_front() -> Child {

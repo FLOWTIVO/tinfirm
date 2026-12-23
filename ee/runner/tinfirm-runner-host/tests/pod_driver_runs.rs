@@ -789,25 +789,7 @@ async fn a_host_with_the_pod_driver_lists_it_as_paid_and_reports_its_stated_leve
         assert_eq!(hello["hardened"], "no", "{hello}");
         assert_eq!(hello["isolationStated"], true, "{hello}");
         // A Community server (ADR-0114): an error before the welcome, then 1008.
-        conn.send(json!({
-            "type": "error",
-            "code": "EDITION_REQUIRED",
-            "message": "This server's licence does not hold elastic runners"
-        }));
-        conn.close_with(1008, "Edition required");
-        let err = host.handle.await.unwrap().expect_err("a fatal end");
-        let message = format!("{err:#}");
-        assert!(message.contains("EDITION_REQUIRED"), "{message}");
-        assert!(
-            message.contains("does not hold elastic runners"),
-            "{message}"
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(500), server.accept())
-                .await
-                .is_err(),
-            "the host must not reconnect"
-        );
+        edition_refused(&mut server, host, &conn).await;
     })
     .await;
 }

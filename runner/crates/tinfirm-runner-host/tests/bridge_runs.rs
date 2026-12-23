@@ -19,13 +19,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 async fn a_run_over_the_bridge_clones_runs_commits_and_pushes() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 1).await;
         let spec = AssignSpec::new("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_contiguous_seq();
         t.assert_no_secrets();
         assert_eq!(
@@ -63,8 +59,7 @@ async fn a_run_over_the_bridge_clones_runs_commits_and_pushes() {
         let runs = host.paths.data_dir.join("runs");
         assert!(!runs.join(format!("{}.json", spec.run_id)).exists());
         assert!(!runs.join("bridge.json").exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -87,30 +82,12 @@ async fn a_server_that_refuses_the_hellos_features_stops_the_host() {
         );
         // A server whose licence does not take a feature of the hello: an error before the
         // welcome, then 1008. A Community server before ADR-0114 refuses `sandbox.bridge` so.
-        conn.send(json!({
-            "type": "error",
-            "code": "EDITION_REQUIRED",
-            "message": "This server's licence does not hold elastic runners"
-        }));
-        conn.close_with(1008, "Edition required");
-        let err = host.handle.await.unwrap().expect_err("a fatal end");
-        let message = format!("{err:#}");
-        assert!(message.contains("EDITION_REQUIRED"), "{message}");
-        assert!(
-            message.contains("does not hold elastic runners"),
-            "{message}"
-        );
+        let err = edition_refused(&mut server, host, &conn).await;
         // An ordinary failure for a service manager, which starts `run` again: once a licence
         // key is entered on the server, the host comes back with nothing done on its machine.
         assert_eq!(
             tinfirm_runner_host::exit::status(&err),
             tinfirm_runner_host::exit::FAILURE
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(500), server.accept())
-                .await
-                .is_err(),
-            "the host must not reconnect"
         );
     })
     .await;
@@ -119,14 +96,10 @@ async fn a_server_that_refuses_the_hellos_features_stops_the_host() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_gets_the_runs_environment_and_the_bridge_holds_no_credential() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 1).await;
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         let report = t.agent_text();
         // The credential reaches the agent through `start`...
         assert!(report.contains("token=set"), "{report}");
@@ -140,8 +113,7 @@ async fn the_agent_gets_the_runs_environment_and_the_bridge_holds_no_credential(
             assert!(report.contains("parent-has-token=no"), "{report}");
         }
         t.assert_no_secrets();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -150,21 +122,16 @@ async fn the_agent_gets_the_runs_environment_and_the_bridge_holds_no_credential(
 async fn without_the_bridge_the_agent_is_the_hosts_own_child() {
     // The control for the test above: the same scenario, attached.
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 1).await;
         let spec = AssignSpec::new("bridge-env", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let report = t.agent_text();
         assert!(report.contains("token=set"), "{report}");
         if cfg!(target_os = "linux") {
             assert!(report.contains("parent=other"), "{report}");
         }
         assert!(!t.text().contains("the agent runs over the sandbox bridge"));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -173,10 +140,7 @@ async fn without_the_bridge_the_agent_is_the_hosts_own_child() {
 async fn a_cancel_stops_the_agent_over_the_bridge_and_pushes_its_work() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 1).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         conn.expect("run.heartbeat").await;
@@ -192,8 +156,7 @@ async fn a_cancel_stops_the_agent_over_the_bridge_and_pushes_its_work() {
             repo.subjects("agent/TEST-1")[0],
             format!("WIP: uncommitted changes from run {}", spec.run_id)
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -202,22 +165,17 @@ async fn a_cancel_stops_the_agent_over_the_bridge_and_pushes_its_work() {
 async fn a_v2_run_over_the_bridge_uses_the_platform_tools_and_saves_its_output() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             protocol_version: 2,
             ..HostSetup::bridged()
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(2).await;
+        let (_server, host, mut conn) = connected(setup, 2).await;
         let spec = AssignSpec::v2("happy", Some(&repo.url));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED");
+        let t = conn.run(&spec).await;
+        t.assert_succeeded();
         assert_eq!(t.finished()["git"][0]["pushed"], true);
         t.assert_no_secrets();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -225,18 +183,14 @@ async fn a_v2_run_over_the_bridge_uses_the_platform_tools_and_saves_its_output()
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sandbox_whose_bridge_never_connects_fails_the_run_with_infra() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
         // A "bridge" that exits at once, as a sandbox whose bridge cannot run would.
         let setup = HostSetup {
             bridge: Some("/bin/true".into()),
             ..HostSetup::bridged()
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(setup, 1).await;
         let spec = AssignSpec::new("happy", None);
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let finished = t.finished();
         assert_eq!(finished["outcome"], "FAILED");
         assert_eq!(finished["failureClass"], "INFRA");
@@ -247,8 +201,7 @@ async fn a_sandbox_whose_bridge_never_connects_fails_the_run_with_infra() {
         );
         // Its bridge was its front's, gone with the run; the shared listener never started.
         assert!(host.host.started_bridge().await.is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -271,20 +224,16 @@ async fn the_agent_fetches_through_its_tunnel_to_the_git_proxy() {
 async fn the_model_proxy_answers_through_the_tunnel_and_the_listeners_are_on_loopback() {
     use tinfirm_runner_host::model_proxy::DUMMY_KEY;
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 5).await;
         let mut spec = AssignSpec::new("model-proxy", None);
         // A gateway on a documentation address: the proxy refuses to connect there, so its
         // answer shows that the run's listener answered through the tunnel.
         spec.model_access = Some(json!({
             "format": "anthropic", "baseUrl": "https://192.0.2.10:8443", "apiKey": TEST_MODEL_KEY
         }));
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         let text = t.agent_text();
         assert!(text.contains(&format!("model-key={DUMMY_KEY}")), "{text}");
         assert!(text.contains("messages=502"), "{text}");
@@ -327,8 +276,7 @@ async fn the_model_proxy_answers_through_the_tunnel_and_the_listeners_are_on_loo
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(gone, "the run's tunnel still listens on {port}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -336,14 +284,10 @@ async fn the_model_proxy_answers_through_the_tunnel_and_the_listeners_are_on_loo
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_platform_tools_answer_through_the_tunnel() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 5).await;
         let mut spec = AssignSpec::new("request-repo", None);
         spec.prompt_extra = " [finish:COMPLETED]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.agent_text();
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{text}");
@@ -354,8 +298,7 @@ async fn the_platform_tools_answer_through_the_tunnel() {
         ] {
             assert!(text.contains(line), "missing `{line}` in:\n{text}");
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -382,7 +325,6 @@ async fn the_egress_proxy_answers_through_the_tunnel() {
     use tinfirm_runner_host::egress_proxy::Rule;
     with_timeout(120, async {
         let port = echo().await;
-        let mut server = FakeServer::start().await;
         let setup = HostSetup {
             egress: Some(EgressSettings {
                 allow: vec![Rule::parse(&format!("localhost:{port}")).unwrap()],
@@ -391,9 +333,7 @@ async fn the_egress_proxy_answers_through_the_tunnel() {
             }),
             ..HostSetup::bridged()
         };
-        let host = start_host(&server.url, setup).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(setup, 5).await;
         // With the bridge, a front process serves the sandbox's proxy HTTP (path C, part 2).
         assert!(
             host.host.sandbox_front().await.unwrap().is_some(),
@@ -402,8 +342,7 @@ async fn the_egress_proxy_answers_through_the_tunnel() {
         // An allowed destination: the proxy, reached through the tunnel, connects to it.
         let mut spec = AssignSpec::new("egress", None);
         spec.prompt_extra = format!(" [target:localhost:{port}]");
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         t.assert_no_secrets();
         let text = t.agent_text();
         assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{text}");
@@ -415,12 +354,10 @@ async fn the_egress_proxy_answers_through_the_tunnel() {
         // Another destination: the proxy's own rules refuse it, as without the bridge.
         let mut spec = AssignSpec::new("egress", None);
         spec.prompt_extra = " [target:localhost:9]".into();
-        conn.send(spec.to_json());
-        let t = conn.until_finished(spec.run_id).await;
+        let t = conn.run(&spec).await;
         let text = t.agent_text();
         assert!(text.contains("status: HTTP/1.1 403"), "{text}");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -432,10 +369,7 @@ async fn the_agents_work_stays_in_the_sandbox_until_the_host_takes_it() {
     use tinfirm_runner_host::sandbox_files::Layout;
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 1).await;
         let spec = AssignSpec::new("slow", Some(&repo.url));
         conn.send(spec.to_json());
         loop {
@@ -482,8 +416,7 @@ async fn the_agents_work_stays_in_the_sandbox_until_the_host_takes_it() {
         );
         // The stand-in for the sandbox goes with the run.
         assert!(!sandbox_workspace.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -822,8 +755,7 @@ async fn a_host_that_restarted_takes_its_run_back_and_saves_the_work() {
         // listener never started.
         assert!(!record.exists());
         assert!(host.host.started_bridge().await.is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -848,8 +780,7 @@ async fn a_run_taken_back_that_the_server_cancels_still_saves_its_work() {
             Some("work in progress\n")
         );
         assert!(!record.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -904,8 +835,7 @@ async fn a_token_revoked_before_a_restart_does_not_come_back_with_the_run() {
         );
         assert!(repo.branch_head("agent/TEST-1").is_none());
         assert!(!record.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -946,8 +876,7 @@ async fn a_revocation_sent_again_at_the_hello_comes_before_the_push_of_a_run_tak
             t.text()
         );
         assert!(repo.branch_head("agent/TEST-1").is_none());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -989,8 +918,7 @@ async fn a_run_taken_back_pushes_only_once_the_server_says_welcome_done() {
             repo.file_at("agent/TEST-1", "slow.txt").as_deref(),
             Some("work in progress\n")
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1071,8 +999,7 @@ async fn a_run_taken_back_without_a_connection_waits_past_the_old_cap_and_pushes
         assert_eq!(said.len(), 1, "{}", t.text());
         assert!(!t.text().contains("pushed without knowing"), "{}", t.text());
         assert!(!record.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1116,8 +1043,7 @@ async fn a_host_that_restarts_again_while_a_run_taken_back_waits_keeps_the_run()
             Some("work in progress\n")
         );
         assert!(!record.exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1135,8 +1061,7 @@ async fn a_host_that_shuts_down_while_a_run_taken_back_waits_leaves_the_run_for_
         // SIGTERM: the run that waits neither pushes nor reports, and is not held for the
         // shutdown's 2 minutes of grace.
         let started = std::time::Instant::now();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        let host = host.stop().await;
         assert!(
             started.elapsed() < Duration::from_secs(60),
             "{:?}",
@@ -1154,8 +1079,7 @@ async fn a_host_that_shuts_down_while_a_run_taken_back_waits_leaves_the_run_for_
         let t = conn.until_finished(spec.run_id).await;
         assert_eq!(t.finished()["git"][0]["pushed"], true, "{}", t.text());
         assert!(!record.exists());
-        again.shutdown.cancel();
-        again.handle.await.unwrap().unwrap();
+        again.stop().await;
     })
     .await;
 }
@@ -1211,8 +1135,7 @@ async fn a_run_taken_back_whose_record_cannot_be_marked_keeps_its_sandbox_for_th
             t.text()
         );
         assert!(!record.exists());
-        again.shutdown.cancel();
-        again.handle.await.unwrap().unwrap();
+        again.stop().await;
     })
     .await;
 }
@@ -1286,8 +1209,7 @@ async fn a_token_the_record_no_longer_holds_is_caught_after_a_restart(leaked: &s
     }
     host_a.crash();
     // The agent's work in `docs` holds the token, uncommitted: the sandbox commits it.
-    let paths =
-        tinfirm_runner_host::paths::Paths::new(dir.path().join("config"), dir.path().join("data"));
+    let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
     let workspace = paths.workspace(spec.run_id);
     let sandbox =
         PathBuf::from(tinfirm_runner_host::sandbox_files::Layout::local(&workspace).workspace);
@@ -1331,8 +1253,7 @@ async fn a_token_the_record_no_longer_holds_is_caught_after_a_restart(leaked: &s
     assert!(results.iter().all(|r| r["pushed"] == false), "{finished:#}");
     assert!(docs.branch_head("agent/TEST-1").is_none());
     assert!(shop.branch_head("agent/TEST-1").is_none());
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1372,8 +1293,7 @@ async fn a_run_taken_back_from_a_record_whose_hashes_are(
     conn.send(json!({"type": "welcome.done"}));
     let t = conn.until_finished(spec.run_id).await;
     t.assert_no_secrets();
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
     (t, repo)
 }
 
@@ -1461,8 +1381,7 @@ async fn a_revocation_applied_before_a_restart_is_confirmed_again_after_it() {
             "{}",
             t.text()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1541,8 +1460,7 @@ async fn a_run_taken_back_after_its_token_expired_renews_it_before_the_push() {
             repo.file_at("agent/TEST-1", "slow.txt").as_deref(),
             Some("work in progress\n")
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1563,8 +1481,7 @@ async fn a_run_taken_back_by_an_older_servers_host_pushes_without_waiting() {
         let finished = t.finished();
         assert_eq!(finished["git"][0]["pushed"], true, "{}", t.text());
         assert!(!t.text().contains("welcome.done"), "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1613,8 +1530,7 @@ async fn an_abort_while_a_run_taken_back_waits_for_welcome_done_pushes_and_repor
             "an aborted run pushes nothing"
         );
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1671,8 +1587,7 @@ async fn a_run_taken_back_with_a_revocation_and_a_cancel_in_the_hellos_answer_pu
             "{}",
             t.text()
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -1761,9 +1676,8 @@ async fn a_front_that_ends_during_a_run_is_replaced_once_and_the_work_is_saved()
         );
         // The host goes on: its next run is fine.
         let next = AssignSpec::new("turn-usage", None);
-        conn.send(next.to_json());
-        let t = conn.until_finished(next.run_id).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        let t = conn.run(&next).await;
+        t.assert_succeeded();
         host_a.crash();
     })
     .await;
@@ -2013,8 +1927,7 @@ async fn a_run_of_a_host_before_fronts_is_taken_back_through_the_shared_listener
         assert!(!record.exists());
         // Its last run has ended: the shared listener closes.
         until_the_shared_listener_closes(&host.host, shared).await;
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2170,8 +2083,7 @@ async fn finished_by_the_next_host_after(
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    let host = host.stop().await;
     while conn.next().await.is_some() {}
     // The end was reported once, and the server's frames got no complaint back.
     let id = spec.run_id.to_string();
@@ -2382,12 +2294,9 @@ async fn a_host_that_finishes_a_run_whose_work_came_back_reads_its_clone_through
         // objects that are there, the count of commits ahead, and the scan of what the push
         // sends.
         let jobs = std::fs::read_to_string(dir.path().join("reader-jobs")).unwrap_or_default();
-        let clone = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        )
-        .workspace(spec.run_id)
-        .join("repo");
+        let clone = tinfirm_runner_host::paths::Paths::under(dir.path())
+            .workspace(spec.run_id)
+            .join("repo");
         let clone = serde_json::to_string(&clone).unwrap();
         for args in [
             r#"["rev-parse","HEAD"]"#,
@@ -2592,8 +2501,7 @@ async fn an_abort_at_the_next_host_of_a_run_in_its_end_pushes_and_reports_nothin
         assert!(!record.exists());
         assert!(!kept_report(dir.path(), spec.run_id, 1).exists());
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2840,7 +2748,7 @@ async fn a_report_the_server_had_already_is_sent_once_more_and_then_forgotten() 
             conn.send(json!({"type": "run.cancel", "runId": id, "epoch": 1}));
         })
         .await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.events().is_empty(), "{}", t.text());
     })
     .await;
@@ -2910,10 +2818,7 @@ async fn a_cancel_at_the_hello_does_not_change_the_outcome_that_the_runs_end_dec
 async fn a_record_that_cannot_be_marked_in_the_runs_end_goes_with_the_sandbox_as_before() {
     with_timeout(120, async {
         let repo = TestRepo::new();
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::bridged()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (_server, host, mut conn) = connected(HostSetup::bridged(), 1).await;
         let spec = AssignSpec::new("gate", Some(&repo.url));
         conn.send(spec.to_json());
         conn.wait_running(spec.run_id).await;
@@ -2937,8 +2842,7 @@ async fn a_record_that_cannot_be_marked_in_the_runs_end_goes_with_the_sandbox_as
         );
         assert!(!record.exists());
         std::fs::remove_dir(&blocker).unwrap();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -2958,7 +2862,7 @@ async fn run_to_its_end(
 ) -> Transcript {
     conn.send(frame);
     let t = conn.until_finished(spec.run_id).await;
-    assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+    t.assert_succeeded();
     t
 }
 
@@ -2982,8 +2886,7 @@ async fn the_next_start_sends_nothing(dir: &std::path::Path, server: &mut FakeSe
         "{:?}",
         conn.frames
     );
-    host.shutdown.cancel();
-    host.handle.await.unwrap().unwrap();
+    host.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2998,11 +2901,9 @@ async fn a_kept_report_of_an_older_execution_gives_way_to_the_newer_executions_r
         let mut frame = spec.to_json();
         frame["sessionBundle"] = json!({});
         let dir = host_a_killed_at(&mut server, &spec, frame, "decided", async |_| {}).await;
-        let records =
-            tinfirm_runner_host::takeback::Records::new(&tinfirm_runner_host::paths::Paths::new(
-                dir.path().join("config"),
-                dir.path().join("data"),
-            ));
+        let records = tinfirm_runner_host::takeback::Records::new(
+            &tinfirm_runner_host::paths::Paths::under(dir.path()),
+        );
         let older: tinfirm_protocol::RunFinished = serde_json::from_value(json!({
             "runId": spec.run_id, "epoch": 1, "outcome": "FAILED", "lastSeq": 4,
             "failureClass": "INFRA", "failureMessage": "the older execution"
@@ -3062,8 +2963,7 @@ async fn a_finished_run_assigned_again_to_the_same_host_leaves_no_report_of_its_
         let t = conn.until_finished(spec.run_id).await;
         assert_eq!(t.finished()["epoch"], 2, "{}", t.text());
         assert!(!kept_report(dir.path(), spec.run_id, 1).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3082,8 +2982,7 @@ async fn a_host_stopped_right_after_a_run_ended_leaves_no_report_and_its_next_st
         run_to_its_end(&mut conn, &spec, frame).await;
         assert!(kept_report(dir.path(), spec.run_id, 1).exists());
         // SIGTERM: the end was written on the connection, which then closed in order.
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         assert!(
             kept_reports(dir.path()).is_empty(),
             "{:?}",
@@ -3144,12 +3043,11 @@ async fn a_host_stopped_while_cut_off_keeps_its_report_and_its_next_start_sends_
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         // SIGTERM while still cut off: the end was never written, so its report stays.
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         assert!(report.exists());
         server.set_refusing(false);
         let t = finished_by_the_next_host(&mut server, dir.path(), &spec).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.events().is_empty(), "{}", t.text());
     })
     .await;
@@ -3171,13 +3069,12 @@ async fn a_host_stopped_as_the_server_goes_down_after_the_end_keeps_its_report()
         // before a welcome could follow.
         server.set_refusing(true);
         conn.kill();
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         let report = kept_report(dir.path(), spec.run_id, 1);
         assert!(report.exists(), "{:?}", kept_reports(dir.path()));
         server.set_refusing(false);
         let t = finished_by_the_next_host(&mut server, dir.path(), &spec).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
         assert!(t.events().is_empty(), "{}", t.text());
     })
     .await;
@@ -3200,12 +3097,11 @@ async fn a_host_stopped_after_the_server_refused_a_frame_keeps_its_report() {
             "code": "INTERNAL_ERROR",
             "message": "The server could not process the frame; it was ignored",
         }));
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
         let report = kept_report(dir.path(), spec.run_id, 1);
         assert!(report.exists(), "{:?}", kept_reports(dir.path()));
         let t = finished_by_the_next_host(&mut server, dir.path(), &spec).await;
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
+        t.assert_succeeded();
     })
     .await;
 }
@@ -3296,8 +3192,7 @@ async fn an_abort_after_the_session_bundle_makes_and_keeps_no_report() {
         );
         assert!(!dir.path().join(format!("data/runs/{id}.json")).exists());
         assert!(!host.paths.workspace(spec.run_id).exists());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -3397,9 +3292,8 @@ async fn an_aborted_execution_in_its_end_leaves_the_newer_executions_workspace_a
         std::fs::remove_file(dir.path().join("halted")).unwrap();
         let t = conn.until_finished(spec.run_id).await;
         assert_eq!(t.finished()["epoch"], 2, "{}", t.text());
-        assert_eq!(t.finished()["outcome"], "SUCCEEDED", "{}", t.text());
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        t.assert_succeeded();
+        host.stop().await;
     })
     .await;
 }
@@ -3421,10 +3315,7 @@ async fn a_record_whose_mark_cannot_be_written_is_gone_before_the_sandbox_stops(
         assert!(record.exists());
         // The record cannot be written from now on: its temporary file's place is taken.
         std::fs::create_dir(record.with_extension("json.tmp")).unwrap();
-        let paths = tinfirm_runner_host::paths::Paths::new(
-            dir.path().join("config"),
-            dir.path().join("data"),
-        );
+        let paths = tinfirm_runner_host::paths::Paths::under(dir.path());
         release(&paths, spec.run_id);
         // The sandbox has not stopped yet, and the record is gone already.
         until_halted(dir.path()).await;

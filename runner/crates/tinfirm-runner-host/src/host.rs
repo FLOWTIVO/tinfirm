@@ -45,6 +45,7 @@ use crate::run::RunCredential;
 use crate::sandbox::{Executor, Resources, SandboxSettings};
 use crate::skills::SkillCache;
 use crate::steer::{self, Steering};
+use crate::util::lock;
 use crate::{connection, run};
 
 /// Settings of a serving host.
@@ -510,10 +511,6 @@ impl Drop for SharedListenerRuns {
             }
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {
@@ -3556,7 +3553,7 @@ mod tests {
         tool: Duration,
     ) -> Host {
         use crate::config::HostConfig;
-        let paths = Paths::new(dir.join("config"), dir.join("data"));
+        let paths = Paths::under(dir);
         let mut config = HostConfig::new(
             "http://127.0.0.1:9",
             tinfirm_protocol::Secret::new("tfr_TESTONLYhosttokenfortherequestpairing0123"),
@@ -3803,7 +3800,7 @@ mod tests {
     #[tokio::test]
     async fn the_start_removes_what_a_killed_write_of_a_record_left() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let runs = paths.data_dir.join("runs");
         crate::secure_fs::ensure_private_dir(&runs).unwrap();
         let (run, other) = (Uuid::new_v4(), Uuid::new_v4());
@@ -3845,7 +3842,7 @@ mod tests {
         use crate::config::HostConfig;
         use crate::secret_hashes::{HashedMatcher, SecretHashes};
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let local = Executor::Local {
             program: "false".into(),
             args: Vec::new(),
@@ -3901,7 +3898,7 @@ mod tests {
         use crate::config::HostConfig;
         use crate::sandbox::SandboxSettings;
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let local = Executor::Local {
             program: "false".into(),
             args: Vec::new(),
@@ -3973,7 +3970,7 @@ mod tests {
         use crate::sandbox::SandboxSettings;
         use tinfirm_protocol::Hardened;
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let mut config = HostConfig::new(
             "http://127.0.0.1:9",
             tinfirm_protocol::Secret::new("tfr_TESTONLYhosttokenforthehelloframe00000123"),
@@ -4181,7 +4178,7 @@ mod tests {
         );
         options.hardening_every = every;
         let mut opts = HostOptions::new(
-            Paths::new(dir.join("config"), dir.join("data")),
+            Paths::under(dir),
             Executor::Vm(crate::vm::Vms::new(options)),
         );
         opts.sandbox = crate::sandbox::SandboxSettings::for_vms(None, false, Vec::new()).unwrap();
@@ -4399,7 +4396,7 @@ mod tests {
         // An operator's own driver: its operator's statement stands.
         let dir = tempfile::tempdir().unwrap();
         let mut opts = HostOptions::new(
-            Paths::new(dir.path().join("config"), dir.path().join("data")),
+            Paths::under(dir.path()),
             Executor::Vm(crate::vm::Vms::new(crate::vm::VmOptions::new(
                 crate::vm::DriverCommand::parse("/usr/local/bin/my-driver").unwrap(),
                 "sandbox".into(),
@@ -4506,7 +4503,7 @@ mod tests {
         );
 
         let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::new(dir.path().join("config"), dir.path().join("data"));
+        let paths = Paths::under(dir.path());
         let config = crate::config::HostConfig::new(
             "http://127.0.0.1:9",
             tinfirm_protocol::Secret::new("tfr_TESTONLYhosttokenforthefeaturetest0000123"),

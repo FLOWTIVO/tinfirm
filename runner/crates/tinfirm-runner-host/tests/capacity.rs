@@ -148,8 +148,7 @@ async fn hello_reports_the_ceilings_and_host_config_sets_the_effective_values() 
             versions,
             vec![&json!(0), &json!(1), &json!(2), &json!(3), &json!(3)]
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -217,8 +216,7 @@ async fn more_slots_take_runs_at_once_and_fewer_never_stop_running_ones() {
             t.assert_contiguous_seq();
             assert!(!t.statuses().contains(&"cancelling".to_string()));
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -260,8 +258,7 @@ async fn a_run_with_model_access_takes_a_slot_of_the_host_but_of_no_pool() {
             let finished = release_and_finish(&mut conn, &host, spec.run_id).await;
             assert_eq!(finished["outcome"], "SUCCEEDED", "{finished}");
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -317,8 +314,7 @@ async fn credential_pools_follow_host_config_up_to_their_ceiling() {
             let finished = release_and_finish(&mut conn, &host, spec.run_id).await;
             assert_eq!(finished["outcome"], "SUCCEEDED", "{finished}");
         }
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -376,8 +372,7 @@ async fn host_config_versions_are_ordered_per_connection_and_forgotten_on_reconn
             applied_pools(&applied),
             pools(&[("claude-test", 2), ("openai-test", 1)])
         );
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -385,10 +380,7 @@ async fn host_config_versions_are_ordered_per_connection_and_forgotten_on_reconn
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_second_run_of_a_task_waits_until_the_first_has_ended() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let a = gate();
         start(&mut conn, &a).await;
         // Another run of the same task would share its session home and branch.
@@ -414,8 +406,7 @@ async fn a_second_run_of_a_task_waits_until_the_first_has_ended() {
         start(&mut conn, &b).await;
         let finished = release_and_finish(&mut conn, &host, b.run_id).await;
         assert_eq!(finished["outcome"], "SUCCEEDED");
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -423,10 +414,7 @@ async fn a_second_run_of_a_task_waits_until_the_first_has_ended() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn only_the_credentials_read_at_startup_are_used() {
     with_timeout(60, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (mut server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let store = CredentialStore::new(&host.paths);
 
         let mut unknown = gate();
@@ -477,8 +465,7 @@ async fn only_the_credentials_read_at_startup_are_used() {
             .map(|c| c["label"].as_str().unwrap())
             .collect();
         assert_eq!(labels, vec!["claude-test", "openai-test"]);
-        host.shutdown.cancel();
-        host.handle.await.unwrap().unwrap();
+        host.stop().await;
     })
     .await;
 }
@@ -588,10 +575,7 @@ async fn a_drain_before_the_first_host_config_shows_in_its_answer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_shutdown_during_a_drain_cancels_the_remaining_runs() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(5).await;
+        let (_server, host, mut conn) = connected(HostSetup::local(), 5).await;
         let a = gate();
         start(&mut conn, &a).await;
         assert!(host.host.request_drain());
@@ -612,10 +596,7 @@ async fn a_shutdown_during_a_drain_cancels_the_remaining_runs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_drain_delivers_everything_across_a_reconnect() {
     with_timeout(120, async {
-        let mut server = FakeServer::start().await;
-        let host = start_host(&server.url, HostSetup::local()).await;
-        let mut conn = server.accept().await;
-        conn.handshake(1).await;
+        let (mut server, host, mut conn) = connected(HostSetup::local(), 1).await;
         let a = gate();
         start(&mut conn, &a).await;
         assert!(host.host.request_drain());
