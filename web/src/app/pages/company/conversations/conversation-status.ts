@@ -17,6 +17,7 @@ import type { Conversation, ModelAccessView } from '../../../api/generated/model
 import { Notify } from '../../../core/notify';
 import { failureClassLabel } from '../../../shared/run-status';
 import { formatAbsolute } from '../../../shared/time';
+import { capitalised } from '../../../shared/words';
 import { ConversationStore } from './conversation-store';
 import { endedLabel } from './conversation-labels';
 import { type ConversationPhase, retryable } from './conversation-view';
@@ -122,7 +123,7 @@ export function failureView(
       return {
         title: `${label}.`,
         detail: [
-          cause ? `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.` : null,
+          cause ? `${capitalised(cause)}.` : null,
           'Its work so far is kept: Continue goes on from where it stopped.',
         ]
           .filter(Boolean)

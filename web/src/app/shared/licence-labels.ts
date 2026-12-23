@@ -5,7 +5,7 @@ import type {
   LicenceSeats,
   LicenceState,
 } from '../api/generated/models';
-import { plural } from './labels';
+import { plural } from './words';
 
 /**
  * The words of the licence (ADR-0077): the editions, the features each holds (decision 4), the

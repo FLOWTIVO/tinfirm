@@ -46,6 +46,7 @@ import { hasProblemCode, problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { Notify } from '../../../core/notify';
 import { RUNTIME_LABELS } from '../../../shared/labels';
+import { plural } from '../../../shared/words';
 import { CODE_HOST_KINDS } from '../agents/agent-draft';
 import {
   type ChangeTarget,
@@ -645,7 +646,7 @@ export class SetupDrafts {
         await this.applyOne(draft, false);
         applied++;
       }
-      this.notify.success('Applied', `${applied} ${applied === 1 ? 'draft' : 'drafts'}`);
+      this.notify.success('Applied', plural(applied, 'draft'));
     } catch {
       // The failed card says why; the ones before it are applied.
     } finally {

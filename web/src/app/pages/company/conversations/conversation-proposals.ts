@@ -21,6 +21,7 @@ import type {
 } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 
 const ORIGIN_LABELS: Record<ConversationProposal['origin'], string> = {
   TOOL: 'Tool call',
@@ -82,7 +83,7 @@ export function proposalContent(p: ConversationProposal): string {
     const head = typeof a['headSha'] === 'string' ? a['headSha'].slice(0, 12) : null;
     return [
       `Branch ${String(a['branch'] ?? '')}`,
-      commits === null ? null : `${commits} ${commits === 1 ? 'commit' : 'commits'}`,
+      commits === null ? null : plural(commits, 'commit'),
       head ? `head ${head}` : null,
       'The commits were not kept.',
     ]

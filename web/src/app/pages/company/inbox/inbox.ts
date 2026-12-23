@@ -39,6 +39,7 @@ import type { Decision, InboxItem, MyAccount } from '../../../api/generated/mode
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { InboxCounts } from '../../../core/inbox-counts';
+import { without } from '../../../core/maps';
 import { isBreakGlass, isViewer, managesCompany } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
@@ -829,12 +830,4 @@ export class Inbox {
     }
     this.refresh();
   }
-}
-
-/** The map without the key. */
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  if (!map.has(key)) return map;
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
 }

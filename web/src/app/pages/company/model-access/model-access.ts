@@ -55,7 +55,7 @@ import type {
   ModelSettings,
   ServiceIdentity,
 } from '../../../api/generated/models';
-import { isStatus, problemMessage, toProblem } from '../../../api/problem';
+import { isStatus, problemMessage, validationMessage } from '../../../api/problem';
 import { loadAll, loadEach } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
@@ -65,6 +65,7 @@ import { formatUsd } from '../../../shared/labels';
 import { PageHeader } from '../../../shared/page-header';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 import { SettingRow } from '../settings/setting-row';
 import { UnsavedChangesBar } from '../settings/unsaved-changes-bar';
 import { SpendView } from '../spend/spend-view';
@@ -152,13 +153,6 @@ interface MemberBudget {
   readonly member: Member;
   readonly access: ModelAccessView | null;
   readonly error: string | null;
-}
-
-/** The server's own words for a 400 without field errors (the model settings name the field in `detail`). */
-function saveMessage(error: unknown): string {
-  const problem = toProblem(error);
-  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
-  return problemMessage(error, FORBIDDEN);
 }
 
 /**
@@ -474,7 +468,7 @@ export class ModelAccess {
       this.identities.reload();
       this.companyKey.reload();
     } catch (error) {
-      this.saveError.set(saveMessage(error));
+      this.saveError.set(validationMessage(error, FORBIDDEN));
     } finally {
       this.saving.set(false);
     }
@@ -556,7 +550,7 @@ export class ModelAccess {
         text: result.ok
           ? this.loaded()?.gateway === 'PROVIDED'
             ? 'The gateway answered. Turns may start for whoever has a key entered.'
-            : `The gateway answered and serves ${result.models.length} ${result.models.length === 1 ? 'model' : 'models'}. Turns paid by a budget may start.`
+            : `The gateway answered and serves ${plural(result.models.length, 'model')}. Turns paid by a budget may start.`
           : 'The gateway answered, but not as expected.',
       });
     } catch (error) {

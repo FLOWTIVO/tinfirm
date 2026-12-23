@@ -23,7 +23,6 @@ import {
   lucideZap,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
@@ -44,6 +43,7 @@ import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Markdown } from '../../../shared/markdown';
@@ -84,10 +84,10 @@ import { TriggerWideningCard } from './trigger-widening-card';
 @Component({
   selector: 'app-trigger-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     HlmSwitch,
@@ -626,82 +626,50 @@ import { TriggerWideningCard } from './trigger-widening-card';
             />
           }
 
-          <hlm-alert-dialog
-            [state]="pauseOpen() ? 'open' : 'closed'"
+          <app-confirm-dialog
+            [open]="pauseOpen()"
+            heading="Pause {{ t.name }}?"
+            confirmLabel="Pause trigger"
+            [destructive]="false"
+            [busy]="busy()"
+            confirmTestId="confirm-pause"
+            (confirm)="pause()"
             (closed)="pauseOpen.set(false)"
           >
-            <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-              <hlm-alert-dialog-header>
-                <h2 hlmAlertDialogTitle>Pause {{ t.name }}?</h2>
-                <p hlmAlertDialogDescription>
-                  It fires nothing, its conversations take no new turn and nothing is written back
-                  until
-                  {{ t.rights.resumes ? 'it is resumed' : 'its author or an admin resumes it' }}.
-                  What happens meanwhile never fires it.
-                </p>
-              </hlm-alert-dialog-header>
-              <label class="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  class="accent-primary mt-0.5 size-4 shrink-0"
-                  data-testid="stop-running"
-                  [checked]="stopRunning()"
-                  (change)="stopRunning.set($any($event.target).checked)"
-                />
-                <span>
-                  Also stop the turns running now
-                  <span class="text-muted-foreground block text-xs"
-                    >For a trigger that misbehaves: its conversations’ running turns are
-                    cancelled.</span
-                  >
-                </span>
-              </label>
-              <hlm-alert-dialog-footer>
-                <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-                <button
-                  hlmAlertDialogAction
-                  data-testid="confirm-pause"
-                  [disabled]="busy()"
-                  (click)="pause()"
-                >
-                  @if (busy()) {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Pause trigger
-                </button>
-              </hlm-alert-dialog-footer>
-            </hlm-alert-dialog-content>
-          </hlm-alert-dialog>
+            It fires nothing, its conversations take no new turn and nothing is written back until
+            {{ t.rights.resumes ? 'it is resumed' : 'its author or an admin resumes it' }}. What
+            happens meanwhile never fires it.
 
-          <hlm-alert-dialog
-            [state]="deleteOpen() ? 'open' : 'closed'"
+            <label confirmDetails class="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="accent-primary mt-0.5 size-4 shrink-0"
+                data-testid="stop-running"
+                [checked]="stopRunning()"
+                (change)="stopRunning.set($any($event.target).checked)"
+              />
+              <span>
+                Also stop the turns running now
+                <span class="text-muted-foreground block text-xs"
+                  >For a trigger that misbehaves: its conversations’ running turns are
+                  cancelled.</span
+                >
+              </span>
+            </label>
+          </app-confirm-dialog>
+
+          <app-confirm-dialog
+            [open]="deleteOpen()"
+            heading="Delete {{ t.name }}?"
+            confirmLabel="Delete trigger"
+            [busy]="busy()"
+            confirmTestId="confirm-delete"
+            (confirm)="remove()"
             (closed)="deleteOpen.set(false)"
           >
-            <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-              <hlm-alert-dialog-header>
-                <h2 hlmAlertDialogTitle>Delete {{ t.name }}?</h2>
-                <p hlmAlertDialogDescription>
-                  Its open conversations end and what they have not written back is dropped; their
-                  history stays. Its name is free again. You can’t undo this.
-                </p>
-              </hlm-alert-dialog-header>
-              <hlm-alert-dialog-footer>
-                <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-                <button
-                  hlmAlertDialogAction
-                  variant="destructive"
-                  data-testid="confirm-delete"
-                  [disabled]="busy()"
-                  (click)="remove()"
-                >
-                  @if (busy()) {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Delete trigger
-                </button>
-              </hlm-alert-dialog-footer>
-            </hlm-alert-dialog-content>
-          </hlm-alert-dialog>
+            Its open conversations end and what they have not written back is dropped; their history
+            stays. Its name is free again. You can’t undo this.
+          </app-confirm-dialog>
         }
       </div>
     }

@@ -1,25 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideInfo, lucideLaptop, lucidePlus } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideInfo, lucideLaptop, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
-import {
-  deleteRunnerHost,
-  listRunnerHosts,
-  updateRunnerHost,
-} from '../../../api/generated/functions';
-import type { RunnerHost, RunnerHostUpdateRequest } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
+import { deleteRunnerHost, listRunnerHosts } from '../../../api/generated/functions';
+import type { RunnerHost } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { pollWhileVisible } from '../../../core/polling';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { HostCapacity } from '../../../shared/runner-hosts/host-capacity';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
 import { RunnerHostCard } from '../../../shared/runner-hosts/runner-host-card';
 
@@ -40,17 +34,15 @@ const CAPACITY_ERRORS = {
 @Component({
   selector: 'app-accounts-hosts',
   imports: [
+    ConfirmDialog,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
-    HlmSpinner,
     ErrorState,
     ListSkeleton,
     RegisterRunnerHostDialog,
     RunnerHostCard,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideInfo, lucideLaptop, lucidePlus })],
+  providers: [provideIcons({ lucideInfo, lucideLaptop, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-5' },
   template: `
@@ -106,10 +98,10 @@ const CAPACITY_ERRORS = {
             <app-runner-host-card
               [host]="host"
               [editable]="true"
-              [desired]="desired(host)"
-              [capacityError]="capacityErrors().get(host.id) ?? null"
-              (capacityChange)="setCapacity(host, $event)"
-              (remove)="askRemove(host)"
+              [desired]="capacity.desired(host)"
+              [capacityError]="capacity.error(host)"
+              (capacityChange)="capacity.set(host, $event)"
+              (remove)="removing.ask(host)"
             />
           </li>
         }
@@ -147,39 +139,21 @@ const CAPACITY_ERRORS = {
       />
     }
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its token stops working at once, in every company you belong to, and your conversations
-            paid by its subscriptions wait until another host of yours can run them. You can register
-            it again later.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="remove-host-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-host"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove runner host
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.name }}?"
+      confirmLabel="Remove runner host"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
+      confirmTestId="confirm-remove-host"
+      errorTestId="remove-host-error"
+      (confirm)="confirmRemove()"
+      (closed)="removing.close()"
+    >
+      Its token stops working at once, in every company you belong to, and your conversations paid
+      by its subscriptions wait until another host of yours can run them. You can register it again
+      later.
+    </app-confirm-dialog>
   `,
 })
 export class AccountsHosts {
@@ -208,102 +182,20 @@ export class AccountsHosts {
     focusFragmentWhenReady(() => !this.hosts.firstLoad() && this.mine().length > 0);
   }
 
-  // --- Capacity --------------------------------------------------------------------------------
-
-  /** A value picked and not answered yet, by host: shown at once, dropped when the save ends. */
-  private readonly drafts = signal<ReadonlyMap<string, number | null>>(new Map());
-  protected readonly capacityErrors = signal<ReadonlyMap<string, string>>(new Map());
-  /** The newest value picked while a save of the same host is on its way. */
-  private readonly queued = new Map<string, number | null>();
-  private readonly inFlight = new Set<string>();
-
-  protected desired(host: RunnerHost): number | null {
-    const drafts = this.drafts();
-    return drafts.has(host.id)
-      ? (drafts.get(host.id) ?? null)
-      : (host.desiredMaxConcurrentRuns ?? null);
-  }
-
-  protected setCapacity(host: RunnerHost, value: number | null): void {
-    this.drafts.update((m) => new Map(m).set(host.id, value));
-    this.capacityErrors.update((m) => without(m, host.id));
-    if (this.inFlight.has(host.id)) {
-      this.queued.set(host.id, value);
-      return;
-    }
-    void this.saveCapacity(host.id, value);
-  }
-
-  private async saveCapacity(hostId: string, value: number | null): Promise<void> {
-    const companyId = this.current.id();
-    if (!companyId) return;
-    const body: RunnerHostUpdateRequest =
-      value === null
-        ? { clearDesiredMaxConcurrentRuns: true }
-        : { desiredMaxConcurrentRuns: value };
-    this.inFlight.add(hostId);
-    try {
-      const updated = await this.api.invoke(updateRunnerHost, {
-        companyId,
-        runnerHostId: hostId,
-        body,
-      });
-      if (!this.queued.has(hostId)) {
-        this.hosts.update((items) => items.map((h) => (h.id === updated.id ? updated : h)));
-        this.drafts.update((m) => without(m, hostId));
-      }
-    } catch (error) {
-      if (!this.queued.has(hostId)) {
-        this.drafts.update((m) => without(m, hostId));
-        this.capacityErrors.update((m) =>
-          new Map(m).set(hostId, problemMessage(error, CAPACITY_ERRORS)),
-        );
-      }
-    } finally {
-      this.inFlight.delete(hostId);
-      if (this.queued.has(hostId)) {
-        const next = this.queued.get(hostId) ?? null;
-        this.queued.delete(hostId);
-        void this.saveCapacity(hostId, next);
-      }
-    }
-  }
+  protected readonly capacity = new HostCapacity(this.hosts, CAPACITY_ERRORS);
 
   // --- Remove ----------------------------------------------------------------------------------
 
-  protected readonly removing = signal<RunnerHost | null>(null);
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
-
-  protected askRemove(host: RunnerHost): void {
-    this.removing.set(host);
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
+  protected readonly removing = new Confirmation<RunnerHost>();
 
   protected async confirmRemove(): Promise<void> {
     const companyId = this.current.id();
-    const host = this.removing();
-    if (!companyId || !host || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(deleteRunnerHost, { companyId, runnerHostId: host.id });
-      this.removeOpen.set(false);
-      this.hosts.update((items) => items.filter((h) => h.id !== host.id));
-      this.notify.success(`${host.name} is removed`, 'Its token no longer works.');
-    } catch (error) {
-      this.removeError.set(problemMessage(error));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    if (!companyId) return;
+    const host = await this.removing.run((host) =>
+      this.api.invoke(deleteRunnerHost, { companyId, runnerHostId: host.id }),
+    );
+    if (!host) return;
+    this.hosts.update((items) => items.filter((h) => h.id !== host.id));
+    this.notify.success(`${host.name} is removed`, 'Its token no longer works.');
   }
-}
-
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  if (!map.has(key)) return map;
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
 }

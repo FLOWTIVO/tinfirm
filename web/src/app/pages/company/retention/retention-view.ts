@@ -4,7 +4,8 @@ import type {
   RetentionSettings,
   RetentionSweepCounts,
 } from '../../../api/generated/models';
-import { countOf, joinWords } from '../../../shared/governance-labels';
+import { countOf } from '../../../shared/governance-labels';
+import { joinWords } from '../../../shared/words';
 
 /**
  * The words and checks of the retention page (the package 6 contract, §3.7, §5.9; CONVENTIONS

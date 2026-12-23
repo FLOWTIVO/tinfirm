@@ -12,15 +12,12 @@ import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
-  lucideCircleAlert,
   lucideDownload,
   lucideEye,
   lucideFile,
   lucideTrash2,
   lucideUpload,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -34,13 +31,14 @@ import type { Skill, SkillVersionSummary } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { fileSize } from '../../../shared/files/file-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Time } from '../../../shared/time';
+import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
 import {
-  count,
   emptyUpload,
   frontMatterName,
   ownerText,
@@ -70,10 +68,9 @@ const NOT_EDITABLE = {
 @Component({
   selector: 'app-skill-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     ErrorState,
@@ -86,7 +83,6 @@ const NOT_EDITABLE = {
   providers: [
     provideIcons({
       lucideArrowLeft,
-      lucideCircleAlert,
       lucideDownload,
       lucideEye,
       lucideFile,
@@ -255,7 +251,7 @@ const NOT_EDITABLE = {
                   } @else if (version(); as ver) {
                     <div class="flex min-w-0 flex-col gap-1.5">
                       <h3 class="text-sm font-semibold" id="version-files">
-                        {{ countText(ver.files.length, 'file', 'files') }}
+                        {{ plural(ver.files.length, 'file') }}
                       </h3>
                       <ul
                         class="flex flex-col divide-y rounded-lg border"
@@ -326,9 +322,7 @@ const NOT_EDITABLE = {
                         <span class="text-muted-foreground text-xs" data-meta>
                           {{ v.createdByName ? 'by ' + v.createdByName + ' · ' : '' }}
                           <app-time [value]="v.createdAt" /> ·
-                          <span class="font-mono">{{
-                            countText(v.fileCount, 'file', 'files')
-                          }}</span>
+                          <span class="font-mono">{{ plural(v.fileCount, 'file') }}</span>
                           ·
                           <span class="font-mono">{{ size(v.sizeBytes) }}</span>
                         </span>
@@ -394,54 +388,39 @@ const NOT_EDITABLE = {
       </div>
     }
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="delete-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle class="break-all">Delete {{ skill()?.name }}?</h2>
-          <p hlmAlertDialogDescription data-testid="delete-consequence">{{ deleteText() }}</p>
-        </hlm-alert-dialog-header>
-        @if (skill()?.agentCount !== 0) {
-          <label class="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="accent-primary mt-0.5 size-4 shrink-0"
-              data-testid="remove-from-agents"
-              [checked]="removeFromAgents()"
-              [disabled]="deleting()"
-              (change)="removeFromAgents.set($any($event.target).checked)"
-            />
-            <span>
-              Also remove it from {{ pinningAgents() }}
-              <span class="text-muted-foreground block text-xs"
-                >Their next turns run without it, agents you don’t edit included. Each agent’s
-                change is recorded in its history and the audit log.</span
-              >
-            </span>
-          </label>
-        }
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="deleting()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete"
+    <app-confirm-dialog
+      [open]="deleteOpen()"
+      heading="Delete {{ skill()?.name }}?"
+      confirmLabel="Delete skill"
+      [busy]="deleting()"
+      [error]="deleteError()"
+      testId="delete-dialog"
+      confirmTestId="confirm-delete"
+      errorTestId="delete-error"
+      (confirm)="remove()"
+      (closed)="deleteOpen.set(false)"
+    >
+      <span data-testid="delete-consequence">{{ deleteText() }}</span>
+      @if (skill()?.agentCount !== 0) {
+        <label confirmDetails class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            class="accent-primary mt-0.5 size-4 shrink-0"
+            data-testid="remove-from-agents"
+            [checked]="removeFromAgents()"
             [disabled]="deleting()"
-            (click)="remove()"
-          >
-            @if (deleting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete skill
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+            (change)="removeFromAgents.set($any($event.target).checked)"
+          />
+          <span>
+            Also remove it from {{ pinningAgents() }}
+            <span class="text-muted-foreground block text-xs"
+              >Their next turns run without it, agents you don’t edit included. Each agent’s change
+              is recorded in its history and the audit log.</span
+            >
+          </span>
+        </label>
+      }
+    </app-confirm-dialog>
   `,
 })
 export class SkillPage {
@@ -472,12 +451,9 @@ export class SkillPage {
   protected readonly meta = computed(() => {
     const s = this.skill();
     if (!s) return '';
-    const parts = [
-      ownerText(s.ownerName),
-      count(s.versions.length || s.latestVersion, 'version', 'versions'),
-    ];
+    const parts = [ownerText(s.ownerName), plural(s.versions.length || s.latestVersion, 'version')];
     const text = parts.join(' · ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return capitalised(text);
   });
 
   // --- The version in view ---------------------------------------------------------------------
@@ -525,9 +501,7 @@ export class SkillPage {
     return zipName(this.skill()?.name ?? 'skill', version);
   }
 
-  protected countText(n: number, one: string, many: string): string {
-    return count(n, one, many);
-  }
+  protected readonly plural = plural;
 
   // --- A new version ---------------------------------------------------------------------------
 
@@ -620,7 +594,7 @@ export class SkillPage {
     const n = this.skill()?.agentCount;
     return n === null || n === undefined
       ? 'the agents that pin it'
-      : `the ${count(n, 'agent', 'agents')} that pin it`;
+      : `the ${plural(n, 'agent')} that pin it`;
   });
   protected readonly deleteText = computed(() => {
     const n = this.skill()?.agentCount;
@@ -628,7 +602,7 @@ export class SkillPage {
       const agents =
         n === null || n === undefined
           ? 'Agents that pin it'
-          : `The ${count(n, 'agent', 'agents')} that pin it`;
+          : `The ${plural(n, 'agent')} that pin it`;
       return `${agents} lose it at their next turn. It leaves the library: nobody can add it to an agent again, and its name is free again. You can’t undo this.`;
     }
     const agents =
@@ -636,7 +610,7 @@ export class SkillPage {
         ? 'Agents that pin a version of it keep that version'
         : n === 0
           ? 'No agent pins it now; one that did would keep its version'
-          : `The ${count(n, 'agent', 'agents')} that pin a version of it keep that version`;
+          : `The ${plural(n, 'agent')} that pin a version of it keep that version`;
     return `${agents}, and their runs still get it. It leaves the library: nobody can add it to an agent or move a pin to another of its versions, and its name is free again. You can’t undo this.`;
   });
 

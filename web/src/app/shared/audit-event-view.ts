@@ -1,5 +1,6 @@
 import type { AuditActor, AuditEvent } from '../api/generated/models';
 import { initials } from './forms';
+import { capitalised } from './words';
 
 /**
  * How the audit log reads an event (DESIGN.md: calm rows, machine text in mono): the day it
@@ -55,7 +56,7 @@ export function targetNoun(type: string, instance = false): string {
   const known = NOUNS[type];
   if (known) return known;
   const words = type.replace(/_/g, ' ').trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : type;
+  return capitalised(words) || type;
 }
 
 export interface TargetView {
@@ -132,7 +133,7 @@ export function actorView(actor: AuditActor): ActorView {
     return { name: 'Tinfirm', initials: 'T', kind: 'tinfirm', muted: true, noun: 'its own event' };
   }
   const gone = !actor.id || GONE.includes(actor.display);
-  const name = gone ? sentence(actor.display) : actor.display;
+  const name = gone ? capitalised(actor.display) : actor.display;
   if (actor.type === 'AGENT') {
     return { name, initials: initials(name), kind: 'agent', muted: gone, noun: 'agent' };
   }
@@ -153,10 +154,6 @@ export function actorView(actor: AuditActor): ActorView {
     muted: gone,
     noun: actor.id ? 'member' : 'unknown person',
   };
-}
-
-function sentence(text: string): string {
-  return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

@@ -26,7 +26,6 @@ import {
   lucideTriangleAlert,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -49,12 +48,14 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
+import { tabKeyTarget } from '../../../core/tab-keys';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { EditionBadge } from '../../../shared/edition-badge';
 import { ErrorState } from '../../../shared/error-state';
 import { PLACE_LABELS, retentionPhrase } from '../../../shared/governance-labels';
-import { plural } from '../../../shared/labels';
 import { PageHeader } from '../../../shared/page-header';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 import { SettingRow } from '../settings/setting-row';
 import { UnsavedChangesBar } from '../settings/unsaved-changes-bar';
 import { ErasurePanel } from './erasure-panel';
@@ -92,26 +93,6 @@ const SECTIONS: readonly { id: SectionId; label: string; icon: string }[] = [
   { id: 'erase', label: 'Erase on request', icon: 'lucideEraser' },
 ];
 
-/** The section one arrow key, Home or End moves to in the rail, or null for another key. */
-function tabKeyTarget(key: string, current: SectionId): SectionId | null {
-  const ids = SECTIONS.map((s) => s.id);
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length]!;
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length]!;
-    case 'Home':
-      return ids[0]!;
-    case 'End':
-      return ids[ids.length - 1]!;
-    default:
-      return null;
-  }
-}
-
 /**
  * Retention (the package 6 contract, §5.9; CONVENTIONS §15.11), the Owner's, one section at a time
  * with a rail that says each one's state: Periods (how long the company keeps its conversations'
@@ -126,11 +107,11 @@ function tabKeyTarget(key: string, current: SectionId): SectionId | null {
 @Component({
   selector: 'app-retention',
   imports: [
+    ConfirmDialog,
     NgIcon,
     NgTemplateOutlet,
     RouterLink,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmInput,
     HlmSkeleton,
     HlmSpinner,
@@ -246,7 +227,11 @@ export class RetentionPage {
   }
 
   protected onTabKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(event.key, this.section());
+    const to = tabKeyTarget(
+      event.key,
+      SECTIONS.map((s) => s.id),
+      this.section(),
+    );
     if (!to) return;
     event.preventDefault();
     this.section.set(to);

@@ -4,7 +4,6 @@ import {
   computed,
   inject,
   linkedSignal,
-  resource,
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -16,17 +15,13 @@ import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
-import {
-  getCompanyKeyModelAccess,
-  listGatewayModels,
-  putAssistant,
-} from '../../../api/generated/functions';
+import { putAssistant } from '../../../api/generated/functions';
 import type { AssistantSettings } from '../../../api/generated/models';
-import { isStatus, problemMessage, toProblem } from '../../../api/problem';
+import { problemMessage, validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { modelChoices } from '../../../shared/agent-settings-model';
 import { ErrorState } from '../../../shared/error-state';
+import { companyModels } from '../../../shared/gateway-models';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
 import { UnsavedChangesBar } from './unsaved-changes-bar';
@@ -215,30 +210,10 @@ export class AssistantSettingsSection {
 
   protected readonly companyId = computed(() => this.current.id() ?? '');
 
-  /** The company key's models, which the assistant's model is chosen among. */
-  private readonly key = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(getCompanyKeyModelAccess, { companyId }),
-  });
-  private readonly served = resource({
-    params: () => this.current.id(),
-    loader: async ({ params: companyId }) => {
-      try {
-        return {
-          models: (await this.api.invoke(listGatewayModels, { companyId })).models,
-          note: null,
-        };
-      } catch (error) {
-        if (isStatus(error, 409)) {
-          return {
-            models: [] as string[],
-            note: 'Set up the model gateway under Model access to choose a model.',
-          };
-        }
-        return { models: [] as string[], note: problemMessage(error) };
-      }
-    },
-  });
+  /** What the assistant's model is chosen among. */
+  private readonly models = companyModels(
+    'Set up the model gateway under Model access to choose a model.',
+  );
 
   protected readonly loading = computed(
     () => this.data.assistant.isLoading() && !this.data.assistant.hasValue(),
@@ -267,16 +242,8 @@ export class AssistantSettingsSection {
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly servedNote = computed(() =>
-    this.served.hasValue() ? (this.served.value()?.note ?? null) : null,
-  );
-  protected readonly choices = computed(() =>
-    modelChoices(
-      this.served.hasValue() ? (this.served.value()?.models ?? []) : [],
-      this.key.hasValue() ? (this.key.value()?.models ?? []) : [],
-      this.model(),
-    ),
-  );
+  protected readonly servedNote = this.models.note;
+  protected readonly choices = this.models.choices(this.model);
 
   /** The switch saves at once, with the saved cap and model; a change to those still waits. */
   protected async toggle(value: boolean): Promise<void> {
@@ -341,14 +308,10 @@ export class AssistantSettingsSection {
       this.data.assistant.set(saved);
       this.notify.success('Saved', assistantDetail(saved));
     } catch (error) {
-      const problem = toProblem(error);
       this.error.set(
-        problem.code === 'VALIDATION_FAILED' && problem.detail
-          ? problem.detail
-          : problemMessage(error, {
-              MODEL_NOT_ALLOWED:
-                'The company key does not allow this model. Widen its models first.',
-            }),
+        validationMessage(error, {
+          MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
+        }),
       );
     } finally {
       this.saving.set(false);

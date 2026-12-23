@@ -1,28 +1,12 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideLogIn,
-  lucideMessagesSquare,
-  lucideUnlink,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideLogIn, lucideMessagesSquare, lucideUnlink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { disconnectMyAccount } from '../../../api/generated/functions';
 import type { MyAccount } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { SYSTEM_KIND_LABELS } from '../../../shared/labels';
 import { Time } from '../../../shared/time';
 import { MyChatAgent } from './my-chat-agent';
@@ -97,18 +81,8 @@ export function chatLinkView(item: MyAccount): ChatLinkView {
  */
 @Component({
   selector: 'app-my-chat-links',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
-    HlmButton,
-    HlmSpinner,
-    Time,
-    MyChatAgent,
-  ],
-  providers: [
-    provideIcons({ lucideCircleAlert, lucideLogIn, lucideMessagesSquare, lucideUnlink }),
-  ],
+  imports: [ConfirmDialog, NgIcon, HlmButton, Time, MyChatAgent],
+  providers: [provideIcons({ lucideLogIn, lucideMessagesSquare, lucideUnlink })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-3' },
   template: `
@@ -191,7 +165,7 @@ export function chatLinkView(item: MyAccount): ChatLinkView {
               class="w-fit sm:shrink-0"
               data-testid="chat-unlink"
               [attr.aria-label]="'Unlink your ' + v.name + ' user'"
-              (click)="askUnlink(row.item)"
+              (click)="unlinking.ask(row.item)"
             >
               <ng-icon name="lucideUnlink" aria-hidden="true" />
               Unlink
@@ -205,44 +179,25 @@ export function chatLinkView(item: MyAccount): ChatLinkView {
       <app-my-chat-agent [companyId]="companyId()" />
     }
 
-    <hlm-alert-dialog [state]="unlinkOpen() ? 'open' : 'closed'" (closed)="unlinkOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Unlink your {{ unlinking()?.system?.name }} user?</h2>
-          <p hlmAlertDialogDescription>
-            @if (unlinking()?.account?.kind === 'OAUTH') {
-              The bot refuses your direct messages until you link again, and agents no longer read
-              Slack as you.
-            } @else {
-              The bot refuses your direct messages until you link again.
-            }
-            Your direct-message conversations stay, readable here. If you did not link it yourself,
-            unlink it now.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (unlinkError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="unlinkBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-chat-unlink"
-            [disabled]="unlinkBusy()"
-            (click)="confirmUnlink()"
-          >
-            @if (unlinkBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Unlink
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="unlinking.open()"
+      heading="Unlink your {{ unlinking.subject()?.system?.name }} user?"
+      confirmLabel="Unlink"
+      [busy]="unlinking.busy()"
+      [error]="unlinking.error()"
+      confirmTestId="confirm-chat-unlink"
+      (confirm)="confirmUnlink()"
+      (closed)="unlinking.close()"
+    >
+      @if (unlinking.subject()?.account?.kind === 'OAUTH') {
+        The bot refuses your direct messages until you link again, and agents no longer read Slack
+        as you.
+      } @else {
+        The bot refuses your direct messages until you link again.
+      }
+      Your direct-message conversations stay, readable here. If you did not link it yourself, unlink
+      it now.
+    </app-confirm-dialog>
   `,
 })
 export class MyChatLinks {
@@ -265,34 +220,17 @@ export class MyChatLinks {
     this.items().map((item) => ({ item, view: chatLinkView(item) })),
   );
 
-  protected readonly unlinking = signal<MyAccount | null>(null);
-  protected readonly unlinkOpen = signal(false);
-  protected readonly unlinkBusy = signal(false);
-  protected readonly unlinkError = signal<string | null>(null);
-
-  protected askUnlink(item: MyAccount): void {
-    this.unlinking.set(item);
-    this.unlinkError.set(null);
-    this.unlinkOpen.set(true);
-  }
+  protected readonly unlinking = new Confirmation<MyAccount>();
 
   protected async confirmUnlink(): Promise<void> {
-    const item = this.unlinking();
-    if (!item || this.unlinkBusy()) return;
-    this.unlinkBusy.set(true);
-    this.unlinkError.set(null);
-    try {
-      await this.api.invoke(disconnectMyAccount, {
+    const item = await this.unlinking.run((item) =>
+      this.api.invoke(disconnectMyAccount, {
         companyId: this.companyId(),
         systemId: item.system.id,
-      });
-      this.unlinkOpen.set(false);
-      this.unlinked.emit(item.system.id);
-      this.notify.success(`Your ${item.system.name} user is unlinked`);
-    } catch (error) {
-      this.unlinkError.set(problemMessage(error));
-    } finally {
-      this.unlinkBusy.set(false);
-    }
+      }),
+    );
+    if (!item) return;
+    this.unlinked.emit(item.system.id);
+    this.notify.success(`Your ${item.system.name} user is unlinked`);
   }
 }

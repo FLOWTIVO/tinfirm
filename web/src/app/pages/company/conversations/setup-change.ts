@@ -13,6 +13,7 @@ import type {
   Trigger,
 } from '../../../api/generated/models';
 import { RUNTIME_LABELS } from '../../../shared/labels';
+import { plural } from '../../../shared/words';
 import {
   type AgentDraft,
   type DraftSystem,
@@ -364,7 +365,7 @@ function systemRows(
     rows.push({
       key: `system:${was.systemId}`,
       label: was.name,
-      before: `With ${was.tools.length} ${was.tools.length === 1 ? 'tool' : 'tools'}`,
+      before: `With ${plural(was.tools.length, 'tool')}`,
       after: null,
     });
   }

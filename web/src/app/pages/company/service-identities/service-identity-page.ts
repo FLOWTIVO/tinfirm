@@ -45,6 +45,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -74,6 +75,7 @@ const DEFAULT_DESCRIPTION =
 @Component({
   selector: 'app-service-identity-page',
   imports: [
+    ConfirmDialog,
     IdentityTriggers,
     RouterLink,
     NgIcon,
@@ -195,7 +197,7 @@ const DEFAULT_DESCRIPTION =
                 size="sm"
                 type="button"
                 data-testid="delete-identity"
-                (click)="openDelete()"
+                (click)="deleting.ask(si)"
               >
                 <ng-icon name="lucideTrash2" aria-hidden="true" />
                 Delete
@@ -512,38 +514,19 @@ const DEFAULT_DESCRIPTION =
         </hlm-alert-dialog-content>
       </hlm-alert-dialog>
 
-      <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Delete {{ si.name }}?</h2>
-            <p hlmAlertDialogDescription>
-              The credentials it borrows are withdrawn from it and stay with their systems, lent to
-              whoever else they are lent to. This cannot be undone.
-            </p>
-          </hlm-alert-dialog-header>
-          @if (deleteError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-delete-identity"
-              [disabled]="deleteBusy()"
-              (click)="confirmDelete()"
-            >
-              @if (deleteBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Delete {{ si.name }}
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+      <app-confirm-dialog
+        [open]="deleting.open()"
+        heading="Delete {{ si.name }}?"
+        confirmLabel="Delete {{ si.name }}"
+        [busy]="deleting.busy()"
+        [error]="deleting.error()"
+        confirmTestId="confirm-delete-identity"
+        (confirm)="confirmDelete()"
+        (closed)="deleting.close()"
+      >
+        The credentials it borrows are withdrawn from it and stay with their systems, lent to
+        whoever else they are lent to. This cannot be undone.
+      </app-confirm-dialog>
     } @else {
       <div class="flex flex-col gap-4" aria-busy="true">
         <span class="sr-only" role="status">Loading…</span>
@@ -739,30 +722,17 @@ export class ServiceIdentityPage {
 
   // --- Delete -------------------------------------------------------------------------------
 
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
-
-  protected openDelete(): void {
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
-  }
+  protected readonly deleting = new Confirmation<ServiceIdentity>();
 
   protected async confirmDelete(): Promise<void> {
     const key = this.key();
-    const identity = this.identity();
-    if (!key || !identity || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteServiceIdentity, key);
-      this.deleteOpen.set(false);
-      this.notify.success(`${identity.name} is deleted`);
-      await this.router.navigate(['/c', key.companyId, 'service-identities']);
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!key) return;
+    const identity = await this.deleting.run(
+      () => this.api.invoke(deleteServiceIdentity, key),
+      FORBIDDEN,
+    );
+    if (!identity) return;
+    this.notify.success(`${identity.name} is deleted`);
+    await this.router.navigate(['/c', key.companyId, 'service-identities']);
   }
 }

@@ -5,6 +5,7 @@ import {
   licenceKeyMessage,
   seatsExhaustedMessage,
 } from '../shared/licence-labels';
+import { withPeriod } from '../shared/words';
 import type { CredentialMatch, FieldError, Problem } from './generated/models';
 
 /**
@@ -641,11 +642,6 @@ function statusMessage(status: number): string | undefined {
   return undefined;
 }
 
-function withPeriod(text: string): string {
-  const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-}
-
 /**
  * A human-readable message for a failed request. Per-code overrides win, then known problem
  * codes, then per-status overrides, then the server's `detail`, then a message for the status.
@@ -723,4 +719,14 @@ export function mapSubmissionError<T extends object>(
     fieldErrors,
     message: allMapped ? null : problemMessage(error, options.overrides),
   };
+}
+
+/**
+ * As `problemMessage`, for a form whose 400 names no field: the server's `detail` then says what it
+ * refused (the model, the time zone), which the general message for the code would hide.
+ */
+export function validationMessage(error: unknown, overrides: Record<string, string> = {}): string {
+  const problem = toProblem(error);
+  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
+  return problemMessage(error, overrides);
 }

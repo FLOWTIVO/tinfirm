@@ -4,7 +4,6 @@ import {
   computed,
   inject,
   linkedSignal,
-  resource,
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -14,17 +13,13 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
-import {
-  getCompanyKeyModelAccess,
-  listGatewayModels,
-  putMemorySettings,
-} from '../../../api/generated/functions';
+import { putMemorySettings } from '../../../api/generated/functions';
 import type { ModelAccessView } from '../../../api/generated/models';
-import { isStatus, problemMessage, toProblem } from '../../../api/problem';
+import { validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { modelChoices } from '../../../shared/agent-settings-model';
 import { ErrorState } from '../../../shared/error-state';
+import { companyModels } from '../../../shared/gateway-models';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
 import { UnsavedChangesBar } from './unsaved-changes-bar';
@@ -37,14 +32,9 @@ const KEY_NOTES: Record<NonNullable<ModelAccessView['keyStatus']>, string | null
   ERROR: 'The gateway refuses the company key, or cannot be reached.',
 };
 
-/** The server's own words for a 400 without field errors (it names the model in `detail`). */
-function saveMessage(error: unknown): string {
-  const problem = toProblem(error);
-  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
-  return problemMessage(error, {
-    MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
-  });
-}
+const SAVE_ERRORS = {
+  MODEL_NOT_ALLOWED: 'The company key does not allow this model. Widen its models first.',
+};
 
 /**
  * The settings' Memory section (ADR-0063, ADR-0065): the model that tidies agents' memories once
@@ -156,37 +146,11 @@ export class MemorySettingsSection {
 
   protected readonly companyId = computed(() => this.current.id() ?? '');
 
-  /** The company key: the models it allows, and its state. */
-  protected readonly key = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(getCompanyKeyModelAccess, { companyId }),
-  });
-  /** The models the gateway serves; empty with why while it has not passed its test. */
-  protected readonly served = resource({
-    params: () => this.current.id(),
-    loader: async ({ params: companyId }) => {
-      try {
-        return {
-          models: (await this.api.invoke(listGatewayModels, { companyId })).models,
-          note: null,
-        };
-      } catch (error) {
-        if (isStatus(error, 409)) {
-          return {
-            models: [] as string[],
-            note: 'Set up the model gateway under Model access first.',
-          };
-        }
-        return { models: [] as string[], note: problemMessage(error) };
-      }
-    },
-  });
+  /** What the model is chosen among, and the company key, which pays. */
+  private readonly models = companyModels('Set up the model gateway under Model access first.');
 
   protected readonly loading = computed(
-    () =>
-      (this.data.memory.isLoading() && !this.data.memory.hasValue()) ||
-      (this.key.isLoading() && !this.key.hasValue()) ||
-      (this.served.isLoading() && !this.served.hasValue()),
+    () => (this.data.memory.isLoading() && !this.data.memory.hasValue()) || this.models.loading(),
   );
   private readonly saved = computed(() =>
     this.data.memory.hasValue() ? (this.data.memory.value()?.compactionModel ?? '') : '',
@@ -196,23 +160,13 @@ export class MemorySettingsSection {
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly gatewayReady = computed(
-    () => this.key.hasValue() && !!this.key.value()?.gatewayConfigured,
-  );
-  protected readonly servedNote = computed(() =>
-    this.served.hasValue() ? (this.served.value()?.note ?? null) : null,
-  );
-  protected readonly choices = computed(() =>
-    modelChoices(
-      this.served.hasValue() ? (this.served.value()?.models ?? []) : [],
-      this.key.hasValue() ? (this.key.value()?.models ?? []) : [],
-      this.model(),
-    ),
-  );
+  protected readonly gatewayReady = computed(() => !!this.models.key()?.gatewayConfigured);
+  protected readonly servedNote = this.models.note;
+  protected readonly choices = this.models.choices(this.model);
   /** Why memories are only cleared of duplicates now, though a model is chosen. */
   protected readonly warnings = computed(() => {
     const settings = this.data.memory.hasValue() ? this.data.memory.value() : null;
-    const key = this.key.hasValue() ? this.key.value() : null;
+    const key = this.models.key();
     const notes: string[] = [];
     if (settings?.compactionModel && !settings.compactionModelAllowed && !this.dirty()) {
       notes.push(
@@ -248,7 +202,7 @@ export class MemorySettingsSection {
           : 'Agents’ memories are only cleared of duplicates.',
       );
     } catch (error) {
-      this.error.set(saveMessage(error));
+      this.error.set(validationMessage(error, SAVE_ERRORS));
     } finally {
       this.saving.set(false);
     }

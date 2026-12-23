@@ -4,6 +4,7 @@ import { lucidePencil } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import type { ExternalSystem } from '../../../../api/generated/models';
 import { CopyButton } from '../../../../shared/copy-button';
+import { capitalised } from '../../../../shared/words';
 import { FEED_POLL_DEFAULT, pollIntervalPhrase } from '../system-kinds';
 
 /** The fields of a feed item's delivery, as its triggers' conditions read them (ADR-0129). */
@@ -119,6 +120,6 @@ export class FeedSetup {
   /** The interval, as the row's value: "Every 5 minutes, while a trigger on it is active". */
   protected readonly readEvery = computed(() => {
     const phrase = pollIntervalPhrase(this.system().pollIntervalSeconds ?? FEED_POLL_DEFAULT);
-    return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}, while a trigger on it is active`;
+    return `${capitalised(phrase)}, while a trigger on it is active`;
   });
 }

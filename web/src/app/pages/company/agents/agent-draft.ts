@@ -18,6 +18,7 @@ import type {
   SystemTool,
   ToolEffect,
 } from '../../../api/generated/models';
+import { plural } from '../../../shared/words';
 
 /**
  * The agent editor's draft (plan §4.3) and what it computes before one Save: the request of a new
@@ -61,7 +62,7 @@ export function twoApproversHint(admins: number | null): { text: string; warning
   const text =
     'Two approvers: each call waits for two people other than the person who started the conversation. In a person’s own conversation they are two of the company’s Owners and Admins; in a trigger’s, two members of its team, or two Owners or Admins when it has no team. They approve in Tinfirm.';
   if (admins === null || admins >= 3) return { text, warning: null };
-  const count = `This company has ${admins} ${admins === 1 ? 'Owner or Admin' : 'Owners and Admins'}`;
+  const count = `This company has ${plural(admins, 'Owner or Admin', 'Owners and Admins')}`;
   return {
     text,
     warning:
@@ -517,9 +518,9 @@ function toolCounts(tools: readonly DraftTool[]): string {
   const asks = tools.length - allowed;
   const parts = [
     allowed ? `${allowed} allowed` : '',
-    asks ? `${asks} ${asks === 1 ? 'needs' : 'need'} your approval` : '',
+    asks ? `${plural(asks, 'needs', 'need')} your approval` : '',
   ].filter(Boolean);
-  return `, with ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}: ${parts.join(', ')}`;
+  return `, with ${plural(tools.length, 'tool')}: ${parts.join(', ')}`;
 }
 
 /** One thing a change adds over the saved agent, in words. */

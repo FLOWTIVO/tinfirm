@@ -11,7 +11,8 @@ import type {
   SpendKey,
   SpendSource,
 } from '../api/generated/models';
-import { formatUsd, plural } from './labels';
+import { formatUsd } from './labels';
+import { joinWords, plural } from './words';
 
 /**
  * The words of governance (the package 6 contract; CONVENTIONS §15.11 to §15.13): kill switches,
@@ -349,12 +350,6 @@ const REMAINS_LABELS: Record<string, string> = {
 /** A kind of what remains, in words; an unknown kind as the server named it. */
 export function remainsLabel(r: Pick<ErasureRemains, 'what'>): string {
   return REMAINS_LABELS[r.what] ?? r.what.toLowerCase().replace(/_/g, ' ');
-}
-
-/** "a, b and c". */
-export function joinWords(parts: readonly string[]): string {
-  if (parts.length <= 1) return parts.join('');
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /**

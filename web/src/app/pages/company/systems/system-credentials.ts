@@ -30,7 +30,6 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
@@ -60,11 +59,12 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { Segmented } from '../../../shared/segmented';
 import { signInReturn } from '../../../shared/sign-in-result';
 import { Time } from '../../../shared/time';
+import { joinWords, plural } from '../../../shared/words';
 import {
   ACCESS_LABELS,
   ACCESS_OPTIONS,
@@ -99,13 +99,6 @@ const TONES: Record<CredentialTone, string> = {
   neutral: 'bg-muted text-muted-foreground border-transparent',
 };
 
-/** "Analysts and Ops", "Analysts, Ops and Support". */
-function andList(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
 /**
  * What removing a credential does, a line each (`removeSystemCredential`): its grants go first,
  * then its lendings to service accounts, whose triggers that act with it pause (each by how many),
@@ -119,17 +112,17 @@ export function removalLines(
   const groups = credential.grants.map((g) => g.groupName);
   if (groups.length) {
     lines.push(
-      `${andList(groups)} no longer ${groups.length === 1 ? 'acts' : 'act'} with it: ` +
+      `${joinWords(groups)} no longer ${groups.length === 1 ? 'acts' : 'act'} with it: ` +
         `${groups.length === 1 ? 'its grant goes' : 'their grants go'} first.`,
     );
   }
   const lendings = credential.serviceAccounts;
   if (lendings.length) {
-    const borrowers = `${andList(lendings.map((l) => l.name))} no longer ${lendings.length === 1 ? 'borrows' : 'borrow'} it`;
+    const borrowers = `${joinWords(lendings.map((l) => l.name))} no longer ${lendings.length === 1 ? 'borrows' : 'borrow'} it`;
     const acting = lendings.filter((l) => l.triggers > 0);
     const total = acting.reduce((sum, l) => sum + l.triggers, 0);
     if (total) {
-      const whose = andList(acting.map((l) => `${plural(l.triggers, 'trigger')} of ${l.name}`));
+      const whose = joinWords(acting.map((l) => `${plural(l.triggers, 'trigger')} of ${l.name}`));
       const one = total === 1;
       lines.push(
         `${borrowers}: ${whose} ${one ? 'acts' : 'act'} with it and ${one ? 'pauses' : 'pause'} ` +
@@ -177,10 +170,10 @@ export function withdrawalText(
 @Component({
   selector: 'app-system-credentials',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmDropdownMenuImports,
@@ -719,7 +712,7 @@ export function withdrawalText(
           type="button"
           class="items-start gap-2.5 px-2.5 py-2 text-start"
           data-testid="credential-remove"
-          (triggered)="askRemove(c)"
+          (triggered)="removing.ask(c)"
         >
           <ng-icon name="lucideTrash2" class="mt-0.5" aria-hidden="true" />
           <span class="flex min-w-0 flex-col">
@@ -796,81 +789,44 @@ export function withdrawalText(
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content
-        *hlmAlertDialogPortal="let ctx"
-        data-testid="remove-credential-dialog"
-      >
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.name }}?</h2>
-          <p hlmAlertDialogDescription>This cannot be undone.</p>
-        </hlm-alert-dialog-header>
-        <ul
-          class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
-          data-testid="remove-credential-effects"
-        >
-          @for (line of removeLines(); track $index) {
-            <li>{{ line }}</li>
-          }
-        </ul>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-credential"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove {{ removing()?.name }}
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
-
-    <hlm-alert-dialog
-      [state]="withdrawOpen() ? 'open' : 'closed'"
-      (closed)="withdrawOpen.set(false)"
+    <app-confirm-dialog
+      [open]="removing.open()"
+      heading="Remove {{ removing.subject()?.name }}?"
+      confirmLabel="Remove {{ removing.subject()?.name }}"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
+      testId="remove-credential-dialog"
+      confirmTestId="confirm-remove-credential"
+      (confirm)="confirmRemove()"
+      (closed)="removing.close()"
     >
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="withdraw-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>
-            Withdraw {{ withdrawing()?.credential?.name }} from {{ withdrawing()?.lending?.name }}?
-          </h2>
-          <p hlmAlertDialogDescription data-testid="withdraw-effects">{{ withdrawText() }}</p>
-        </hlm-alert-dialog-header>
-        @if (withdrawError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
+      This cannot be undone.
+      <ul
+        confirmDetails
+        class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
+        data-testid="remove-credential-effects"
+      >
+        @for (line of removeLines(); track $index) {
+          <li>{{ line }}</li>
         }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="withdrawBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-withdraw"
-            [disabled]="withdrawBusy()"
-            (click)="confirmWithdraw()"
-          >
-            @if (withdrawBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Withdraw
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+      </ul>
+    </app-confirm-dialog>
+
+    <app-confirm-dialog
+      [open]="withdrawing.open()"
+      heading="Withdraw {{ withdrawing.subject()?.credential?.name }} from {{
+        withdrawing.subject()?.lending?.name
+      }}?"
+      confirmLabel="Withdraw"
+      [busy]="withdrawing.busy()"
+      [error]="withdrawing.error()"
+      testId="withdraw-dialog"
+      confirmTestId="confirm-withdraw"
+      (confirm)="confirmWithdraw()"
+      (closed)="withdrawing.close()"
+    >
+      <span data-testid="withdraw-effects">{{ withdrawText() }}</span>
+    </app-confirm-dialog>
   `,
 })
 export class SystemCredentials {
@@ -1108,39 +1064,24 @@ export class SystemCredentials {
 
   // --- Remove ---------------------------------------------------------------------------------
 
-  protected readonly removeOpen = signal(false);
-  protected readonly removing = signal<SystemCredential | null>(null);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
+  protected readonly removing = new Confirmation<SystemCredential>();
   protected readonly removeLines = computed(() => {
-    const credential = this.removing();
+    const credential = this.removing.subject();
     return credential ? removalLines(credential, this.system().name) : [];
   });
 
-  protected askRemove(credential: SystemCredential): void {
-    this.removing.set(credential);
-    this.removeError.set(null);
-    this.removeOpen.set(true);
-  }
-
   protected async confirmRemove(): Promise<void> {
-    const credential = this.removing();
-    if (!credential || this.removeBusy()) return;
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(removeSystemCredential, {
-        ...this.key(),
-        credentialId: credential.id,
-      });
-      this.removeOpen.set(false);
-      this.credentialsRes.reload();
-      this.notify.success(`${credential.name} is removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, CREDENTIAL_MESSAGES));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const credential = await this.removing.run(
+      (credential) =>
+        this.api.invoke(removeSystemCredential, {
+          ...this.key(),
+          credentialId: credential.id,
+        }),
+      CREDENTIAL_MESSAGES,
+    );
+    if (!credential) return;
+    this.credentialsRes.reload();
+    this.notify.success(`${credential.name} is removed`);
   }
 
   // --- Lend -----------------------------------------------------------------------------------
@@ -1245,46 +1186,34 @@ export class SystemCredentials {
     }
   }
 
-  protected readonly withdrawOpen = signal(false);
-  protected readonly withdrawing = signal<{
+  protected readonly withdrawing = new Confirmation<{
     credential: SystemCredential;
     lending: CredentialLending;
-  } | null>(null);
-  protected readonly withdrawBusy = signal(false);
-  protected readonly withdrawError = signal<string | null>(null);
+  }>();
   protected readonly withdrawText = computed(() => {
-    const target = this.withdrawing();
+    const target = this.withdrawing.subject();
     return target ? withdrawalText(target.lending, this.system().name) : '';
   });
 
   protected askWithdraw(credential: SystemCredential, lending: CredentialLending): void {
-    this.withdrawing.set({ credential, lending });
-    this.withdrawError.set(null);
-    this.withdrawOpen.set(true);
+    this.withdrawing.ask({ credential, lending });
   }
 
   protected async confirmWithdraw(): Promise<void> {
-    const target = this.withdrawing();
-    if (!target || this.withdrawBusy()) return;
-    this.withdrawBusy.set(true);
-    this.withdrawError.set(null);
-    try {
-      await this.api.invoke(withdrawSystemCredential, {
-        ...this.key(),
-        credentialId: target.credential.id,
-        serviceIdentityId: target.lending.serviceIdentityId,
-      });
-      this.withdrawOpen.set(false);
-      this.credentialsRes.reload();
-      this.notify.success(`${target.credential.name} is withdrawn from ${target.lending.name}`);
-    } catch (error) {
-      this.withdrawError.set(
+    const target = await this.withdrawing.run(
+      (target) =>
+        this.api.invoke(withdrawSystemCredential, {
+          ...this.key(),
+          credentialId: target.credential.id,
+          serviceIdentityId: target.lending.serviceIdentityId,
+        }),
+      (error, target) =>
         toProblem(error).status === 404
           ? `${target.lending.name} no longer borrows ${target.credential.name}. Reload the page.`
           : problemMessage(error, CREDENTIAL_MESSAGES),
-      );
-    } finally {
-      this.withdrawBusy.set(false);
-    }
+    );
+    if (!target) return;
+    this.credentialsRes.reload();
+    this.notify.success(`${target.credential.name} is withdrawn from ${target.lending.name}`);
   }
 }

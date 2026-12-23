@@ -22,7 +22,6 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -41,12 +40,14 @@ import {
   replaceGroup,
 } from '../../../api/generated/functions';
 import type { Group, GroupInput, GroupSummary } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage } from '../../../api/problem';
+import { mapSubmissionError } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError, initials } from '../../../shared/forms';
+import { plural } from '../../../shared/words';
 import { MembersData } from '../members/members-data';
 import { grantPhrase, type GroupUsageState, usageSummary } from './group-usage';
 import { matchesFilter, pickablePeople, type PickablePerson } from './groups-view';
@@ -75,11 +76,11 @@ export type GroupTarget = GroupSummary | 'new';
 @Component({
   selector: 'app-group-dialog',
   imports: [
+    ConfirmDialog,
     FormField,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -488,38 +489,20 @@ export type GroupTarget = GroupSummary | 'new';
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Delete {{ deleting()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            What it was given goes with it: its members no longer use the agents shared with it, its
-            the credentials lent to it or the service accounts it may use. They stay members of the
-            company. You can't undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="deleteBusy()"
-            (click)="confirmDelete()"
-          >
-            @if (deleteBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete group
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="deleting.open()"
+      heading="Delete {{ deleting.subject()?.name }}?"
+      confirmLabel="Delete group"
+      [busy]="deleting.busy()"
+      [error]="deleting.error()"
+      errorTestId="delete-error"
+      (confirm)="confirmDelete()"
+      (closed)="deleting.close()"
+    >
+      What it was given goes with it: its members no longer use the agents shared with it, its the
+      credentials lent to it or the service accounts it may use. They stay members of the company.
+      You can't undo this.
+    </app-confirm-dialog>
   `,
 })
 export class GroupDialog {
@@ -671,7 +654,7 @@ export class GroupDialog {
   }
 
   protected count(n: number): string {
-    return `${n} ${n === 1 ? 'member' : 'members'}`;
+    return plural(n, 'member');
   }
 
   protected initialsOf(name: string): string {
@@ -836,33 +819,23 @@ export class GroupDialog {
 
   // --- Delete ---------------------------------------------------------------------------------
 
-  protected readonly deleting = signal<GroupSummary | null>(null);
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
+  protected readonly deleting = new Confirmation<GroupSummary>();
 
   protected askDelete(): void {
-    this.deleting.set(this.editing());
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
+    const group = this.editing();
+    if (group) this.deleting.ask(group);
   }
 
   protected async confirmDelete(): Promise<void> {
     const companyId = this.current.id();
-    const group = this.deleting();
-    if (!companyId || !group || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteGroup, { companyId, groupId: group.id });
-      this.deleteOpen.set(false);
-      this.closed.emit();
-      this.data.dropGroup(group.id);
-      this.notify.success(`${group.name} deleted`);
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!companyId) return;
+    const group = await this.deleting.run(
+      (group) => this.api.invoke(deleteGroup, { companyId, groupId: group.id }),
+      FORBIDDEN,
+    );
+    if (!group) return;
+    this.closed.emit();
+    this.data.dropGroup(group.id);
+    this.notify.success(`${group.name} deleted`);
   }
 }

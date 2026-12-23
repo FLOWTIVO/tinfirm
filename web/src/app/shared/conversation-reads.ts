@@ -15,9 +15,8 @@ import { Api } from '../api/generated/api';
 import { listConversationReads } from '../api/generated/functions';
 import type { ConversationReader } from '../api/generated/models';
 import { problemMessage } from '../api/problem';
-import { joinWords } from './governance-labels';
-import { plural } from './labels';
 import { Time } from './time';
+import { joinWords, plural } from './words';
 
 const WHAT_LABELS: Record<string, string> = {
   conversation: 'the conversation',

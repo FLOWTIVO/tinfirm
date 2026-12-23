@@ -13,8 +13,8 @@ import { HlmLabel } from '@spartan-ng/helm/label';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { fileSize } from '../../../shared/files/file-labels';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
+import { plural } from '../../../shared/words';
 import {
-  count,
   frontMatterName,
   SKILL_MD_MAX_CHARS,
   SKILL_NOTE_MAX_CHARS,
@@ -92,8 +92,8 @@ let nextId = 0;
                 aria-hidden="true"
               />
               A SKILL.md written here makes a version of that one file: the
-              {{ countText(droppedFiles(), 'other file', 'other files') }} of the latest version are
-              left out. Upload a zip to keep them.
+              {{ plural(droppedFiles(), 'other file') }} of the latest version are left out. Upload
+              a zip to keep them.
             </p>
           }
         </div>
@@ -239,9 +239,7 @@ export class SkillUploadForm {
     this.forVersion() ? 'Adds the acceptance criteria' : 'First version',
   );
 
-  protected countText(n: number, one: string, many: string): string {
-    return count(n, one, many);
-  }
+  protected readonly plural = plural;
 
   protected patch(change: Partial<SkillUploadDraft>): void {
     this.draft.update((d) => ({ ...d, ...change }));

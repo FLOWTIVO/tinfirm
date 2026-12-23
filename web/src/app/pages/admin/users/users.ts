@@ -20,7 +20,6 @@ import {
   lucideUserX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -42,6 +41,7 @@ import { mapSubmissionError, problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { Session } from '../../../core/session';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError, initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -58,10 +58,10 @@ interface CheckedHolder {
 @Component({
   selector: 'app-users',
   imports: [
+    ConfirmDialog,
     FormField,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmBadge,
     HlmButton,
     HlmDialogImports,

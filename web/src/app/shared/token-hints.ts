@@ -1,5 +1,6 @@
 import type { SystemKind } from '../api/generated/models';
 import { problemDetail, problemMessage, toProblem } from '../api/problem';
+import { capitalised, withPeriod } from './words';
 
 /** The longest token the API takes (`AccountTokenRequest.token`). */
 export const MAX_TOKEN_LENGTH = 4000;
@@ -71,9 +72,7 @@ export function refusalReason(detail: string | null | undefined): string {
 
 /** "jira answered 401" → "Jira answered 401.": a reason as a sentence of its own. */
 function asSentence(text: string): string {
-  const trimmed = text.trim();
-  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+  return withPeriod(capitalised(text.trim()));
 }
 
 /**

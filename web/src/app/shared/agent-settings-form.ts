@@ -58,6 +58,7 @@ import {
 } from './labels';
 import { Segmented } from './segmented';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from './security-levels';
+import { capitalised } from './words';
 
 /** The parts of the agent the form needs. */
 export type SettingsAgent = Pick<
@@ -1057,7 +1058,7 @@ export class AgentSettingsForm {
     const w = this.words();
     if (row.pending) {
       const pending = w.pending(this.pendingVersion() ?? 'not accepted yet');
-      return pending.charAt(0).toUpperCase() + pending.slice(1);
+      return capitalised(pending);
     }
     if (off) return w.systemOff;
     if (row.tools.length === 0) return 'Offers no tool';

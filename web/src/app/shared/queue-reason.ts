@@ -11,6 +11,7 @@ import {
 import { RouterLink } from '@angular/router';
 import type { QueueReason, QueueReasonCode, Run } from '../api/generated/models';
 import { formatAbsolute, formatRelative } from './time';
+import { withPeriod } from './words';
 
 /** The fields of a run that say why it waits, and where to fix it. */
 export type QueuedRun = Pick<
@@ -76,11 +77,6 @@ function soonText(iso: string, now: number): string {
   const date = validDate(iso);
   if (!date) return iso;
   return date.getTime() - now < 1000 ? 'shortly' : formatRelative(date, new Date(now));
-}
-
-function sentence(text: string): string {
-  const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 const RUNNER_HOST_CODES: ReadonlySet<QueueReasonCode> = new Set<QueueReasonCode>([
@@ -202,7 +198,7 @@ export function queueReasonView(
   const text = reason.text?.trim() || reason.message?.trim() || 'Queued.';
   return {
     code: reason.code,
-    text: sentence(text),
+    text: withPeriod(text),
     time: timeFor(reason, now),
     fix: fixFor(run, reason, reader),
   };

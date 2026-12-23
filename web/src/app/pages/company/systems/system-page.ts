@@ -33,8 +33,6 @@ import {
   lucideUser,
   lucideWebhook,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
@@ -64,8 +62,9 @@ import { mediaQuery } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { managesCompany } from '../../../core/permissions';
+import { tabKeyTarget } from '../../../core/tab-keys';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { ReasonDialog } from '../../../shared/reason-dialog';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -92,6 +91,7 @@ import {
 } from './system-kinds';
 import { SystemRepositories } from './system-repositories';
 import { SecurityLevelChip } from '../../../shared/security-level-chip';
+import { capitalised, plural } from '../../../shared/words';
 import { SystemStatusChip } from './system-status-chip';
 import { SystemTools, type ToolsSummary } from './system-tools';
 import {
@@ -170,23 +170,6 @@ export function systemTabs(
     tabs.push('triggers');
   }
   return tabs;
-}
-
-/** The id one arrow key, Home or End moves to in a row of tabs, or null for another key. */
-function tabKeyTarget(key: string, ids: readonly string[], current: string): string | null {
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length];
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length];
-    case 'Home':
-      return ids[0];
-    case 'End':
-      return ids[ids.length - 1];
-    default:
-      return null;
-  }
 }
 
 /** "Its 2 webhook triggers are deleted; …": what a removal does to the triggers that use it. */
@@ -281,11 +264,10 @@ export function removalEffects(
 @Component({
   selector: 'app-system-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     SecurityLevelChip,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDropdownMenuImports,
     HlmNativeSelectImports,
@@ -1251,7 +1233,7 @@ export function removalEffects(
             type="button"
             class="items-start gap-2.5 px-2.5 py-2 text-start"
             data-testid="delete-system"
-            (triggered)="openDelete()"
+            (triggered)="deleting.ask(s)"
           >
             <ng-icon name="lucideTrash2" class="mt-0.5" aria-hidden="true" />
             <span class="flex min-w-0 flex-col">
@@ -1347,12 +1329,19 @@ export function removalEffects(
 
       <app-system-dialog [(open)]="editOpen" [system]="s" (saved)="onChanged($event)" />
 
-      <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" class="sm:max-w-lg">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Remove {{ s.name }}?</h2>
-            <p hlmAlertDialogDescription>This cannot be undone. What stops at once:</p>
-          </hlm-alert-dialog-header>
+      <app-confirm-dialog
+        [open]="deleting.open()"
+        heading="Remove {{ s.name }}?"
+        confirmLabel="Remove {{ s.name }}"
+        [wide]="true"
+        [busy]="deleting.busy()"
+        [error]="deleting.error()"
+        confirmTestId="confirm-delete-system"
+        (confirm)="confirmDelete()"
+        (closed)="deleting.close()"
+      >
+        This cannot be undone. What stops at once:
+        <div confirmDetails class="grid gap-4">
           <ul
             class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
             data-testid="remove-effects"
@@ -1364,31 +1353,8 @@ export function removalEffects(
           <p class="text-muted-foreground text-[0.8125rem]">
             Conversations that used it stay, readable in the app.
           </p>
-          @if (deleteError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-delete-system"
-              [disabled]="deleteBusy()"
-              (click)="confirmDelete()"
-            >
-              @if (deleteBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideTrash2" aria-hidden="true" />
-              }
-              Remove {{ s.name }}
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+        </div>
+      </app-confirm-dialog>
 
       <app-reason-dialog
         testId="pause-dialog"
@@ -1416,72 +1382,57 @@ export function removalEffects(
         </label>
       </app-reason-dialog>
 
-      <hlm-alert-dialog [state]="resumeOpen() ? 'open' : 'closed'" (closed)="resumeOpen.set(false)">
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="resume-dialog">
-          @let paused = pausedSwitch()?.pausedTriggers ?? [];
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Resume {{ s.name }}?</h2>
-            <p hlmAlertDialogDescription>
-              Its accounts and credentials work again and waiting turns go on.
-              @if (!paused.length) {
-                Its pause paused no trigger.
+      @let paused = pausedSwitch()?.pausedTriggers ?? [];
+      <app-confirm-dialog
+        [open]="resumeOpen()"
+        heading="Resume {{ s.name }}?"
+        confirmLabel="Resume"
+        [destructive]="false"
+        [busy]="resumeBusy()"
+        [error]="resumeError()"
+        testId="resume-dialog"
+        confirmTestId="confirm-resume"
+        (confirm)="resume()"
+        (closed)="resumeOpen.set(false)"
+      >
+        Its accounts and credentials work again and waiting turns go on.
+        @if (!paused.length) {
+          Its pause paused no trigger.
+        }
+
+        @if (paused.length) {
+          <div confirmDetails class="flex flex-col gap-2 text-sm">
+            <label class="flex items-start gap-2">
+              <input
+                type="checkbox"
+                class="accent-primary mt-0.5 size-4 shrink-0"
+                data-testid="resume-triggers"
+                [checked]="resumeTriggers()"
+                (change)="resumeTriggers.set($any($event.target).checked)"
+              />
+              <span>{{
+                paused.length === 1
+                  ? 'Resume its trigger too'
+                  : 'Resume its ' + paused.length + ' triggers too'
+              }}</span>
+            </label>
+            <ul class="text-muted-foreground flex list-disc flex-col gap-0.5 ps-11">
+              @for (trigger of paused; track trigger.id) {
+                <li>
+                  {{ trigger.name }}
+                  @if (trigger.authorName) {
+                    · {{ trigger.authorName }}
+                  }
+                </li>
               }
+            </ul>
+            <p class="text-muted-foreground text-xs text-pretty">
+              Each resumes from now on: nothing of the pause fires. One left out stays paused until
+              its author or an admin resumes it.
             </p>
-          </hlm-alert-dialog-header>
-          @if (paused.length) {
-            <div class="flex flex-col gap-2 text-sm">
-              <label class="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  class="accent-primary mt-0.5 size-4 shrink-0"
-                  data-testid="resume-triggers"
-                  [checked]="resumeTriggers()"
-                  (change)="resumeTriggers.set($any($event.target).checked)"
-                />
-                <span>{{
-                  paused.length === 1
-                    ? 'Resume its trigger too'
-                    : 'Resume its ' + paused.length + ' triggers too'
-                }}</span>
-              </label>
-              <ul class="text-muted-foreground flex list-disc flex-col gap-0.5 ps-11">
-                @for (trigger of paused; track trigger.id) {
-                  <li>
-                    {{ trigger.name }}
-                    @if (trigger.authorName) {
-                      · {{ trigger.authorName }}
-                    }
-                  </li>
-                }
-              </ul>
-              <p class="text-muted-foreground text-xs text-pretty">
-                Each resumes from now on: nothing of the pause fires. One left out stays paused
-                until its author or an admin resumes it.
-              </p>
-            </div>
-          }
-          @if (resumeError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="resumeBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              data-testid="confirm-resume"
-              [disabled]="resumeBusy()"
-              (click)="resume()"
-            >
-              @if (resumeBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Resume
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+          </div>
+        }
+      </app-confirm-dialog>
     } @else {
       <div class="flex flex-col gap-4" aria-busy="true">
         <span class="sr-only" role="status">Loading…</span>
@@ -1668,7 +1619,7 @@ export class SystemPage {
   }
 
   protected onTabKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(event.key, this.tabs(), this.activeTab()) as SystemTab | null;
+    const to = tabKeyTarget(event.key, this.tabs(), this.activeTab(), false);
     if (!to) return;
     event.preventDefault();
     this.openTab(to);
@@ -1753,7 +1704,7 @@ export class SystemPage {
   /** "every minute" as the row's value: "Every minute". */
   protected pollPhrase(seconds: number): string {
     const phrase = pollIntervalPhrase(seconds);
-    return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+    return capitalised(phrase);
   }
 
   // --- Test ---------------------------------------------------------------------------------
@@ -1887,8 +1838,10 @@ export class SystemPage {
       case 'resume':
         this.openResume();
         return;
-      default:
-        this.openDelete();
+      default: {
+        const system = this.system();
+        if (system) this.deleting.ask(system);
+      }
     }
   }
 
@@ -1992,9 +1945,7 @@ export class SystemPage {
 
   // --- Remove -------------------------------------------------------------------------------
 
-  protected readonly deleteOpen = signal(false);
-  protected readonly deleteBusy = signal(false);
-  protected readonly deleteError = signal<string | null>(null);
+  protected readonly deleting = new Confirmation<ExternalSystem>();
   /** The menu item's one line: what a removal does first. */
   protected readonly removeHint = computed(() => {
     const system = this.system();
@@ -2015,28 +1966,17 @@ export class SystemPage {
       : [];
   });
 
-  protected openDelete(): void {
-    this.deleteError.set(null);
-    this.deleteOpen.set(true);
-  }
-
   protected async confirmDelete(): Promise<void> {
     const key = this.key();
-    const system = this.system();
-    if (!key || !system || this.deleteBusy()) return;
-    this.deleteBusy.set(true);
-    this.deleteError.set(null);
-    try {
-      await this.api.invoke(deleteSystem, key);
-      this.deleteOpen.set(false);
-      this.notify.success(`${system.name} is removed`);
-      const back = this.back();
-      await this.router.navigate(back.link, { queryParams: back.query });
-    } catch (error) {
-      this.deleteError.set(problemMessage(error, SYSTEM_PAGE_MESSAGES));
-    } finally {
-      this.deleteBusy.set(false);
-    }
+    if (!key) return;
+    const system = await this.deleting.run(
+      () => this.api.invoke(deleteSystem, key),
+      SYSTEM_PAGE_MESSAGES,
+    );
+    if (!system) return;
+    this.notify.success(`${system.name} is removed`);
+    const back = this.back();
+    await this.router.navigate(back.link, { queryParams: back.query });
   }
 }
 

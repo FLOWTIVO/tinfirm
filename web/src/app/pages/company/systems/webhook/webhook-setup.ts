@@ -8,21 +8,14 @@ import {
   signal,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucidePencil,
-  lucideRefreshCw,
-  lucideShieldAlert,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucidePencil, lucideRefreshCw, lucideShieldAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../../api/generated/api';
 import { rotateWebhookSecret } from '../../../../api/generated/functions';
 import type { ExternalSystem, WebhookSecret as Rotated } from '../../../../api/generated/models';
 import { problemMessage } from '../../../../api/problem';
+import { ConfirmDialog } from '../../../../shared/confirm-dialog';
 import { CopyButton } from '../../../../shared/copy-button';
 import { formatAbsolute, Time } from '../../../../shared/time';
 import { senderInstructions, WebhookSecret } from './webhook-secret';
@@ -43,20 +36,8 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
  */
 @Component({
   selector: 'app-webhook-setup',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
-    HlmButton,
-    HlmDialogImports,
-    HlmSpinner,
-    CopyButton,
-    Time,
-    WebhookSecret,
-  ],
-  providers: [
-    provideIcons({ lucideCircleAlert, lucidePencil, lucideRefreshCw, lucideShieldAlert }),
-  ],
+  imports: [ConfirmDialog, NgIcon, HlmButton, HlmDialogImports, CopyButton, Time, WebhookSecret],
+  providers: [provideIcons({ lucidePencil, lucideRefreshCw, lucideShieldAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -195,53 +176,37 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
       </dl>
     </section>
 
-    <hlm-alert-dialog [state]="rotateOpen() ? 'open' : 'closed'" (closed)="rotateOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Rotate the secret of {{ system().name }}?</h2>
-          <p hlmAlertDialogDescription>
-            @if (revokePrevious()) {
-              Tinfirm makes a new secret and shows it once. The current one stops now: deliveries
-              signed with it are refused until the sender has the new one.
-            } @else {
-              Tinfirm makes a new secret and shows it once. The current one still works for 24
-              hours, while you give the sender the new one; the one before it stops now.
-            }
-          </p>
-        </hlm-alert-dialog-header>
-        <label class="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            class="accent-primary mt-0.5 size-4 shrink-0"
-            data-testid="revoke-previous"
-            [checked]="revokePrevious()"
-            [disabled]="rotating()"
-            (change)="revokePrevious.set($any($event.target).checked)"
-          />
-          <span>Stop the current secret now, for a secret that leaked</span>
-        </label>
-        @if (rotateError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="rotating()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            data-testid="confirm-rotate-secret"
-            [disabled]="rotating()"
-            (click)="rotate()"
-          >
-            @if (rotating()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Rotate
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="rotateOpen()"
+      heading="Rotate the secret of {{ system().name }}?"
+      confirmLabel="Rotate"
+      [destructive]="false"
+      [busy]="rotating()"
+      [error]="rotateError()"
+      confirmTestId="confirm-rotate-secret"
+      (confirm)="rotate()"
+      (closed)="rotateOpen.set(false)"
+    >
+      @if (revokePrevious()) {
+        Tinfirm makes a new secret and shows it once. The current one stops now: deliveries signed
+        with it are refused until the sender has the new one.
+      } @else {
+        Tinfirm makes a new secret and shows it once. The current one still works for 24 hours,
+        while you give the sender the new one; the one before it stops now.
+      }
+
+      <label confirmDetails class="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          class="accent-primary mt-0.5 size-4 shrink-0"
+          data-testid="revoke-previous"
+          [checked]="revokePrevious()"
+          [disabled]="rotating()"
+          (change)="revokePrevious.set($any($event.target).checked)"
+        />
+        <span>Stop the current secret now, for a secret that leaked</span>
+      </label>
+    </app-confirm-dialog>
 
     <hlm-dialog [state]="rotated() ? 'open' : 'closed'" (closed)="closeRotated()">
       <hlm-dialog-content *hlmDialogPortal="let ctx" class="sm:max-w-lg">

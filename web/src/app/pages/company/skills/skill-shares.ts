@@ -21,7 +21,7 @@ import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { Notify } from '../../../core/notify';
 import { matchesPerson, sharePeople } from '../../../shared/share-people';
-import { namesText } from '../agents/agent-labels';
+import { joinWords } from '../../../shared/words';
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
@@ -289,7 +289,7 @@ export class SkillShares {
       .filter((p) => this.principalIds().includes(p.principalId))
       .map((p) => p.name);
     const names = [...groups, ...people];
-    return names.length === 0 ? 'Private to its owner' : `Shared with ${namesText(names)}`;
+    return names.length === 0 ? 'Private to its owner' : `Shared with ${joinWords(names)}`;
   });
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
