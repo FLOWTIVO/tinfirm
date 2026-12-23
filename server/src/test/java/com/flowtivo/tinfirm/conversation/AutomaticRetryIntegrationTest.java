@@ -198,16 +198,4 @@ class AutomaticRetryIntegrationTest extends ConversationTestBench {
         assertThat(assign.get("runId").asString()).isEqualTo(runId);
         return assign;
     }
-
-    /** The body of the conversation's latest SYSTEM message. */
-    private static String lastSystem(JsonNode conversation) {
-        String body = null;
-        for (JsonNode message : conversation.get("messages")) {
-            if ("SYSTEM".equals(message.get("kind").asString())) {
-                body = message.get("body").asString();
-            }
-        }
-        assertThat(body).isNotNull();
-        return body;
-    }
 }

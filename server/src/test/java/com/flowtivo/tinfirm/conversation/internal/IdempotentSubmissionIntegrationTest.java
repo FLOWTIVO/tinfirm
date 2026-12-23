@@ -20,7 +20,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
@@ -48,9 +47,6 @@ class IdempotentSubmissionIntegrationTest extends ConversationBench {
     private final FakeLiteLlm litellm = FakeLiteLlm.bundled();
 
     @Autowired
-    RunnerConnections connections;
-
-    @Autowired
     SubmissionKeys keys;
 
     /**
@@ -62,14 +58,10 @@ class IdempotentSubmissionIntegrationTest extends ConversationBench {
         ModelGateways.configureBundled(bench.owner(), bench.company());
         for (UUID principal : List.of(bench.personPrincipalId(), memberPrincipal(bench.company(),
                 bench.company().userId("OWNER")))) {
-            ModelGateways.awaitKey(litellm, bench.company(), principal);
-            ModelGateways.awaitStatus(bench.owner(), bench.company(), principal, "OK");
+            ModelGateways.awaitUsableKey(litellm, bench.owner(), bench.company(), principal);
         }
         TestSettings.nameModel(bench.companyId(), bench.agentId(), bench.personPrincipalId());
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.companyId(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
+        FakeRunner runner = companyHost(bench.owner(), bench.companyId(), 4);
         hosts.add(runner);
         return bench;
     }

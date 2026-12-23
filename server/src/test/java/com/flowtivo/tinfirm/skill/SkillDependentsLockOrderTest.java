@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.skill;
 
+import static com.flowtivo.tinfirm.skill.TestSkills.skill;
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -50,7 +52,7 @@ class SkillDependentsLockOrderTest extends IntegrationTest {
         addMember(owner, company.id(), email, "MEMBER");
         ApiClient danaClient = loginAs(email);
         UUID skillId = skill(danaClient, company);
-        UUID agentId = agent(danaClient, company);
+        UUID agentId = createAgent(danaClient, company);
         pin(danaClient, company, agentId, skillId);
 
         Results results = race(company, agentId,
@@ -77,7 +79,7 @@ class SkillDependentsLockOrderTest extends IntegrationTest {
         ApiClient alice = loginAs(company.email("MEMBER"));
         UUID group = createGroup(owner, company, unique("Writers"), List.of());
         UUID skillId = skill(alice, company);
-        UUID agentId = agent(alice, company);
+        UUID agentId = createAgent(alice, company);
         assertThat(alice.put(company.path("/skills/" + skillId + "/shares"), Map.of("groupIds",
                 List.of(group.toString()))).status()).isEqualTo(200);
         assertThat(alice.put(company.path("/agents/" + agentId + "/shares"), Map.of("groupIds",
@@ -111,9 +113,9 @@ class SkillDependentsLockOrderTest extends IntegrationTest {
         try (TenantSql holder = TenantSql.in(company.id())) {
             holder.rows("SELECT id FROM agent WHERE id = ? FOR NO KEY UPDATE", agentId);
             Future<ApiResponse> one = threads.submit(first);
-            await().atMost(WAIT).until(() -> waitingForLocks(company.id()) == 1);
+            await().atMost(WAIT).until(() -> waitingForLock() == 1);
             Future<ApiResponse> two = threads.submit(second);
-            await().atMost(WAIT).until(() -> waitingForLocks(company.id()) == 2);
+            await().atMost(WAIT).until(() -> waitingForLock() == 2);
             holder.commit();
             return new Results(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
         }
@@ -122,31 +124,9 @@ class SkillDependentsLockOrderTest extends IntegrationTest {
         }
     }
 
-    private static UUID skill(ApiClient actor, TestCompany company) {
-        String name = "write-story-" + UUID.randomUUID().toString().substring(0, 8);
-        ApiResponse created = actor.upload(company.path("/skills"), SkillIntegrationTest.skillMd(name,
-                "Writes stories"));
-        assertThat(created.status()).as("skill: %s", created).isEqualTo(201);
-        return UUID.fromString(created.json().get("id").asString());
-    }
-
-    private static UUID agent(ApiClient actor, TestCompany company) {
-        ApiResponse created = actor.post(company.path("/agents"), Map.of("name", unique("Analyst"), "runtimes",
-                List.of("CLAUDE_CODE")));
-        assertThat(created.status()).as("agent: %s", created).isEqualTo(201);
-        return UUID.fromString(created.json().get("id").asString());
-    }
-
     private static void pin(ApiClient actor, TestCompany company, UUID agentId, UUID skillId) {
         ApiResponse pinned = actor.put(company.path("/agents/" + agentId + "/skills"), Map.of("skills",
                 List.of(Map.of("skillId", skillId.toString()))));
         assertThat(pinned.status()).as("pin: %s", pinned).isEqualTo(200);
-    }
-
-    private static long waitingForLocks(UUID companyId) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock'");
-        }
     }
 }

@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -533,8 +534,8 @@ class RunDispatchIntegrationTest extends RunTestBench {
                             () -> dispatcher.assign(runId))))
                     .toList();
                 // The first waits for the host, the second for the machine the first holds (CONVENTIONS §10).
-                await().atMost(WAIT).until(() -> waitingIn(bench.companyId(), "WHERE h.id IN")
-                        + waitingIn(bench.companyId(), "FROM personal_runner_host WHERE id IN") >= 2);
+                await().atMost(WAIT).until(() -> waitingForLock("%WHERE h.id IN%")
+                        + waitingForLock("%FROM personal_runner_host WHERE id IN%") >= 2);
                 holder.commit();
                 for (Future<?> dispatching : dispatchers) {
                     dispatching.get(30, TimeUnit.SECONDS);

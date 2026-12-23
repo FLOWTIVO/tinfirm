@@ -1,11 +1,9 @@
 package com.flowtivo.tinfirm.audit;
 
+import static com.flowtivo.tinfirm.support.TestContent.sha256;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -211,16 +209,6 @@ class AuditExportTest extends IntegrationTest {
             return list.stream().map(AuditExportTest::sortedValue).toList();
         }
         return value;
-    }
-
-    private static String sha256(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(text.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     static List<JsonNode> lines(String body) {

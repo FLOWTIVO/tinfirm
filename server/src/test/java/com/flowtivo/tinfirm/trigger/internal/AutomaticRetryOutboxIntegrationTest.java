@@ -5,7 +5,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.JiraStub;
-import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestSettings;
 
 import tools.jackson.databind.JsonNode;
@@ -75,28 +73,6 @@ class AutomaticRetryOutboxIntegrationTest extends OutboxTestSupport {
             assertThat(column(rows, "cause")).containsExactly("FAILURE", "ON_FAILURE");
             assertThat(column(rows, "cause_key")).allMatch(key -> key.contains(retry.toString()));
             runner.assertFramesValid();
-        }
-    }
-
-    /** The conversation's queued run that waits {@code RETRY_SCHEDULED}, or null. */
-    private static UUID scheduled(UUID companyId, UUID conversationId) {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            List<Object> ids = sql.column("SELECT id FROM run WHERE conversation_id = ? AND status = 'QUEUED' AND "
-                    + "queue_reason = 'RETRY_SCHEDULED' AND dispatch_after > now()", conversationId);
-            return ids.isEmpty() ? null : (UUID) ids.getFirst();
-        }
-        catch (SQLException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
-
-    private static void sql(UUID companyId, String statement, Object... params) {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            assertThat(sql.update(statement, params)).isEqualTo(1);
-            sql.commit();
-        }
-        catch (SQLException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 }

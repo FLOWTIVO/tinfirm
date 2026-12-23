@@ -188,10 +188,7 @@ class AgentConstraintTest extends IntegrationTest {
         TestCompany a = companyWithRoles();
         TestCompany b = companyWithRoles();
         ApiClient ownerOfB = loginAs(b.email("OWNER"));
-        ApiResponse created = ownerOfB.post(b.path("/agents"), Map.of("name", "B only", "runtimes",
-                List.of("CLAUDE_CODE")));
-        assertThat(created.status()).as("%s", created).isEqualTo(201);
-        UUID agentOfB = UUID.fromString(created.json().get("id").asString());
+        UUID agentOfB = createAgent(ownerOfB, b);
         UUID systemOfB = createSystem(ownerOfB, b, unique("Git"), "GIT", null, false);
         UUID principalOfA = memberPrincipal(a, a.userId("MEMBER"));
         try (TenantSql sql = TenantSql.in(a.id())) {

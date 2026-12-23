@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation;
 
+import static com.flowtivo.tinfirm.support.TestContent.sha256;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -8,9 +9,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.security.MessageDigest;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -113,13 +112,9 @@ class ConversationSkillsIntegrationTest extends ConversationTestBench {
 
     /** A company host whose {@code hello} lists {@code run.skills}. */
     private FakeRunner skillsHost(RunnerHostRef host) {
-        FakeRunner runner = FakeRunner.connect(port, host.token());
         Map<String, Object> hello = FakeRunner.helloV2(List.of(), List.of(), RUNNER_VERSION, 4);
         hello.put("features", List.of("run.skills"));
-        runner.send(hello);
-        runner.expect("welcome");
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
+        return connectConfigured(host, hello);
     }
 
     /** A skill of the member's, shared with nobody: its id. */
@@ -140,9 +135,5 @@ class ConversationSkillsIntegrationTest extends ConversationTestBench {
             .GET()
             .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofByteArray());
-    }
-
-    private static String sha256(byte[] bytes) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 }

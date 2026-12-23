@@ -51,7 +51,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
     void aCallOnAnUnconnectedSystemWaitsAndRunsOnceTheSystemIsConnected() {
         Bench bench = bench();
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         String person = "User " + bench.company().email("MEMBER");
 
         // Nothing connected: each call parks on the waiting binding, PENDING with the binding's id.
@@ -107,7 +107,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
     void aParkedCallOfAnAskToolRaisesItsApprovalOnceConnected() {
         Bench bench = bench();
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         UUID request = UUID.randomUUID();
         UUID bindingId = pendingId(call(conversation, request, handle + "_comment", Map.of("key", "SHOP-1", "body",
                 "Looked at it.")));
@@ -135,7 +135,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
     void aGoneBindingAnswersItsParkedCallsWithTheReason() {
         Bench bench = bench();
         Conversation conversation = conversation(bench);
-        UUID bindingId = pendingId(call(conversation, handle(bench) + "_get", Map.of("key", "SHOP-9")));
+        UUID bindingId = pendingId(call(conversation, jiraHandle(bench) + "_get", Map.of("key", "SHOP-9")));
         endTurn(conversation);
         update(bench.companyId(), """
                 UPDATE conversation_binding SET state = 'GONE', reason = 'SYSTEM_REMOVED', waiting_since = NULL
@@ -152,7 +152,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         assertThat(requested(conversation)).containsExactly("CONNECTED");
         assertThat(answersOf(nextTurn(conversation, 2))).contains("did not run", "the system was removed");
         // A gone binding refuses the next call.
-        assertThat(outcome(call(conversation, handle(bench) + "_get", Map.of("key", "SHOP-9"))))
+        assertThat(outcome(call(conversation, jiraHandle(bench) + "_get", Map.of("key", "SHOP-9"))))
             .isEqualTo("ACCOUNT_GONE");
     }
 
@@ -161,10 +161,10 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         Bench bench = bench();
         Conversation conversation = conversation(bench);
         for (int i = 1; i <= ParkedCallStore.MAX_PARKED; i++) {
-            assertThat(outcome(call(conversation, handle(bench) + "_get", Map.of("key", "SHOP-" + i))))
+            assertThat(outcome(call(conversation, jiraHandle(bench) + "_get", Map.of("key", "SHOP-" + i))))
                 .isEqualTo("PENDING");
         }
-        RunnerMessages.RunRequestAck full = call(conversation, handle(bench) + "_get", Map.of("key", "SHOP-11"));
+        RunnerMessages.RunRequestAck full = call(conversation, jiraHandle(bench) + "_get", Map.of("key", "SHOP-11"));
         assertThat(outcome(full)).isEqualTo("TOO_MANY_REQUESTS");
         // An open question, cancelled with the parked calls.
         UUID question = pendingId(request(conversation, "ASK", Map.of("question", "Which project?")));
@@ -189,7 +189,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         // stopRunning; then the person connects Jira. The call must not run while the agent is paused.
         Bench bench = bench();
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         UUID bindingId = pendingId(call(conversation, handle + "_get", Map.of("key", "SHOP-5")));
         endTurn(conversation);
         assertThat(bench.person().post(bench.agentPath("/pause"), Map.of("stopRunning", true)).status())
@@ -212,7 +212,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         Bench bench = bench();
         UUID accountId = connectOwnJira(bench, "test-allowed-paused", "pia");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         UUID bindingId = TestConversations.bind(bench.companyId(), conversation.id(), bench.jiraId(), accountId,
                 bench.personPrincipalId(), null);
         // The binding was bound and its call allowed; the agent is paused before the call is taken to run.
@@ -238,7 +238,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
     void connectingRaisesNoApprovalPastTheTenOpenOnes() {
         Bench bench = bench();
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         pendingId(call(conversation, first, handle + "_comment", Map.of("key", "SHOP-1", "body", "One.")));
@@ -270,7 +270,7 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         Bench bench = bench();
         OAuthStubs.jiraClient(bench.admin(), bench.path("/systems/" + bench.jiraId()));
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         pendingId(call(conversation, handle + "_get", Map.of("key", "SHOP-8")));
         endTurn(conversation);
 
@@ -326,10 +326,5 @@ class ParkedCallsIntegrationTest extends ConversationBench {
         List<JsonNode> calls = new java.util.ArrayList<>();
         JSON.readTree(String.valueOf(row.get("calls"))).forEach(calls::add);
         return calls;
-    }
-
-    private String handle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
     }
 }

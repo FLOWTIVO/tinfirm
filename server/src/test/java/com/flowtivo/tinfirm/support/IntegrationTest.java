@@ -1,7 +1,9 @@
 package com.flowtivo.tinfirm.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +22,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import com.flowtivo.tinfirm.company.CompanyProvisioning;
 import com.flowtivo.tinfirm.ee.licence.TestLicences;
+import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 
 import tools.jackson.databind.JsonNode;
@@ -42,8 +45,14 @@ public abstract class IntegrationTest {
     /** Password of every user the tests create (test fixture). */
     public static final String PASSWORD = "test-password-123";
 
+    /** The version a fake runner host names; it is stored and shown, and decides nothing (ADR-0109). */
+    protected static final String RUNNER_VERSION = "0.2.0";
+
     @LocalServerPort
     protected int port;
+
+    @Autowired
+    protected RunnerConnections connections;
 
     @Autowired
     private CompanyProvisioning companyProvisioning;
@@ -238,6 +247,14 @@ public abstract class IntegrationTest {
         return createSystem(actor, company, body);
     }
 
+    /** Creates an agent of the actor's with a name and a runtime, and nothing else, and answers its id. */
+    protected UUID createAgent(ApiClient actor, TestCompany company) {
+        ApiResponse response = actor.post(company.path("/agents"), Map.of("name", unique("Agent"), "runtimes",
+                List.of("CLAUDE_CODE")));
+        assertThat(response.status()).as("agent: %s", response).isEqualTo(201);
+        return UUID.fromString(response.json().get("id").asString());
+    }
+
     /** Creates a service identity (the package 1 contract, §3.1) and answers its principal's id. */
     protected UUID createServiceIdentity(ApiClient admin, TestCompany company, String name) {
         ApiResponse response = admin.post(company.path("/service-identities"), Map.of("name", name));
@@ -296,6 +313,7 @@ public abstract class IntegrationTest {
             throw new IllegalStateException(ex);
         }
     }
+
     /** Registers the actor's own personal runner host; the token is returned once. */
     protected RunnerHostRef registerRunnerHost(ApiClient actor, UUID companyId, String name) {
         return registerRunnerHost(actor, companyId, name, "PERSONAL");
@@ -322,6 +340,33 @@ public abstract class IntegrationTest {
         FakeRunner runner = FakeRunner.connect(port, host.token());
         runner.helloAndWelcome(credentials);
         return runner;
+    }
+
+    /** Registers a company runner host and connects it over protocol v2 with this many slots, configured. */
+    protected FakeRunner companyHost(ApiClient admin, UUID companyId, int slots) {
+        return connectConfigured(registerRunnerHost(admin, companyId, unique("host"), "COMPANY"), slots);
+    }
+
+    /** {@link #connectConfigured(RunnerHostRef, Map)} with this many slots and no credential. */
+    protected FakeRunner connectConfigured(RunnerHostRef host, int slots) {
+        return connectConfigured(host, FakeRunner.helloV2(List.of(), List.of(), RUNNER_VERSION, slots));
+    }
+
+    /**
+     * Connects a fake runner host with this {@code hello} of protocol v2, and waits until it confirmed its capacity
+     * on the connection: it takes runs from then on.
+     */
+    protected FakeRunner connectConfigured(RunnerHostRef host, Map<String, Object> hello) {
+        FakeRunner runner = FakeRunner.connect(port, host.token());
+        runner.send(hello);
+        runner.expect("welcome");
+        awaitConfigured(host.id());
+        return runner;
+    }
+
+    /** Waits until the host confirmed its capacity on its connection. */
+    protected void awaitConfigured(UUID hostId) {
+        await().atMost(Duration.ofSeconds(20)).until(() -> connections.isConfigured(hostId));
     }
 
     /** A registered runner host and its one-time token (test fixture). */

@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -109,7 +110,7 @@ class GroupMembersTest extends IntegrationTest {
                 }));
             }
             start.countDown();
-            await().atMost(WAIT).until(() -> waiting(company.id(), "SELECT % FROM user_group %FOR UPDATE")
+            await().atMost(WAIT).until(() -> waitingForLock("SELECT % FROM user_group %FOR UPDATE")
                     == changes.size());
             holder.commit();
             for (Future<Group> answer : answers) {
@@ -140,7 +141,7 @@ class GroupMembersTest extends IntegrationTest {
             leaver.update("DELETE FROM company_membership WHERE company_id = ? AND user_id = ?", company.id(), leaving);
             CompletableFuture<Group> add = CompletableFuture
                 .supplyAsync(() -> as(owner, () -> groups.addMember(company.id(), groupId, leaving)));
-            await().atMost(WAIT).until(() -> waiting(company.id(), "INSERT INTO user_group_member%") == 1);
+            await().atMost(WAIT).until(() -> waitingForLock("INSERT INTO user_group_member%") == 1);
             leaver.commit();
             assertThatThrownBy(() -> add.get(30, TimeUnit.SECONDS)).cause()
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
@@ -215,13 +216,5 @@ class GroupMembersTest extends IntegrationTest {
 
     private static List<UUID> ids(Group group) {
         return group.getMembers().stream().map(GroupMember::getUserId).toList();
-    }
-
-    /** The backends of this database that wait for a lock in a statement like the pattern. */
-    private static long waiting(UUID companyId, String statement) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock' AND query ILIKE ?", statement);
-        }
     }
 }

@@ -145,11 +145,10 @@ class NulCharacterIntegrationTest extends IntegrationTest {
     void aPartsNameOrFieldWithNulIsRefused(CapturedOutput output) {
         TestCompany company = companyWithRoles();
         ApiClient member = loginAs(company.email("MEMBER"));
-        ApiResponse agent = member.post(company.path("/agents"), Map.of("name", unique("Agent"), "runtimes",
-                List.of("CLAUDE_CODE"), "systems", List.of()));
+        UUID agentId = createAgent(member, company);
         UUID conversationId = UUID.randomUUID();
         TestConversations.bare(company.id(), conversationId, "conv-" + conversationId.toString().substring(0, 8),
-                UUID.fromString(agent.json().get("id").asString()),
+                agentId,
                 memberPrincipal(company, company.userId("MEMBER")), "CLAUDE_CODE");
         String files = company.path("/conversations/" + conversationId + "/attachments");
         int before = output.getOut().length();

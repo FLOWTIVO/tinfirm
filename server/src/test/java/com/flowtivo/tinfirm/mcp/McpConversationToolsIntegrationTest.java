@@ -1,30 +1,26 @@
 package com.flowtivo.tinfirm.mcp;
 
+import static com.flowtivo.tinfirm.support.McpCalls.call;
+import static com.flowtivo.tinfirm.support.McpCalls.connect;
+import static com.flowtivo.tinfirm.support.McpCalls.createToken;
+import static com.flowtivo.tinfirm.support.McpCalls.error;
+import static com.flowtivo.tinfirm.support.McpCalls.ids;
+import static com.flowtivo.tinfirm.support.McpCalls.oauthToken;
+import static com.flowtivo.tinfirm.support.McpCalls.ok;
+import static com.flowtivo.tinfirm.support.McpCalls.text;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import java.net.URI;
-import java.net.URLDecoder;
-import java.net.URLEncoder;
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.shared.web.ServerBusy;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
@@ -38,13 +34,9 @@ import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestSettings;
 import com.flowtivo.tinfirm.support.TestTriggers;
 
-import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.spec.McpSchema;
-import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -60,16 +52,6 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static final Duration WAIT = Duration.ofSeconds(20);
-
-    private static final String ISSUER = "http://localhost:8080";
-
-    private static final String INSPECTOR = "mcp-inspector";
-
-    private static final String INSPECTOR_CALLBACK = "http://localhost:6274/oauth/callback";
-
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     private static final List<String> READ_TOOLS = List.of("get_agent", "get_conversation", "get_decision",
             "get_inbox", "list_agents", "list_conversations", "list_decisions", "list_memory_notes",
             "list_trigger_memory_notes", "list_triggers", "get_trigger", "list_trigger_firings", "list_systems",
@@ -83,9 +65,6 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             + ".end";
 
     private final FakeLiteLlm litellm = FakeLiteLlm.bundled();
-
-    @Autowired
-    private RunnerConnections connections;
 
     private record Bench(TestCompany company, ApiClient owner, ApiClient member, UUID ownerPrincipal,
             UUID memberPrincipal) {
@@ -107,19 +86,9 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 memberPrincipal(company, company.userId("OWNER")), memberPrincipal(company, company.userId("MEMBER")));
         ModelGateways.configureBundled(owner, company);
         for (UUID principal : List.of(bench.ownerPrincipal(), bench.memberPrincipal())) {
-            ModelGateways.awaitKey(litellm, company, principal);
-            ModelGateways.awaitStatus(owner, company, principal, "OK");
+            ModelGateways.awaitUsableKey(litellm, owner, company, principal);
         }
         return bench;
-    }
-
-    /** A company runner host connected over protocol v2, configured. */
-    private FakeRunner companyHost(Bench bench) {
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
     }
 
     /**
@@ -147,75 +116,9 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
     }
 
     private Token personalToken(ApiClient session, String scope) {
-        ApiResponse response = session.post("/api/me/tokens", Map.of("currentPassword", PASSWORD,
-                "name", "mcp tools", "scope", scope));
-        assertThat(response.status()).as("create token: %s", response).isEqualTo(201);
-        return new Token(UUID.fromString(response.json().get("personalAccessToken").get("id").asString()),
-                response.json().get("token").asString(), response.json());
-    }
-
-    /** An OAuth access token of the built-in MCP Inspector client for the company's endpoint, as the person allows. */
-    private String oauthToken(ApiClient session, UUID companyId, String scope) {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        String verifier = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        String challenge;
-        try {
-            challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                    MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
-        }
-        catch (Exception ex) {
-            throw new IllegalStateException(ex);
-        }
-        String resource = ISSUER + "/api/companies/" + companyId + "/mcp";
-        Map<String, Object> request = new LinkedHashMap<>();
-        request.put("response_type", "code");
-        request.put("client_id", INSPECTOR);
-        request.put("redirect_uri", INSPECTOR_CALLBACK);
-        request.put("scope", scope);
-        request.put("state", "mcp-test");
-        request.put("code_challenge", challenge);
-        request.put("code_challenge_method", "S256");
-        request.put("resource", resource);
-        ApiResponse authorize = session.get("/oauth2/authorize?" + form(request));
-        assertThat(authorize.status()).as("%s", authorize).isEqualTo(302);
-        Map<String, String> consent = query(authorize.header("Location"));
-        ApiResponse decided = session.send("POST", "/oauth2/authorize",
-                form(Map.of("client_id", consent.get("client_id"), "state", consent.get("state"), "scope",
-                        List.of(scope.split(" ")))),
-                Map.of("Content-Type", "application/x-www-form-urlencoded"));
-        assertThat(decided.status()).as("%s", decided).isEqualTo(200);
-        String code = query(decided.json().get("redirectUri").asString()).get("code");
-        ApiResponse token = client().send("POST", "/oauth2/token",
-                form(Map.of("grant_type", "authorization_code", "code", code, "redirect_uri", INSPECTOR_CALLBACK,
-                        "client_id", INSPECTOR, "code_verifier", verifier, "resource", resource)),
-                Map.of("Content-Type", "application/x-www-form-urlencoded"));
-        assertThat(token.status()).as("%s", token).isEqualTo(200);
-        return token.json().get("access_token").asString();
-    }
-
-    private static String form(Map<String, ?> parameters) {
-        List<String> pairs = new ArrayList<>();
-        parameters.forEach((name, value) -> {
-            for (Object single : value instanceof List<?> list ? list : List.of(value)) {
-                pairs.add(URLEncoder.encode(name, StandardCharsets.UTF_8) + "="
-                        + URLEncoder.encode(String.valueOf(single), StandardCharsets.UTF_8));
-            }
-        });
-        return String.join("&", pairs);
-    }
-
-    private static Map<String, String> query(String url) {
-        Map<String, String> parameters = new LinkedHashMap<>();
-        String raw = URI.create(url).getRawQuery();
-        if (raw != null) {
-            for (String pair : raw.split("&")) {
-                int equals = pair.indexOf('=');
-                parameters.put(URLDecoder.decode(pair.substring(0, equals), StandardCharsets.UTF_8),
-                        URLDecoder.decode(pair.substring(equals + 1), StandardCharsets.UTF_8));
-            }
-        }
-        return parameters;
+        JsonNode created = createToken(session, scope);
+        return new Token(UUID.fromString(created.get("personalAccessToken").get("id").asString()),
+                created.get("token").asString(), created);
     }
 
     /** A message sent with the token at the company's endpoint, which answers 404: the token may not reach it. */
@@ -225,46 +128,6 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 Map.of("Authorization", "Bearer " + token.secret()));
         assertThat(answer.status()).as("%s at %s: %s", method, companyId, answer).isEqualTo(404);
         return answer;
-    }
-
-    private McpSyncClient connect(UUID companyId, String token) {
-        HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport
-            .builder("http://localhost:" + port)
-            .endpoint("/api/companies/" + companyId + "/mcp")
-            .requestBuilder(HttpRequest.newBuilder().header("Authorization", "Bearer " + token))
-            .build();
-        McpSyncClient client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30)).build();
-        client.initialize();
-        return client;
-    }
-
-    private static CallToolResult call(McpSyncClient client, String tool, Map<String, Object> arguments) {
-        return client.callTool(new CallToolRequest(tool, arguments));
-    }
-
-    private static String text(CallToolResult result) {
-        StringBuilder text = new StringBuilder();
-        result.content().forEach(content -> {
-            if (content instanceof TextContent block) {
-                text.append(block.text());
-            }
-        });
-        return text.toString();
-    }
-
-    private static JsonNode ok(CallToolResult result, String tool) {
-        assertThat(result.isError()).as("%s: %s", tool, text(result)).isFalse();
-        assertThat(result.structuredContent()).as("%s has structured content", tool).isNotNull();
-        return JSON.valueToTree(result.structuredContent());
-    }
-
-    private static String error(CallToolResult result) {
-        assertThat(result.isError()).as("an error: %s", text(result)).isTrue();
-        return text(result);
-    }
-
-    private static List<String> ids(JsonNode page) {
-        return page.get("items").valueStream().map(item -> item.get("id").asString()).toList();
     }
 
     private static String ownerName(TestCompany company) {
@@ -295,7 +158,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         UUID conversation = conversationOfTheMember(company, member);
         Token token = personalToken(member, "READ");
         List<StackTraceElement[]> seen = new ArrayList<>();
-        try (McpSyncClient client = connect(company.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, company.id(), token.secret())) {
             ConnectionWatch.plantAt("com.flowtivo.tinfirm.mcp.internal.ToolInvoker",
                     () -> seen.add(Thread.currentThread().getStackTrace()));
             ok(call(client, "get_conversation", Map.of("conversation", conversation.toString())), "get_conversation");
@@ -315,7 +178,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         Token token = personalToken(member, "WRITE");
 
         CallToolResult ended;
-        try (McpSyncClient client = connect(company.id(), token.secret());
+        try (McpSyncClient client = connect(port, company.id(), token.secret());
                 AutoCloseable busy = ConnectionWatch.timeOutAt(END)) {
             ended = call(client, "end_conversation", Map.of("conversation", conversation.toString()));
         }
@@ -336,7 +199,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         Token token = personalToken(bench.member(), "WRITE");
 
         CallToolResult started;
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), token.secret())) {
             try (AutoCloseable busy = ConnectionWatch.timeOutAt("com.flowtivo.tinfirm.mcp.internal.OwnerNotices")) {
                 started = call(client, "start_conversation", Map.of("agent", agent.get("id").asString(), "message",
                         "Plan the release"));
@@ -349,12 +213,11 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
 
     // ---- the catalogue and the notice ------------------------------------------------------------------------------
 
-
     @Test
     void initializeCarriesTheNoticeAndTheToolsDeclareTheirScopes() {
         TestCompany company = companyWithRoles();
         Token token = personalToken(loginAs(company.email("MEMBER")), "READ");
-        try (McpSyncClient client = connect(company.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, company.id(), token.secret())) {
             McpSchema.InitializeResult initialized = client.getCurrentInitializationResult();
             assertThat(initialized.instructions()).contains("personal")
                 .contains("Owners can read them in full")
@@ -457,8 +320,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
 
         Token read = personalToken(bench.member(), "READ");
         Token write = personalToken(bench.member(), "WRITE");
-        try (McpSyncClient reader = connect(bench.id(), read.secret());
-                McpSyncClient writer = connect(bench.id(), write.secret())) {
+        try (McpSyncClient reader = connect(port, bench.id(), read.secret());
+                McpSyncClient writer = connect(port, bench.id(), write.secret())) {
             // The person's own notes, as data, by the agent's handle.
             CallToolResult listed = call(reader, "list_memory_notes", Map.of("agent", "@" + agent.get("handle")
                 .asString()));
@@ -497,7 +360,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
 
         // The OWNER's client reads the OWNER's own memory of the agent, never the member's.
         Token owners = personalToken(bench.owner(), "READ");
-        try (McpSyncClient client = connect(bench.id(), owners.secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), owners.secret())) {
             CallToolResult theirs = call(client, "list_memory_notes", Map.of("agent", agentId.toString()));
             assertThat(text(theirs)).doesNotContain("Prefers short answers.");
         }
@@ -511,7 +374,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         JsonNode agent = agent(bench.member(), bench, "Helper");
         String agentId = agent.get("id").asString();
         Token token = personalToken(bench.member(), "DECIDE");
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), token.secret())) {
             // The agents the member may use, and one by its handle with its readiness.
             JsonNode agents = ok(call(client, "list_agents", Map.of()), "list_agents");
             assertThat(ids(agents)).contains(agentId);
@@ -613,7 +477,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         JsonNode agent = agent(bench.member(), bench, "Retried");
         String agentId = agent.get("id").asString();
         Token token = personalToken(bench.member(), "DECIDE");
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), token.secret())) {
             // start_conversation: one conversation, one turn; the retry says what it answers.
             Map<String, Object> start = Map.of("agent", agentId, "message", "Plan the release", "requestId",
                     "start-" + UUID.randomUUID());
@@ -678,7 +543,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         Bench bench = bench();
         JsonNode membersAgent = agent(bench.member(), bench, "Members");
         JsonNode ownersAgent = agent(bench.owner(), bench, "Owners");
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             String members = bench.member().post(bench.path("/conversations"), Map.of("agentId",
                     membersAgent.get("id").asString(), "message", "The member's plan")).json().get("id").asString();
             String owners = bench.owner().post(bench.path("/conversations"), Map.of("agentId",
@@ -693,7 +558,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             int reads = auditEvents(bench.owner(), bench.company(), "conversation.read").size();
             assertThat(reads).isPositive();
             Token token = personalToken(bench.owner(), "DECIDE");
-            try (McpSyncClient client = connect(bench.id(), token.secret())) {
+            try (McpSyncClient client = connect(port, bench.id(), token.secret())) {
                 assertThat(ids(ok(call(client, "list_conversations", Map.of()), "list_conversations")))
                     .containsExactly(owners);
                 ok(call(client, "get_conversation", Map.of("conversation", owners)), "get_conversation");
@@ -735,7 +600,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             sql.commit();
         }
         Token token = personalToken(bench.member(), "DECIDE");
-        try (McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), token.secret())) {
             for (String outcome : List.of("APPROVED", "DENIED")) {
                 CallToolResult refused = call(client, "decide", Map.of("decisionId", approval.toString(), "outcome",
                         outcome));
@@ -748,7 +613,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         for (ApiClient approver : List.of(admin, bench.owner())) {
             assertThat(approver.get(bench.company().path("/inbox")).json().toString())
                 .contains(approval.toString());
-            try (McpSyncClient client = connect(bench.id(), personalToken(approver, "READ").secret())) {
+            try (McpSyncClient client = connect(port, bench.id(), personalToken(approver, "READ").secret())) {
                 CallToolResult inbox = call(client, "get_inbox", Map.of());
                 String shown = text(inbox) + ok(inbox, "get_inbox");
                 assertThat(shown).doesNotContain(approval.toString()).doesNotContain("bank_pay")
@@ -768,7 +633,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 Map.of("outcome", "APPROVED")).json().get("mayTakeBack").asBoolean()).isTrue();
         assertThat(admin.get(bench.company().path("/inbox")).json().toString()).contains("APPROVAL_GIVEN")
             .contains(approval.toString());
-        try (McpSyncClient client = connect(bench.id(), personalToken(admin, "DECIDE").secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), personalToken(admin, "DECIDE").secret())) {
             CallToolResult inbox = call(client, "get_inbox", Map.of());
             assertThat(text(inbox) + ok(inbox, "get_inbox")).doesNotContain(approval.toString())
                 .doesNotContain("APPROVAL_GIVEN");
@@ -778,7 +643,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             assertThat(error(call(client, "get_decision", Map.of("decisionId", approval.toString()))))
                 .startsWith("NOT_FOUND");
         }
-        try (McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), token.secret())) {
             assertThat(error(call(client, "decide", Map.of("decisionId", approval.toString(), "outcome", "DENIED"))))
                 .startsWith("DECIDE_IN_APP");
         }
@@ -805,7 +670,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 "Which salary band applies to Jane?");
         TestConversations.securityLevel(bench.id(), conversationId, "RESTRICTED");
         String link = "/c/" + bench.id() + "/conversations/" + conversationId;
-        try (McpSyncClient client = connect(bench.id(), personalToken(bench.member(), "DECIDE").secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), personalToken(bench.member(), "DECIDE").secret())) {
             CallToolResult read = call(client, "get_conversation", Map.of("conversation", key));
             JsonNode conversation = ok(read, "get_conversation");
             assertThat(conversation.get("id").asString()).isEqualTo(conversationId.toString());
@@ -845,7 +710,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         }
         // Standard again (a test's step; Tinfirm never lowers a level): shown as before.
         TestConversations.securityLevel(bench.id(), conversationId, "STANDARD");
-        try (McpSyncClient client = connect(bench.id(), personalToken(bench.member(), "READ").secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), personalToken(bench.member(), "READ").secret())) {
             JsonNode conversation = ok(call(client, "get_conversation", Map.of("conversation", key)),
                     "get_conversation");
             assertThat(conversation.get("title").asString()).startsWith("Test conversation");
@@ -887,7 +752,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             .singleElement()
             .satisfies(shown -> assertThat(shown.get("mayTakeBack").asBoolean()).isTrue());
 
-        try (McpSyncClient client = connect(bench.id(), personalToken(bench.member(), "DECIDE").secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), personalToken(bench.member(), "DECIDE").secret())) {
             JsonNode one = ok(call(client, "get_decision", Map.of("decisionId", approval.toString())),
                     "get_decision");
             JsonNode listed = ok(call(client, "list_decisions", Map.of("open", true)), "list_decisions");
@@ -928,7 +793,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 "team.example.org");
         UUID question = TestConversations.question(bench.id(), conversationId, null, "Which?");
         Token token = personalToken(bench.member(), "DECIDE");
-        try (McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), token.secret())) {
             // Its author sees it through the client, as one of its people (open point 15)...
             assertThat(ids(ok(call(client, "list_conversations", Map.of()), "list_conversations")))
                 .contains(conversationId.toString());
@@ -947,7 +812,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         }
         // OWNER, of the trigger's audience in the app, is not one of its people: through a client it is not theirs.
         Token owners = personalToken(bench.owner(), "DECIDE");
-        try (McpSyncClient client = connect(bench.id(), owners.secret())) {
+        try (McpSyncClient client = connect(port, bench.id(), owners.secret())) {
             assertThat(ids(ok(call(client, "list_conversations", Map.of()), "list_conversations")))
                 .doesNotContain(conversationId.toString());
             assertThat(error(call(client, "get_conversation", Map.of("conversation", conversationId.toString()))))
@@ -972,7 +837,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                     "CLAUDE_CODE", "CLIENT");
         }
         Token token = personalToken(bench.member(), "WRITE");
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), token.secret())) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), token.secret())) {
             CallToolResult refused = call(client, "start_conversation", Map.of("agent", agentId.toString(),
                     "message", "One more"));
             assertThat(error(refused)).startsWith("RATE_LIMITED").contains("Try again in");
@@ -985,7 +851,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         // Another member is not limited by this one's starts.
         Token owners = personalToken(bench.owner(), "WRITE");
         JsonNode ownersAgent = agent(bench.owner(), bench, "Owners");
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), owners.secret())) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), owners.secret())) {
             ok(call(client, "start_conversation", Map.of("agent", ownersAgent.get("id").asString(), "message",
                     "Mine")), "start_conversation");
         }
@@ -995,8 +862,9 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
     void anOAuthGrantActsAsItsMemberAndIsNamedInTheAudit() {
         Bench bench = bench();
         JsonNode agent = agent(bench.member(), bench, "Granted");
-        String token = oauthToken(bench.member(), bench.id(), "tinfirm:read tinfirm:write tinfirm:decide");
-        try (FakeRunner runner = companyHost(bench); McpSyncClient client = connect(bench.id(), token)) {
+        String token = oauthToken(client(), bench.member(), bench.id(), "tinfirm:read tinfirm:write tinfirm:decide");
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4);
+                McpSyncClient client = connect(port, bench.id(), token)) {
             ok(call(client, "get_inbox", Map.of()), "get_inbox");
             JsonNode conversation = ok(call(client, "start_conversation", Map.of("agent", "@" + agent.get("handle")
                 .asString(), "message", "Through a grant")), "start_conversation");
@@ -1034,7 +902,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         Bench b = bench();
         JsonNode agentOfB = agent(b.member(), b, "Bs");
         String conversationOfB;
-        try (FakeRunner runner = companyHost(b)) {
+        try (FakeRunner runner = companyHost(b.owner(), b.id(), 4)) {
             conversationOfB = b.member().post(b.path("/conversations"), Map.of("agentId",
                     agentOfB.get("id").asString(), "message", "B's work")).json().get("id").asString();
         }
@@ -1085,7 +953,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 .doesNotContain(questionOfB.toString()));
         }
         // At A's own endpoint, B's conversation and decision are NOT_FOUND too.
-        try (McpSyncClient client = connect(a.id(), token.secret())) {
+        try (McpSyncClient client = connect(port, a.id(), token.secret())) {
             assertThat(error(call(client, "get_conversation", Map.of("conversation", conversationOfB))))
                 .startsWith("NOT_FOUND");
             assertThat(error(call(client, "decide", Map.of("decisionId", questionOfB.toString(), "answer", "x"))))

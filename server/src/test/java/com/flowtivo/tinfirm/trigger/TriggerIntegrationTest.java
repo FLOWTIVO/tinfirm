@@ -73,8 +73,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         UUID adminPrincipal = memberPrincipal(company, company.userId("ADMIN"));
         ModelGateways.configureBundled(owner, company);
         for (UUID principal : List.of(alicePrincipal, bobPrincipal, carolPrincipal, adminPrincipal)) {
-            ModelGateways.awaitKey(litellm, company, principal);
-            ModelGateways.awaitStatus(owner, company, principal, "OK");
+            ModelGateways.awaitUsableKey(litellm, owner, company, principal);
         }
         UUID users = createGroup(owner, company, unique("Builders"), List.of(company.userId("MEMBER"), bobUser));
         UUID team = createGroup(owner, company, unique("Team"), List.of(bobUser));
@@ -102,6 +101,28 @@ class TriggerIntegrationTest extends IntegrationTest {
             body.put("teamGroupId", team.toString());
         }
         return body;
+    }
+
+    /** A trigger that starts the bench's agent when an issue of the Jira project is assigned, without its payer. */
+    private static Map<String, Object> assigned(Bench bench, UUID system, int agentVersion) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", unique("Assigned"));
+        body.put("source", "TRACKER");
+        body.put("systemId", system.toString());
+        body.put("events", List.of(Map.of("event", "ASSIGNED")));
+        body.put("subject", "ISSUE");
+        body.put("scope", "SHOP");
+        body.put("agentId", bench.agentId().toString());
+        body.put("agentVersion", agentVersion);
+        body.put("instruction", "Prepare the issue.");
+        return body;
+    }
+
+    /** Lets the bench's agent comment in Jira without asking: the agent's version from then on. */
+    private static int commentingVersion(Bench bench, UUID system) {
+        return bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
+                List.of(Map.of("systemId", system.toString(), "tools", List.of(Map.of("name", "comment", "mode",
+                        "ALLOW")))))).json().get("version").asInt();
     }
 
     JsonNode create(ApiClient client, Bench bench, Map<String, Object> body) {
@@ -448,8 +469,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         ApiResponse users = bench.owner().put(bench.path("/service-identities/" + bot + "/users"),
                 Map.of("groupIds", List.of(bench.team().toString())));
         assertThat(users.status()).as("%s", users).isEqualTo(200);
-        ModelGateways.awaitKey(litellm, bench.company(), bot);
-        ModelGateways.awaitStatus(bench.owner(), bench.company(), bot, "OK");
+        ModelGateways.awaitUsableKey(litellm, bench.owner(), bench.company(), bot);
         String id = create(bench.bob(), bench, schedule(bench, unique("Bot report"), bot, null)).get("id")
             .asString();
         ApiResponse refused = bench.owner().delete(bench.path("/service-identities/" + bot));
@@ -466,16 +486,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         UUID aliceAccount = connectToken(bench.alice(), bench.path("/me/accounts/" + system), jira, unique("alice"),
                 "alice");
         UUID bobAccount = connectToken(bench.bob(), bench.path("/me/accounts/" + system), jira, unique("bob"), "bob");
-        Map<String, Object> body = new HashMap<>();
-        body.put("name", unique("Assigned"));
-        body.put("source", "TRACKER");
-        body.put("systemId", system.toString());
-        body.put("events", List.of(Map.of("event", "ASSIGNED")));
-        body.put("subject", "ISSUE");
-        body.put("scope", "SHOP");
-        body.put("agentId", bench.agentId().toString());
-        body.put("agentVersion", bench.agentVersion());
-        body.put("instruction", "Prepare the issue.");
+        Map<String, Object> body = assigned(bench, system, bench.agentVersion());
         body.put("payerPrincipalId", bench.alicePrincipal().toString());
         // T2: a tracker trigger needs its source's account; T1: never another member's.
         body.put("accounts", List.of());
@@ -522,16 +533,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         jira.myself("test-first-credential", "first-bot", "UTC");
         UUID first = TestCredentials.add(bench.owner(), bench.path(""), system, "First", "test-first-credential");
         TestCredentials.lend(bench.owner(), bench.path(""), system, first, bot, "WRITE");
-        Map<String, Object> body = new HashMap<>();
-        body.put("name", unique("Assigned"));
-        body.put("source", "TRACKER");
-        body.put("systemId", system.toString());
-        body.put("events", List.of(Map.of("event", "ASSIGNED")));
-        body.put("subject", "ISSUE");
-        body.put("scope", "SHOP");
-        body.put("agentId", bench.agentId().toString());
-        body.put("agentVersion", bench.agentVersion());
-        body.put("instruction", "Prepare the issue.");
+        Map<String, Object> body = assigned(bench, system, bench.agentVersion());
         body.put("payerPrincipalId", bench.bobPrincipal().toString());
         body.put("accounts", List.of(Map.of("systemId", system.toString(), "accountId", first.toString())));
         // Alice may not use the service account: its credential is no row of hers.
@@ -645,19 +647,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         UUID aliceAccount = connectToken(bench.alice(), bench.path("/me/accounts/" + system), jira, unique("alice"),
                 "alice");
         // The agent comments on Jira without asking: open events would write with Alice's own account.
-        JsonNode agent = bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
-                List.of(Map.of("systemId", system.toString(), "tools", List.of(Map.of("name", "comment", "mode",
-                        "ALLOW")))))).json();
-        Map<String, Object> body = new HashMap<>();
-        body.put("name", unique("Assigned"));
-        body.put("source", "TRACKER");
-        body.put("systemId", system.toString());
-        body.put("events", List.of(Map.of("event", "ASSIGNED")));
-        body.put("subject", "ISSUE");
-        body.put("scope", "SHOP");
-        body.put("agentId", bench.agentId().toString());
-        body.put("agentVersion", agent.get("version").asInt());
-        body.put("instruction", "Prepare the issue.");
+        Map<String, Object> body = assigned(bench, system, commentingVersion(bench, system));
         body.put("accounts", List.of(Map.of("systemId", system.toString(), "accountId", aliceAccount.toString())));
         body.put("payerPrincipalId", bench.alicePrincipal().toString());
 
@@ -709,7 +699,6 @@ class TriggerIntegrationTest extends IntegrationTest {
                 .status()).as("%s", other).isEqualTo(403);
         }
 
-
         // The triggers holding an account of a principal, among those the caller sees.
         String held = "/triggers?accountHolderPrincipalId=";
         assertThat(ids(bench.owner().get(bench.path(held + bench.alicePrincipal())).json())).containsExactly(tracker);
@@ -740,19 +729,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         UUID system = createSystem(bench.owner(), bench.company(), unique("Jira"), "JIRA_DC", jira.baseUrl(), false);
         UUID aliceAccount = connectToken(bench.alice(), bench.path("/me/accounts/" + system), jira, unique("alice"),
                 "alice");
-        JsonNode agent = bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
-                List.of(Map.of("systemId", system.toString(), "tools", List.of(Map.of("name", "comment", "mode",
-                        "ALLOW")))))).json();
-        Map<String, Object> body = new HashMap<>();
-        body.put("name", unique("Assigned"));
-        body.put("source", "TRACKER");
-        body.put("systemId", system.toString());
-        body.put("events", List.of(Map.of("event", "ASSIGNED")));
-        body.put("subject", "ISSUE");
-        body.put("scope", "SHOP");
-        body.put("agentId", bench.agentId().toString());
-        body.put("agentVersion", agent.get("version").asInt());
-        body.put("instruction", "Prepare the issue.");
+        Map<String, Object> body = assigned(bench, system, commentingVersion(bench, system));
         body.put("accounts", List.of(Map.of("systemId", system.toString(), "accountId", aliceAccount.toString())));
         body.put("payerPrincipalId", bench.alicePrincipal().toString());
         body.put("acknowledgeOpenEvents", true);
@@ -830,19 +807,7 @@ class TriggerIntegrationTest extends IntegrationTest {
         UUID credential = TestCredentials.add(bench.admin(), bench.path(""), system, "Lent", "test-lent-credential");
         TestCredentials.lend(bench.admin(), bench.path(""), system, credential, bot, "WRITE");
         // The agent comments on Jira without asking.
-        JsonNode agent = bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
-                List.of(Map.of("systemId", system.toString(), "tools", List.of(Map.of("name", "comment", "mode",
-                        "ALLOW")))))).json();
-        Map<String, Object> body = new HashMap<>();
-        body.put("name", unique("Mentioned"));
-        body.put("source", "TRACKER");
-        body.put("systemId", system.toString());
-        body.put("events", List.of(Map.of("event", "ASSIGNED")));
-        body.put("subject", "ISSUE");
-        body.put("scope", "SHOP");
-        body.put("agentId", bench.agentId().toString());
-        body.put("agentVersion", agent.get("version").asInt());
-        body.put("instruction", "Prepare the issue.");
+        Map<String, Object> body = assigned(bench, system, commentingVersion(bench, system));
         body.put("payerPrincipalId", bench.bobPrincipal().toString());
         body.put("accounts", List.of(Map.of("systemId", system.toString(), "accountId", credential.toString())));
 

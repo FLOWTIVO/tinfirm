@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -68,7 +69,7 @@ class ProviderGrantRaceTest extends IntegrationTest {
                 }));
             }
             start.countDown();
-            await().atMost(WAIT).until(() -> waiting(company.id(), "SELECT id FROM company WHERE id = %") == 2);
+            await().atMost(WAIT).until(() -> waitingForLock("SELECT id FROM company WHERE id = %") == 2);
             holder.commit();
             List<ProviderRole> outcomes = new ArrayList<>();
             for (Future<ProviderRole> signIn : signIns) {
@@ -86,13 +87,5 @@ class ProviderGrantRaceTest extends IntegrationTest {
         }
         assertThat(auditEvents(loginAs(company.email("OWNER")), company, "member.added").stream()
             .filter(event -> event.get("targetId").asString().equals(userId.toString()))).hasSize(1);
-    }
-
-    /** The backends of this database that wait for a lock in a statement like the pattern. */
-    private static long waiting(UUID companyId, String statement) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock' AND query ILIKE ?", statement);
-        }
     }
 }

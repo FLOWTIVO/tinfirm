@@ -102,8 +102,7 @@ class ModelRelayTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID payer = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, payer);
-        ModelGateways.awaitStatus(owner, company, payer, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, payer);
         RunnerHostRef host = registerRunnerHost(owner, company.id(), unique("host"), "COMPANY");
         hostToken = host.token();
         return new Setup(company, owner, payer, key, host.id(), host.token());
@@ -1028,8 +1027,7 @@ class ModelRelayTest extends IntegrationTest {
             assertThat(configured.status()).as("%s", configured).isEqualTo(200);
             UUID payer = createServiceIdentity(admin, company, unique("bot"));
             assertThat(admin.post(company.path("/model-settings/test"), null).status()).isEqualTo(200);
-            FakeLiteLlm.Key payerKey = ModelGateways.awaitKey(own, company, payer);
-            ModelGateways.awaitStatus(admin, company, payer, "OK");
+            FakeLiteLlm.Key payerKey = ModelGateways.awaitUsableKey(own, admin, company, payer);
             // The reconciliation the test started is over: its sweep lists the team's keys last.
             await().atMost(ModelGateways.WAIT).until(() -> !own.requests("/key/list").isEmpty());
             RunnerHostRef host = registerRunnerHost(admin, company.id(), unique("host"), "COMPANY");

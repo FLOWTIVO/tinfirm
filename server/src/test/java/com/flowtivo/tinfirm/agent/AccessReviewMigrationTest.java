@@ -1,21 +1,19 @@
 package com.flowtivo.tinfirm.agent;
 
+import static com.flowtivo.tinfirm.support.MigrationDatabase.migrate;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.update;
+import static com.flowtivo.tinfirm.support.MigrationDatabase.values;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.support.TestDatabase;
@@ -82,7 +80,7 @@ class AccessReviewMigrationTest {
         migrate(url, "98");
 
         try (Connection sql = TestDatabase.connectAsSuperuser(url)) {
-            assertThat(rows(sql, """
+            assertThat(values(sql, """
                     SELECT company_id, agent_id, kind, system_id, item, used_on, uses, last_used_at
                       FROM agent_access_usage ORDER BY kind, item, used_on"""))
                 .containsExactly(
@@ -94,13 +92,13 @@ class AccessReviewMigrationTest {
                         List.of(company, agent, "TOOL", system, "search", day(yesterday), 1,
                                 Timestamp.from(yesterday)));
             // Created a year ago, due an interval after the upgrade, never reviewed.
-            List<Object> review = rows(sql, """
+            List<Object> review = values(sql, """
                     SELECT access_review_from, access_reviewed_at, access_reviewed_by FROM agent""").getFirst();
             assertThat(((Timestamp) review.get(0)).toInstant()).isAfter(before);
             assertThat(review.get(1)).isNull();
             assertThat(review.get(2)).isNull();
             // Row-level security is forced again on every table the migration read or wrote.
-            assertThat(rows(sql, """
+            assertThat(values(sql, """
                     SELECT relname FROM pg_class
                      WHERE relname IN ('agent', 'system_repository', 'audit_event', 'agent_access_usage',
                                        'access_review_settings')
@@ -125,39 +123,5 @@ class AccessReviewMigrationTest {
 
     private static java.sql.Date day(Instant instant) {
         return java.sql.Date.valueOf(LocalDate.ofInstant(instant, java.time.ZoneOffset.UTC));
-    }
-
-    private static void migrate(String url, String target) {
-        Flyway.configure()
-            .dataSource(url, TestDatabase.OWNER, TestDatabase.OWNER_PASSWORD)
-            .locations("classpath:db/migration")
-            .placeholders(Map.of("app_role", TestDatabase.APP))
-            .target(target)
-            .load()
-            .migrate();
-    }
-
-    private static void update(Connection sql, String statement, Object... params) throws SQLException {
-        try (PreparedStatement prepared = sql.prepareStatement(statement)) {
-            for (int i = 0; i < params.length; i++) {
-                prepared.setObject(i + 1, params[i]);
-            }
-            prepared.execute();
-        }
-    }
-
-    private static List<List<Object>> rows(Connection sql, String query) throws SQLException {
-        List<List<Object>> rows = new ArrayList<>();
-        try (PreparedStatement prepared = sql.prepareStatement(query); ResultSet result = prepared.executeQuery()) {
-            int columns = result.getMetaData().getColumnCount();
-            while (result.next()) {
-                List<Object> values = new ArrayList<>();
-                for (int column = 1; column <= columns; column++) {
-                    values.add(result.getObject(column));
-                }
-                rows.add(values);
-            }
-        }
-        return rows;
     }
 }

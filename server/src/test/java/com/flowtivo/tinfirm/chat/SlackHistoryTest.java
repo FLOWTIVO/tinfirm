@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.support.FakeSlack;
 import com.flowtivo.tinfirm.support.OAuthStubs;
 import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestSettings;
+import com.flowtivo.tinfirm.support.UrlForms;
 
 import tools.jackson.databind.JsonNode;
 
@@ -79,7 +80,7 @@ class SlackHistoryTest extends ChatTestBench {
         assertThat(started.status()).as("%s", started).isEqualTo(200);
         URI authorize = URI.create(started.json().get("authorizationUrl").asString());
         assertThat(authorize.getPath()).isEqualTo("/oauth/v2/authorize");
-        Map<String, String> query = OAuthStubs.query(authorize.getRawQuery());
+        Map<String, String> query = UrlForms.query(authorize.toString());
         assertThat(query).containsEntry("user_scope", "channels:history,groups:history")
             .containsEntry("client_id", CLIENT_ID)
             .doesNotContainKey("scope");
@@ -129,8 +130,7 @@ class SlackHistoryTest extends ChatTestBench {
         ApiResponse serviceStart = bench.owner().post(systemPath + "/credentials/oauth", Map.of("name",
                 "Slack reader", "returnTo", "/systems"));
         assertThat(serviceStart.status()).as("%s", serviceStart).isEqualTo(200);
-        String serviceState = OAuthStubs.query(URI.create(serviceStart.json().get("authorizationUrl").asString())
-            .getRawQuery()).get("state");
+        String serviceState = UrlForms.query(serviceStart.json().get("authorizationUrl").asString()).get("state");
         String serviceCode = "test-slack-code-" + UUID.randomUUID();
         workspace.userSignIn(serviceCode, serviceUser, "xoxp-test-" + UUID.randomUUID());
         assertThat(bench.owner().get("/api/oauth/callback?code=" + serviceCode + "&state=" + serviceState)
@@ -143,8 +143,7 @@ class SlackHistoryTest extends ChatTestBench {
         workspace.refuseCode(refusedCode, "invalid_code");
         ApiResponse again = bench.member().post(bench.path("/me/accounts/" + slack.systemId() + "/oauth"),
                 Map.of("returnTo", "/accounts"));
-        String againState = OAuthStubs.query(URI.create(again.json().get("authorizationUrl").asString())
-            .getRawQuery()).get("state");
+        String againState = UrlForms.query(again.json().get("authorizationUrl").asString()).get("state");
         assertThat(bench.member().get("/api/oauth/callback?code=" + refusedCode + "&state=" + againState)
             .header("Location")).startsWith("/accounts?account=refused");
         assertThat(account(bench, slack.systemId(), bench.memberPrincipal()).kind()).isEqualTo("OAUTH");

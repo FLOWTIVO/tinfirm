@@ -17,9 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.annotation.Autowired;
 
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeBotFramework;
@@ -46,12 +44,8 @@ public abstract class ChatTestBench extends IntegrationTest {
     public static final Duration WAIT = Duration.ofSeconds(20);
 
     /** The runner version its hosts say in {@code hello}: any, since it decides nothing (ADR-0109). */
-    static final String RUNNER_VERSION = "0.2.0";
 
     private static final Pattern LINK = Pattern.compile("/link/([0-9a-f-]{36})#([A-Za-z0-9_-]+)");
-
-    @Autowired
-    protected RunnerConnections connections;
 
     /** A company, its clients and principals by role. */
     public record Bench(TestCompany company, ApiClient owner, ApiClient admin, ApiClient member, UUID ownerPrincipal,
@@ -84,8 +78,7 @@ public abstract class ChatTestBench extends IntegrationTest {
             FakeLiteLlm litellm = FakeLiteLlm.bundled();
             ModelGateways.configureBundled(owner, company);
             for (UUID principal : List.of(bench.ownerPrincipal(), bench.adminPrincipal(), bench.memberPrincipal())) {
-                ModelGateways.awaitKey(litellm, company, principal);
-                ModelGateways.awaitStatus(owner, company, principal, "OK");
+                ModelGateways.awaitUsableKey(litellm, owner, company, principal);
             }
         }
         return bench;
@@ -93,11 +86,7 @@ public abstract class ChatTestBench extends IntegrationTest {
 
     /** A company runner host connected over protocol v2, with this many slots, configured. */
     protected FakeRunner companyHost(Bench bench, int slots) {
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, slots);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
+        return companyHost(bench.owner(), bench.id(), slots);
     }
 
     /**
