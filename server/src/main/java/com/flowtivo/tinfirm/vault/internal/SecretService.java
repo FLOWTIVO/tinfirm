@@ -35,6 +35,7 @@ import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.ActorType;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -122,7 +123,7 @@ class SecretService {
             throw duplicateName();
         }
         SecretEntity secret = new SecretEntity(Ids.newId(), companyId, request.getName(),
-                blankToNull(request.getDescription()), user.id(), time.now());
+                Texts.blankToNull(request.getDescription()), user.id(), time.now());
         try {
             secrets.saveAndFlush(secret);
         }
@@ -154,7 +155,7 @@ class SecretService {
         int version = secret.nextVersion(time.now());
         boolean descriptionChanged = false;
         if (request.getDescription() != null) {
-            String description = blankToNull(request.getDescription());
+            String description = Texts.blankToNull(request.getDescription());
             descriptionChanged = !Objects.equals(description, secret.getDescription());
             secret.describe(description, time.now());
         }
@@ -261,7 +262,7 @@ class SecretService {
             @Nullable UUID createdBy, @Nullable UUID ownerUserId, boolean internal) {
         UUID id = Ids.newId();
         String chosen = named(companyId, name, id);
-        SecretEntity secret = new SecretEntity(id, companyId, chosen, blankToNull(description), createdBy,
+        SecretEntity secret = new SecretEntity(id, companyId, chosen, Texts.blankToNull(description), createdBy,
                 ownerUserId, internal, time.now());
         secrets.saveAndFlush(secret);
         storeVersion(secret, 1, value);
@@ -336,10 +337,6 @@ class SecretService {
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
         return creators.isEmpty() ? Map.of() : userNames.displayNames(creators);
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 
     /** The most numbered names of one managed name: past them, a new secret's name carries its id. */

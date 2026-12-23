@@ -1,14 +1,8 @@
 package com.flowtivo.tinfirm.mcp.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +26,8 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.RandomTokens;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -53,8 +49,6 @@ class GmailLinking {
 
     /** The name the Owner's notice gives the client. */
     static final String CLIENT = "the Gmail add-on";
-
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     /** A linked account's request: its link, and its person as they are now. */
     record Active(GmailStore.Link link, AuthenticatedUser user) {
@@ -207,18 +201,10 @@ class GmailLinking {
 
     /** 32 random bytes, base64url without padding. */
     static String token() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return RandomTokens.next();
     }
 
     static String hash(String token) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(token.strip().getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex(token.strip());
     }
 }

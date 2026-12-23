@@ -1,10 +1,11 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +43,7 @@ class JdbcScimTokenStore implements ScimTokenStore, ScimTokenDisplayNames {
         return jdbc.sql("SELECT id, company_id, expires_at, revoked_at FROM scim_token_by_hash(?)")
             .param(tokenHash)
             .query((rs, row) -> new Resolved(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                    instant(rs, "expires_at"), instant(rs, "revoked_at")))
+                    nullableInstant(rs, "expires_at"), nullableInstant(rs, "revoked_at")))
             .optional();
     }
 
@@ -84,7 +85,7 @@ class JdbcScimTokenStore implements ScimTokenStore, ScimTokenDisplayNames {
                 INSERT INTO scim_token (id, company_id, name, token_hash, created_by, created_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""")
             .params(token.id(), token.companyId(), token.name(), tokenHash, token.createdBy(), ts(token.createdAt()),
-                    token.expiresAt() != null ? ts(token.expiresAt()) : null)
+                    ts(token.expiresAt()))
             .update();
     }
 
@@ -127,16 +128,8 @@ class JdbcScimTokenStore implements ScimTokenStore, ScimTokenDisplayNames {
 
     private static TokenRow row(ResultSet rs, int row) throws SQLException {
         return new TokenRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getString("name"), rs.getObject("created_by", UUID.class), instant(rs, "created_at"),
-                instant(rs, "expires_at"), instant(rs, "last_used_at"), instant(rs, "revoked_at"));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant at) {
-        return at.atOffset(ZoneOffset.UTC);
+                rs.getString("name"), rs.getObject("created_by", UUID.class), nullableInstant(rs, "created_at"),
+                nullableInstant(rs, "expires_at"), nullableInstant(rs, "last_used_at"),
+                nullableInstant(rs, "revoked_at"));
     }
 }

@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.system.internal.slack;
 
 import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +11,7 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatCalls;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
@@ -48,7 +48,7 @@ public final class SlackApi {
     public SlackApi(OutboundHttp http, ChatEndpoints endpoints, String apiBase) {
         this.http = http;
         this.endpoints = endpoints;
-        this.apiBase = apiBase.endsWith("/") ? apiBase.substring(0, apiBase.length() - 1) : apiBase;
+        this.apiBase = OutboundUrls.withoutTrailingSlashes(apiBase);
     }
 
     /** A method with a JSON body ({@code chat.postMessage} and the other writes). */
@@ -227,8 +227,8 @@ public final class SlackApi {
      * images from their own origin only.
      */
     public CallResult<String> avatar(String url) {
-        String origin = ChatEndpoints.origin(url);
-        if (origin == null || !origin.equals(ChatEndpoints.origin(endpoints.slackAvatars()))) {
+        String origin = OutboundUrls.origin(url);
+        if (origin == null || !origin.equals(OutboundUrls.origin(endpoints.slackAvatars()))) {
             return CallResult.failed(CallResult.Kind.INVALID, "The picture is not on Slack's avatar host");
         }
         HttpRequest request;
@@ -256,8 +256,8 @@ public final class SlackApi {
 
     /** A file from Slack's file host, with the bot's token; only that host's origin. */
     public CallResult<byte[]> download(String token, String url, long maxBytes) {
-        String origin = ChatEndpoints.origin(url);
-        if (origin == null || !origin.equals(ChatEndpoints.origin(endpoints.slackFiles()))) {
+        String origin = OutboundUrls.origin(url);
+        if (origin == null || !origin.equals(OutboundUrls.origin(endpoints.slackFiles()))) {
             return CallResult.failed(CallResult.Kind.INVALID, "The file is not on Slack's file host");
         }
         HttpRequest request;
@@ -292,8 +292,8 @@ public final class SlackApi {
         if (uploadUrl == null || fileId == null) {
             return CallResult.failed(CallResult.Kind.INVALID, "Slack named no upload URL");
         }
-        String origin = ChatEndpoints.origin(uploadUrl);
-        if (origin == null || !origin.equals(ChatEndpoints.origin(endpoints.slackFiles()))) {
+        String origin = OutboundUrls.origin(uploadUrl);
+        if (origin == null || !origin.equals(OutboundUrls.origin(endpoints.slackFiles()))) {
             return CallResult.failed(CallResult.Kind.INVALID, "Slack's upload URL is not on its file host");
         }
         HttpRequest upload;

@@ -1,8 +1,6 @@
 package com.flowtivo.tinfirm.agent;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * The Public Suffix List bundled with the server (ADR-0044; {@code psl/public_suffix_list.dat}, which
@@ -23,12 +21,7 @@ public final class PublicSuffixList {
     private PublicSuffixList(PublicSuffixes list) {
         this.bytes = list.bytes();
         this.ruleCount = list.ruleCount();
-        try {
-            this.sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        this.sha256 = Sha256.hex(bytes);
     }
 
     /** The list the server holds: the bundled copy, the only one it reads. */

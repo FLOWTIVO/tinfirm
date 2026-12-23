@@ -96,7 +96,7 @@ class ChatPlaceWriter implements PlaceWriter {
         if (where == null) {
             return new Outcome.Dropped("its chat thread or system is gone");
         }
-        String page = ChatOutbox.page(tinfirm, companyId, row.conversationId());
+        String page = tinfirm.conversationUrl(companyId, row.conversationId());
         ChatCards.Message message = new ChatCards.Message(Objects.requireNonNullElse(row.body(), ""),
                 write.agentName(), write.conversation().key(), page, List.of());
         return switch (row.kind()) {

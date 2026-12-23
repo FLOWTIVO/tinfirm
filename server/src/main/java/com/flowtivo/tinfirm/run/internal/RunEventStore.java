@@ -1,7 +1,9 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -31,7 +33,7 @@ class RunEventStore {
                 INSERT INTO run_event (run_id, seq, company_id, type, at, payload)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb))
                 ON CONFLICT (run_id, seq) DO NOTHING""")
-            .params(runId, seq, companyId, type, RunStore.ts(at), payloadJson)
+            .params(runId, seq, companyId, type, ts(at), payloadJson)
             .update() == 1;
     }
 
@@ -112,7 +114,7 @@ class RunEventStore {
         return jdbc.sql(sql.toString())
             .params(params)
             .query((rs, row) -> new EventRow(rs.getLong("seq"), rs.getString("type"),
-                    rs.getObject("at", OffsetDateTime.class).toInstant(), rs.getString("payload")))
+                    instant(rs, "at"), rs.getString("payload")))
             .list();
     }
 }

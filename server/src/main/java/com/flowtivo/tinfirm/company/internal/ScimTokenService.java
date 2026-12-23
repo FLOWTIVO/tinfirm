@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -11,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.company.scim.ScimTokenStore;
 import com.flowtivo.tinfirm.company.scim.ScimSettings;
-import com.flowtivo.tinfirm.company.scim.ScimException;
 import com.flowtivo.tinfirm.company.scim.ScimTokens;
 import com.flowtivo.tinfirm.company.scim.ScimDirectory;
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -129,30 +130,20 @@ class ScimTokenService {
 
     private boolean licensed() {
         ScimDirectory found = directory.getIfAvailable();
-        if (found == null) {
-            return false;
-        }
-        try {
-            found.requireServed();
-            return true;
-        }
-        catch (ScimException ex) {
-            return false;
-        }
+        return found != null && found.served();
     }
 
     /** {@code {TINFIRM_PUBLIC_URL}/scim/v2}, the one base URL of the instance (decision 1). */
     static String baseUrl(TinfirmProperties tinfirm) {
-        String url = tinfirm.publicUrl().toString();
-        return (url.endsWith("/") ? url.substring(0, url.length() - 1) : url) + "/scim/v2";
+        return tinfirm.publicBaseUrl() + "/scim/v2";
     }
 
     static ScimToken view(ScimTokenStore.TokenRow row, UserSummary creator) {
         return new ScimToken(row.id(), row.name(), row.createdAt().atOffset(java.time.ZoneOffset.UTC))
             .createdBy(row.createdBy())
             .createdByName(creator != null ? creator.displayName() : null)
-            .expiresAt(row.expiresAt() != null ? row.expiresAt().atOffset(java.time.ZoneOffset.UTC) : null)
-            .lastUsedAt(row.lastUsedAt() != null ? row.lastUsedAt().atOffset(java.time.ZoneOffset.UTC) : null)
-            .revokedAt(row.revokedAt() != null ? row.revokedAt().atOffset(java.time.ZoneOffset.UTC) : null);
+            .expiresAt(ts(row.expiresAt()))
+            .lastUsedAt(ts(row.lastUsedAt()))
+            .revokedAt(ts(row.revokedAt()));
     }
 }

@@ -1,13 +1,11 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * One occurrence of an error, already scrubbed (ADR-0070, §2): what a report keeps of it, and its fingerprint (§3).
@@ -63,21 +61,13 @@ record CapturedError(Source source, String fingerprint, String title, @Nullable 
                 .append(GENERATED.matcher(String.valueOf(frame.function())).replaceAll(""))
                 .append('\n'));
         }
-        return sha256(key.toString());
+        return Sha256.hex(key.toString());
     }
 
     /** The fingerprint of a web app's error: its type, masked message and route, since minified frames change. */
     static String webFingerprint(String kind, @Nullable String message, @Nullable String route) {
-        return sha256("WEB\n" + kind + "\n" + (message == null ? "" : message) + "\n" + (route == null ? "" : route));
+        return Sha256.hex("WEB\n" + kind + "\n" + (message == null ? "" : message) + "\n"
+                + (route == null ? "" : route));
     }
 
-    private static String sha256(String key) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(key.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

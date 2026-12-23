@@ -1,9 +1,9 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -222,7 +222,7 @@ class AgentViews {
             .defaultTurnTimeLimitMinutes(defaultTurnTimeLimitMinutes)
             .memoryAllowed(row.memoryAllowed())
             .isolation(isolations.view(row))
-            .pausedAt(nullableTs(row.pausedAt()))
+            .pausedAt(ts(row.pausedAt()))
             .ownerPrincipalId(row.ownerPrincipalId())
             .ownerName(row.ownerPrincipalId() != null
                     ? principals.displayNames(companyId, List.of(row.ownerPrincipalId())).get(row.ownerPrincipalId())
@@ -278,7 +278,7 @@ class AgentViews {
             .memory(effective.memoryOn())
             .autoRetry(effective.autoRetry())
             .widening(widening(agent))
-            .updatedAt(nullableTs(updatedAt));
+            .updatedAt(ts(updatedAt));
         switch (effective.modelAccess()) {
             case ModelAccessSetting.Subscription subscription -> view.subscription(
                     new AgentSubscription(subscription.label()).runnerHostId(subscription.runnerHostId()));
@@ -345,13 +345,5 @@ class AgentViews {
 
     private static AgentModelAccess modelAccess(ModelAccessSetting setting) {
         return setting instanceof ModelAccessSetting.Budget ? AgentModelAccess.BUDGET : AgentModelAccess.SUBSCRIPTION;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
-    }
-
-    private static @Nullable OffsetDateTime nullableTs(@Nullable Instant instant) {
-        return instant != null ? ts(instant) : null;
     }
 }

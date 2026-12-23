@@ -1,12 +1,15 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,7 +97,7 @@ class BudgetAlertStore implements BudgetAlerts, KeyReconciliation.CompanyCleanup
                                               crossed_at)
                     VALUES (?, ?, coalesce(?, 'infinity'::timestamptz), ?, ?, ?, ?)
                     ON CONFLICT (principal_id, resets_at, threshold) DO NOTHING""")
-                .params(companyId, principalId, resetsAt != null ? resetsAt.atOffset(ZoneOffset.UTC) : null,
+                .params(companyId, principalId, ts(resetsAt),
                         threshold, spentUsd, budgetUsd, time.now().atOffset(ZoneOffset.UTC))
                 .update();
         }
@@ -136,11 +139,10 @@ class BudgetAlertStore implements BudgetAlerts, KeyReconciliation.CompanyCleanup
     }
 
     private static Alert alert(ResultSet rs, int row) throws SQLException {
-        OffsetDateTime resets = rs.getObject("budget_resets_at", OffsetDateTime.class);
         return new Alert(rs.getObject("principal_id", UUID.class), rs.getInt("threshold"),
                 rs.getBigDecimal("spent_usd"), rs.getBigDecimal("budget"),
-                resets != null ? resets.toInstant() : null,
-                rs.getObject("crossed_at", OffsetDateTime.class).toInstant());
+                nullableInstant(rs, "budget_resets_at"),
+                instant(rs, "crossed_at"));
     }
 
     private static List<Integer> thresholds(@Nullable Array array) throws SQLException {

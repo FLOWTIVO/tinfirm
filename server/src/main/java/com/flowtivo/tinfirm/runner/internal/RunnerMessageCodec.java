@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.runner.CredentialKind;
 import com.flowtivo.tinfirm.runner.IsolationTier;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
+import com.flowtivo.tinfirm.shared.id.Ids;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
@@ -238,15 +239,7 @@ class RunnerMessageCodec {
 
     private static @Nullable UUID runId(JsonNode tree) {
         JsonNode runId = tree.get("runId");
-        if (runId == null || !runId.isString()) {
-            return null;
-        }
-        try {
-            return UUID.fromString(runId.stringValue());
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
+        return runId != null && runId.isString() ? Ids.parse(runId.stringValue()) : null;
     }
 
     /** A frame that cannot be processed; answered with an {@code error} frame and otherwise ignored. */

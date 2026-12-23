@@ -51,18 +51,6 @@ class ApiTokensTest {
     }
 
     @Test
-    void readsTheBearerSchemeOnly() {
-        assertThat(ApiTokens.bearerOf("Bearer tfp_x")).contains("tfp_x");
-        assertThat(ApiTokens.bearerOf("bearer  tfp_x ")).contains("tfp_x");
-        assertThat(ApiTokens.bearerOf("BEARER tfp_x")).contains("tfp_x");
-        assertThat(ApiTokens.bearerOf("Bearer ")).contains("");
-        assertThat(ApiTokens.bearerOf("Basic dXNlcjpwYXNz")).isEmpty();
-        assertThat(ApiTokens.bearerOf("Bearer")).isEmpty();
-        assertThat(ApiTokens.bearerOf("")).isEmpty();
-        assertThat(ApiTokens.bearerOf(null)).isEmpty();
-    }
-
-    @Test
     void scopesIncludeTheLowerLevels() {
         assertThat(ApiScope.READ.includes(ApiScope.READ)).isTrue();
         assertThat(ApiScope.READ.includes(ApiScope.WRITE)).isFalse();

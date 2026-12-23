@@ -1,5 +1,8 @@
 package com.flowtivo.tinfirm.runner.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -105,8 +108,8 @@ class RunnerPoolStore {
                  WHERE id = ?
                    AND (pool_ready_target, pool_next_target, pool_next_at)
                        IS DISTINCT FROM (CAST(? AS integer), CAST(? AS integer), CAST(? AS timestamptz))""")
-            .params(readyTarget, nextTarget, nextAt != null ? RunnerHostStore.ts(nextAt) : null, hostId, readyTarget,
-                    nextTarget, nextAt != null ? RunnerHostStore.ts(nextAt) : null)
+            .params(readyTarget, nextTarget, ts(nextAt), hostId, readyTarget,
+                    nextTarget, ts(nextAt))
             .update() == 1;
     }
 
@@ -119,8 +122,8 @@ class RunnerPoolStore {
         String status = rs.getString("pool_status");
         return new PoolRow(rs.getObject("id", UUID.class), rs.getObject("pool_max_ready_ceiling", Integer.class),
                 settings, rs.getInt("pool_ready_target"), rs.getObject("pool_next_target", Integer.class),
-                RunnerHostStore.nullableInstant(rs, "pool_next_at"),
+                nullableInstant(rs, "pool_next_at"),
                 status != null ? JSON.readValue(status, RunnerMessages.HostPoolStatus.class) : null,
-                RunnerHostStore.nullableInstant(rs, "pool_status_at"));
+                nullableInstant(rs, "pool_status_at"));
     }
 }

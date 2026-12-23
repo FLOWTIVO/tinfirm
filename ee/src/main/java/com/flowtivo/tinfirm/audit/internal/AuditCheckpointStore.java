@@ -1,11 +1,10 @@
 package com.flowtivo.tinfirm.audit.internal;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -56,8 +55,9 @@ class AuditCheckpointStore {
                        consecutive_failures
                   FROM audit_anchor_state WHERE id = 1""")
             .query((rs, row) -> new State(rs.getObject("instance_id", UUID.class),
-                    rs.getObject("last_number", Long.class), instant(rs, "last_attempt_at"),
-                    instant(rs, "last_success_at"), instant(rs, "last_failure_at"), rs.getString("last_failure"),
+                    rs.getObject("last_number", Long.class), nullableInstant(rs, "last_attempt_at"),
+                    nullableInstant(rs, "last_success_at"), nullableInstant(rs, "last_failure_at"),
+                    rs.getString("last_failure"),
                     rs.getInt("consecutive_failures")))
             .optional();
     }
@@ -101,7 +101,8 @@ class AuditCheckpointStore {
         return jdbc.sql("""
                 SELECT number, issued_at, key_id, digest, location, document, chains
                   FROM audit_checkpoint ORDER BY number DESC LIMIT 1""")
-            .query((rs, row) -> new Written(rs.getLong("number"), instant(rs, "issued_at"), rs.getString("key_id"),
+            .query((rs, row) -> new Written(rs.getLong("number"), nullableInstant(rs, "issued_at"),
+                    rs.getString("key_id"),
                     rs.getString("digest"), rs.getString("location"), rs.getString("document"), rs.getInt("chains")))
             .optional();
     }
@@ -112,7 +113,8 @@ class AuditCheckpointStore {
                 SELECT number, issued_at, key_id, digest, location, document, chains
                   FROM audit_checkpoint WHERE number = ?""")
             .params(number)
-            .query((rs, row) -> new Written(rs.getLong("number"), instant(rs, "issued_at"), rs.getString("key_id"),
+            .query((rs, row) -> new Written(rs.getLong("number"), nullableInstant(rs, "issued_at"),
+                    rs.getString("key_id"),
                     rs.getString("digest"), rs.getString("location"), rs.getString("document"), rs.getInt("chains")))
             .optional();
     }
@@ -166,7 +168,7 @@ class AuditCheckpointStore {
         return jdbc.sql("SELECT number, issued_at, key_id, seq, hash FROM audit_checkpoint_chain WHERE "
                 + AuditEventStore.chain(companyId) + seq + " ORDER BY number DESC LIMIT 1")
             .params(params)
-            .query((rs, row) -> new AuditAnchors.Anchored(rs.getLong("number"), instant(rs, "issued_at"),
+            .query((rs, row) -> new AuditAnchors.Anchored(rs.getLong("number"), nullableInstant(rs, "issued_at"),
                     rs.getString("key_id"), rs.getLong("seq"), rs.getString("hash")))
             .optional();
     }
@@ -177,7 +179,7 @@ class AuditCheckpointStore {
                 + AuditEventStore.chain(companyId) + " ORDER BY number")
             .params(AuditEventStore.chainParams(companyId))
             .query((rs, row) -> new SinkIndex.Anchor(rs.getLong("number"), rs.getLong("seq"), rs.getString("hash"),
-                    instant(rs, "issued_at"), rs.getString("key_id")))
+                    nullableInstant(rs, "issued_at"), rs.getString("key_id")))
             .list();
     }
 
@@ -195,15 +197,6 @@ class AuditCheckpointStore {
                 .list();
         }
         return hashes;
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 
     private static SqlParameterValue uuid(@Nullable UUID value) {

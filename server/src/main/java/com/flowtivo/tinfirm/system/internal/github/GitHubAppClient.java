@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.GitHubApps;
 import com.flowtivo.tinfirm.system.internal.http.Json;
@@ -55,7 +56,7 @@ public final class GitHubAppClient {
 
     public GitHubAppClient(OutboundHttp http, String baseUrl) {
         this.http = http;
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.baseUrl = OutboundUrls.withoutTrailingSlashes(baseUrl);
     }
 
     /** The App's key: its PEM read, or why not. */

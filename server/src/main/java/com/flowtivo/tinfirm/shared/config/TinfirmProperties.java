@@ -47,4 +47,9 @@ public record TinfirmProperties(@NotNull URI publicUrl, @NotEmpty Set<String> ro
     public String workItemUrl(UUID companyId, UUID workItemId) {
         return publicBaseUrl() + "/c/" + companyId + "/work/" + workItemId;
     }
+
+    /** The web app's page of a conversation, the route {@code /c/:companyId/conversations/:conversationId}. */
+    public String conversationUrl(UUID companyId, UUID conversationId) {
+        return publicBaseUrl() + "/c/" + companyId + "/conversations/" + conversationId;
+    }
 }

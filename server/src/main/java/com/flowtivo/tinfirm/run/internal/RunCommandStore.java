@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -64,7 +66,7 @@ class RunCommandStore {
                 INSERT INTO run_command (id, company_id, run_id, type, status, created_by, created_at, last_sent_at)
                 VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)
                 ON CONFLICT (run_id, type) WHERE status = 'PENDING' AND type = 'CANCEL' DO NOTHING""")
-            .params(Ids.newId(), companyId, runId, CANCEL, createdBy, RunStore.ts(now), RunStore.ts(now))
+            .params(Ids.newId(), companyId, runId, CANCEL, createdBy, ts(now), ts(now))
             .update() == 1;
     }
 
@@ -82,7 +84,7 @@ class RunCommandStore {
 
     void markSent(UUID runId, Instant now) {
         jdbc.sql("UPDATE run_command SET last_sent_at = ? WHERE run_id = ? AND status = 'PENDING' AND type = 'CANCEL'")
-            .params(RunStore.ts(now), runId)
+            .params(ts(now), runId)
             .update();
     }
 
@@ -102,9 +104,9 @@ class RunCommandStore {
                 INSERT INTO run_command (id, company_id, run_id, type, status, created_by, created_at, completed_at,
                                          last_sent_at, epoch, component_ids, reason, message, delivery)
                 VALUES (?, ?, ?, 'REVOKE_GIT', ?, ?, ?, ?, ?, ?, CAST(? AS uuid[]), ?, ?, ?)""")
-            .params(id, companyId, runId, completedAt == null ? "PENDING" : "DONE", createdBy, RunStore.ts(now),
-                    completedAt != null ? RunStore.ts(completedAt) : null,
-                    SENT.equals(delivery) ? RunStore.ts(now) : null, epoch, uuidArray(componentIds), reason, message,
+            .params(id, companyId, runId, completedAt == null ? "PENDING" : "DONE", createdBy, ts(now),
+                    ts(completedAt),
+                    SENT.equals(delivery) ? ts(now) : null, epoch, uuidArray(componentIds), reason, message,
                     delivery)
             .update();
         return id;
@@ -168,7 +170,7 @@ class RunCommandStore {
                 UPDATE run_command SET last_sent_at = ?,
                        delivery = CASE WHEN delivery = 'CONFIRMED' THEN delivery ELSE 'SENT' END
                  WHERE id = ?""")
-            .params(RunStore.ts(now), commandId)
+            .params(ts(now), commandId)
             .update();
     }
 
@@ -182,7 +184,7 @@ class RunCommandStore {
                 UPDATE run_command SET last_sent_at = ?,
                        delivery = CASE WHEN delivery = 'CONFIRMED' THEN delivery ELSE 'SENT' END
                  WHERE run_id = ? AND type = 'REVOKE_GIT' AND epoch = ? AND component_ids = CAST(? AS uuid[])""")
-            .params(RunStore.ts(now), runId, epoch, uuidArray(componentIds))
+            .params(ts(now), runId, epoch, uuidArray(componentIds))
             .update();
     }
 
@@ -228,7 +230,7 @@ class RunCommandStore {
                  WHERE run_id = ? AND type = 'REVOKE_GIT' AND epoch = ? AND component_ids && CAST(? AS uuid[])
                    AND delivery <> 'CONFIRMED'
                 RETURNING id, component_ids, reason""")
-            .params(RunStore.ts(now), runId, epoch, uuidArray(componentIds))
+            .params(ts(now), runId, epoch, uuidArray(componentIds))
             .query((rs, row) -> new Confirmed(rs.getObject("id", UUID.class), uuids(rs.getArray("component_ids")),
                     rs.getString("reason")))
             .list();
@@ -317,14 +319,14 @@ class RunCommandStore {
         jdbc.sql("""
                 UPDATE run_command SET status = 'PENDING', completed_at = NULL
                  WHERE run_id = ? AND status = 'DONE' AND completed_at = ?""")
-            .params(runId, RunStore.ts(completedAt))
+            .params(runId, ts(completedAt))
             .update();
     }
 
     /** The run has ended: its pending commands are done. */
     void completeAll(UUID runId, Instant now) {
         jdbc.sql("UPDATE run_command SET status = 'DONE', completed_at = ? WHERE run_id = ? AND status = 'PENDING'")
-            .params(RunStore.ts(now), runId)
+            .params(ts(now), runId)
             .update();
     }
 }

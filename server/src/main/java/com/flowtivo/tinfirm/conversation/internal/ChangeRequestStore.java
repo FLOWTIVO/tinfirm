@@ -1,9 +1,12 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,8 +70,8 @@ class ChangeRequestStore {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(row.outputId(), row.companyId(), row.conversationId(), row.runId(), row.repositoryId(),
                     row.bindingId(), row.number(), row.url(), row.state() != null ? row.state().name() : null,
-                    row.stateCheckedAt() != null ? AttachmentStore.ts(row.stateCheckedAt()) : null, row.watched(),
-                    AttachmentStore.ts(row.createdAt()), row.headSha())
+                    ts(row.stateCheckedAt()), row.watched(),
+                    ts(row.createdAt()), row.headSha())
             .update();
     }
 
@@ -117,7 +120,7 @@ class ChangeRequestStore {
         return jdbc.sql("""
                 UPDATE run_change_request SET state_checked_at = ?
                  WHERE output_id = ? AND watched AND (state_checked_at IS NULL OR state_checked_at < ?)""")
-            .params(AttachmentStore.ts(now), outputId, AttachmentStore.ts(checkedBefore))
+            .params(ts(now), outputId, ts(checkedBefore))
             .update() == 1;
     }
 
@@ -181,7 +184,7 @@ class ChangeRequestStore {
     /** Watched change requests whose state is due, least recently read first. */
     List<DueRef> stateDue(Instant checkedBefore, int limit) {
         return jdbc.sql("SELECT output_id, company_id, repository_id FROM run_change_request_state_due(?, ?)")
-            .params(AttachmentStore.ts(checkedBefore), limit)
+            .params(ts(checkedBefore), limit)
             .query((rs, row) -> new DueRef(rs.getObject("output_id", UUID.class),
                     rs.getObject("company_id", UUID.class), rs.getObject("repository_id", UUID.class)))
             .list();
@@ -193,7 +196,7 @@ class ChangeRequestStore {
                 rs.getObject("conversation_id", UUID.class), rs.getObject("run_id", UUID.class),
                 rs.getObject("repository_id", UUID.class), rs.getObject("binding_id", UUID.class),
                 rs.getInt("number"), rs.getString("url"), state != null ? ChangeRequests.State.valueOf(state) : null,
-                AttachmentStore.instant(rs, "state_checked_at"), rs.getBoolean("watched"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getString("head_sha"));
+                nullableInstant(rs, "state_checked_at"), rs.getBoolean("watched"),
+                instant(rs, "created_at"), rs.getString("head_sha"));
     }
 }

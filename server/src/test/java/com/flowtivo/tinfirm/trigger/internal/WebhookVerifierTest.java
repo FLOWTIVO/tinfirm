@@ -161,9 +161,6 @@ class WebhookVerifierTest {
     @Test
     void aCutNeverSplitsASurrogatePair() {
         String smile = "\uD83D\uDE00";
-        assertThat(WebhookMapping.cut("ab" + smile, 3)).isEqualTo("ab");
-        assertThat(WebhookMapping.cut("ab" + smile, 4)).isEqualTo("ab" + smile);
-        assertThat(WebhookMapping.cut("abc" + smile, 3)).isEqualTo("abc");
         String body = "a".repeat(16 * 1024 - 1) + smile + "tail";
         String cut = WebhookMapping.cutBody(body.getBytes(StandardCharsets.UTF_8));
         assertThat(cut).startsWith("a".repeat(16 * 1024 - 1) + "\n");

@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +32,7 @@ import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -177,15 +180,9 @@ class RunStore {
             }
             return items.stream()
                 .filter(item -> item != null && !item.isBlank())
-                .map(item -> cut(item.strip(), MAX_ITEM_LENGTH))
+                .map(item -> Texts.cutCharacters(item.strip(), MAX_ITEM_LENGTH))
                 .limit(max)
                 .toList();
-        }
-
-        /** The first {@code max} characters (code points, as PostgreSQL counts them). */
-        static String cut(String text, int max) {
-            return text.codePointCount(0, text.length()) <= max ? text
-                    : text.substring(0, text.offsetByCodePoints(0, max));
         }
     }
 
@@ -259,7 +256,7 @@ class RunStore {
                     run.runtime().name(), run.turnReason().name(), run.turnNumber(), run.actingPrincipalId(),
                     run.payerPrincipalId(), subscriptionHost != null ? SUBSCRIPTION : BUDGET, subscriptionHost,
                     subscriptionLabel, run.branch(), run.createdBy(), ts(run.createdAt()), run.triggerId(),
-                    run.dispatchAfter() != null ? ts(run.dispatchAfter()) : null,
+                    ts(run.dispatchAfter()),
                     run.queueReason() != null ? run.queueReason().code().name() : null,
                     run.queueReason() != null ? run.queueReason().detailsJson() : null,
                     run.queueReason() != null ? ts(run.createdAt()) : null)
@@ -535,8 +532,8 @@ class RunStore {
                     rs.getLong("output_tokens"), rs.getLong("cached_input_tokens"), rs.getLong("cache_write_tokens"),
                     rs.getObject("cost_usd") != null ? rs.getDouble("cost_usd") : null,
                     rs.getObject("relay_requests") != null ? rs.getLong("relay_requests") : null,
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant(), instant(rs, "started_at"),
-                    instant(rs, "finished_at")))
+                    instant(rs, "created_at"), nullableInstant(rs, "started_at"),
+                    nullableInstant(rs, "finished_at")))
             .optional();
     }
 
@@ -567,7 +564,7 @@ class RunStore {
                                runner_host_id = NULL, runner_host_name = NULL, runner_host_kind = NULL,
                                queue_reason = ?, queue_reason_details = CAST(? AS jsonb), queue_reason_since = ?
                  WHERE id = ? AND status = 'QUEUED'""")
-            .params(dispatchAfter != null ? ts(dispatchAfter) : null, reason != null ? reason.code().name() : null,
+            .params(ts(dispatchAfter), reason != null ? reason.code().name() : null,
                     reason != null ? reason.detailsJson() : null, reason != null ? ts(now) : null, runId)
             .update();
     }
@@ -799,7 +796,7 @@ class RunStore {
             .params(ts(now), after != null ? ts(after.createdAt()) : null, after != null ? after.runId() : null, limit)
             .query((rs, row) -> new QueuedRef(rs.getObject("run_id", UUID.class),
                     rs.getObject("company_id", UUID.class),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
     }
 
@@ -841,21 +838,22 @@ class RunStore {
                 rs.getString("model_access"), rs.getObject("subscription_host_id", UUID.class),
                 rs.getString("subscription_label"), rs.getObject("runner_host_id", UUID.class),
                 rs.getString("runner_host_name"), hostKind != null ? HostScope.valueOf(hostKind) : null,
-                RunStatus.valueOf(rs.getString("status")), rs.getLong("epoch"), instant(rs, "dispatched_at"),
-                instant(rs, "dispatch_after"), instant(rs, "lease_expires_at"), rs.getObject("created_by", UUID.class),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(), instant(rs, "started_at"),
-                instant(rs, "finished_at"), rs.getString("failure_class"), rs.getString("failure_message"),
+                RunStatus.valueOf(rs.getString("status")), rs.getLong("epoch"), nullableInstant(rs, "dispatched_at"),
+                nullableInstant(rs, "dispatch_after"), nullableInstant(rs, "lease_expires_at"),
+                rs.getObject("created_by", UUID.class),
+                instant(rs, "created_at"), nullableInstant(rs, "started_at"),
+                nullableInstant(rs, "finished_at"), rs.getString("failure_class"), rs.getString("failure_message"),
                 rs.getString("summary"), rs.getString("session_id"), rs.getString("branch"),
                 rs.getObject("input_tokens", Long.class), rs.getObject("output_tokens", Long.class),
                 rs.getObject("cached_input_tokens", Long.class), rs.getObject("cache_write_tokens", Long.class),
                 rs.getObject("cost_usd", Double.class), rs.getLong("last_event_seq"), rs.getInt("event_count"),
                 QueueReason.fromColumns(rs.getString("queue_reason"), rs.getString("queue_reason_details")),
-                instant(rs, "queue_reason_since"), enumOrNull(LostCause.class, rs.getString("lost_cause")),
+                nullableInstant(rs, "queue_reason_since"), enumOrNull(LostCause.class, rs.getString("lost_cause")),
                 result(rs), counts(rs), rs.getObject("resumed", Boolean.class),
                 enumOrNull(RunnerMessages.ResumeOutcome.class, rs.getString("resume_outcome")),
                 relayRequests != null ? new ModelRelay.RelayUsage(relayRequests, rs.getLong("relay_request_bytes"),
                         rs.getLong("relay_response_bytes")) : null,
-                instant(rs, "texts_purged_at"), instant(rs, "events_purged_at"),
+                nullableInstant(rs, "texts_purged_at"), nullableInstant(rs, "events_purged_at"),
                 rs.getObject("trigger_id", UUID.class), IsolationLevel.ofName(rs.getString("isolation_level")),
                 enumOrNull(PlacementNote.class, rs.getString("placement_note")));
     }
@@ -880,14 +878,5 @@ class RunStore {
 
     private static <E extends Enum<E>> @Nullable E enumOrNull(Class<E> type, @Nullable String value) {
         return value != null ? Enum.valueOf(type, value) : null;
-    }
-
-    static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

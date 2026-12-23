@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.ee.scim;
 
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,9 +28,11 @@ import com.flowtivo.tinfirm.identity.UserSummary;
 import com.flowtivo.tinfirm.principal.PrincipalSwitches;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.tenant.TenantScope;
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -267,9 +268,9 @@ class ScimDirectoryImpl implements ScimDirectory {
             }
             changed.add("externalId");
             if (user.awaitingSignIn()) {
-                event.detail("previousExternalIdSha256", member.externalId() != null ? sha256(member.externalId())
+                event.detail("previousExternalIdSha256", member.externalId() != null ? Sha256.hex(member.externalId())
                         : null)
-                    .detail("externalIdSha256", sha256(externalId));
+                    .detail("externalIdSha256", Sha256.hex(externalId));
             }
         }
 
@@ -433,8 +434,7 @@ class ScimDirectoryImpl implements ScimDirectory {
     }
 
     private String baseUrl() {
-        String url = tinfirm.publicUrl().toString();
-        return (url.endsWith("/") ? url.substring(0, url.length() - 1) : url) + "/scim/v2";
+        return tinfirm.publicBaseUrl() + "/scim/v2";
     }
 
     private static ScimException uniqueness(ApiException ex) {
@@ -445,22 +445,7 @@ class ScimDirectoryImpl implements ScimDirectory {
     }
 
     private static Optional<UUID> uuid(String id) {
-        try {
-            return Optional.of(UUID.fromString(id.trim()));
-        }
-        catch (IllegalArgumentException ex) {
-            return Optional.empty();
-        }
-    }
-
-    private static String sha256(String value) {
-        try {
-            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        }
-        catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Optional.ofNullable(Ids.parse(id.trim()));
     }
 
     private static ScimException notFound() {

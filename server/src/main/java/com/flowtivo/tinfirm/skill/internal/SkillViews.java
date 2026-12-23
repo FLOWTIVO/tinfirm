@@ -1,8 +1,7 @@
 package com.flowtivo.tinfirm.skill.internal;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -182,9 +181,5 @@ class SkillViews {
 
     private static List<UUID> sortedIds(Set<UUID> ids) {
         return new ArrayList<>(ids.stream().sorted().toList());
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

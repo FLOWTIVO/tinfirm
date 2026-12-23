@@ -1,13 +1,12 @@
 package com.flowtivo.tinfirm.chat.internal;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -19,8 +18,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
+import com.flowtivo.tinfirm.shared.web.InboundRefusals;
+import com.flowtivo.tinfirm.shared.web.InboundRequests;
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
 import com.flowtivo.tinfirm.system.ChatSystems;
 
@@ -93,50 +95,42 @@ class ChatInboundController {
     @PostMapping(SLACK_EVENTS)
     ResponseEntity<?> slackEvents(@PathVariable("systemId") String systemId, HttpServletRequest request)
             throws IOException {
-        UUID id = canonicalId(systemId);
-        if (id == null) {
-            return status(HttpStatus.NOT_FOUND);
-        }
-        String address = address(request);
-        if (refusals.flooded(id, address, time.now().toEpochMilli())) {
-            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60").build();
-        }
-        Optional<byte[]> body = body(request);
-        if (body.isEmpty()) {
-            return status(HttpStatus.CONTENT_TOO_LARGE);
-        }
-        ChatSystemInfo system = system(id, "SLACK").orElse(null);
-        if (system == null) {
-            return status(HttpStatus.NOT_FOUND);
-        }
-        if (!slack.verify(system, request.getHeader("X-Slack-Request-Timestamp"),
-                request.getHeader("X-Slack-Signature"), body.get())) {
-            refusals.refused(id, address, time.now().toEpochMilli());
-            receiver.refused(system, "SIGNATURE");
-            return status(HttpStatus.UNAUTHORIZED);
-        }
-        JsonNode envelope = json(body.get());
-        if (envelope == null) {
-            return status(HttpStatus.BAD_REQUEST);
-        }
-        if ("url_verification".equals(SlackEvents.text(envelope, "type"))) {
-            String challenge = SlackEvents.text(envelope, "challenge");
-            return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("challenge", challenge != null ? challenge : ""));
-        }
-        Optional<Inbound> inbound = SlackEvents.event(envelope, retryNum(request));
-        return inbound.isEmpty() ? status(HttpStatus.OK) : slackAnswer(receiver.receive(system, inbound.get(), true));
+        return slack(systemId, request, (system, body) -> {
+            JsonNode envelope = json(body);
+            if (envelope == null) {
+                return status(HttpStatus.BAD_REQUEST);
+            }
+            if ("url_verification".equals(SlackEvents.text(envelope, "type"))) {
+                String challenge = SlackEvents.text(envelope, "challenge");
+                return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("challenge", challenge != null ? challenge : ""));
+            }
+            return slackAnswer(system, SlackEvents.event(envelope, retryNum(request)));
+        });
     }
 
     /** Slack's interactivity: a {@code block_actions} press, form-encoded as {@code payload={json}}. */
     @PostMapping(SLACK_INTERACTIONS)
     ResponseEntity<?> slackInteractions(@PathVariable("systemId") String systemId, HttpServletRequest request)
             throws IOException {
-        UUID id = canonicalId(systemId);
+        return slack(systemId, request, (system, body) -> {
+            String payload = formField(new String(body, StandardCharsets.UTF_8), "payload");
+            JsonNode interaction = payload != null ? json(payload.getBytes(StandardCharsets.UTF_8)) : null;
+            if (interaction == null) {
+                return status(HttpStatus.BAD_REQUEST);
+            }
+            return slackAnswer(system, SlackEvents.action(interaction, retryNum(request)));
+        });
+    }
+
+    /** A request of Slack's: its answer is given only once the signature over the raw body verified. */
+    private ResponseEntity<?> slack(String systemId, HttpServletRequest request,
+            BiFunction<ChatSystemInfo, byte[], ResponseEntity<?>> verified) throws IOException {
+        UUID id = Ids.canonical(systemId);
         if (id == null) {
             return status(HttpStatus.NOT_FOUND);
         }
-        String address = address(request);
+        String address = InboundRequests.address(request);
         if (refusals.flooded(id, address, time.now().toEpochMilli())) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60").build();
         }
@@ -154,13 +148,7 @@ class ChatInboundController {
             receiver.refused(system, "SIGNATURE");
             return status(HttpStatus.UNAUTHORIZED);
         }
-        String payload = formField(new String(body.get(), StandardCharsets.UTF_8), "payload");
-        JsonNode interaction = payload != null ? json(payload.getBytes(StandardCharsets.UTF_8)) : null;
-        if (interaction == null) {
-            return status(HttpStatus.BAD_REQUEST);
-        }
-        Optional<Inbound> inbound = SlackEvents.action(interaction, retryNum(request));
-        return inbound.isEmpty() ? status(HttpStatus.OK) : slackAnswer(receiver.receive(system, inbound.get(), true));
+        return verified.apply(system, body.get());
     }
 
     /** The Bot Framework's activities, its bearer token verified first, then the activity's own checks. */
@@ -171,7 +159,7 @@ class ChatInboundController {
         if (body.isEmpty()) {
             return status(HttpStatus.CONTENT_TOO_LARGE);
         }
-        UUID id = canonicalId(systemId);
+        UUID id = Ids.canonical(systemId);
         ChatSystemInfo system = id != null ? system(id, "TEAMS").orElse(null) : null;
         if (system == null) {
             return status(HttpStatus.NOT_FOUND);
@@ -204,8 +192,11 @@ class ChatInboundController {
         };
     }
 
-    private static ResponseEntity<?> slackAnswer(ChatReceiver.Received received) {
-        return switch (received) {
+    private ResponseEntity<?> slackAnswer(ChatSystemInfo system, Optional<Inbound> inbound) {
+        if (inbound.isEmpty()) {
+            return status(HttpStatus.OK);
+        }
+        return switch (receiver.receive(system, inbound.get(), true)) {
             case STORED -> status(HttpStatus.OK);
             // C2: answered so that Slack does not deliver it again, stored nowhere.
             case OTHER_WORKSPACE -> ResponseEntity.ok().header("X-Slack-No-Retry", "1").build();
@@ -215,26 +206,6 @@ class ChatInboundController {
 
     private static ResponseEntity<?> status(HttpStatus status) {
         return ResponseEntity.status(status).build();
-    }
-
-    /**
-     * The system id of the path in its canonical 36-character form (any case), or null: {@link UUID#fromString} also
-     * takes short forms, which would name a system under other spellings.
-     */
-    static @Nullable UUID canonicalId(String systemId) {
-        if (systemId.length() != 36) {
-            return null;
-        }
-        try {
-            return UUID.fromString(systemId);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
-    }
-
-    private static String address(HttpServletRequest request) {
-        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }
 
     /** The chat system of the path, of the kind: through the definer lookup, then in its company. */
@@ -248,28 +219,8 @@ class ChatInboundController {
         return transactions.inCompany(companyId, () -> chatSystems.find(companyId, id));
     }
 
-    /** At most the operator's limit, read raw; empty beyond it. */
     private Optional<byte[]> body(HttpServletRequest request) throws IOException {
-        long max = properties.maxBody().toBytes();
-        long length = request.getContentLengthLong();
-        if (length > max) {
-            return Optional.empty();
-        }
-        InputStream in = request.getInputStream();
-        if (length >= 0) {
-            return Optional.of(in.readNBytes((int) length));
-        }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[16 * 1024];
-        long total = 0;
-        for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
-            total += read;
-            if (total > max) {
-                return Optional.empty();
-            }
-            out.write(buffer, 0, read);
-        }
-        return Optional.of(out.toByteArray());
+        return InboundRequests.body(request, properties.maxBody().toBytes());
     }
 
     private static @Nullable JsonNode json(byte[] body) {

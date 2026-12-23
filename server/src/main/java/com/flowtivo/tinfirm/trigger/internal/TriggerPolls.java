@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -173,7 +175,7 @@ class TriggerPolls {
         Instant now = time.now();
         List<UUID[]> due = transactions.unscoped(() -> jdbc.sql(
                 "SELECT poll_id, company_id FROM trigger_poll_due(?, ?)")
-            .params(TriggerStore.ts(now), BATCH)
+            .params(ts(now), BATCH)
             .query((rs, n) -> new UUID[] {rs.getObject("poll_id", UUID.class), rs.getObject("company_id", UUID.class)})
             .list());
         int polled = 0;

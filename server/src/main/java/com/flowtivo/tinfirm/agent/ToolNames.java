@@ -1,10 +1,8 @@
 package com.flowtivo.tinfirm.agent;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Locale;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * The name a run lists a system's tool by (the package 3 contract, §5.4 and §11): {@code {handle}_{tool}} in lower
@@ -41,16 +39,7 @@ public final class ToolNames {
         if (room < 1) {
             throw new IllegalArgumentException("The handle " + systemHandle + " leaves no room for a tool's name");
         }
-        return (systemHandle + "_" + tool.substring(0, room) + "_" + hash(tool)).toLowerCase(Locale.ROOT);
-    }
-
-    private static String hash(String tool) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(tool.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest).substring(0, HASH_LENGTH);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return (systemHandle + "_" + tool.substring(0, room) + "_" + Sha256.hex(tool).substring(0, HASH_LENGTH))
+            .toLowerCase(Locale.ROOT);
     }
 }

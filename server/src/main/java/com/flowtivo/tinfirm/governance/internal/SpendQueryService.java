@@ -1,8 +1,9 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.time.DateTimeException;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -374,8 +375,8 @@ class SpendQueryService {
         Map<String, Object> params = new HashMap<>();
         StringBuilder where = new StringBuilder("company_id = :company AND ended_at >= :from AND ended_at < :to");
         params.put("company", caller.companyId());
-        params.put("from", SpendStore.ts(checked.from().atStartOfDay(checked.zone()).toInstant()));
-        params.put("to", SpendStore.ts(checked.to().atStartOfDay(checked.zone()).toInstant()));
+        params.put("from", ts(checked.from().atStartOfDay(checked.zone()).toInstant()));
+        params.put("to", ts(checked.to().atStartOfDay(checked.zone()).toInstant()));
         params.put("zone", checked.zone().getId());
         params.put("bucket", checked.bucket().getValue().toLowerCase(java.util.Locale.ROOT));
         // G1: the scope, before every filter and grouping.

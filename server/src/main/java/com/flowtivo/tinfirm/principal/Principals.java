@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import com.flowtivo.tinfirm.shared.web.ApiException;
+
 /**
  * Principals for other modules (the package 1 contract, §3.1 and §3.2). Runs in the caller's transaction and tenant
  * context: row-level security limits every lookup to the company of that context, and a principal of another company
@@ -28,6 +30,22 @@ public interface Principals {
 
     /** The principals among {@code principalIds}; unknown ids are absent. */
     Map<UUID, PrincipalInfo> findAll(UUID companyId, Collection<UUID> principalIds);
+
+    /**
+     * Requires every principal a request names to be a member of the company who has not left (a suspended one passes:
+     * suspension stops what they do, not what they were given). A service identity is no member.
+     *
+     * @throws ApiException 400 {@code VALIDATION_FAILED} naming the first that is not
+     */
+    default void requireMembers(UUID companyId, Collection<UUID> principalIds) {
+        Map<UUID, PrincipalInfo> known = findAll(companyId, principalIds);
+        for (UUID principalId : principalIds) {
+            PrincipalInfo principal = known.get(principalId);
+            if (principal == null || !principal.member() || principal.status() == PrincipalStatus.LEFT) {
+                throw ApiException.validation("The principal " + principalId + " is not a member of this company");
+            }
+        }
+    }
 
     /**
      * The ids of the company's principals that have not left, members and service identities (bounded by the

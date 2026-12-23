@@ -1,14 +1,11 @@
 package com.flowtivo.tinfirm.identity.internal.saml;
 
 import java.io.ByteArrayInputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +23,8 @@ import org.opensaml.saml.saml2.metadata.SingleSignOnService;
 import org.opensaml.security.credential.UsageType;
 import org.opensaml.xmlsec.keyinfo.KeyInfoSupport;
 import org.springframework.security.saml2.core.OpenSamlInitializationService;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * An IdP's metadata as Tinfirm accepts it (ADR-0086, decision 3): an {@code EntityDescriptor}, or an
@@ -322,9 +321,9 @@ final class SamlIdpMetadata {
 
     static String fingerprint(X509Certificate certificate) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
+            return Sha256.hex(certificate.getEncoded());
         }
-        catch (NoSuchAlgorithmException | java.security.cert.CertificateEncodingException ex) {
+        catch (java.security.cert.CertificateEncodingException ex) {
             throw new IllegalStateException(ex);
         }
     }

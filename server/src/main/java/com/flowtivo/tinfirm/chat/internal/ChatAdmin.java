@@ -25,6 +25,7 @@ import com.flowtivo.tinfirm.shared.api.model.ChatBotRequest;
 import com.flowtivo.tinfirm.shared.api.model.ChatSecretsRequest;
 import com.flowtivo.tinfirm.shared.api.model.ChatSettings;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -245,8 +246,8 @@ class ChatAdmin {
 
     /** {@code PUT /systems/{id}/chat/secrets}: stored as managed company secrets, never returned. */
     void setSecrets(UUID companyId, UUID systemId, ChatSecretsRequest request) {
-        String signing = blankToNull(request.getSigningSecret());
-        String appToken = blankToNull(request.getAppToken());
+        String signing = Texts.stripToNull(request.getSigningSecret());
+        String appToken = Texts.stripToNull(request.getAppToken());
         inTransaction(() -> {
             guard.require(companyId, CompanyPermission.MANAGE_SYSTEMS);
             chatSystem(companyId, systemId);
@@ -358,10 +359,6 @@ class ChatAdmin {
 
     private static ApiException systemNotFound() {
         return ApiException.notFound("System not found");
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 
     <T> T inTransaction(Supplier<T> work) {

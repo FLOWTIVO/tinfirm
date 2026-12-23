@@ -23,6 +23,7 @@ import com.flowtivo.tinfirm.shared.api.model.RunnerHostPoolSettings;
 import com.flowtivo.tinfirm.shared.api.model.RunnerHostPoolWindow;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -220,17 +221,13 @@ class RunnerPoolsImpl implements RunnerPools {
             .map(window -> new PoolSchedule.WindowSettings(
                     window.getDays().stream().map(RunnerHostPoolWindow.DaysEnum::getValue).sorted(RunnerPoolsImpl::byDay)
                         .toList(),
-                    window.getFrom(), window.getTo(), window.getReady(), strip(window.getZone())))
+                    window.getFrom(), window.getTo(), window.getReady(), Texts.stripToNull(window.getZone())))
             .toList();
-        return new PoolSchedule.Settings(strip(request.getZone()), request.getReadyDefault(), windows);
+        return new PoolSchedule.Settings(Texts.stripToNull(request.getZone()), request.getReadyDefault(), windows);
     }
 
     private static int byDay(String a, String b) {
         return Integer.compare(WEEK.indexOf(a), WEEK.indexOf(b));
-    }
-
-    private static @Nullable String strip(@Nullable String zone) {
-        return zone == null || zone.isBlank() ? null : zone.strip();
     }
 
     /** A pool's settings in the audit: their values, never a person's. */

@@ -349,9 +349,9 @@ public class OAuthDiscovery {
      * inserted between the host and the path, then at the root.
      */
     static List<String> protectedResourceUrls(String endpoint) {
-        URI uri = URI.create(trimmed(endpoint));
+        URI uri = URI.create(OAuthProfile.trimmed(endpoint));
         String origin = origin(uri);
-        String path = uri.getRawPath() != null ? trimmed(uri.getRawPath()) : "";
+        String path = uri.getRawPath() != null ? OAuthProfile.trimmed(uri.getRawPath()) : "";
         List<String> urls = new ArrayList<>();
         if (!path.isEmpty()) {
             urls.add(origin + PROTECTED_RESOURCE + path);
@@ -366,9 +366,9 @@ public class OAuthDiscovery {
      * well-known names at its root.
      */
     static List<String> authorizationServerUrls(String issuer) {
-        URI uri = URI.create(trimmed(issuer));
+        URI uri = URI.create(OAuthProfile.trimmed(issuer));
         String origin = origin(uri);
-        String path = uri.getRawPath() != null ? trimmed(uri.getRawPath()) : "";
+        String path = uri.getRawPath() != null ? OAuthProfile.trimmed(uri.getRawPath()) : "";
         if (path.isEmpty()) {
             return List.of(origin + AUTHORIZATION_SERVER, origin + OPENID_CONFIGURATION);
         }
@@ -384,14 +384,6 @@ public class OAuthDiscovery {
         catch (URISyntaxException ex) {
             throw new IllegalArgumentException("not a URL with an origin", ex);
         }
-    }
-
-    private static String trimmed(String url) {
-        String trimmed = url.strip();
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        return trimmed;
     }
 
     /** The strings of an array member, at most 200. */

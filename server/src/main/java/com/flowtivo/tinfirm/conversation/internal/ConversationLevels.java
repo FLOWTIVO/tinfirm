@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.level.Strictest;
 import com.flowtivo.tinfirm.system.Systems;
 
@@ -46,7 +47,7 @@ class ConversationLevels {
         if (subject != null && subject.systemId() != null) {
             origin.add(subject.systemId());
         }
-        UUID place = uuid(placeSystemId);
+        UUID place = Ids.parse(placeSystemId);
         if (place != null && !origin.contains(place)) {
             origin.add(place);
         }
@@ -65,17 +66,5 @@ class ConversationLevels {
         }
         JsonNode ref = ConversationJson.JSON.readTree(placeRef);
         return ref.hasNonNull("systemId") ? ref.get("systemId").stringValue() : null;
-    }
-
-    private static @Nullable UUID uuid(@Nullable String text) {
-        if (text == null) {
-            return null;
-        }
-        try {
-            return UUID.fromString(text);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

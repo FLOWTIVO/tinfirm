@@ -35,6 +35,7 @@ import com.flowtivo.tinfirm.shared.api.model.GitHubAppInstallationList;
 import com.flowtivo.tinfirm.shared.api.model.GitHubAppPermissionsInner;
 import com.flowtivo.tinfirm.shared.api.model.GitHubAppRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -178,7 +179,8 @@ class GitHubAppService implements GitHubApps {
                         + "system " + current.handle(), pem);
             }
             GitHubAppStore.AppRow row = new GitHubAppStore.AppRow(systemId, companyId, appId,
-                    cut(details.slug(), 100), cut(details.name(), 200), secretId, time.now(), caller.userId());
+                    Texts.cut(details.slug(), 100), Texts.cut(details.name(), 200), secretId, time.now(),
+                    caller.userId());
             store.upsert(row);
             auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_GITHUB_APP_SET, CurrentActor.actor())
                 .target(TARGET, systemId)
@@ -426,10 +428,6 @@ class GitHubAppService implements GitHubApps {
     private static ApiException unreachable(@Nullable String why) {
         return new ApiException(HttpStatus.BAD_GATEWAY, ProblemCode.GITHUB_UNREACHABLE, "Tinfirm could not ask "
                 + "GitHub: " + why);
-    }
-
-    private static @Nullable String cut(@Nullable String value, int max) {
-        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 
     private <T> T inTransaction(Supplier<T> work) {

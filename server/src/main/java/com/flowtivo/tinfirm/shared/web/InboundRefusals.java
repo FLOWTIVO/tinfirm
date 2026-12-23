@@ -1,4 +1,4 @@
-package com.flowtivo.tinfirm.chat.internal;
+package com.flowtivo.tinfirm.shared.web;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -9,17 +9,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
- * The per-address refusal limiter of Slack's events and interactivity endpoints (the security review of 2026-10-27,
- * L6), as the generic webhook's is: a client address with more than {@value #REFUSALS_PER_MINUTE} requests refused
- * (a signature that did not verify) for a system in the last minute is answered {@code 429} at once, before its body
- * is read, the system looked up or a signature computed. Keyed by the system id in its canonical form
- * ({@code UUID.toString()}), so that no spelling of the id escapes it. Slack's own deliveries are never refused, so
- * they never count. In memory, per replica: a sliding minute of instants per key.
+ * The per-address refusal limiter of the endpoints that verify each request themselves (the security review of
+ * 2026-10-27, L6): Slack's events and interactivity, and the webhooks. A client address with more than
+ * {@value #REFUSALS_PER_MINUTE} requests refused for a system in the last minute is answered {@code 429} at once,
+ * before its body is read, the system looked up or a signature computed. Keyed by the system id in its canonical form
+ * ({@code UUID.toString()}), so that no spelling of the id escapes it. Verified requests never count. In memory, per
+ * replica: a sliding minute of instants per key.
  */
 @Component
-class InboundRefusals {
+public class InboundRefusals {
 
-    static final int REFUSALS_PER_MINUTE = 60;
+    public static final int REFUSALS_PER_MINUTE = 60;
 
     private static final long MINUTE = 60_000;
 
@@ -29,7 +29,7 @@ class InboundRefusals {
     private final Map<String, Deque<Long>> refusals = new ConcurrentHashMap<>();
 
     /** Whether the address was refused more than its share for the system within the last minute. */
-    boolean flooded(UUID systemId, String address, long now) {
+    public boolean flooded(UUID systemId, String address, long now) {
         Deque<Long> times = refusals.get(systemId + "|" + address);
         if (times == null) {
             return false;
@@ -41,7 +41,7 @@ class InboundRefusals {
     }
 
     /** A refusal of the address for the system. */
-    void refused(UUID systemId, String address, long now) {
+    public void refused(UUID systemId, String address, long now) {
         sweep(now);
         Deque<Long> times = refusals.computeIfAbsent(systemId + "|" + address, key -> new ArrayDeque<>());
         synchronized (times) {

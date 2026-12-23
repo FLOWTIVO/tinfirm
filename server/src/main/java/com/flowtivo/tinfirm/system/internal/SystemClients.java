@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemCalls;
 import com.flowtivo.tinfirm.system.SystemKind;
@@ -450,10 +451,6 @@ class SystemClients {
     }
 
     private static String normalized(String url) {
-        String value = url.strip().toLowerCase(Locale.ROOT);
-        while (value.endsWith("/")) {
-            value = value.substring(0, value.length() - 1);
-        }
-        return value;
+        return OutboundUrls.withoutTrailingSlashes(url.strip().toLowerCase(Locale.ROOT));
     }
 }

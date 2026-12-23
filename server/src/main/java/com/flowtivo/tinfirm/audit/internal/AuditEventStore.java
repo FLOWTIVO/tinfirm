@@ -1,10 +1,11 @@
 package com.flowtivo.tinfirm.audit.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -177,8 +178,8 @@ class AuditEventStore {
                  LIMIT ?""")
             .params(companyId, conversationId.toString(), limit)
             .query((rs, row) -> new ReaderRow(rs.getObject("actor_id", UUID.class),
-                    rs.getObject("first_at", OffsetDateTime.class).toInstant(),
-                    rs.getObject("last_at", OffsetDateTime.class).toInstant(), rs.getLong("reads"),
+                    instant(rs, "first_at"),
+                    instant(rs, "last_at"), rs.getLong("reads"),
                     rs.getString("kinds")))
             .list();
     }
@@ -194,7 +195,7 @@ class AuditEventStore {
 
     static StoredAuditEvent map(ResultSet rs, int row) throws SQLException {
         return new StoredAuditEvent(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getLong("seq"), rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
+                rs.getLong("seq"), instant(rs, "occurred_at"),
                 rs.getString("actor_type"), rs.getObject("actor_id", UUID.class), rs.getString("action"),
                 rs.getString("target_type"), rs.getString("target_id"), rs.getString("details"),
                 rs.getString("prev_hash"), rs.getString("hash"));

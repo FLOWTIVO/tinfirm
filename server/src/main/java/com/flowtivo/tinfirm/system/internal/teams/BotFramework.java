@@ -1,11 +1,8 @@
 package com.flowtivo.tinfirm.system.internal.teams;
 
 import java.net.http.HttpRequest;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +12,8 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatCalls;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
@@ -62,7 +61,7 @@ public final class BotFramework {
     }
 
     private CallResult<Token> token(ChatCalls.TeamsBot bot, boolean fresh) {
-        String key = systemKey + ":" + bot.appId() + ":" + hash(bot.password());
+        String key = systemKey + ":" + bot.appId() + ":" + Sha256.hex(bot.password());
         Token kept = TOKENS.get(key);
         if (!fresh && kept != null && kept.expiresAt().minus(EARLY).isAfter(Instant.now())) {
             return CallResult.ok(kept);
@@ -152,8 +151,8 @@ public final class BotFramework {
                     + "metadata answered " + metadata.value().status());
         }
         String jwksUri = Json.text(Json.parse(metadata.value().body()), "jwks_uri");
-        String origin = ChatEndpoints.origin(jwksUri);
-        if (jwksUri == null || origin == null || !origin.equals(ChatEndpoints.origin(endpoints.teamsOpenId()))) {
+        String origin = OutboundUrls.origin(jwksUri);
+        if (jwksUri == null || origin == null || !origin.equals(OutboundUrls.origin(endpoints.teamsOpenId()))) {
             return CallResult.failed(CallResult.Kind.INVALID, "The Bot Framework's OpenID metadata names keys "
                     + "elsewhere");
         }
@@ -175,8 +174,8 @@ public final class BotFramework {
      */
     private CallResult<JsonNode> send(ChatCalls.TeamsBot bot, String method, String serviceUrl, String path,
             @Nullable Map<String, Object> body) {
-        String origin = ChatEndpoints.origin(serviceUrl);
-        if (origin == null || !origin.equals(ChatEndpoints.origin(serviceBase))) {
+        String origin = OutboundUrls.origin(serviceUrl);
+        if (origin == null || !origin.equals(OutboundUrls.origin(serviceBase))) {
             return CallResult.failed(CallResult.Kind.INVALID, "The activity's serviceUrl is not the system's");
         }
         String base = serviceUrl.endsWith("/") ? serviceUrl.substring(0, serviceUrl.length() - 1) : serviceUrl;
@@ -222,13 +221,4 @@ public final class BotFramework {
         return CallResult.failed(CallResult.Kind.UNAUTHORIZED, "The Bot Framework refused the bot's token");
     }
 
-    private static String hash(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

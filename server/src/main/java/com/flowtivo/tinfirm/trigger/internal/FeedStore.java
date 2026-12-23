@@ -1,9 +1,12 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Optional;
@@ -166,18 +169,10 @@ class FeedStore {
 
     private static Poll poll(ResultSet rs, int row) throws SQLException {
         return new Poll(rs.getObject("system_id", UUID.class), rs.getObject("company_id", UUID.class),
-                java.util.Objects.requireNonNull(instant(rs, "next_read_at")), instant(rs, "lease_until"),
-                rs.getString("feed_url"), instant(rs, "seeded_at"), rs.getString("etag"), rs.getString("last_modified"),
-                instant(rs, "last_read_at"), rs.getString("last_error"), instant(rs, "last_error_at"),
+                instant(rs, "next_read_at"), nullableInstant(rs, "lease_until"),
+                rs.getString("feed_url"), nullableInstant(rs, "seeded_at"), rs.getString("etag"),
+                rs.getString("last_modified"),
+                nullableInstant(rs, "last_read_at"), rs.getString("last_error"), nullableInstant(rs, "last_error_at"),
                 rs.getInt("failures"));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return TriggerStore.ts(instant);
     }
 }

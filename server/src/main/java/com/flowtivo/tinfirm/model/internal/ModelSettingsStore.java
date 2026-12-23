@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,7 +15,6 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-
 
 /**
  * SQL access to {@code model_settings} (V002), under row-level security, and the cross-company lookup of the companies
@@ -119,16 +120,8 @@ class ModelSettingsStore {
                 rs.getString("admin_url"), rs.getString("model_url"), rs.getBoolean("member_keys"),
                 rs.getObject("admin_key_secret_id", UUID.class), rs.getBoolean("relay_enabled"),
                 rs.getBigDecimal("default_budget_usd"), rs.getString("budget_period"),
-                ModelJson.strings(rs.getString("default_models")), instant(rs, "tested_at"), rs.getString("last_error"),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getObject("updated_by", UUID.class));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
+                ModelJson.strings(rs.getString("default_models")), nullableInstant(rs, "tested_at"),
+                rs.getString("last_error"),
+                instant(rs, "updated_at"), rs.getObject("updated_by", UUID.class));
     }
 }

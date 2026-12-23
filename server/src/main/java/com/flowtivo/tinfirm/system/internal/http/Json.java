@@ -9,6 +9,8 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
+
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -123,7 +125,6 @@ public final class Json {
 
     /** A reason in one line, cut to {@code max} characters. */
     public static String cut(String text, int max) {
-        String oneLine = text.replaceAll("\\s+", " ").strip();
-        return oneLine.length() <= max ? oneLine : oneLine.substring(0, max - 1) + "…";
+        return Texts.ellipsis(text.replaceAll("\\s+", " ").strip(), max);
     }
 }
