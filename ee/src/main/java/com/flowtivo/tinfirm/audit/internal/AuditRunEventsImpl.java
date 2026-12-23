@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.audit.AuditRunEvents;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.api.model.AuditEvent;
+import com.flowtivo.tinfirm.shared.id.Ids;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -160,7 +161,7 @@ class AuditRunEventsImpl implements AuditRunEvents {
             .param("fromSeq", fromSeq)
             .param("beforeSeq", beforeSeq)
             .query((rs, row) -> {
-                UUID run = Event.uuidOf(rs.getString("target_id"));
+                UUID run = Ids.parse(rs.getString("target_id"));
                 return run == null ? null
                         : new RunCalls(run, rs.getInt("calls"), rs.getBoolean("oldest"), rs.getBoolean("beyond"));
             })

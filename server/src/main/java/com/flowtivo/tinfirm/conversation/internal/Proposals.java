@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -452,7 +454,7 @@ class Proposals implements ShadowConversations {
             .accountName(row.accountId() != null ? names.accountNames.get(row.accountId()) : null)
             .mark(row.mark() != null ? ProposalMark.fromValue(row.mark().name()) : null)
             .markedByName(row.markedBy() != null ? names.userNames.get(row.markedBy()) : null)
-            .markedAt(row.markedAt() != null ? row.markedAt().atOffset(ZoneOffset.UTC) : null);
+            .markedAt(ts(row.markedAt()));
     }
 
     static JsonNode pushArguments(String branch, @Nullable Integer commits, @Nullable String headSha) {

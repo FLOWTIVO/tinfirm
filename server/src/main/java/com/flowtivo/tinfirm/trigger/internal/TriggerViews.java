@@ -1,8 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -268,10 +267,6 @@ final class TriggerViews {
                 "onSuccess", trigger.results().onSuccess().size(), "onFailure", trigger.results().onFailure().size()));
         details.put("maxFiringsPerHour", trigger.maxFiringsPerHour());
         return details;
-    }
-
-    static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 
     static String lower(Enum<?> value) {

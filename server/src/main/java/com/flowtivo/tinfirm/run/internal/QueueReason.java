@@ -12,6 +12,7 @@ import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RunnerHostInfo;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -209,7 +210,8 @@ record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable 
                 .withRetryAt(retryAt);
         }
         return new QueueReason(QueueReasonCode.RUNNER_HOST_REJECTED, runnerHostId, runnerHostName, null, null, null,
-                null, retryAt, null, cut(rejectCode, MAX_CODE_LENGTH), cut(reason, MAX_MESSAGE_LENGTH), null);
+                null, retryAt, null, Texts.cut(rejectCode, MAX_CODE_LENGTH), Texts.cut(reason, MAX_MESSAGE_LENGTH),
+                null);
     }
 
     /**
@@ -400,12 +402,14 @@ record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable 
 
     private QueueReason withReason(@Nullable String cause) {
         return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                cut(cause, MAX_CODE_LENGTH), rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+                Texts.cut(cause, MAX_CODE_LENGTH), rejectCode, message, runtime, isolationLevel, levelChosen,
+                rejections);
     }
 
     private QueueReason withMessage(@Nullable String text) {
         return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                reason, rejectCode, cut(text, MAX_MESSAGE_LENGTH), runtime, isolationLevel, levelChosen, rejections);
+                reason, rejectCode, Texts.cut(text, MAX_MESSAGE_LENGTH), runtime, isolationLevel, levelChosen,
+                rejections);
     }
 
     private QueueReason withUsage(int usedSlots, int slotLimit) {
@@ -416,10 +420,6 @@ record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable 
     private QueueReason withRuntime(RuntimeKind kind) {
         return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
                 reason, rejectCode, message, kind, isolationLevel, levelChosen, rejections);
-    }
-
-    private static @Nullable String cut(@Nullable String text, int max) {
-        return text == null || text.length() <= max ? text : text.substring(0, max);
     }
 
     private static void put(Map<String, Object> details, String name, @Nullable Object value) {

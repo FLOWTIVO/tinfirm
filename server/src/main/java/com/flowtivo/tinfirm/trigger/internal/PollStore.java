@@ -1,10 +1,14 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.text.Texts.cutCharacters;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -129,9 +133,10 @@ class PollStore {
                        last_error = ?, rate_limit = coalesce(?, rate_limit), rate_remaining = coalesce(?, rate_remaining),
                        rate_resets_at = coalesce(?, rate_resets_at), updated_at = ?
                  WHERE id = ?""")
-            .params(ts(window.since()), window.offsetKeys().toArray(String[]::new), cut(window.cursor(), 2000),
-                    JSON.writeValueAsString(etags), ts(lastPolledAt), ts(nextPollAt), failures, ts(backoffUntil),
-                    ts(failingSince), cut(lastError, 2000), rate != null ? rate.limit() : null,
+            .params(ts(window.since()), window.offsetKeys().toArray(String[]::new),
+                    cutCharacters(window.cursor(), 2000), JSON.writeValueAsString(etags), ts(lastPolledAt),
+                    ts(nextPollAt), failures, ts(backoffUntil),
+                    ts(failingSince), cutCharacters(lastError, 2000), rate != null ? rate.limit() : null,
                     rate != null ? rate.remaining() : null, rate != null ? ts(rate.resetsAt()) : null, ts(at), pollId)
             .update();
     }
@@ -142,7 +147,7 @@ class PollStore {
                 UPDATE trigger_poll SET status = ?, last_error = coalesce(?, last_error), next_poll_at = ?,
                                         lease_until = NULL, updated_at = ?
                  WHERE id = ?""")
-            .params(status, cut(lastError, 2000), ts(nextPollAt), ts(at), pollId)
+            .params(status, cutCharacters(lastError, 2000), ts(nextPollAt), ts(at), pollId)
             .update();
     }
 
@@ -254,11 +259,12 @@ class PollStore {
                        assignees = CAST(? AS jsonb), text_hash = ?, head_sha = ?, created_by_tinfirm_depth = ?,
                        last_comment_id = ?, last_comment_at = ?, source_updated_at = ?, seen_at = ?
                  WHERE poll_id = ? AND subject_id = ?""")
-            .params(cut(snapshot.key(), 255), snapshot.kind(), snapshot.open(), cut(snapshot.status(), 255),
-                    cut(snapshot.type(), 255), labels(snapshot.labels()), assignees(snapshot.assignees()),
-                    snapshot.textHash(), cut(snapshot.headSha(), 64), snapshot.createdByTinfirmDepth(),
-                    cut(snapshot.lastCommentId(), 255), ts(snapshot.lastCommentAt()), ts(snapshot.sourceUpdatedAt()),
-                    ts(snapshot.seenAt()), pollId, snapshot.subjectId())
+            .params(cutCharacters(snapshot.key(), 255), snapshot.kind(), snapshot.open(),
+                    cutCharacters(snapshot.status(), 255),
+                    cutCharacters(snapshot.type(), 255), labels(snapshot.labels()), assignees(snapshot.assignees()),
+                    snapshot.textHash(), cutCharacters(snapshot.headSha(), 64), snapshot.createdByTinfirmDepth(),
+                    cutCharacters(snapshot.lastCommentId(), 255), ts(snapshot.lastCommentAt()),
+                    ts(snapshot.sourceUpdatedAt()), ts(snapshot.seenAt()), pollId, snapshot.subjectId())
             .update();
     }
 
@@ -286,11 +292,13 @@ class PollStore {
     }
 
     private Object[] snapshotParams(UUID companyId, UUID pollId, SubjectSnapshot snapshot) {
-        return new Object[] {companyId, pollId, cut(snapshot.subjectId(), 255), cut(snapshot.key(), 255),
-            snapshot.kind(), snapshot.open(), cut(snapshot.status(), 255), cut(snapshot.type(), 255),
-            labels(snapshot.labels()), assignees(snapshot.assignees()), snapshot.textHash(),
-            cut(snapshot.headSha(), 64), snapshot.createdByTinfirmDepth(), cut(snapshot.lastCommentId(), 255),
-            ts(snapshot.lastCommentAt()), ts(snapshot.sourceUpdatedAt()), ts(snapshot.seenAt())};
+        return new Object[] {companyId, pollId, cutCharacters(snapshot.subjectId(), 255),
+            cutCharacters(snapshot.key(), 255), snapshot.kind(), snapshot.open(),
+            cutCharacters(snapshot.status(), 255), cutCharacters(snapshot.type(), 255), labels(snapshot.labels()),
+            assignees(snapshot.assignees()), snapshot.textHash(), cutCharacters(snapshot.headSha(), 64),
+            snapshot.createdByTinfirmDepth(),
+            cutCharacters(snapshot.lastCommentId(), 255), ts(snapshot.lastCommentAt()), ts(snapshot.sourceUpdatedAt()),
+            ts(snapshot.seenAt())};
     }
 
     // ---- Tinfirm's writes ------------------------------------------------------------------------------------------
@@ -319,7 +327,7 @@ class PollStore {
                                           conversation_id, chain_depth, written_at)
                 VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)""")
             .params(com.flowtivo.tinfirm.shared.id.Ids.newId(), write.companyId(), write.systemId(),
-                    cut(write.subjectKey(), 255), write.kind(), cut(write.externalId(), 255),
+                    cutCharacters(write.subjectKey(), 255), write.kind(), cutCharacters(write.externalId(), 255),
                     JSON.writeValueAsString(values), write.conversationId(),
                     "CHANGE_REQUEST".equals(write.kind()) || "ISSUE".equals(write.kind()) ? write.chainDepth() : null,
                     ts(write.writtenAt()))
@@ -345,7 +353,7 @@ class PollStore {
             .query(rs -> {
                 String kind = rs.getString("kind");
                 String externalId = rs.getString("external_id");
-                boolean recent = !rs.getObject("written_at", OffsetDateTime.class).toInstant().isBefore(since);
+                boolean recent = !instant(rs, "written_at").isBefore(since);
                 JsonNode values = JSON.readTree(rs.getString("written_values"));
                 switch (kind) {
                     case "COMMENT" -> {
@@ -430,7 +438,7 @@ class PollStore {
             ObjectNode node = JSON.createObjectNode();
             firing.actor().forEach((key, value) -> {
                 if (value != null) {
-                    node.put(key, cut(value, 255));
+                    node.put(key, cutCharacters(value, 255));
                 }
             });
             actor = JSON.writeValueAsString(node);
@@ -442,12 +450,13 @@ class PollStore {
                                             actor_principal_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (trigger_id, subject_id) WHERE once DO NOTHING""")
-            .params(firing.id(), firing.companyId(), firing.triggerId(), cut(firing.subjectId(), 255),
-                    cut(firing.subjectKey(), 255), firing.event().name(), cut(firing.value(), 255), actor,
-                    cut(firing.commentExternalId(), 255), ts(firing.changedAt()), ts(firing.dueAt()),
-                    firing.manualBy(), firing.once(), firing.outcome().name(), cut(firing.reason(), 2000),
-                    firing.chainDepth(), cut(firing.request(), 20_000), cut(firing.subjectSummary(), 16_384),
-                    firing.conversationId(), ts(firing.at()), firing.actorPrincipalId())
+            .params(firing.id(), firing.companyId(), firing.triggerId(), cutCharacters(firing.subjectId(), 255),
+                    cutCharacters(firing.subjectKey(), 255), firing.event().name(), cutCharacters(firing.value(), 255),
+                    actor, cutCharacters(firing.commentExternalId(), 255), ts(firing.changedAt()), ts(firing.dueAt()),
+                    firing.manualBy(), firing.once(), firing.outcome().name(), cutCharacters(firing.reason(), 2000),
+                    firing.chainDepth(), cutCharacters(firing.request(), 20_000),
+                    cutCharacters(firing.subjectSummary(), 16_384), firing.conversationId(), ts(firing.at()),
+                    firing.actorPrincipalId())
             .update() == 1;
     }
 
@@ -567,7 +576,7 @@ class PollStore {
 
     private static String labels(List<String> labels) {
         ArrayNode array = JSON.createArrayNode();
-        labels.forEach(label -> array.add(cut(label, 255)));
+        labels.forEach(label -> array.add(cutCharacters(label, 255)));
         return JSON.writeValueAsString(array);
     }
 
@@ -576,13 +585,13 @@ class PollStore {
         for (SystemPolls.User user : users) {
             ObjectNode node = array.addObject();
             if (user.id() != null) {
-                node.put("id", cut(user.id(), 255));
+                node.put("id", cutCharacters(user.id(), 255));
             }
             if (user.login() != null) {
-                node.put("login", cut(user.login(), 255));
+                node.put("login", cutCharacters(user.login(), 255));
             }
             if (user.name() != null) {
-                node.put("name", cut(user.name(), 255));
+                node.put("name", cutCharacters(user.name(), 255));
             }
         }
         return JSON.writeValueAsString(array);
@@ -596,25 +605,5 @@ class PollStore {
             }
         }
         return values;
-    }
-
-    static @Nullable String cut(@Nullable String text, int max) {
-        if (text == null || text.codePointCount(0, text.length()) <= max) {
-            return text;
-        }
-        return text.substring(0, text.offsetByCodePoints(0, max));
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    private static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return TriggerStore.ts(instant);
     }
 }

@@ -1,14 +1,14 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,8 +25,8 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
-import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 
 /**
  * The company's stop of its runs (the package 6 contract, §5.4, open point 7), on the company's row. The stop and the
@@ -36,8 +36,6 @@ import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
  */
 @Component
 class CompanySwitchesImpl implements CompanySwitches {
-
-    static final int MAX_REASON = 500;
 
     private final JdbcClient jdbc;
 
@@ -69,7 +67,7 @@ class CompanySwitchesImpl implements CompanySwitches {
                 SELECT runs_stopped_at, runs_stopped_by, runs_stopped_reason FROM company
                  WHERE id = ? AND runs_stopped_at IS NOT NULL""")
             .param(companyId)
-            .query((rs, row) -> new RunsStop(rs.getObject("runs_stopped_at", OffsetDateTime.class).toInstant(),
+            .query((rs, row) -> new RunsStop(instant(rs, "runs_stopped_at"),
                     rs.getObject("runs_stopped_by", UUID.class), rs.getString("runs_stopped_reason")))
             .optional();
     }
@@ -78,7 +76,7 @@ class CompanySwitchesImpl implements CompanySwitches {
     @Transactional
     public Stopped stopRuns(UUID companyId, String reason) {
         companyAccess.require(companyId, CompanyPermission.STOP_RUNS);
-        String why = requireReason(reason);
+        String why = RequestValidation.requireReason(reason);
         lock(companyId);
         Optional<RunsStop> current = runsStopped(companyId);
         if (current.isPresent()) {
@@ -130,13 +128,5 @@ class CompanySwitchesImpl implements CompanySwitches {
 
     private void lock(UUID companyId) {
         jdbc.sql("SELECT id FROM company WHERE id = ? FOR NO KEY UPDATE").param(companyId).query(UUID.class).optional();
-    }
-
-    static String requireReason(@Nullable String reason) {
-        String why = reason == null ? "" : reason.strip();
-        if (why.isEmpty() || why.length() > MAX_REASON) {
-            throw ApiException.validation("reason must be 1 to " + MAX_REASON + " characters");
-        }
-        return why;
     }
 }

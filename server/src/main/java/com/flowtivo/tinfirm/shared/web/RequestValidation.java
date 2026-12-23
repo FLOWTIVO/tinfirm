@@ -4,6 +4,8 @@ import java.util.Comparator;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
+
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 
@@ -28,5 +30,23 @@ public final class RequestValidation {
                 .collect(Collectors.joining("; ")));
         }
         return request;
+    }
+
+    /** A name a request sends, without the spaces around it: 1 to {@code max} characters. */
+    public static String requireName(String requested, int max) {
+        String name = requested.strip();
+        if (name.isEmpty() || name.length() > max) {
+            throw ApiException.validation("name must be 1 to " + max + " characters");
+        }
+        return name;
+    }
+
+    /** Why a person suspends or stops something, without the spaces around it: 1 to 500 characters. */
+    public static String requireReason(@Nullable String requested) {
+        String reason = requested == null ? "" : requested.strip();
+        if (reason.isEmpty() || reason.length() > 500) {
+            throw ApiException.validation("reason must be 1 to 500 characters");
+        }
+        return reason;
     }
 }

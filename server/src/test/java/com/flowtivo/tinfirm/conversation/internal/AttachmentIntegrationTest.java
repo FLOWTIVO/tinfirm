@@ -14,6 +14,7 @@ import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.TestConversations;
@@ -44,7 +45,7 @@ class AttachmentIntegrationTest extends OutputTestBench {
         assertThat(attachment.get("fileName").asString()).isEqualTo("návrh v2.txt");
         assertThat(attachment.get("contentType").asString()).isEqualTo("text/plain");
         assertThat(attachment.get("sizeBytes").asLong()).isEqualTo(TEXT.length);
-        assertThat(attachment.get("sha256").asString()).isEqualTo(AttachmentService.sha256(TEXT));
+        assertThat(attachment.get("sha256").asString()).isEqualTo(Sha256.hex(TEXT));
         assertThat(attachment.get("note").asString()).isEqualTo("the draft");
         assertThat(attachment.get("uploadedBy").asString()).isEqualTo("User " + bench.company().email("MEMBER"));
         assertThat(attachment.get("uploadedByUserId").asString())

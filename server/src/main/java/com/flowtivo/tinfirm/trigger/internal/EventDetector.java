@@ -1,11 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +10,7 @@ import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 
@@ -201,14 +198,7 @@ final class EventDetector {
     }
 
     static String textHash(String title, @Nullable String body, @Nullable String type) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String text = title + "\u0000" + Objects.toString(body, "") + "\u0000" + Objects.toString(type, "");
-            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
+        return Sha256.hex(title + "\u0000" + Objects.toString(body, "") + "\u0000" + Objects.toString(type, ""));
     }
 
     /** The names, each once ignoring case, in their order. */

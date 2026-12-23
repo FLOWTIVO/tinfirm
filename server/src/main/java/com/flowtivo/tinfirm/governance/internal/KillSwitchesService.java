@@ -1,8 +1,8 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -195,7 +195,7 @@ class KillSwitchesService {
 
     public SystemPauseResult pause(UUID companyId, UUID systemId, String reason, boolean stopRunning) {
         SystemSwitches.Paused paused = systemSwitches.pause(companyId, systemId, reason, stopRunning);
-        return new SystemPauseResult(systemId, utc(paused.pause().pausedAt()), paused.pause().reason(),
+        return new SystemPauseResult(systemId, ts(paused.pause().pausedAt()), paused.pause().reason(),
                 paused.runsCancelled().size(), paused.triggersPaused());
     }
 
@@ -215,7 +215,7 @@ class KillSwitchesService {
     private static MemberSuspension suspension(PrincipalSwitches.Suspension suspension) {
         return new MemberSuspension(Objects.requireNonNull(suspension.userId()), suspension.principalId(),
                 com.flowtivo.tinfirm.shared.api.model.PrincipalStatus.fromValue(suspension.status().name()))
-            .suspendedAt(suspension.since() != null ? utc(suspension.since()) : null)
+            .suspendedAt(ts(suspension.since()))
             .reason(suspension.reason())
             .cause(suspension.cause() != null ? MemberSuspension.CauseEnum.fromValue(suspension.cause().name())
                     : null);
@@ -229,17 +229,13 @@ class KillSwitchesService {
 
     private RunsStop runsStop(CompanySwitches.RunsStop stop, Names names) {
         String by = stop.byUserId() != null ? names.user(stop.byUserId()) : null;
-        return new RunsStop(utc(stop.stoppedAt()), stop.reason()).byUserId(stop.byUserId()).byName(by);
+        return new RunsStop(ts(stop.stoppedAt()), stop.reason()).byUserId(stop.byUserId()).byName(by);
     }
 
     private static List<KillSwitchCount> counts(List<Pending> switches) {
         Map<KillSwitchKind, Integer> counts = new EnumMap<>(KillSwitchKind.class);
         switches.forEach(pending -> counts.merge(pending.kind(), 1, Integer::sum));
         return counts.entrySet().stream().map(entry -> new KillSwitchCount(entry.getKey(), entry.getValue())).toList();
-    }
-
-    private static @Nullable OffsetDateTime utc(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 
     /** A switch before the names of who pulled them are read, all at once. */
@@ -273,7 +269,7 @@ class KillSwitchesService {
 
         KillSwitch view(Pending pending) {
             return new KillSwitch(pending.kind(), pending.targetId(), pending.name())
-                .since(utc(pending.since()))
+                .since(ts(pending.since()))
                 .byUserId(pending.by())
                 .byName(pending.by() != null ? user(pending.by()) : null)
                 .reason(pending.reason())

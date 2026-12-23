@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.agent.internal;
 
-import java.time.ZoneOffset;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -188,7 +189,7 @@ class ReadinessService {
             case RunModelAccess.Wait wait -> payer.state(AgentReadinessPayer.StateEnum.WAITING)
                 .reason(wait.reason().name())
                 .detail(wait.detail())
-                .until(wait.until() != null ? wait.until().atOffset(ZoneOffset.UTC) : null);
+                .until(ts(wait.until()));
             case RunModelAccess.Refuse refuse -> payer.state(AgentReadinessPayer.StateEnum.REFUSED)
                 .reason(refuse.reason().name())
                 .detail(refuse.detail());

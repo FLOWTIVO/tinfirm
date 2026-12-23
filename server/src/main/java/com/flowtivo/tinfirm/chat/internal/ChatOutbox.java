@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
@@ -114,7 +115,7 @@ class ChatOutbox {
         String agent = agents.find(companyId, conversation.agentId()).map(AgentInfo::name).orElse("An agent");
         return Optional.of(new Thread(conversation, system.id(), system.kind() == SystemKind.SLACK,
                 "CHANNEL".equals(ref.get("kind")), ref.getOrDefault("channelId", "") + ":"
-                        + ref.getOrDefault("threadId", ""), agent, page(tinfirm, companyId, conversationId)));
+                        + ref.getOrDefault("threadId", ""), agent, tinfirm.conversationUrl(companyId, conversationId)));
     }
 
     // ---- what the conversation module announces ---------------------------------------------------------------------
@@ -172,7 +173,7 @@ class ChatOutbox {
         }
         List<PlaceOutbox.Entry> entries = new ArrayList<>();
         entries.add(PlaceOutbox.Entry.post(thread.systemId(), thread.subjectKey(), OutboxCause.RESULT,
-                "RESULT:" + result.runId(), cut(text.toString())).withRun(result.runId()));
+                "RESULT:" + result.runId(), Texts.ellipsis(text.toString(), MAX_BODY)).withRun(result.runId()));
         List<TriggerConversations.ReviewWrite> writes = new ArrayList<>(List.of(new TriggerConversations.ReviewWrite(
                 OutboxKind.CHAT_POST.name(), thread.subjectKey(), null, "The answer, posted in the thread")));
         if (thread.slack()) {
@@ -226,7 +227,8 @@ class ChatOutbox {
                                     : "\n\nApprove or deny it here, or in Tinfirm with its details.");
         }
         queue(thread, PlaceOutbox.Entry.post(thread.systemId(), thread.subjectKey(), question ? OutboxCause.QUESTION
-                : OutboxCause.APPROVAL, card(event.decisionId()), cut(text)).withDecision(event.decisionId())
+                : OutboxCause.APPROVAL, card(event.decisionId()),
+                Texts.ellipsis(text, MAX_BODY)).withDecision(event.decisionId())
             .withUrl(thread.page()));
     }
 
@@ -253,12 +255,12 @@ class ChatOutbox {
             };
             queue(thread, new PlaceOutbox.Entry(thread.systemId(), thread.subjectKey(), OutboxKind.CHAT_UPDATE,
                     OutboxCause.DECIDED, "DECIDED:" + event.decisionId(), null, event.decisionId(), null, null, null,
-                    cut(text), null, null, card(event.decisionId())));
+                    Texts.ellipsis(text, MAX_BODY), null, null, card(event.decisionId())));
         }
         if ("APP".equals(event.via()) && "ANSWERED".equals(event.outcome()) && card.answer() != null) {
             queue(thread, PlaceOutbox.Entry.post(thread.systemId(), thread.subjectKey(), OutboxCause.ANSWER,
-                    "ANSWER:" + event.decisionId(), cut("*" + (name != null ? name : "A member")
-                            + " answered in Tinfirm:* " + card.answer())).withDecision(event.decisionId()));
+                    "ANSWER:" + event.decisionId(), Texts.ellipsis("*" + (name != null ? name : "A member")
+                            + " answered in Tinfirm:* " + card.answer(), MAX_BODY)).withDecision(event.decisionId()));
         }
     }
 
@@ -342,7 +344,7 @@ class ChatOutbox {
     /** {@code NOTICE}: Tinfirm's note in the thread, once per key, in the caller's transaction. */
     void notice(UUID companyId, UUID conversationId, String key, String text) {
         thread(companyId, conversationId).ifPresent(thread -> queue(thread, PlaceOutbox.Entry.post(thread.systemId(),
-                thread.subjectKey(), OutboxCause.NOTICE, "NOTICE:" + key, cut(text))));
+                thread.subjectKey(), OutboxCause.NOTICE, "NOTICE:" + key, Texts.ellipsis(text, MAX_BODY))));
     }
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
@@ -354,15 +356,5 @@ class ChatOutbox {
     /** A card's cause key, which its update names. */
     static String card(UUID decisionId) {
         return "CARD:" + decisionId;
-    }
-
-    static String cut(String text) {
-        return text.length() <= MAX_BODY ? text : text.substring(0, MAX_BODY - 1) + "…";
-    }
-
-    static String page(TinfirmProperties tinfirm, UUID companyId, UUID conversationId) {
-        String base = tinfirm.publicUrl().toString();
-        return (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/c/" + companyId
-                + "/conversations/" + conversationId;
     }
 }

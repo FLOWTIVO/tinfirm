@@ -155,4 +155,18 @@ public interface WebhookSystems {
      * {@code system.changed}. In the caller's transaction. Answers how many were.
      */
     int lowerPerMinute(UUID companyId, int max);
+
+    /** Whether the text is a JSON Pointer (RFC 6901) of at most 500 characters. */
+    static boolean isPointer(String text) {
+        if (text.length() > 500 || (!text.isEmpty() && text.charAt(0) != '/')) {
+            return false;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '~' && (i + 1 >= text.length() || (text.charAt(i + 1) != '0'
+                    && text.charAt(i + 1) != '1'))) {
+                return false;
+            }
+        }
+        return true;
+    }
 }

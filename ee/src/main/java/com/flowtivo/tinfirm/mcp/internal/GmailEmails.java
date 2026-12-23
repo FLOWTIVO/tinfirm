@@ -2,8 +2,6 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.ArrayList;
@@ -15,6 +13,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 import tools.jackson.databind.JsonNode;
 
@@ -131,14 +131,7 @@ final class GmailEmails {
      * from a seed the email's author cannot know.
      */
     static String fenceTag(String seed) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(("fence:" + seed).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest, 0, 3);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex("fence:" + seed).substring(0, 6);
     }
 
     /** The action's instruction, or the person's own words for {@link Action#ASK}. */
@@ -217,14 +210,7 @@ final class GmailEmails {
      * id; the id itself is not kept.
      */
     static String key(String prefix, String id) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest((prefix + ":" + id).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest, 0, 16);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex(prefix + ":" + id).substring(0, 32);
     }
 
     private static String note(int cut) {
@@ -239,11 +225,11 @@ final class GmailEmails {
     }
 
     /** A header's value on one line: folded headers and stray line breaks become spaces. */
-    private static String oneLine(String value) {
+    static String oneLine(String value) {
         return value.replaceAll("\\s*[\\r\\n]+\\s*", " ").strip();
     }
 
-    private static @Nullable String header(JsonNode payload, String name) {
+    static @Nullable String header(JsonNode payload, String name) {
         for (JsonNode header : payload.path("headers")) {
             if (name.equalsIgnoreCase(header.path("name").asString(""))) {
                 return header.path("value").asString("");

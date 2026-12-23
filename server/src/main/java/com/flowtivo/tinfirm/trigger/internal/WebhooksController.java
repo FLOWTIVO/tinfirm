@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
-import java.time.ZoneOffset;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.Map;
 import java.util.UUID;
 
@@ -51,8 +52,7 @@ class WebhooksController implements WebhooksApi {
         // This replica reads the new secret at the next delivery; another one when the kept secrets refuse it.
         com.flowtivo.tinfirm.shared.tx.AfterCommit.run(() -> inbox.forget(systemId));
         WebhookSystems.WebhookSystem rotated = webhookSystems.find(companyId, systemId).orElseThrow();
-        return ResponseEntity.ok(new WebhookSecret(secret).previousUntil(rotated.previousUntil() != null
-                ? rotated.previousUntil().atOffset(ZoneOffset.UTC) : null));
+        return ResponseEntity.ok(new WebhookSecret(secret).previousUntil(ts(rotated.previousUntil())));
     }
 
     @Override

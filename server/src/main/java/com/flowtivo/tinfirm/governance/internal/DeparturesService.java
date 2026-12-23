@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -232,7 +234,7 @@ class DeparturesService implements InboxItems {
                     .toList(),
                 conversations.endedOf(companyId, departure.principalId()))
             .leftAt(departure.leftAt().atOffset(ZoneOffset.UTC))
-            .closedAt(departure.closedAt() != null ? departure.closedAt().atOffset(ZoneOffset.UTC) : null)
+            .closedAt(ts(departure.closedAt()))
             .closedByUserId(departure.closedByUserId());
     }
 

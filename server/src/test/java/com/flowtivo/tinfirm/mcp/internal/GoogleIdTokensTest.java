@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.shared.security.PublishedKeys;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.support.FakeGoogle;
 import com.flowtivo.tinfirm.system.CallResult;
@@ -77,7 +78,7 @@ class GoogleIdTokensTest {
         }
         assertThat(google.reads).hasValue(1);
 
-        clock.now = clock.now.plus(GoogleIdTokens.READ_AGAIN).minusSeconds(1);
+        clock.now = clock.now.plus(PublishedKeys.READ_AGAIN).minusSeconds(1);
         tokens.verify(SETTINGS, system, "not-a-token", ENDPOINT);
         assertThat(google.reads).hasValue(1);
         clock.now = clock.now.plusSeconds(1);

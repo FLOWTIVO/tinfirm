@@ -9,12 +9,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +30,8 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * A skill's folder as an upload gives it (the skills contract, §2 and §4.2 steps 1, 2 and 4): read from a zip or from
@@ -198,9 +197,9 @@ final class SkillBundle {
                     + "smaller");
         }
         List<FileEntry> entries = files.stream()
-            .map(file -> new FileEntry(file.path(), file.content().length, sha256(file.content())))
+            .map(file -> new FileEntry(file.path(), file.content().length, Sha256.hex(file.content())))
             .toList();
-        return new Parsed(front.name(), front.description(), entries, zip, sha256(zip), text);
+        return new Parsed(front.name(), front.description(), entries, zip, Sha256.hex(zip), text);
     }
 
     /**
@@ -526,15 +525,6 @@ final class SkillBundle {
             throw new UncheckedIOException(ex);
         }
         return files;
-    }
-
-    static String sha256(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     private static String mib(int bytes) {

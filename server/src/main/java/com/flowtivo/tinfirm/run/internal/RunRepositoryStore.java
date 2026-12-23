@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -86,7 +88,7 @@ class RunRepositoryStore {
     /** The repositories cloned with the binding's account, of the runs a revocation may concern. */
     List<RevocationTarget> targetsOfBinding(UUID bindingId, java.time.Instant lostSince) {
         return jdbc.sql(TARGETS + " AND rr.binding_id = :id ORDER BY rr.run_id, rr.position")
-            .param("lostSince", RunStore.ts(lostSince))
+            .param("lostSince", ts(lostSince))
             .param("id", bindingId)
             .query(RunRepositoryStore::target)
             .list();
@@ -95,7 +97,7 @@ class RunRepositoryStore {
     /** The repositories of the system, of the runs a revocation may concern. */
     List<RevocationTarget> targetsOfSystem(UUID systemId, java.time.Instant lostSince) {
         return jdbc.sql(TARGETS + " AND rr.system_id = :id ORDER BY rr.run_id, rr.position")
-            .param("lostSince", RunStore.ts(lostSince))
+            .param("lostSince", ts(lostSince))
             .param("id", systemId)
             .query(RunRepositoryStore::target)
             .list();
@@ -104,7 +106,7 @@ class RunRepositoryStore {
     /** The repositories of the run's current assignment, if a revocation may concern the run. */
     List<RevocationTarget> targetsOfRun(UUID runId, java.time.Instant lostSince) {
         return jdbc.sql(TARGETS + " AND rr.run_id = :id ORDER BY rr.position")
-            .param("lostSince", RunStore.ts(lostSince))
+            .param("lostSince", ts(lostSince))
             .param("id", runId)
             .query(RunRepositoryStore::target)
             .list();

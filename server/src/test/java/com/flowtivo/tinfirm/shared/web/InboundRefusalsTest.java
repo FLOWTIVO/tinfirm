@@ -1,4 +1,4 @@
-package com.flowtivo.tinfirm.chat.internal;
+package com.flowtivo.tinfirm.shared.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -7,8 +7,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * Slack's endpoints refuse an address with more than 60 refused requests for a system in a minute (the security review
- * of 2026-10-27, L6), keyed by the system id's canonical form, whatever spelling the path used.
+ * An endpoint that verifies its requests itself refuses an address with more than 60 refused requests for a system in
+ * a minute (the security review of 2026-10-27, L6).
  */
 class InboundRefusalsTest {
 
@@ -26,13 +26,5 @@ class InboundRefusalsTest {
         assertThat(refusals.flooded(other, "203.0.113.9", 1_000)).isFalse();
         // A minute later the address is admitted again.
         assertThat(refusals.flooded(system, "203.0.113.9", 61_000)).isFalse();
-    }
-
-    @Test
-    void thePathsIdIsReadInItsCanonicalFormOnly() {
-        UUID id = UUID.randomUUID();
-        assertThat(ChatInboundController.canonicalId(id.toString().toUpperCase(java.util.Locale.ROOT))).isEqualTo(id);
-        assertThat(ChatInboundController.canonicalId("1-2-3-4-5")).isNull();
-        assertThat(ChatInboundController.canonicalId("not-a-uuid")).isNull();
     }
 }

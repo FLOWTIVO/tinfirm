@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.api.model.AuditEvent;
+import com.flowtivo.tinfirm.shared.id.Ids;
 
 /**
  * The company's chain as the security review of runs reads it (ADR-0125): the ends of runs, a run's own events, the
@@ -100,31 +101,18 @@ public interface AuditRunEvents {
 
         /** The detail as a UUID; null when it is absent or not one. */
         public @Nullable UUID uuid(String key) {
-            return uuidOf(text(key));
+            return Ids.parse(text(key));
         }
 
         /** The event's target as a UUID; null when it has none or it is not one. */
         public @Nullable UUID targetUuid() {
-            return uuidOf(targetId);
+            return Ids.parse(targetId);
         }
 
         /** The detail as a map; empty when it is absent or not one. */
         @SuppressWarnings("unchecked")
         public Map<String, @Nullable Object> map(String key) {
             return details.get(key) instanceof Map<?, ?> value ? (Map<String, @Nullable Object>) value : Map.of();
-        }
-
-        /** The value as a UUID; null when it is null or not one. */
-        public static @Nullable UUID uuidOf(@Nullable String value) {
-            if (value == null) {
-                return null;
-            }
-            try {
-                return UUID.fromString(value);
-            }
-            catch (IllegalArgumentException ex) {
-                return null;
-            }
         }
     }
 }

@@ -2,7 +2,6 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,13 +10,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -72,6 +69,8 @@ import com.flowtivo.tinfirm.shared.level.Strictest;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Slugs;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -102,10 +101,6 @@ class ConversationService {
 
     /** The window of the limit on starts through AI clients. */
     static final Duration CLIENT_START_WINDOW = Duration.ofHours(1);
-
-    private static final Pattern NOT_SLUG = Pattern.compile("[^a-z0-9]+");
-
-    private static final Pattern MARKS = Pattern.compile("\\p{M}+");
 
     private final ConversationStore store;
 
@@ -590,39 +585,22 @@ class ConversationService {
         if (line.isEmpty()) {
             line = "Conversation";
         }
-        return ConversationStore.cut(line, MAX_TITLE);
+        return Texts.cut(line, MAX_TITLE);
     }
 
     /** {@code {base}-{n}}: the subject's key as a slug and the agent's handle, or the handle alone (§3.8). */
     String key(UUID companyId, ConversationInfo.@Nullable Subject subject, String handle) {
         String base = handle;
         if (subject != null) {
-            String slug = slug(subject.key());
+            String slug = Slugs.of(subject.key());
             if (!slug.isEmpty()) {
                 base = slug + "-" + handle;
             }
         }
         if (base.length() > ConversationInfo.MAX_KEY_BASE_LENGTH) {
-            base = trimHyphens(base.substring(0, ConversationInfo.MAX_KEY_BASE_LENGTH));
+            base = Slugs.trim(base.substring(0, ConversationInfo.MAX_KEY_BASE_LENGTH), "-");
         }
         return base + "-" + store.nextKeyNumber(companyId, base);
-    }
-
-    static String slug(String text) {
-        String plain = MARKS.matcher(Normalizer.normalize(text, Normalizer.Form.NFKD)).replaceAll("");
-        return trimHyphens(NOT_SLUG.matcher(plain.toLowerCase(Locale.ROOT)).replaceAll("-"));
-    }
-
-    private static String trimHyphens(String text) {
-        int start = 0;
-        int end = text.length();
-        while (start < end && text.charAt(start) == '-') {
-            start++;
-        }
-        while (end > start && text.charAt(end - 1) == '-') {
-            end--;
-        }
-        return text.substring(start, end);
     }
 
     // ---- reads -----------------------------------------------------------------------------------------------------

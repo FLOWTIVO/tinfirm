@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 /**
@@ -53,7 +54,7 @@ class ConversationMessagesImpl implements ConversationMessages {
 
     private UUID insert(UUID companyId, UUID conversationId, Kind kind, @Nullable UUID authorPrincipalId, String body,
             boolean answersOpenQuestions, @Nullable UUID runId, @Nullable UUID decisionId) {
-        String text = body.isBlank() ? "(empty)" : ConversationStore.cut(body, MAX_BODY);
+        String text = body.isBlank() ? "(empty)" : Texts.cut(body, MAX_BODY);
         UUID id = Ids.newId();
         store.insertMessage(new ConversationStore.MessageRow(id, companyId, conversationId, kind.name(),
                 kind == Kind.PERSON ? authorPrincipalId : null, text, kind == Kind.PERSON && answersOpenQuestions,

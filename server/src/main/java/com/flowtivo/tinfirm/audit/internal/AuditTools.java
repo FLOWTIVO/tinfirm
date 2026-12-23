@@ -12,7 +12,6 @@ import com.flowtivo.tinfirm.shared.api.model.AuditCheck;
 import com.flowtivo.tinfirm.shared.api.model.AuditCheckPage;
 import com.flowtivo.tinfirm.shared.api.model.AuditEventPage;
 import com.flowtivo.tinfirm.shared.api.model.AuditVerification;
-import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 
 /**
  * The audit's tools (ADR-0077, decision 4, {@code AUDIT_TOOLS}): its filters, the verification of a chain on demand,

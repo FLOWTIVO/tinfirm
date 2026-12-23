@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.diagnostics.internal.SentryTransport.Result;
 import com.flowtivo.tinfirm.diagnostics.internal.SentryTransport.Sent;
 import com.flowtivo.tinfirm.shared.config.BuildInfo;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
@@ -198,7 +199,7 @@ class ErrorDelivery {
             throw ex;
         }
         finally {
-            String reason = error == null ? null : Scrubber.cut(error, 300);
+            String reason = error == null ? null : Texts.cut(error, 300);
             Instant wait = retryAfter;
             transactions.instanceWide(() -> {
                 store.finishDelivery(time.now(), reason, wait);

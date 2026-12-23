@@ -1,8 +1,6 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,9 +27,12 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.company.CompanySwitches;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
+import com.flowtivo.tinfirm.shared.web.InboundRequests;
 import com.flowtivo.tinfirm.system.WebhookLimits;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 
@@ -141,14 +142,14 @@ class WebhookInbox {
         // The id first, in its one canonical form: the refusal limiter is keyed by id.toString(), so that an upper-case
         // or short-form spelling of a system's id reads as flooded as its canonical one does (the security review of
         // 2026-10-27, L6). Anything that is not a UUID names no system.
-        UUID id = canonicalId(systemId);
+        UUID id = Ids.canonical(systemId);
         if (id == null) {
             return status(HttpStatus.NOT_FOUND);
         }
-        String address = request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+        String address = InboundRequests.address(request);
         Instant now = time.now();
         long millis = now.toEpochMilli();
-        if (limiter.flooded(id.toString(), address, millis)) {
+        if (limiter.flooded(id, address, millis)) {
             // Before the system is looked up: only a known system's refusals count, so the id is one.
             audit(null, id, "SOURCE_RATE", millis);
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60").build();
@@ -157,7 +158,7 @@ class WebhookInbox {
         if (companyId == null) {
             return status(HttpStatus.NOT_FOUND);
         }
-        Optional<byte[]> read = body(request);
+        Optional<byte[]> read = InboundRequests.body(request, MAX_BODY);
         if (read.isEmpty()) {
             refused(companyId, id, address, "SIZE", millis);
             return status(HttpStatus.CONTENT_TOO_LARGE);
@@ -218,23 +219,6 @@ class WebhookInbox {
         catch (DataAccessException ex) {
             log.warn("A delivery to the webhook system {} could not be stored ({})", id, ex.getClass().getSimpleName());
             return status(HttpStatus.SERVICE_UNAVAILABLE);
-        }
-    }
-
-    /**
-     * The system id of the path, or null for one that is not a UUID in its canonical 36-character form (any case):
-     * {@link UUID#fromString} also takes short forms such as {@code 1-2-3-4-5}, which would name the same system under
-     * other spellings.
-     */
-    static @Nullable UUID canonicalId(String systemId) {
-        if (systemId.length() != 36) {
-            return null;
-        }
-        try {
-            return UUID.fromString(systemId);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
         }
     }
 
@@ -321,11 +305,11 @@ class WebhookInbox {
         if (mapping instanceof WebhookMapping.Result.Read read && read.mapped().deliveryId() != null) {
             return read.mapped().deliveryId();
         }
-        return WebhookMapping.sha256(raw);
+        return Sha256.hex(raw);
     }
 
     private void refused(UUID companyId, UUID systemId, String address, String reason, long millis) {
-        limiter.refused(systemId.toString(), address, millis);
+        limiter.refused(systemId, address, millis);
         audit(companyId, systemId, reason, millis);
     }
 
@@ -362,26 +346,6 @@ class WebhookInbox {
         }
         String type = contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
         return type.equals("application/json");
-    }
-
-    /** At most 1 MiB, read raw; empty beyond it. */
-    private static Optional<byte[]> body(HttpServletRequest request) throws IOException {
-        long length = request.getContentLengthLong();
-        if (length > MAX_BODY) {
-            return Optional.empty();
-        }
-        InputStream in = request.getInputStream();
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[16 * 1024];
-        long total = 0;
-        for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
-            total += read;
-            if (total > MAX_BODY) {
-                return Optional.empty();
-            }
-            out.write(buffer, 0, read);
-        }
-        return Optional.of(out.toByteArray());
     }
 
     /**

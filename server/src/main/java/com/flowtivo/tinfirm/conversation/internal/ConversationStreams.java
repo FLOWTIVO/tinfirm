@@ -1,8 +1,9 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.io.IOException;
 import java.time.Duration;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.Set;
@@ -162,7 +163,7 @@ class ConversationStreams {
                     : null)
             .turnStatus(info.turnStatus() != null ? ConversationTurnStatus.fromValue(info.turnStatus().name()) : null)
             .waitingReason(info.waitingReason())
-            .waitingSince(info.waitingSince() != null ? info.waitingSince().atOffset(ZoneOffset.UTC) : null)
+            .waitingSince(ts(info.waitingSince()))
             .activeRunId(info.activeRunId());
     }
 

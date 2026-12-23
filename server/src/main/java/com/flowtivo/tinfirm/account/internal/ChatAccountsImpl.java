@@ -25,6 +25,7 @@ import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.ActorType;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -141,8 +142,9 @@ class ChatAccountsImpl implements ChatAccounts {
         Instant now = time.now();
         Actor actor = CurrentActor.actor();
         AccountStore.AccountRow row = new AccountStore.AccountRow(Ids.newId(), companyId, systemId, member.id(),
-                member.kind(), null, true, AccountInfo.Kind.LINK, null, cut(externalId), cut(login), null, null,
-                null, AccountInfo.Status.OK, null, now, actor.type() == ActorType.USER ? actor.id() : null, null);
+                member.kind(), null, true, AccountInfo.Kind.LINK, null, Texts.cut(externalId, 255),
+                Texts.cut(login, 255), null, null, null, AccountInfo.Status.OK, null, now,
+                actor.type() == ActorType.USER ? actor.id() : null, null);
         try {
             store.insert(row, actor.type() == ActorType.USER ? actor.id() : null);
         }
@@ -182,9 +184,5 @@ class ChatAccountsImpl implements ChatAccounts {
     public void removeByAdmin(UUID companyId, UUID accountId) {
         store.lock(companyId, accountId)
             .ifPresent(account -> accounts.removeAndRevokeAfterCommit(account, accounts.memberOf(account), "admin"));
-    }
-
-    private static @Nullable String cut(@Nullable String value) {
-        return value == null || value.length() <= 255 ? value : value.substring(0, 255);
     }
 }

@@ -104,14 +104,6 @@ public final class PollSupport {
         return mentions;
     }
 
-    /** A text cut to {@code max} characters (code points). */
-    public static String cut(String text, int max) {
-        if (text.codePointCount(0, text.length()) <= max) {
-            return text;
-        }
-        return text.substring(0, text.offsetByCodePoints(0, max));
-    }
-
     private static @Nullable Integer number(Optional<String> value) {
         return value.map(String::strip).filter(text -> text.matches("[0-9]{1,9}")).map(Integer::parseInt).orElse(null);
     }

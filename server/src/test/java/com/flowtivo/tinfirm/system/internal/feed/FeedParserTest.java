@@ -9,6 +9,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.system.Feeds;
 
 /**
@@ -211,7 +212,7 @@ class FeedParserTest {
     void aLongIdIsHashed() {
         Feeds.Item item = FeedParser.item("x".repeat(2001), "t", null, null, null, null, null, Set.of());
         assertThat(item).isNotNull();
-        assertThat(item.id()).isEqualTo("sha256:" + FeedParser.sha256("x".repeat(2001)));
+        assertThat(item.id()).isEqualTo("sha256:" + Sha256.hex("x".repeat(2001)));
     }
 
     @Test

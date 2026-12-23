@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.model.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -348,30 +350,22 @@ class ModelKeyStore {
         return new KeyRow(new KeyHolder(companyId, principalId), rs.getObject("secret_id", UUID.class),
                 rs.getString("gateway_key_id"), rs.getBigDecimal("budget_usd"),
                 ModelJson.nullableStrings(rs.getString("models")), KeyStatus.valueOf(rs.getString("status")),
-                rs.getString("last_error"), rs.getBigDecimal("spent_usd"), instant(rs, "budget_resets_at"),
-                instant(rs, "synced_at"), instant(rs, "sync_lease_until"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
-                new Rotation(rs.getInt("key_generation"), instant(rs, "key_created_at"), instant(rs, "key_rotated_at"),
-                        instant(rs, "rotation_requested_at"), rs.getString("rotation_error"),
-                        rs.getString("retiring_key_id"), instant(rs, "retiring_until"),
-                        instant(rs, "retiring_blocked_at"), rs.getBigDecimal("retiring_spend_usd"),
-                        instant(rs, "retiring_resets_at")),
+                rs.getString("last_error"), rs.getBigDecimal("spent_usd"), nullableInstant(rs, "budget_resets_at"),
+                nullableInstant(rs, "synced_at"), nullableInstant(rs, "sync_lease_until"),
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"),
+                new Rotation(rs.getInt("key_generation"), nullableInstant(rs, "key_created_at"),
+                nullableInstant(rs, "key_rotated_at"),
+                        nullableInstant(rs, "rotation_requested_at"), rs.getString("rotation_error"),
+                        rs.getString("retiring_key_id"), nullableInstant(rs, "retiring_until"),
+                        nullableInstant(rs, "retiring_blocked_at"), rs.getBigDecimal("retiring_spend_usd"),
+                        nullableInstant(rs, "retiring_resets_at")),
                 provided(rs));
     }
 
     private static @Nullable Provided provided(ResultSet rs) throws SQLException {
-        Instant at = instant(rs, "provided_at");
+        Instant at = nullableInstant(rs, "provided_at");
         return at != null ? new Provided(at, rs.getObject("provided_by", UUID.class), rs.getBoolean("provided_by_self"),
                 rs.getString("key_hint")) : null;
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 }

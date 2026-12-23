@@ -1,12 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,6 +24,7 @@ import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.security.Actor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.SystemInfo;
@@ -556,14 +553,7 @@ class ToolJournal {
 
     /** The SHA-256 of the arguments' canonical form, in hex: keys sorted at every level, no whitespace. */
     static String sha256(JsonNode arguments) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(canonical(arguments).toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex(canonical(arguments).toString());
     }
 
     /** The node with every object's keys sorted. */

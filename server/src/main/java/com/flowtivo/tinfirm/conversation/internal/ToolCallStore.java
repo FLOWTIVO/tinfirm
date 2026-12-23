@@ -1,5 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -90,7 +93,7 @@ class ToolCallStore {
                 ON CONFLICT (run_id, request_id) DO NOTHING""")
             .params(row.companyId(), row.runId(), row.requestId(), row.conversationId(), row.systemId(), row.tool(),
                     row.name(), row.effect().name(), row.replay().name(), row.argumentsSha256(),
-                    DecisionStore.ts(row.startedAt()))
+                    ts(row.startedAt()))
             .update() == 1;
     }
 
@@ -100,7 +103,7 @@ class ToolCallStore {
                 UPDATE tool_call SET state = 'RUNNING', attempt = attempt + 1, started_at = ?, finished_at = NULL,
                                      result = NULL
                  WHERE run_id = ? AND request_id = ? AND attempt = ?""")
-            .params(DecisionStore.ts(at), runId, requestId, attempt)
+            .params(ts(at), runId, requestId, attempt)
             .update() == 1;
     }
 
@@ -114,7 +117,7 @@ class ToolCallStore {
                 UPDATE tool_call SET state = ?, finished_at = ?,
                                      result = CASE WHEN run_ended_at IS NULL THEN CAST(? AS jsonb) END
                  WHERE run_id = ? AND request_id = ? AND state = 'RUNNING' AND attempt = ?""")
-            .params(state.name(), DecisionStore.ts(at), result != null ? result.toString() : null, runId, requestId,
+            .params(state.name(), ts(at), result != null ? result.toString() : null, runId, requestId,
                     attempt)
             .update() == 1;
     }
@@ -122,7 +125,7 @@ class ToolCallStore {
     /** The run ended: its rows' answers are cleared, and their retention counts from now. */
     int runEnded(UUID runId, Instant at) {
         return jdbc.sql("UPDATE tool_call SET result = NULL, run_ended_at = ? WHERE run_id = ?")
-            .params(DecisionStore.ts(at), runId)
+            .params(ts(at), runId)
             .update();
     }
 
@@ -142,7 +145,7 @@ class ToolCallStore {
                         SELECT run_id, request_id FROM tool_call
                          WHERE run_ended_at < :cutoff OR (run_ended_at IS NULL AND started_at < :cutoff)
                          LIMIT :limit)""")
-            .param("cutoff", DecisionStore.ts(cutoff))
+            .param("cutoff", ts(cutoff))
             .param("limit", limit)
             .update();
     }
@@ -169,7 +172,7 @@ class ToolCallStore {
                 rs.getObject("system_id", UUID.class), rs.getString("tool"), rs.getString("name"),
                 ToolEffect.valueOf(rs.getString("effect")), ToolReplay.valueOf(rs.getString("replay")),
                 rs.getString("arguments_sha256"), State.valueOf(rs.getString("state")), rs.getInt("attempt"),
-                DecisionStore.instant(rs, "started_at"), DecisionStore.instant(rs, "finished_at"),
-                result != null ? JSON.readTree(result) : null, DecisionStore.instant(rs, "run_ended_at"));
+                nullableInstant(rs, "started_at"), nullableInstant(rs, "finished_at"),
+                result != null ? JSON.readTree(result) : null, nullableInstant(rs, "run_ended_at"));
     }
 }

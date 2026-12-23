@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -23,6 +25,7 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 /**
  * SQL access to {@code conversation}, {@code conversation_key_counter} and {@code message} (V005), under row-level
@@ -451,7 +454,7 @@ class ConversationStore {
                        result_open_questions = NULL, failure_class = ?, failure_cause = ?, last_turn_at = ?,
                        updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(failureClass, cut(cause, 2000), ts(now), ts(now), companyId, id)
+            .params(failureClass, Texts.cut(cause, 2000), ts(now), ts(now), companyId, id)
             .update();
         signals.changed(id, ConversationSignals.Part.STATUS, ConversationSignals.Part.TURNS);
     }
@@ -469,7 +472,7 @@ class ConversationStore {
             .params(runId, status.name(), resultOutcome, summary,
                     resultOutcome != null ? ConversationJson.strings(nextSteps) : null,
                     resultOutcome != null ? ConversationJson.strings(openQuestions) : null, failureClass,
-                    cut(failureCause, 2000), ts(now), companyId, id)
+                    Texts.cut(failureCause, 2000), ts(now), companyId, id)
             .update();
         signals.changed(id, ConversationSignals.Part.STATUS, ConversationSignals.Part.TURNS);
     }
@@ -819,27 +822,6 @@ class ConversationStore {
             }
         }
         return values;
-    }
-
-    static @Nullable String cut(@Nullable String text, int max) {
-        if (text == null || text.length() <= max) {
-            return text;
-        }
-        int end = Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max;
-        return text.substring(0, end);
-    }
-
-    static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 
     static String[] ids(Collection<UUID> ids) {

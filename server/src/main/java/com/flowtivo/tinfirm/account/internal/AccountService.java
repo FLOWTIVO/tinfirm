@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.shared.api.model.SignInStart;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -581,8 +582,8 @@ class AccountService {
                 existing.map(AccountStore.AccountRow::id).orElseGet(Ids::newId), companyId, holder.system().id(),
                 principal != null ? principal.id() : null, principal != null ? principal.kind() : null, name,
                 existing.map(AccountStore.AccountRow::enabled).orElse(true), kind, secretId,
-                cut(identity.externalId(), 255), cut(identity.login(), 255), identity.apiBaseUrl(), cut(scopes, 2000),
-                expiresAt, AccountInfo.Status.OK, null, now, holder.actingUserId(),
+                Texts.cut(identity.externalId(), 255), Texts.cut(identity.login(), 255), identity.apiBaseUrl(),
+                Texts.cut(scopes, 2000), expiresAt, AccountInfo.Status.OK, null, now, holder.actingUserId(),
                 existing.map(AccountStore.AccountRow::lastUsedAt).orElse(null));
         try {
             if (existing.isPresent()) {
@@ -990,10 +991,6 @@ class AccountService {
 
     private <T> T inTransaction(Supplier<T> work) {
         return Objects.requireNonNull(transactions.execute(status -> work.get()));
-    }
-
-    private static @Nullable String cut(@Nullable String value, int max) {
-        return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 
     private static ApiException systemNotFound() {
