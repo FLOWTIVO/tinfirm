@@ -16,6 +16,8 @@ import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
+
 /**
  * A skill's upload as {@link SkillBundle} reads it (the skills contract, §2 and §4.2 steps 1, 2 and 4): paths and
  * limits against what is read, the front matter's keys, the top folder stripped (and checked first, never stripped when
@@ -43,7 +45,7 @@ class SkillBundleTest {
         assertThat(parsed.description()).isEqualTo("Writes a Jira ticket the way the team does");
         assertThat(parsed.files()).extracting(SkillBundle.FileEntry::path)
             .containsExactly("SKILL.md", "scripts/check.py", "templates/ticket.md");
-        assertThat(parsed.sha256()).isEqualTo(SkillBundle.sha256(parsed.zip())).hasSize(64);
+        assertThat(parsed.sha256()).isEqualTo(Sha256.hex(parsed.zip())).hasSize(64);
         assertThat(SkillBundle.unzip(parsed.zip())).containsOnlyKeys("SKILL.md", "scripts/check.py",
                 "templates/ticket.md");
         assertThat(parsed.skillMd()).isEqualTo(SKILL_MD);

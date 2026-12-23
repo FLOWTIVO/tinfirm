@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.shared.security.PublishedKeys;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChatCalls;
@@ -89,7 +90,7 @@ class TeamsVerifierTest {
         }
         verify(calls, times(1)).teamsKeys(any());
 
-        clock.now = clock.now.plus(TeamsVerifier.READ_AGAIN).minusSeconds(1);
+        clock.now = clock.now.plus(PublishedKeys.READ_AGAIN).minusSeconds(1);
         verifier.problem(SYSTEM, token);
         verify(calls, times(1)).teamsKeys(any());
         clock.now = clock.now.plusSeconds(1);
@@ -134,7 +135,7 @@ class TeamsVerifierTest {
         assertThat(verifier.problem(SYSTEM, held)).isNotEqualTo("an unknown key");
 
         // A minute later a token of an unknown key reads the keys again, and the Bot Framework does not answer.
-        clock.now = clock.now.plus(TeamsVerifier.READ_AGAIN);
+        clock.now = clock.now.plus(PublishedKeys.READ_AGAIN);
         String unknown = bearer();
         try (java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors
             .newVirtualThreadPerTaskExecutor()) {

@@ -120,13 +120,4 @@ public final class FeedText {
         matcher.appendTail(out);
         return out.toString();
     }
-
-    /** The text cut to at most {@code limit} UTF-16 units, never inside a surrogate pair. */
-    public static String cut(String text, int limit) {
-        if (text.length() <= limit) {
-            return text;
-        }
-        int end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
-        return text.substring(0, end);
-    }
 }

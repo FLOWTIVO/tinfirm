@@ -1,14 +1,15 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -200,7 +201,7 @@ class RunReviewStore {
     Optional<Review> review(UUID companyId) {
         return jdbc.sql("SELECT updated_at, runs_skipped FROM run_review_cursor WHERE company_id = ?")
             .params(companyId)
-            .query((rs, row) -> new Review(Objects.requireNonNull(instant(rs, "updated_at")),
+            .query((rs, row) -> new Review(instant(rs, "updated_at"),
                     rs.getLong("runs_skipped")))
             .optional();
     }
@@ -324,26 +325,18 @@ class RunReviewStore {
                 rs.getString("rule_id"), rs.getInt("rule_version"), rs.getString("severity"),
                 rs.getObject("run_id", UUID.class), rs.getObject("conversation_id", UUID.class),
                 rs.getObject("agent_id", UUID.class), rs.getObject("trigger_id", UUID.class),
-                instant(rs, "run_ended_at"), instant(rs, "detected_at"), rs.getObject("job_id", UUID.class),
+                nullableInstant(rs, "run_ended_at"), nullableInstant(rs, "detected_at"),
+                rs.getObject("job_id", UUID.class),
                 rs.getString("facts"), List.of((UUID[]) evidence.getArray()), rs.getString("status"),
-                rs.getObject("status_by", UUID.class), instant(rs, "status_at"), rs.getString("note"));
+                rs.getObject("status_by", UUID.class), nullableInstant(rs, "status_at"), rs.getString("note"));
     }
 
     private static JobRow job(ResultSet rs, int row) throws SQLException {
         return new JobRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getString("rule_id"), rs.getInt("rule_version"), instant(rs, "period_from"),
-                instant(rs, "period_to"), rs.getString("status"), rs.getLong("cursor_seq"),
+                rs.getString("rule_id"), rs.getInt("rule_version"), nullableInstant(rs, "period_from"),
+                nullableInstant(rs, "period_to"), rs.getString("status"), rs.getLong("cursor_seq"),
                 rs.getLong("runs_checked"), rs.getLong("findings_raised"), rs.getLong("runs_failed"),
                 rs.getObject("requested_by", UUID.class),
-                instant(rs, "requested_at"), instant(rs, "finished_at"), rs.getString("failure"));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
+                nullableInstant(rs, "requested_at"), nullableInstant(rs, "finished_at"), rs.getString("failure"));
     }
 }

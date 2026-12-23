@@ -2,15 +2,11 @@ package com.flowtivo.tinfirm.system.internal.feed;
 
 import java.io.ByteArrayInputStream;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +21,8 @@ import javax.xml.stream.XMLStreamReader;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.security.Sha256;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.Feeds;
 
 import tools.jackson.core.JacksonException;
@@ -524,7 +522,7 @@ public final class FeedParser {
     private static void category(Set<String> categories, @Nullable String text) {
         String category = FeedText.line(text);
         if (category != null && categories.size() < CATEGORIES) {
-            categories.add(FeedText.cut(category, CATEGORY));
+            categories.add(Texts.cut(category, CATEGORY));
         }
     }
 
@@ -543,15 +541,15 @@ public final class FeedParser {
             if (title == null && summary == null) {
                 return null;
             }
-            key = "sha256:" + sha256(Objects.toString(title, "") + "\n" + Objects.toString(summary, "") + "\n"
+            key = "sha256:" + Sha256.hex(Objects.toString(title, "") + "\n" + Objects.toString(summary, "") + "\n"
                     + Objects.toString(published, "") + "\n" + Objects.toString(updated, ""));
         }
         if (key.length() > ID) {
-            key = "sha256:" + sha256(key);
+            key = "sha256:" + Sha256.hex(key);
         }
         String name = FeedText.line(author);
-        return new Feeds.Item(key, title != null ? FeedText.cut(title, TITLE) : null, link, published, updated,
-                name != null ? FeedText.cut(name, AUTHOR) : null, summary != null ? FeedText.cut(summary, SUMMARY)
+        return new Feeds.Item(key, title != null ? Texts.cut(title, TITLE) : null, link, published, updated,
+                name != null ? Texts.cut(name, AUTHOR) : null, summary != null ? Texts.cut(summary, SUMMARY)
                         : null, List.copyOf(categories));
     }
 
@@ -561,7 +559,7 @@ public final class FeedParser {
      */
     private static @Nullable String title(@Nullable String text) {
         String line = FeedText.line(text);
-        return line != null ? FeedText.cut(line, TITLE) : null;
+        return line != null ? Texts.cut(line, TITLE) : null;
     }
 
     /** A link resolved against the feed's URL: http(s), at most 2000 characters; null otherwise. */
@@ -578,16 +576,6 @@ public final class FeedParser {
         }
         catch (IllegalArgumentException ex) {
             return null;
-        }
-    }
-
-    static String sha256(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(text.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 

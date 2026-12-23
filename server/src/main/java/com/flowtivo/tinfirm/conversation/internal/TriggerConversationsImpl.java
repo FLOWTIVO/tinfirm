@@ -32,6 +32,7 @@ import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.run.Turns;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 import tools.jackson.databind.JsonNode;
@@ -197,7 +198,7 @@ class TriggerConversationsImpl implements TriggerConversations {
         else {
             title = start.triggerName() + " " + Objects.requireNonNull(start.schedule()).localDate();
         }
-        return ConversationStore.cut(title.strip(), MAX_TITLE);
+        return Texts.cut(title.strip(), MAX_TITLE);
     }
 
     /** The place's reference (V011): the issue's stable id and key, or the schedule's firing. */
@@ -253,7 +254,7 @@ class TriggerConversationsImpl implements TriggerConversations {
         boolean answers = comment.answers() && conversation.open() && !conversation.shadow()
                 && decisions.open(companyId, conversationId).stream().anyMatch(open -> "QUESTION".equals(open.kind()));
         String body = comment.body().isBlank() ? "(empty)"
-                : ConversationStore.cut(comment.body(), ConversationMessagesImpl.MAX_BODY);
+                : Texts.cut(comment.body(), ConversationMessagesImpl.MAX_BODY);
         ObjectNode author = JSON.createObjectNode();
         comment.author().forEach(author::put);
         store.insertExternal(id, companyId, conversationId, comment.authorPrincipalId(), body, comment.externalId(),
@@ -384,7 +385,7 @@ class TriggerConversationsImpl implements TriggerConversations {
         writes.forEach(write -> card.append("\n\n").append(write.text().strip()));
         DecisionOps.Raised raised = decisionOps.approval(conversation, runId, null,
                 DecisionSubject.result(runId, summary, writes), null, false,
-                ConversationStore.cut(card.toString(), ConversationMessagesImpl.MAX_BODY));
+                Texts.cut(card.toString(), ConversationMessagesImpl.MAX_BODY));
         turns.refreshWaiting(companyId, conversationId);
         return raised.decision().id();
     }

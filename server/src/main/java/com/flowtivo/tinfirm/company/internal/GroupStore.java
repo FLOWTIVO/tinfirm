@@ -1,10 +1,11 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -183,11 +184,7 @@ class GroupStore {
     private static GroupRow group(ResultSet rs, int row) throws SQLException {
         return new GroupRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getString("name"), rs.getString("description"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant());
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"));
     }
 }

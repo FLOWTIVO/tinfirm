@@ -1,8 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,7 +62,7 @@ class TriggerIdentityContent implements IdentityContent {
 
     @Override
     public Erased erase(UUID companyId, UUID systemId, String externalId, Instant at) {
-        List<Comment> comments = comments(companyId, systemId, externalId);
+        List<QuotedMessage> comments = comments(companyId, systemId, externalId);
         if (comments.isEmpty()) {
             return new Erased(Map.of(), Set.of());
         }
@@ -79,12 +79,12 @@ class TriggerIdentityContent implements IdentityContent {
                  WHERE id = ANY (CAST(? AS uuid[]))""")
             .params(ts(at), messageIds)
             .update();
-        return erased(messages, decisions, runsQuoting(companyId, comments));
+        return erased(messages, decisions, QuotedMessage.runsQuoting(jdbc, companyId, comments));
     }
 
     @Override
     public Erased count(UUID companyId, UUID systemId, String externalId) {
-        List<Comment> comments = comments(companyId, systemId, externalId);
+        List<QuotedMessage> comments = comments(companyId, systemId, externalId);
         if (comments.isEmpty()) {
             return new Erased(Map.of(), Set.of());
         }
@@ -93,30 +93,15 @@ class TriggerIdentityContent implements IdentityContent {
         long decisions = count("SELECT count(*) FROM decision WHERE " + ANSWERED_KEPT, messageIds)
                 + count("SELECT count(*) FROM decision WHERE " + ANSWERED_NAMED, messageIds);
         // The comments themselves: the erasure changes each of them.
-        return erased(comments.size(), decisions, runsQuoting(companyId, comments));
+        return erased(comments.size(), decisions, QuotedMessage.runsQuoting(jdbc, companyId, comments));
     }
 
     /** The identity's comments in the trigger's conversations outside a chat. */
-    private List<Comment> comments(UUID companyId, UUID systemId, String externalId) {
-        return jdbc.sql("SELECT m.id, m.conversation_id, m.created_at " + WORDS)
+    private List<QuotedMessage> comments(UUID companyId, UUID systemId, String externalId) {
+        return jdbc.sql("SELECT " + QuotedMessage.COLUMNS + " " + WORDS)
             .params(companyId, systemId, externalId)
-            .query((rs, row) -> new Comment(rs.getObject("id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+            .query(QuotedMessage::of)
             .list();
-    }
-
-    /** The runs whose prompts may have quoted the comments: each conversation's from its first such comment on. */
-    private Set<UUID> runsQuoting(UUID companyId, List<Comment> comments) {
-        Map<UUID, Instant> first = new LinkedHashMap<>();
-        comments.forEach(comment -> first.merge(comment.conversationId(), comment.createdAt(),
-                (a, b) -> a.isBefore(b) ? a : b));
-        Set<UUID> runs = new HashSet<>();
-        first.forEach((conversationId, since) -> runs.addAll(jdbc.sql("""
-                SELECT id FROM run WHERE company_id = ? AND conversation_id = ? AND created_at >= ?""")
-            .params(companyId, conversationId, ts(since))
-            .query(UUID.class)
-            .list()));
-        return runs;
     }
 
     private static Erased erased(long messages, long decisions, Set<UUID> runs) {
@@ -130,15 +115,7 @@ class TriggerIdentityContent implements IdentityContent {
         return jdbc.sql(sql).params((Object) ids).query(Long.class).single();
     }
 
-    private static String[] messageIds(List<Comment> comments) {
+    private static String[] messageIds(List<QuotedMessage> comments) {
         return comments.stream().map(comment -> comment.id().toString()).toArray(String[]::new);
-    }
-
-    /** An identity's comment in a trigger's conversation. */
-    private record Comment(UUID id, UUID conversationId, Instant createdAt) {
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

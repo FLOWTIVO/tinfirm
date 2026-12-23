@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.AgentReads;
 import com.flowtivo.tinfirm.conversation.ConversationReads;
 import com.flowtivo.tinfirm.conversation.ConversationView;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
 /**
@@ -30,14 +31,14 @@ class McpReferences {
     /** The conversation named by its id or its key, among those the caller sees through a client. */
     UUID conversation(UUID companyId, @Nullable String reference) {
         String value = required(reference, "conversation");
-        UUID id = uuid(value);
+        UUID id = Ids.canonical(value);
         return id != null ? id : conversations.getByKey(companyId, ConversationView.CLIENT, value).getId();
     }
 
     /** The agent named by its id or its handle, among the live agents the caller sees. */
     UUID agent(UUID companyId, @Nullable String reference) {
         String value = required(reference, "agent");
-        UUID id = uuid(value);
+        UUID id = Ids.canonical(value);
         return id != null ? id : agents.idOfHandle(companyId, value)
             .orElseThrow(() -> ApiException.notFound("Agent not found"));
     }
@@ -48,15 +49,5 @@ class McpReferences {
                     : "key"));
         }
         return value.strip();
-    }
-
-    private static @Nullable UUID uuid(String value) {
-        try {
-            UUID id = UUID.fromString(value);
-            return id.toString().equalsIgnoreCase(value) ? id : null;
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

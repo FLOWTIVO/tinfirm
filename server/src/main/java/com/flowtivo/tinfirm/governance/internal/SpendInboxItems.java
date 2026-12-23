@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -131,7 +133,7 @@ class SpendInboxItems implements InboxItems {
                     payer.member() ? InboxBudget.PrincipalKindEnum.MEMBER : InboxBudget.PrincipalKindEnum.SERVICE,
                     payer.id().equals(caller.principalId()), alert.threshold(), alert.spentUsd(), alert.budgetUsd())
                 .principalName(names.get(alert.principalId()))
-                .resetsAt(alert.resetsAt() != null ? alert.resetsAt().atOffset(ZoneOffset.UTC) : null);
+                .resetsAt(ts(alert.resetsAt()));
             if (Boolean.TRUE.equals(counts.get(alert.principalId()))) {
                 budget.waitingRuns(runs.countQueued(caller.companyId(), alert.principalId(),
                         QueueReasonCode.BUDGET_SPENT))

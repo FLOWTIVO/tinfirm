@@ -1,5 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -91,9 +94,9 @@ class BindingStore {
                     binding.holderPrincipalId(), binding.externalId(), binding.grantId(),
                     binding.reason() != null ? binding.reason().name() : null,
                     ConversationStore.ids(binding.choices()),
-                    binding.waitingSince() != null ? ConversationStore.ts(binding.waitingSince()) : null,
-                    binding.boundAt() != null ? ConversationStore.ts(binding.boundAt()) : null, boundBy,
-                    ConversationStore.ts(now), ConversationStore.ts(now), runId)
+                    ts(binding.waitingSince()),
+                    ts(binding.boundAt()), boundBy,
+                    ts(now), ts(now), runId)
             .update() == 1;
     }
 
@@ -178,8 +181,8 @@ class BindingStore {
                        reason = NULL, choices = '{}', waiting_since = NULL,
                        bound_at = coalesce(bound_at, ?), bound_by = coalesce(?, bound_by), updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(how.name(), accountId, holderPrincipalId, externalId, grantId, ConversationStore.ts(now), boundBy,
-                    ConversationStore.ts(now), companyId, id)
+            .params(how.name(), accountId, holderPrincipalId, externalId, grantId, ts(now), boundBy,
+                    ts(now), companyId, id)
             .update();
     }
 
@@ -194,14 +197,14 @@ class BindingStore {
                    SET state = 'BOUND', how = 'OPEN', reason = NULL, choices = '{}', waiting_since = NULL,
                        bound_at = coalesce(bound_at, ?), bound_by = coalesce(?, bound_by), updated_at = ?
                  WHERE company_id = ? AND id = ? AND account_id IS NULL""")
-            .params(ConversationStore.ts(now), boundBy, ConversationStore.ts(now), companyId, id)
+            .params(ts(now), boundBy, ts(now), companyId, id)
             .update();
     }
 
     /** The holder's account was replaced by one with the same identity (a reconnect): the binding names it (I6). */
     void replaceAccount(UUID companyId, UUID id, UUID accountId, Instant now) {
         jdbc.sql("UPDATE conversation_binding SET account_id = ?, updated_at = ? WHERE company_id = ? AND id = ?")
-            .params(accountId, ConversationStore.ts(now), companyId, id)
+            .params(accountId, ts(now), companyId, id)
             .update();
     }
 
@@ -212,8 +215,8 @@ class BindingStore {
                    SET state = 'WAITING', reason = ?, choices = CAST(? AS uuid[]),
                        waiting_since = CASE WHEN state = 'WAITING' THEN waiting_since ELSE ? END, updated_at = ?
                  WHERE company_id = ? AND id = ? AND state <> 'GONE'""")
-            .params(reason.name(), ConversationStore.ids(choices), ConversationStore.ts(now),
-                    ConversationStore.ts(now), companyId, id)
+            .params(reason.name(), ConversationStore.ids(choices), ts(now),
+                    ts(now), companyId, id)
             .update();
     }
 
@@ -222,7 +225,7 @@ class BindingStore {
                 UPDATE conversation_binding
                    SET state = 'GONE', reason = ?, choices = '{}', waiting_since = NULL, updated_at = ?
                  WHERE company_id = ? AND id = ? AND state <> 'GONE'""")
-            .params(reason.name(), ConversationStore.ts(now), companyId, id)
+            .params(reason.name(), ts(now), companyId, id)
             .update();
     }
 
@@ -231,7 +234,7 @@ class BindingStore {
         jdbc.sql("""
                 UPDATE conversation_binding SET waiting_calls = '[]'::jsonb, updated_at = ?
                  WHERE company_id = ? AND conversation_id = ? AND waiting_calls <> '[]'::jsonb""")
-            .params(ConversationStore.ts(now), companyId, conversationId)
+            .params(ts(now), companyId, conversationId)
             .update();
     }
 
@@ -244,8 +247,8 @@ class BindingStore {
                 rs.getObject("account_id", UUID.class), rs.getObject("holder_principal_id", UUID.class),
                 rs.getString("external_id"), rs.getObject("grant_id", UUID.class),
                 reason != null ? BindingInfo.Reason.valueOf(reason) : null, uuids(rs.getArray("choices")),
-                ConversationStore.nullableInstant(rs, "waiting_since"),
-                ConversationStore.nullableInstant(rs, "bound_at"), rs.getLong("version"));
+                nullableInstant(rs, "waiting_since"),
+                nullableInstant(rs, "bound_at"), rs.getLong("version"));
         return new BindingRow(info, rs.getInt("parked"), rs.getObject("run_id", UUID.class));
     }
 

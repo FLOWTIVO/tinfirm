@@ -56,6 +56,15 @@ public record RunInfo(UUID id, UUID companyId, UUID conversationId, String conve
                 finishedAt, null, null);
     }
 
+    /**
+     * Whether the run is active and assigned to the host with this epoch: queued and awaiting {@code run.accepted}, or
+     * running.
+     */
+    public boolean assignedTo(UUID hostId, long hostEpoch) {
+        return (status == RunStatus.QUEUED || status == RunStatus.RUNNING) && epoch == hostEpoch
+                && hostId.equals(runnerHostId);
+    }
+
     /** The agent's last {@code finish} call of the run: what it reported, within the protocol's limits. */
     public record Result(RunnerMessages.ResultOutcome outcome, String summary, List<String> nextSteps,
             List<String> openQuestions) {

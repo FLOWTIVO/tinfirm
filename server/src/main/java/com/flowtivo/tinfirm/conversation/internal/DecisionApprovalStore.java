@@ -1,8 +1,10 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,12 +64,12 @@ class DecisionApprovalStore {
                  WHERE a.decision_id = ANY (CAST(? AS uuid[])) AND a.lapsed_at IS NULL
                    AND (d.status <> 'OPEN' OR a.approved_at > ?)
                  ORDER BY a.approved_at, a.id""")
-            .params(ConversationStore.ids(decisionIds), DecisionStore.ts(now.minus(WINDOW)))
+            .params(ConversationStore.ids(decisionIds), ts(now.minus(WINDOW)))
             .query(rs -> {
                 UUID decisionId = rs.getObject("decision_id", UUID.class);
                 approvals.computeIfAbsent(decisionId, id -> new java.util.ArrayList<>())
                     .add(new Approval(decisionId, rs.getObject("principal_id", UUID.class),
-                            rs.getObject("approved_at", OffsetDateTime.class).toInstant()));
+                            instant(rs, "approved_at")));
             });
         return approvals;
     }
@@ -82,7 +84,7 @@ class DecisionApprovalStore {
                 UPDATE decision_approval SET lapsed_at = ?
                  WHERE decision_id = ? AND lapsed_at IS NULL AND approved_at <= ?
                 RETURNING principal_id""")
-            .params(DecisionStore.ts(now), decisionId, DecisionStore.ts(now.minus(WINDOW)))
+            .params(ts(now), decisionId, ts(now.minus(WINDOW)))
             .query(UUID.class)
             .list();
     }
@@ -101,7 +103,7 @@ class DecisionApprovalStore {
                 UPDATE decision_approval SET lapsed_at = ?
                  WHERE decision_id = ? AND lapsed_at IS NULL AND principal_id = ANY (CAST(? AS uuid[]))
                 RETURNING principal_id""")
-            .params(DecisionStore.ts(now), decisionId, ConversationStore.ids(principalIds))
+            .params(ts(now), decisionId, ConversationStore.ids(principalIds))
             .query(UUID.class)
             .list();
     }
@@ -111,7 +113,7 @@ class DecisionApprovalStore {
         jdbc.sql("""
                 INSERT INTO decision_approval (id, company_id, decision_id, principal_id, approved_at)
                 VALUES (?, ?, ?, ?, ?)""")
-            .params(Ids.newId(), companyId, decisionId, principalId, DecisionStore.ts(at))
+            .params(Ids.newId(), companyId, decisionId, principalId, ts(at))
             .update();
     }
 }

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -45,7 +47,7 @@ class CatalogueStore {
                                                created_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(repository.id(), repository.companyId(), repository.systemId(), repository.url(),
-                    repository.name(), repository.defaultBranch(), SystemStore.ts(at), createdBy)
+                    repository.name(), repository.defaultBranch(), ts(at), createdBy)
             .update();
     }
 
@@ -149,7 +151,7 @@ class CatalogueStore {
                                          hint_read_only, hint_destructive, enabled, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?::jsonb, 'UNKNOWN', ?, ?, true, ?, ?)""")
             .params(companyId, systemId, tool.name(), tool.title(), tool.description(), Json.write(tool.inputSchema()),
-                    tool.hintReadOnly(), tool.hintDestructive(), SystemStore.ts(at), SystemStore.ts(at))
+                    tool.hintReadOnly(), tool.hintDestructive(), ts(at), ts(at))
             .update();
     }
 
@@ -166,7 +168,7 @@ class CatalogueStore {
                                        confirmed_at = CASE WHEN ? THEN NULL ELSE confirmed_at END
                  WHERE company_id = ? AND system_id = ? AND name = ?""")
             .params(tool.title(), tool.description(), Json.write(tool.inputSchema()), tool.hintReadOnly(),
-                    tool.hintDestructive(), SystemStore.ts(at), unconfirm, unconfirm, unconfirm, companyId, systemId,
+                    tool.hintDestructive(), ts(at), unconfirm, unconfirm, unconfirm, companyId, systemId,
                     tool.name())
             .update();
     }
@@ -181,13 +183,13 @@ class CatalogueStore {
         jdbc.sql("""
                 UPDATE system_tool SET effect = ?, confirmed_by = ?, confirmed_at = ?, updated_at = ?
                  WHERE company_id = ? AND system_id = ? AND name = ?""")
-            .params(effect.name(), by, SystemStore.ts(at), SystemStore.ts(at), companyId, systemId, name)
+            .params(effect.name(), by, ts(at), ts(at), companyId, systemId, name)
             .update();
     }
 
     void switchTool(UUID companyId, UUID systemId, String name, boolean enabled, Instant at) {
         jdbc.sql("UPDATE system_tool SET enabled = ?, updated_at = ? WHERE company_id = ? AND system_id = ? AND name = ?")
-            .params(enabled, SystemStore.ts(at), companyId, systemId, name)
+            .params(enabled, ts(at), companyId, systemId, name)
             .update();
     }
 

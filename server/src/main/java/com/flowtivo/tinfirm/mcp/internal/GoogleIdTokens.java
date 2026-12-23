@@ -2,18 +2,16 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.text.ParseException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Date;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.shared.security.PublishedKeys;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.GmailCalls;
@@ -28,12 +26,10 @@ import com.nimbusds.jwt.SignedJWT;
 
 /**
  * Google's ID tokens of a request to the Gmail add-on (ADR-0083, decision 2): their RS256 signature against Google's
- * keys (kept a day; read again when stale or for an unknown {@code kid}, one read at a time, at most once a minute,
- * whatever asks), the issuer
- * {@code https://accounts.google.com} (or without its scheme, as Google also writes it), and {@code exp} with five
- * minutes' skew. The deployment's token must have the endpoint's URL as its audience and the configured service
- * account, verified, as its email; the person's must have the configured OAuth client as its audience. What the person's
- * token names is the Google account: its subject, and its email to show.
+ * keys ({@link PublishedKeys}), the issuer {@code https://accounts.google.com} (or without its scheme, as Google also
+ * writes it), and {@code exp} with five minutes' skew. The deployment's token must have the endpoint's URL as its
+ * audience and the configured service account, verified, as its email; the person's must have the configured OAuth
+ * client as its audience. What the person's token names is the Google account: its subject, and its email to show.
  * <p>
  * What the tokens do not prove: they are valid for about an hour, so whoever captures a request in front of the server
  * can send it again until they expire. TLS is the protection; the person's tokens never leave Google and Tinfirm.
@@ -47,11 +43,6 @@ class GoogleIdTokens {
 
     static final Duration SKEW = Duration.ofMinutes(5);
 
-    static final Duration KEYS_KEPT = Duration.ofDays(1);
-
-    /** Google's keys are read at most this often, whatever asks: a stale set, an unknown {@code kid}, no set yet. */
-    static final Duration READ_AGAIN = Duration.ofMinutes(1);
-
     /** The Google account a request is for: the subject never changes; the email is shown, never matched. */
     record GoogleAccount(String subject, @Nullable String email) {
     }
@@ -64,18 +55,7 @@ class GoogleIdTokens {
         }
     }
 
-    private record Keys(JWKSet set, Instant at) {
-    }
-
-    private volatile @Nullable Keys keys;
-
-    private volatile Instant refetched = Instant.EPOCH;
-
-    /** One read of the keys at a time; never a monitor that every verification waits on. */
-    private final ReentrantLock reading = new ReentrantLock();
-
-    /** How long a verification without any key set waits for a read in flight. */
-    static final Duration WAIT_FOR_READ = Duration.ofSeconds(25);
+    private final PublishedKeys<JWKSet> keys;
 
     private final GmailCalls calls;
 
@@ -84,6 +64,7 @@ class GoogleIdTokens {
     GoogleIdTokens(GmailCalls calls, TimeSource time) {
         this.calls = calls;
         this.time = time;
+        this.keys = new PublishedKeys<>(time);
     }
 
     /**
@@ -158,8 +139,8 @@ class GoogleIdTokens {
             throw new Refused(which + " is not RS256");
         }
         String kid = jwt.getHeader().getKeyID();
-        Keys current = keys(kid);
-        JWK key = current != null && kid != null ? current.set().getKeyByKeyId(kid) : null;
+        JWKSet current = keys(kid);
+        JWK key = current != null && kid != null ? current.getKeyByKeyId(kid) : null;
         if (!(key instanceof RSAKey rsa)) {
             throw new Refused(which + " is signed with an unknown key");
         }
@@ -196,66 +177,22 @@ class GoogleIdTokens {
         return claims.getAudience() == null ? "none" : String.join(" ", claims.getAudience());
     }
 
-    /**
-     * The keys: kept a day; read again when stale or for an unknown {@code kid}, one read at a time and at most once a
-     * minute, so that no request, whatever its token, makes Tinfirm call Google more often, even while Google cannot be
-     * reached. A stale set is used while it cannot be read again: a token still needs a key Google published.
-     */
-    private @Nullable Keys keys(@Nullable String kid) {
-        Keys current = keys;
-        if (!due(current, kid, time.now())) {
-            return current;
-        }
-        // The read runs outside any monitor (the security review of 2026-10-27, L9): a thread that holds a set
-        // verifies with it while another reads; only one without any set waits for the read in flight.
-        boolean locked;
-        try {
-            locked = current == null ? reading.tryLock(WAIT_FOR_READ.toMillis(), TimeUnit.MILLISECONDS)
-                    : reading.tryLock();
-        }
-        catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return keys;
-        }
-        if (!locked) {
-            return keys;
-        }
-        try {
-            current = keys;
-            Instant now = time.now();
-            if (due(current, kid, now) && !refetched.plus(READ_AGAIN).isAfter(now)) {
-                refetched = now;
-                CallResult<String> fetched = calls.googleKeys();
-                if (fetched.failure() == null) {
-                    try {
-                        Keys parsed = new Keys(JWKSet.parse(Objects.requireNonNull(fetched.value())), now);
-                        keys = parsed;
-                        return parsed;
-                    }
-                    catch (ParseException ex) {
-                        log.warn("Google's keys are not a JWK set");
-                    }
-                }
-                else {
-                    log.warn("Google's keys could not be read: {}", fetched.failureMessage());
-                }
-            }
-            return keys;
-        }
-        finally {
-            reading.unlock();
-        }
+    private @Nullable JWKSet keys(@Nullable String kid) {
+        return keys.get(set -> kid == null || set.getKeyByKeyId(kid) != null, this::fetch);
     }
 
-    /** Whether the keys are to be read again: none yet, stale, or without the {@code kid}. */
-    private static boolean due(@Nullable Keys current, @Nullable String kid, Instant now) {
-        return current == null || current.at().plus(KEYS_KEPT).isBefore(now)
-                || kid != null && current.set().getKeyByKeyId(kid) == null;
-    }
-
-    /** Forgets the keys, for the tests' own key sets. */
-    void forget() {
-        keys = null;
-        refetched = Instant.EPOCH;
+    private @Nullable JWKSet fetch() {
+        CallResult<String> fetched = calls.googleKeys();
+        if (fetched.failure() != null) {
+            log.warn("Google's keys could not be read: {}", fetched.failureMessage());
+            return null;
+        }
+        try {
+            return JWKSet.parse(Objects.requireNonNull(fetched.value()));
+        }
+        catch (ParseException ex) {
+            log.warn("Google's keys are not a JWK set");
+            return null;
+        }
     }
 }

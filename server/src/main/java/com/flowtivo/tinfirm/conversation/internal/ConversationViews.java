@@ -1,9 +1,9 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -607,9 +607,5 @@ class ConversationViews {
     static boolean subjectKind(SystemKind kind) {
         return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD || kind == SystemKind.GITHUB
                 || kind == SystemKind.GITLAB;
-    }
-
-    static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 }

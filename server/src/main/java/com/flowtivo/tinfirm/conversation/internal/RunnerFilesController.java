@@ -27,9 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
-import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunReads;
-import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.runner.ConnectedHost;
 import com.flowtivo.tinfirm.runner.RunnerAuthentication;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -103,7 +101,7 @@ class RunnerFilesController {
             @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) @Nullable String authorization) {
         ConnectedHost host = host(authorization, runId);
         Optional<byte[]> content = transactions.inCompany(host.companyId(), () -> runs.find(host.companyId(), runId)
-            .filter(run -> assignedTo(run, host, epoch))
+            .filter(run -> run.assignedTo(host.runnerHostId(), epoch))
             .flatMap(run -> attachments.content(run.conversationId(), attachmentId)));
         byte[] bytes = content.orElseThrow(() -> ApiException.notFound("Attachment not found"));
         return ResponseEntity.ok()
@@ -189,11 +187,5 @@ class RunnerFilesController {
             case "false", "off", "no", "0" -> Boolean.FALSE;
             default -> throw new ServletRequestBindingException("The parameter artifact is not a boolean");
         };
-    }
-
-    /** The run is active, assigned to the host with this epoch: queued and awaiting {@code run.accepted}, or running. */
-    private static boolean assignedTo(RunInfo run, ConnectedHost host, long epoch) {
-        return (run.status() == RunStatus.QUEUED || run.status() == RunStatus.RUNNING) && run.epoch() == epoch
-                && host.runnerHostId().equals(run.runnerHostId());
     }
 }

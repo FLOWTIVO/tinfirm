@@ -36,6 +36,7 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.shared.security.Actor;
+import com.flowtivo.tinfirm.shared.security.BearerHeader;
 import com.flowtivo.tinfirm.shared.security.ScimAuthentication;
 import com.flowtivo.tinfirm.shared.tenant.TenantContext;
 import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
@@ -157,7 +158,9 @@ final class ScimRequestFilter extends OncePerRequestFilter {
             ScimErrors.write(response, ScimException.tooManyRequests(seconds(refusals.getNanosToWaitForRefill())));
             return;
         }
-        String presented = bearer(request.getHeader(HttpHeaders.AUTHORIZATION));
+        String presented = BearerHeader.token(request.getHeader(HttpHeaders.AUTHORIZATION))
+            .filter(token -> !token.isEmpty())
+            .orElse(null);
         Instant now = time.now();
         String refusal = null;
         ScimTokenStore.Resolved token = null;
@@ -348,13 +351,5 @@ final class ScimRequestFilter extends OncePerRequestFilter {
         public void setReadListener(ReadListener listener) {
             in.setReadListener(listener);
         }
-    }
-
-    private static @Nullable String bearer(@Nullable String header) {
-        if (header == null || header.length() < 7 || !header.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return null;
-        }
-        String value = header.substring(7).trim();
-        return value.isEmpty() ? null : value;
     }
 }

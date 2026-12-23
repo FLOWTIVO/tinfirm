@@ -39,7 +39,6 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.runner.IsolationLevel;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
-import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
@@ -61,9 +60,11 @@ import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.ActorType;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 import com.flowtivo.tinfirm.skill.SkillInfo;
 import com.flowtivo.tinfirm.skill.Skills;
 import com.flowtivo.tinfirm.system.FixedTools;
@@ -233,7 +234,7 @@ class AgentService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS);
         AgentCallers.Caller caller = callers.current(access);
         UUID owner = caller.requirePrincipal();
-        String name = requireName(input.getName());
+        String name = RequestValidation.requireName(input.getName(), MAX_NAME);
         String description = optionalText(input.getDescription(), MAX_DESCRIPTION, "description");
         String instructions = instructions(input.getInstructions());
         List<RuntimeKind> runtimes = runtimes(input.getRuntimes());
@@ -306,7 +307,7 @@ class AgentService {
     public Agent update(UUID companyId, UUID agentId, AgentUpdateRequest input) {
         Edit edit = requireEditable(companyId, agentId);
         AgentStore.AgentRow row = edit.row();
-        String name = input.getName() != null ? requireName(input.getName()) : row.name();
+        String name = input.getName() != null ? RequestValidation.requireName(input.getName(), MAX_NAME) : row.name();
         String description = input.getDescription() != null
                 ? optionalText(input.getDescription(), MAX_DESCRIPTION, "description") : row.description();
         String instructions = input.getInstructions() != null ? instructions(input.getInstructions())
@@ -712,7 +713,7 @@ class AgentService {
         }
         Actor actor = CurrentActor.actor();
         store.insertHost(companyId, agentId, new AgentStore.HostRow(Ids.newId(), normalized,
-                reason != null ? cut(reason.strip(), MAX_REASON) : null,
+                reason != null ? Texts.cut(reason.strip(), MAX_REASON) : null,
                 actor.type() == ActorType.USER ? actor.id() : null, decisionId, time.now()));
         return changedForGood(row, before, AuditAction.AGENT_HOSTS_CHANGED, decisionId, editorPrincipalId);
     }
@@ -1007,31 +1008,17 @@ class AgentService {
         if (requested.size() > MAX_SHARES) {
             throw ApiException.validation("An agent is shared with at most " + MAX_SHARES + " groups");
         }
-        Map<UUID, String> known = groups.groupNames(companyId, requested);
-        for (UUID groupId : requested) {
-            if (!known.containsKey(groupId)) {
-                throw ApiException.validation("The group " + groupId + " is not a group of this company");
-            }
-        }
+        groups.requireGroups(companyId, requested);
         return requested;
     }
 
-    /**
-     * The members a request names by principal: each a member of the company who has not left (a suspended one
-     * included: suspension stops what they do, not what they were given). A service identity uses no agent.
-     */
+    /** The members a request names by principal; a service identity uses no agent. */
     private Set<UUID> membersInput(UUID companyId, List<UUID> principalIds) {
         Set<UUID> requested = new LinkedHashSet<>(principalIds);
         if (requested.size() > MAX_MEMBER_SHARES) {
             throw ApiException.validation("An agent is shared with at most " + MAX_MEMBER_SHARES + " members");
         }
-        Map<UUID, PrincipalInfo> known = principals.findAll(companyId, requested);
-        for (UUID principalId : requested) {
-            PrincipalInfo principal = known.get(principalId);
-            if (principal == null || !principal.member() || principal.status() == PrincipalStatus.LEFT) {
-                throw ApiException.validation("The principal " + principalId + " is not a member of this company");
-            }
-        }
+        principals.requireMembers(companyId, requested);
         return requested;
     }
 
@@ -1152,14 +1139,6 @@ class AgentService {
 
     // ---- input -----------------------------------------------------------------------------------------------------
 
-    private static String requireName(String requested) {
-        String name = requested.strip();
-        if (name.isEmpty() || name.length() > MAX_NAME) {
-            throw ApiException.validation("name must be 1 to " + MAX_NAME + " characters");
-        }
-        return name;
-    }
-
     private static @Nullable String optionalText(@Nullable String requested, int max, String field) {
         if (requested == null || requested.isBlank()) {
             return null;
@@ -1206,10 +1185,6 @@ class AgentService {
             runtimes.add(kind);
         }
         return runtimes;
-    }
-
-    private static String cut(String text, int max) {
-        return text.length() <= max ? text : text.substring(0, max);
     }
 
     private static List<String> sorted(Set<UUID> ids) {

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.identity.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -9,7 +11,6 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.stereotype.Service;
@@ -114,10 +115,10 @@ class CompanySignInService {
         return new SamlProviderDetails(state.spEntityId(), state.acsUrl(), state.spMetadataUrl(), state.startUrl(),
                 state.metadataSource(), certificates(state.idpCertificates()), certificates(state.spCertificates()))
             .idpEntityId(state.idpEntityId())
-            .metadataReadAt(utc(state.metadataReadAt()))
+            .metadataReadAt(ts(state.metadataReadAt()))
             .lastError(state.lastError())
-            .lastErrorAt(utc(state.lastErrorAt()))
-            .validUntil(utc(state.validUntil()));
+            .lastErrorAt(ts(state.lastErrorAt()))
+            .validUntil(ts(state.validUntil()));
     }
 
     private static List<CertificateInfo> certificates(List<SamlLogin.Certificate> certificates) {
@@ -125,9 +126,5 @@ class CompanySignInService {
             .map(certificate -> new CertificateInfo(certificate.subject(), certificate.sha256(),
                     certificate.notAfter().atOffset(ZoneOffset.UTC)))
             .toList();
-    }
-
-    private static java.time.@Nullable OffsetDateTime utc(java.time.@Nullable Instant instant) {
-        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 }

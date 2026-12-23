@@ -11,6 +11,7 @@ import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
 import com.flowtivo.tinfirm.shared.level.SecurityLevel;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * A conversation as other modules and the conversation module's parts see it (the package 3 contract, §3.8): one agent,
@@ -192,14 +193,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
      * counter; the id never does, so a new conversation never starts from another one's branch (R20-6).
      */
     public static String newBranch(String key, UUID id) {
-        byte[] hash;
-        try {
-            hash = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(id.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-        }
-        catch (java.security.NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is missing", ex);
-        }
+        byte[] hash = Sha256.of(id.toString());
         long bits = ((hash[0] & 0xffL) << 24) | ((hash[1] & 0xffL) << 16) | ((hash[2] & 0xffL) << 8)
                 | (hash[3] & 0xffL);
         StringBuilder suffix = new StringBuilder(SUFFIX_LENGTH);

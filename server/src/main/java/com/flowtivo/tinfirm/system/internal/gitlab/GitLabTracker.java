@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.internal.http.Json;
@@ -187,7 +188,7 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
 
     @Override
     public @Nullable String toMarkdown(@Nullable String text) {
-        return text == null || text.isBlank() ? null : text;
+        return Texts.blankToNull(text);
     }
 
     // ---- Merge requests --------------------------------------------------------------------------------------------

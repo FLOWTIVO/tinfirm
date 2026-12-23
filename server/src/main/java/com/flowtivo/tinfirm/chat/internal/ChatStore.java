@@ -1,11 +1,13 @@
 package com.flowtivo.tinfirm.chat.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -17,6 +19,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+
+import com.flowtivo.tinfirm.shared.text.Texts;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -77,8 +81,8 @@ class ChatStore {
                                         retry_num, payload, status, reason, next_attempt_at, received_at, handled_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?)
                 ON CONFLICT (system_id, event_id) DO NOTHING""")
-            .params(event.id(), event.companyId(), event.systemId(), cut(event.eventId(), 512), event.kind(),
-                    event.sender(), cut(event.threadKey(), 600), event.platformTs(), event.retryNum(),
+            .params(event.id(), event.companyId(), event.systemId(), Texts.cut(event.eventId(), 512), event.kind(),
+                    event.sender(), Texts.cut(event.threadKey(), 600), event.platformTs(), event.retryNum(),
                     handled ? null : JSON.writeValueAsString(event.payload()), event.status(), event.reason(),
                     ts(event.receivedAt()), ts(event.receivedAt()), handled ? ts(event.receivedAt()) : null)
             .update() == 1;
@@ -201,7 +205,7 @@ class ChatStore {
                 rs.getObject("system_id", UUID.class), rs.getString("event_id"), rs.getString("kind"),
                 rs.getString("sender"), rs.getString("thread_key"), payload != null ? map(payload) : Map.of(),
                 rs.getString("status"), rs.getString("reason"), rs.getInt("attempts"),
-                rs.getObject("received_at", OffsetDateTime.class).toInstant());
+                instant(rs, "received_at"));
     }
 
     // ---- chat_user (§3.3) -----------------------------------------------------------------------------------------
@@ -228,7 +232,7 @@ class ChatStore {
                        aad_object_id = coalesce(excluded.aad_object_id, chat_user.aad_object_id),
                        display_name = coalesce(excluded.display_name, chat_user.display_name),
                        dm_ref = coalesce(excluded.dm_ref, chat_user.dm_ref)""")
-            .params(companyId, systemId, cut(externalId, 255), aadObjectId, cut(displayName, 200),
+            .params(companyId, systemId, Texts.cut(externalId, 255), aadObjectId, Texts.cut(displayName, 200),
                     dmRef != null ? JSON.writeValueAsString(dmRef) : null, ts(at))
             .update();
     }
@@ -264,7 +268,8 @@ class ChatStore {
                 UPDATE chat_user SET audience = ?, team_id = ?, display_name = coalesce(?, display_name),
                                      aad_object_id = coalesce(?, aad_object_id), checked_at = ?
                  WHERE system_id = ? AND external_id = ?""")
-            .params(audience, cut(teamId, 255), cut(displayName, 200), aadObjectId, ts(at), systemId, externalId)
+            .params(audience, Texts.cut(teamId, 255), Texts.cut(displayName, 200), aadObjectId, ts(at), systemId,
+                    externalId)
             .update();
     }
 
@@ -316,8 +321,9 @@ class ChatStore {
         return new ChatUser(rs.getObject("company_id", UUID.class), rs.getObject("system_id", UUID.class),
                 rs.getString("external_id"), rs.getString("aad_object_id"), rs.getString("team_id"),
                 rs.getString("audience"), rs.getString("display_name"), dmRef != null ? map(dmRef) : Map.of(),
-                instant(rs, "checked_at"), rs.getObject("last_seen_at", OffsetDateTime.class).toInstant(),
-                instant(rs, "notice_shown_at"), instant(rs, "link_offered_at"), instant(rs, "refusal_told_at"));
+                nullableInstant(rs, "checked_at"), instant(rs, "last_seen_at"),
+                nullableInstant(rs, "notice_shown_at"), nullableInstant(rs, "link_offered_at"),
+                nullableInstant(rs, "refusal_told_at"));
     }
 
     // ---- chat_channel (§3.4) --------------------------------------------------------------------------------------
@@ -338,8 +344,8 @@ class ChatStore {
                        archived = coalesce(?, chat_channel.archived),
                        deleted = coalesce(?, chat_channel.deleted),
                        updated_at = excluded.updated_at""")
-            .params(companyId, systemId, cut(channelId, 255), teamId, cut(name, 255), kind, botMember, archived,
-                    deleted, ts(at), cut(name, 255), kind, botMember, archived, deleted)
+            .params(companyId, systemId, Texts.cut(channelId, 255), teamId, Texts.cut(name, 255), kind, botMember,
+                    archived, deleted, ts(at), Texts.cut(name, 255), kind, botMember, archived, deleted)
             .update();
     }
 
@@ -387,7 +393,7 @@ class ChatStore {
     void channelServiceUrl(UUID systemId, String channelId, String serviceUrl) {
         jdbc.sql("UPDATE chat_channel SET service_url = ? WHERE system_id = ? AND channel_id = ?"
                 + " AND service_url IS DISTINCT FROM ?")
-            .params(cut(serviceUrl, 2000), systemId, channelId, cut(serviceUrl, 2000))
+            .params(Texts.cut(serviceUrl, 2000), systemId, channelId, Texts.cut(serviceUrl, 2000))
             .update();
     }
 
@@ -415,7 +421,7 @@ class ChatStore {
                                                team_name, held_event_ids, created_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS uuid[]), ?, ?)""")
             .params(link.tokenHash(), link.companyId(), link.systemId(), link.externalId(),
-                    cut(link.displayName(), 200), link.teamId(), cut(link.teamName(), 255),
+                    Texts.cut(link.displayName(), 200), link.teamId(), Texts.cut(link.teamName(), 255),
                     link.heldEventIds().stream().map(UUID::toString).toArray(String[]::new), ts(link.createdAt()),
                     ts(link.expiresAt()))
             .update();
@@ -465,8 +471,8 @@ class ChatStore {
         return new LinkRequest(rs.getString("token_hash"), rs.getObject("company_id", UUID.class),
                 rs.getObject("system_id", UUID.class), rs.getString("external_id"), rs.getString("display_name"),
                 rs.getString("team_id"), rs.getString("team_name"), heldIds,
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("expires_at", OffsetDateTime.class).toInstant(), instant(rs, "consumed_at"),
+                instant(rs, "created_at"),
+                instant(rs, "expires_at"), nullableInstant(rs, "consumed_at"),
                 rs.getString("outcome"));
     }
 
@@ -543,7 +549,7 @@ class ChatStore {
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
                 ON CONFLICT DO NOTHING""")
             .params(id, companyId, systemId, principalId, kind, JSON.writeValueAsString(details), ts(at),
-                    expiresAt != null ? ts(expiresAt) : null)
+                    ts(expiresAt))
             .update();
     }
 
@@ -561,7 +567,7 @@ class ChatStore {
             .params(companyId, ts(now), principalId, admin)
             .query((rs, row) -> new Notice(rs.getObject("id", UUID.class), rs.getObject("system_id", UUID.class),
                     rs.getObject("principal_id", UUID.class), rs.getString("kind"), map(rs.getString("details")),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
     }
 
@@ -709,22 +715,6 @@ class ChatStore {
 
     static JsonNode tree(String json) {
         return JSON.readTree(json);
-    }
-
-    static @Nullable String cut(@Nullable String value, int max) {
-        if (value == null || value.length() <= max) {
-            return value;
-        }
-        return value.substring(0, max);
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
     }
 
     static List<String> list(@Nullable Object value) {

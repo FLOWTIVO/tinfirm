@@ -9,6 +9,7 @@ import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.system.SystemKind;
 
 /**
@@ -141,10 +142,6 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
     }
 
     static String trimmed(String url) {
-        String trimmed = url.strip();
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        return trimmed;
+        return OutboundUrls.withoutTrailingSlashes(url.strip());
     }
 }

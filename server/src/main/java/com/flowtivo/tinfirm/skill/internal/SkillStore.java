@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.skill.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -461,18 +463,5 @@ class SkillStore {
         return new VersionRow(rs.getObject("skill_id", UUID.class), rs.getInt("version"), rs.getString("name"),
                 rs.getString("description"), rs.getString("sha256"), rs.getInt("size_bytes"), rs.getInt("file_count"),
                 files, rs.getString("note"), instant(rs, "created_at"), rs.getObject("created_by", UUID.class));
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    private static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

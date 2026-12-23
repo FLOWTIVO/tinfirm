@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -552,24 +554,15 @@ class DecisionStore {
                 enumOrNull(Outcome.class, rs.getString("outcome")), rs.getString("answer"), rs.getString("option"),
                 rs.getString("note"), enumOrNull(Scope.class, rs.getString("scope")),
                 enumOrNull(RepositoryAccess.class, rs.getString("access")), rs.getString("result"),
-                rs.getObject("decided_by_principal_id", UUID.class), instant(rs, "decided_at"),
-                rs.getString("cancel_cause"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("reported_run_id", UUID.class), instant(rs, "call_started_at"),
-                instant(rs, "purged_at"), rs.getObject("approver_group_id", UUID.class),
+                rs.getObject("decided_by_principal_id", UUID.class), nullableInstant(rs, "decided_at"),
+                rs.getString("cancel_cause"), instant(rs, "created_at"),
+                rs.getObject("reported_run_id", UUID.class), nullableInstant(rs, "call_started_at"),
+                nullableInstant(rs, "purged_at"), rs.getObject("approver_group_id", UUID.class),
                 rs.getString("decided_by_name"), rs.getObject("decided_by_message_id", UUID.class),
                 rs.getBoolean("approver_admins"), rs.getBoolean("two_approvers"));
     }
 
     private static <E extends Enum<E>> @Nullable E enumOrNull(Class<E> type, @Nullable String value) {
         return value != null ? Enum.valueOf(type, value) : null;
-    }
-
-    static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

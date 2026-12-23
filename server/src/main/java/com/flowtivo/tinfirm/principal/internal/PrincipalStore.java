@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.principal.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -278,10 +280,9 @@ class PrincipalStore {
     }
 
     private static SuspensionRow suspensionRow(ResultSet rs, int row) throws SQLException {
-        OffsetDateTime since = rs.getObject("suspended_at", OffsetDateTime.class);
         return new SuspensionRow(rs.getObject("id", UUID.class), PrincipalKind.valueOf(rs.getString("kind")),
                 rs.getObject("user_id", UUID.class), rs.getString("name"),
-                PrincipalStatus.valueOf(rs.getString("status")), since != null ? since.toInstant() : null,
+                PrincipalStatus.valueOf(rs.getString("status")), nullableInstant(rs, "suspended_at"),
                 rs.getObject("suspended_by", UUID.class), rs.getString("suspended_reason"),
                 rs.getString("suspended_cause"));
     }
@@ -335,10 +336,9 @@ class PrincipalStore {
     }
 
     private static DepartureRow departureRow(ResultSet rs, int row) throws SQLException {
-        OffsetDateTime closed = rs.getObject("departure_closed_at", OffsetDateTime.class);
         return new DepartureRow(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
-                closed != null ? closed.toInstant() : null, rs.getObject("departure_closed_by", UUID.class));
+                instant(rs, "updated_at"),
+                nullableInstant(rs, "departure_closed_at"), rs.getObject("departure_closed_by", UUID.class));
     }
 
     /** Deletes a service identity; who may use it goes with it (ON DELETE CASCADE). */
@@ -451,11 +451,7 @@ class PrincipalStore {
         return new PrincipalRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 PrincipalKind.valueOf(rs.getString("kind")), rs.getObject("user_id", UUID.class), rs.getString("name"),
                 rs.getString("description"), PrincipalStatus.valueOf(rs.getString("status")),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getObject("created_by", UUID.class));
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
+                instant(rs, "created_at"),
+                instant(rs, "updated_at"), rs.getObject("created_by", UUID.class));
     }
 }

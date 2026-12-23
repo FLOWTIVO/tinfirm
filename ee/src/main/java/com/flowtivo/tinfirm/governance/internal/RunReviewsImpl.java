@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -272,7 +274,7 @@ class RunReviewsImpl implements RunReviews {
                 .jobId(row.jobId())
                 .statusBy(row.statusBy())
                 .statusByName(row.statusBy() != null ? userNames.get(row.statusBy()) : null)
-                .statusAt(row.statusAt() != null ? row.statusAt().atOffset(ZoneOffset.UTC) : null)
+                .statusAt(ts(row.statusAt()))
                 .note(row.note());
         }).toList();
     }
@@ -294,7 +296,7 @@ class RunReviewsImpl implements RunReviews {
                 row.runsChecked(), row.findingsRaised(), row.runsFailed(), row.requestedAt().atOffset(ZoneOffset.UTC))
             .requestedBy(row.requestedBy())
             .requestedByName(row.requestedBy() != null ? names.get(row.requestedBy()) : null)
-            .finishedAt(row.finishedAt() != null ? row.finishedAt().atOffset(ZoneOffset.UTC) : null)
+            .finishedAt(ts(row.finishedAt()))
             .failure(row.failure());
     }
 

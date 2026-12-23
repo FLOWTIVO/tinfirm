@@ -22,6 +22,7 @@ import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.vault.SecretWriter;
@@ -195,7 +196,8 @@ public class KeyRotation {
         }
         catch (LiteLlmException ex) {
             String failure = "The key's rotation failed: " + ex.getMessage();
-            transactions.runInCompany(companyId, () -> keys.rotationFailed(holder, shorten(failure), time.now()));
+            transactions.runInCompany(companyId, () -> keys.rotationFailed(holder, Texts.ellipsis(failure, 500),
+                    time.now()));
             log.warn("The LiteLLM key of {} could not be rotated: {}", holder, ex.getMessage());
             return new Outcome(Result.FAILED, failure, null);
         }
@@ -458,10 +460,6 @@ public class KeyRotation {
             log.warn("A rotation's key Tinfirm could not keep was not deleted ({}); the reconciliation deletes it",
                     ex.getMessage());
         }
-    }
-
-    private static String shorten(String text) {
-        return text.length() <= 500 ? text : text.substring(0, 499) + "…";
     }
 
     // ---- a crash, for the tests ----------------------------------------------------------------------------------

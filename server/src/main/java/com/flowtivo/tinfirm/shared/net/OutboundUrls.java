@@ -78,6 +78,39 @@ public final class OutboundUrls {
         return "it must be an https URL";
     }
 
+    /**
+     * The origin of a URL as {@code scheme://host[:port]}, in lower case and without the scheme's default port; null
+     * for no URL, one without a scheme or a host, and one with credentials.
+     */
+    public static @Nullable String origin(@Nullable String url) {
+        if (url == null) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(url.strip());
+            if (uri.getScheme() == null || uri.getHost() == null || uri.getRawUserInfo() != null) {
+                return null;
+            }
+            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+            int port = uri.getPort();
+            int standard = "http".equals(scheme) ? 80 : 443;
+            return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT)
+                    + (port == -1 || port == standard ? "" : ":" + port);
+        }
+        catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    /** The URL without the slashes it ends with, so that a path can be put after it. */
+    public static String withoutTrailingSlashes(String url) {
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
+        }
+        return url.substring(0, end);
+    }
+
     /** Whitespace and control characters never belong in a URL. */
     private static boolean forbidden(int character) {
         return Character.isWhitespace(character) || Character.isISOControl(character);

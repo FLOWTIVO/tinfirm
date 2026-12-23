@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -143,18 +145,9 @@ class WebhookStore {
 
     private static Delivery delivery(ResultSet rs, int row) throws SQLException {
         return new Delivery(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
-                rs.getObject("system_id", UUID.class), rs.getString("delivery_id"), instant(rs, "signed_at"),
-                java.util.Objects.requireNonNull(instant(rs, "received_at")), rs.getString("status"),
+                rs.getObject("system_id", UUID.class), rs.getString("delivery_id"), nullableInstant(rs, "signed_at"),
+                instant(rs, "received_at"), rs.getString("status"),
                 rs.getString("event"), rs.getString("subject_key"), rs.getInt("firings"), rs.getString("failure"),
                 rs.getString("body"), rs.getInt("body_bytes"));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 }

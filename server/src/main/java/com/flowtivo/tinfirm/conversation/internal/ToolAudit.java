@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -104,7 +106,7 @@ class ToolAudit {
         int inserted = jdbc.sql("""
                 INSERT INTO conversation_tool_denial (company_id, run_id, system_id, tool, step, created_at)
                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""")
-            .params(companyId, runId, systemId, tool, step.name(), DecisionStore.ts(time.now()))
+            .params(companyId, runId, systemId, tool, step.name(), ts(time.now()))
             .update();
         if (inserted == 0) {
             return false;

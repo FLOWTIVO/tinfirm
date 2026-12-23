@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -205,8 +207,10 @@ class ErrorReportStore {
                        last_delivery_error, retry_after
                 FROM error_reporting WHERE id = 1""")
             .query((rs, n) -> new SettingsRow(rs.getObject("instance_id", UUID.class), rs.getBoolean("automatic"),
-                    instant(rs, "changed_at"), rs.getObject("changed_by", UUID.class), instant(rs, "last_attempt_at"),
-                    instant(rs, "last_delivery_at"), rs.getString("last_delivery_error"), instant(rs, "retry_after")))
+                    nullableInstant(rs, "changed_at"), rs.getObject("changed_by", UUID.class),
+                    nullableInstant(rs, "last_attempt_at"),
+                    nullableInstant(rs, "last_delivery_at"), rs.getString("last_delivery_error"),
+                    nullableInstant(rs, "retry_after")))
             .single();
     }
 
@@ -264,21 +268,8 @@ class ErrorReportStore {
                 Source.valueOf(rs.getString("source")), rs.getString("title"), rs.getString("message"),
                 rs.getString("logger"), rs.getString("log_message"), rs.getString("route"), rs.getString("runtime"),
                 sample.exceptions() == null ? List.of() : sample.exceptions(), rs.getLong("occurrences"),
-                rs.getLong("reported_occurrences"), required(rs, "first_seen_at"), required(rs, "last_seen_at"),
+                rs.getLong("reported_occurrences"), instant(rs, "first_seen_at"), instant(rs, "last_seen_at"),
                 rs.getString("first_version"), rs.getString("last_version"), rs.getString("last_commit"),
-                instant(rs, "reported_at"));
-    }
-
-    private static Instant required(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value == null ? null : value.toInstant();
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+                nullableInstant(rs, "reported_at"));
     }
 }

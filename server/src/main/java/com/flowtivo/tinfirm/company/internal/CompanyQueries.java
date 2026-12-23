@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -232,9 +234,5 @@ class CompanyQueries {
 
     private static DeclaredRow declared(ResultSet rs, int row) throws SQLException {
         return new DeclaredRow(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("key"));
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
     }
 }

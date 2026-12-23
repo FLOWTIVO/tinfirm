@@ -1,10 +1,11 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -182,11 +183,7 @@ class StagedFileStore {
         return new StagedRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("principal_id", UUID.class), rs.getObject("user_id", UUID.class),
                 rs.getString("file_name"), rs.getString("content_type"), rs.getLong("size_bytes"),
-                rs.getString("sha256"), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("expires_at", OffsetDateTime.class).toInstant());
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
+                rs.getString("sha256"), instant(rs, "created_at"),
+                instant(rs, "expires_at"));
     }
 }

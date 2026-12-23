@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +14,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 import tools.jackson.databind.JsonNode;
@@ -44,15 +47,15 @@ class PlaceStore {
             String body, boolean answersOpenQuestions, String externalId, Map<String, Object> externalAuthor) {
         UUID id = Ids.newId();
         Instant now = time.now();
-        String text = body.isBlank() ? "(empty)" : ConversationStore.cut(body, ConversationMessagesImpl.MAX_BODY);
+        String text = body.isBlank() ? "(empty)" : Texts.cut(body, ConversationMessagesImpl.MAX_BODY);
         int inserted = jdbc.sql("""
                 INSERT INTO message (id, company_id, conversation_id, kind, author_principal_id, body,
                                      answers_open_questions, unanswered, external_id, external_author, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, false, ?, CAST(? AS jsonb), ?)
                 ON CONFLICT ON CONSTRAINT message_external_uq DO NOTHING""")
             .params(id, companyId, conversationId, kind, authorPrincipalId, text, answersOpenQuestions,
-                    ConversationStore.cut(externalId, 255), ConversationJson.write(externalAuthor),
-                    ConversationStore.ts(now))
+                    Texts.cut(externalId, 255), ConversationJson.write(externalAuthor),
+                    ts(now))
             .update();
         if (inserted == 0) {
             return Optional.empty();
@@ -127,7 +130,7 @@ class PlaceStore {
         jdbc.sql("""
                 UPDATE decision SET decided_via = 'CHAT', decided_by_external_id = ?, decided_by_name = ?
                  WHERE id = ? AND status = 'DECIDED'""")
-            .params(ConversationStore.cut(externalId, 255), ConversationStore.cut(name, 255), decisionId)
+            .params(Texts.cut(externalId, 255), Texts.cut(name, 255), decisionId)
             .update();
     }
 

@@ -29,6 +29,8 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
+import com.flowtivo.tinfirm.shared.id.Ids;
+
 /**
  * The bundles' objects in a bucket that speaks the S3 API (ADR-0097): DigitalOcean Spaces, Ceph RGW (OpenShift Data
  * Foundation's object gateway), MinIO, AWS. Each object is {@code <prefix><uuid>}; the bucket is private and holds
@@ -275,7 +277,7 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
                 }
                 ListObjectsV2Response response = s3.listObjectsV2(request.build());
                 for (S3Object object : response.contents()) {
-                    UUID name = parse(object.key().substring(Math.min(prefix.length(), object.key().length())));
+                    UUID name = Ids.canonical(object.key().substring(Math.min(prefix.length(), object.key().length())));
                     if (name != null && object.lastModified() != null && objects.size() < wanted) {
                         objects.add(new StoredObject(name, object.lastModified()));
                     }
@@ -287,18 +289,6 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
         }
         catch (SdkException ex) {
             throw new Unavailable("Cannot list the session bundle objects: " + ex.getMessage(), ex);
-        }
-    }
-
-    private static @Nullable UUID parse(String name) {
-        if (name.length() != 36) {
-            return null;
-        }
-        try {
-            return UUID.fromString(name);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
         }
     }
 

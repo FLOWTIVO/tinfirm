@@ -1,12 +1,9 @@
 package com.flowtivo.tinfirm.agent;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.util.ArrayList;
 import java.util.stream.Collectors;
-
-import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.api.model.MemoryNote;
 import com.flowtivo.tinfirm.shared.api.model.MemoryNotes;
@@ -42,9 +39,5 @@ public final class MemoryViews {
             view.repositoryId(repository.repositoryId());
         }
         return view;
-    }
-
-    private static @Nullable OffsetDateTime ts(@Nullable Instant instant) {
-        return instant != null ? instant.atOffset(ZoneOffset.UTC) : null;
     }
 }

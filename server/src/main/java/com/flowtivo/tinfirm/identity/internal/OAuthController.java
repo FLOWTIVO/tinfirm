@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.identity.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
@@ -62,7 +64,7 @@ class OAuthController implements OAuthApi {
         return new OAuthGrant(grant.id(), client(grant.client()), grant.companyId(), grant.companyName(),
                 grant.scopes().stream().map(OAuthController::name).toList(),
                 grant.grantedAt().atOffset(ZoneOffset.UTC))
-            .lastUsedAt(grant.lastUsedAt() != null ? grant.lastUsedAt().atOffset(ZoneOffset.UTC) : null);
+            .lastUsedAt(ts(grant.lastUsedAt()));
     }
 
     private static OAuthClient client(OAuthClients.ClientInfo info) {

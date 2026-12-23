@@ -39,6 +39,7 @@ import com.flowtivo.tinfirm.shared.tenant.TenantScope;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 
 /**
  * Suspending and resuming principals, both kinds (the package 6 contract, §5.4; open points 5 and 24), and the state
@@ -107,7 +108,7 @@ class Suspensions implements PrincipalSwitches, MemberStatuses {
     @Transactional
     public Suspension suspendMember(UUID companyId, UUID userId, String reason) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.MANAGE_MEMBERS);
-        String why = requireReason(reason);
+        String why = RequestValidation.requireReason(reason);
         if (CurrentActor.user().map(AuthenticatedUser::id).filter(userId::equals).isPresent()) {
             throw ApiException.conflict(ProblemCode.CANNOT_SUSPEND_SELF, "Nobody suspends themselves");
         }
@@ -359,14 +360,6 @@ class Suspensions implements PrincipalSwitches, MemberStatuses {
     private Departure departure(UUID companyId, PrincipalStore.DepartureRow row) {
         return new Departure(row.id(), row.userId(), row.leftAt(), store.departureGroups(companyId, row.id()),
                 row.closedAt(), row.closedBy());
-    }
-
-    static String requireReason(@Nullable String reason) {
-        String why = reason == null ? "" : reason.strip();
-        if (why.isEmpty() || why.length() > 500) {
-            throw ApiException.validation("reason must be 1 to 500 characters");
-        }
-        return why;
     }
 
     private static ApiException memberNotFound() {

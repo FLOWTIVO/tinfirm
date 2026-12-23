@@ -20,6 +20,17 @@ public interface ScimDirectory {
     /** {@code 403 EDITION_REQUIRED} unless the licence serves SCIM now (decision 10). */
     void requireServed();
 
+    /** Whether the licence serves SCIM now. */
+    default boolean served() {
+        try {
+            requireServed();
+            return true;
+        }
+        catch (ScimException ex) {
+            return false;
+        }
+    }
+
     Map<String, Object> list(UUID companyId, @Nullable String filter, @Nullable Integer startIndex,
             @Nullable Integer count);
 

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Duration;
@@ -175,10 +177,10 @@ class ErrorReportingSettings implements TelemetryStatus {
                 setByOperator() ? SetByEnum.OPERATOR : SetByEnum.ADMIN, row.instanceId(), pending)
             .destination(dsn != null ? dsn.host() : null)
             .label(label())
-            .changedAt(ErrorReportViews.offset(row.changedAt()))
+            .changedAt(ts(row.changedAt()))
             .changedByUserId(row.changedBy())
-            .lastAttemptAt(ErrorReportViews.offset(row.lastAttemptAt()))
-            .lastDeliveryAt(ErrorReportViews.offset(row.lastDeliveryAt()))
+            .lastAttemptAt(ts(row.lastAttemptAt()))
+            .lastDeliveryAt(ts(row.lastDeliveryAt()))
             .lastDeliveryError(row.lastDeliveryError());
     }
 

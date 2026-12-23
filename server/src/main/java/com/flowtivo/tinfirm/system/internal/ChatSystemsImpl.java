@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
@@ -107,7 +109,7 @@ class ChatSystemsImpl implements ChatSystems {
         jdbc.sql("""
                 UPDATE external_system SET bot_account_id = ?, settings = ?::jsonb, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(accountId, Json.write(settings), SystemStore.ts(time.now()), companyId, systemId)
+            .params(accountId, Json.write(settings), ts(time.now()), companyId, systemId)
             .update();
     }
 
@@ -119,7 +121,7 @@ class ChatSystemsImpl implements ChatSystems {
         jdbc.sql("""
                 UPDATE external_system SET bot_account_id = NULL, settings = ?::jsonb, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
-            .params(Json.write(settings), SystemStore.ts(time.now()), companyId, systemId)
+            .params(Json.write(settings), ts(time.now()), companyId, systemId)
             .update();
     }
 
@@ -137,7 +139,7 @@ class ChatSystemsImpl implements ChatSystems {
         UUID created = secrets.create(companyId, name, description, value);
         String column = which == ChatSecret.SIGNING_SECRET ? "chat_signing_secret_id" : "chat_app_token_secret_id";
         jdbc.sql("UPDATE external_system SET " + column + " = ?, updated_at = ? WHERE company_id = ? AND id = ?")
-            .params(created, SystemStore.ts(time.now()), companyId, systemId)
+            .params(created, ts(time.now()), companyId, systemId)
             .update();
         return false;
     }

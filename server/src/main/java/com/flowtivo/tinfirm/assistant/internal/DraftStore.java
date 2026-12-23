@@ -1,12 +1,12 @@
 package com.flowtivo.tinfirm.assistant.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -228,9 +228,5 @@ class DraftStore {
     private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
         Timestamp value = rs.getTimestamp(column);
         return value != null ? value.toInstant() : null;
-    }
-
-    private static OffsetDateTime ts(Instant at) {
-        return at.atOffset(ZoneOffset.UTC);
     }
 }

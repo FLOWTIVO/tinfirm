@@ -3,14 +3,12 @@ package com.flowtivo.tinfirm.shared.config;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /**
  * The development secrets that {@code deploy/compose/.env.example} publishes, known here by their SHA-256 only (the
@@ -42,17 +40,17 @@ public final class PublishedDevSecrets {
 
     /** Whether the bytes are the published master key {@code dev1}. */
     public static boolean isPublishedVaultKey(byte[] key) {
-        return VAULT_KEY_SHA256.equals(sha256(key));
+        return VAULT_KEY_SHA256.equals(Sha256.hex(key));
     }
 
     /** Whether the value is the published LiteLLM master key. */
     public static boolean isPublishedLiteLlmMasterKey(@Nullable String value) {
-        return value != null && LITELLM_MASTER_KEY_SHA256.equals(sha256(value.trim().getBytes(StandardCharsets.UTF_8)));
+        return value != null && LITELLM_MASTER_KEY_SHA256.equals(Sha256.hex(value.trim()));
     }
 
     /** Whether the value is the published bootstrap password. */
     public static boolean isPublishedBootstrapPassword(@Nullable String value) {
-        return value != null && BOOTSTRAP_PASSWORD_SHA256.equals(sha256(value.getBytes(StandardCharsets.UTF_8)));
+        return value != null && BOOTSTRAP_PASSWORD_SHA256.equals(Sha256.hex(value));
     }
 
     /**
@@ -96,12 +94,4 @@ public final class PublishedDevSecrets {
         }
     }
 
-    private static String sha256(byte[] value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
-    }
 }

@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Slugs;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
 /**
@@ -41,9 +42,9 @@ public final class Handles {
      */
     public static String fromName(String name) {
         String folded = MARKS.matcher(Normalizer.normalize(name, Normalizer.Form.NFD)).replaceAll("");
-        String handle = trim(OTHERS.matcher(folded.toLowerCase(Locale.ROOT)).replaceAll("-"));
+        String handle = Slugs.trim(OTHERS.matcher(folded.toLowerCase(Locale.ROOT)).replaceAll("-"), "-");
         if (handle.length() > MAX_LENGTH) {
-            handle = trim(handle.substring(0, MAX_LENGTH));
+            handle = Slugs.trim(handle.substring(0, MAX_LENGTH), "-");
         }
         return handle.isEmpty() ? FALLBACK : handle;
     }
@@ -58,8 +59,8 @@ public final class Handles {
         }
         for (int n = 2;; n++) {
             String suffix = "-" + n;
-            String candidate = trim(base.substring(0, Math.min(base.length(), MAX_LENGTH - suffix.length())))
-                    + suffix;
+            String shortened = base.substring(0, Math.min(base.length(), MAX_LENGTH - suffix.length()));
+            String candidate = Slugs.trim(shortened, "-") + suffix;
             if (!taken.contains(candidate)) {
                 return candidate;
             }
@@ -82,17 +83,5 @@ public final class Handles {
             throw ApiException.validation(RULE);
         }
         return lower;
-    }
-
-    private static String trim(String text) {
-        int start = 0;
-        int end = text.length();
-        while (start < end && text.charAt(start) == '-') {
-            start++;
-        }
-        while (end > start && text.charAt(end - 1) == '-') {
-            end--;
-        }
-        return text.substring(start, end);
     }
 }

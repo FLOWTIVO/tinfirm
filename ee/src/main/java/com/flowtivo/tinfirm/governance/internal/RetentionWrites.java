@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Types;
 import java.time.Instant;
 import java.util.UUID;
@@ -37,7 +39,7 @@ class RetentionWrites {
                     new SqlParameterValue(Types.INTEGER, periods.chatContentDays()),
                     new SqlParameterValue(Types.INTEGER, periods.contentDays()),
                     new SqlParameterValue(Types.INTEGER, periods.filesDays()),
-                    new SqlParameterValue(Types.INTEGER, periods.memoryDays()), RetentionStore.ts(at), userId)
+                    new SqlParameterValue(Types.INTEGER, periods.memoryDays()), ts(at), userId)
             .update();
     }
 
@@ -47,7 +49,7 @@ class RetentionWrites {
                 VALUES (?, ?, ?, ?, ?, ?, ?)""")
             .params(hold.id(), hold.companyId(), new SqlParameterValue(Types.OTHER, hold.conversationId()),
                     new SqlParameterValue(Types.OTHER, hold.principalId()), hold.reason(),
-                    RetentionStore.ts(hold.setAt()), hold.setBy())
+                    ts(hold.setAt()), hold.setBy())
             .update();
     }
 }
