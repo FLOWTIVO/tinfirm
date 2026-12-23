@@ -504,8 +504,9 @@ class DirectMessages implements ChatInbox.Handler {
         }
         if (!dm.slack() && dm.teamsFiles()) {
             poster.post(system.companyId(), system.id(), target, ChatCards.Message.of("Files sent in Teams are not "
-                    + "read yet; add the file to this conversation in Tinfirm: " + page(system.companyId(),
-                            conversationId)), ChatPoster.Recorded.of("SYSTEM", conversationId));
+                    + "read yet; add the file to this conversation in Tinfirm: "
+                    + tinfirm.conversationUrl(system.companyId(), conversationId)),
+                    ChatPoster.Recorded.of("SYSTEM", conversationId));
         }
     }
 
@@ -531,11 +532,5 @@ class DirectMessages implements ChatInbox.Handler {
 
     private static ChatPoster.Target reply(Dm dm, UUID conversationId, @Nullable String threadId) {
         return new ChatPoster.Target(dm.channel(), threadId, dm.serviceUrl());
-    }
-
-    String page(UUID companyId, UUID conversationId) {
-        String base = tinfirm.publicUrl().toString();
-        return (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/c/" + companyId
-                + "/conversations/" + conversationId;
     }
 }

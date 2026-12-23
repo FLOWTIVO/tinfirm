@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -28,6 +27,7 @@ import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.vault.DataKeys;
@@ -356,7 +356,7 @@ class SessionBundlesImpl implements SessionBundles {
 
         private final OutputStream sealing;
 
-        private final MessageDigest digest = sha256Digest();
+        private final MessageDigest digest = Sha256.newDigest();
 
         private long count;
 
@@ -490,18 +490,5 @@ class SessionBundlesImpl implements SessionBundles {
     private static boolean assigned(RunInfo run, ConnectedHost host, long epoch) {
         return (run.status() == RunStatus.QUEUED || run.status() == RunStatus.RUNNING) && run.epoch() == epoch
                 && host.runnerHostId().equals(run.runnerHostId()) && run.runnerHostKind() == HostScope.COMPANY;
-    }
-
-    static String sha256(byte[] content) {
-        return HexFormat.of().formatHex(sha256Digest().digest(content));
-    }
-
-    private static MessageDigest sha256Digest() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 }

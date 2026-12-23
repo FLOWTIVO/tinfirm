@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.ee.licence;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -92,7 +94,7 @@ class LicenceKeyStore {
                 rs.getString("customer"), Edition.valueOf(rs.getString("edition")),
                 rs.getObject("seats", Integer.class), rs.getObject("companies", Integer.class),
                 rs.getObject("starts_at", LocalDate.class), rs.getObject("ends_at", LocalDate.class),
-                rs.getString("key_text"), rs.getObject("applied_at", OffsetDateTime.class).toInstant(),
+                rs.getString("key_text"), instant(rs, "applied_at"),
                 rs.getObject("applied_by", UUID.class));
     }
 }

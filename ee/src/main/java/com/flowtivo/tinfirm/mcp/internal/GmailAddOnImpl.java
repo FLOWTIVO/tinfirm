@@ -39,6 +39,7 @@ import com.flowtivo.tinfirm.shared.api.model.GmailDeployment;
 import com.flowtivo.tinfirm.shared.api.model.GmailLink;
 import com.flowtivo.tinfirm.shared.api.model.GmailLinkRequest;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
@@ -651,14 +652,6 @@ class GmailAddOnImpl implements GmailAddOn {
     }
 
     private static @Nullable UUID uuid(@Nullable String value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            return UUID.fromString(value.strip());
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
+        return value != null ? Ids.parse(value.strip()) : null;
     }
 }

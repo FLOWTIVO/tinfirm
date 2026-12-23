@@ -25,11 +25,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
 class ConversationRulesTest {
 
     @Test
-    void aKeysBaseIsTheSubjectsKeyAsASlugAndATitleIsTheFirstLine() {
-        assertThat(ConversationService.slug("SHOP-123")).isEqualTo("shop-123");
-        assertThat(ConversationService.slug("owner/repo#57")).isEqualTo("owner-repo-57");
-        assertThat(ConversationService.slug("Ärger über Ölpreise")).isEqualTo("arger-uber-olpreise");
-        assertThat(ConversationService.slug("--")).isEmpty();
+    void aTitleIsTheFirstLine() {
         assertThat(ConversationService.title("\n\n## Fix the checkout  \nThe cart loses items."))
             .isEqualTo("Fix the checkout");
         assertThat(ConversationService.title("x".repeat(300))).hasSize(200);
@@ -122,15 +118,10 @@ class ConversationRulesTest {
     }
 
     @Test
-    void gitUserNamesAndDirectoriesFollowTheCodeHostAndTheRunModule() {
+    void gitUserNamesFollowTheCodeHost() {
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GITHUB)).isEqualTo("x-access-token");
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GITLAB)).isEqualTo("oauth2");
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GIT)).isEqualTo("git");
-        List<String> taken = new ArrayList<>();
-        taken.add(TurnSourceImpl.uniqueDir("Shop Server", taken));
-        taken.add(TurnSourceImpl.uniqueDir("shop-server", taken));
-        taken.add(TurnSourceImpl.uniqueDir("---", taken));
-        assertThat(taken).containsExactly("shop-server", "shop-server-2", "repo");
     }
 
     @Test

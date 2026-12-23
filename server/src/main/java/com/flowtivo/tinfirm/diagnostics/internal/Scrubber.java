@@ -7,6 +7,8 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
+
 /**
  * Masks what may be the company's data in a message before it is stored (ADR-0070, §2): URLs, emails, UUIDs, quoted
  * strings (from a line's first quote to its last, so that a value holding an apostrophe is masked whole), IP
@@ -63,7 +65,7 @@ public final class Scrubber {
         text = TOKEN.matcher(text).replaceAll(Scrubber::token);
         text = NUMBER.matcher(text).replaceAll("<n>");
         text = WHITESPACE.matcher(text).replaceAll(" ").strip();
-        return cut(text, MAX_MESSAGE);
+        return Texts.cut(text, MAX_MESSAGE);
     }
 
     /**
@@ -80,22 +82,13 @@ public final class Scrubber {
         return Matcher.quoteReplacement(key ? "<token>" : run);
     }
 
-    /** At most {@code max} characters, never splitting a surrogate pair. */
-    static String cut(String text, int max) {
-        if (text.length() <= max) {
-            return text;
-        }
-        int end = Character.isHighSurrogate(text.charAt(max - 1)) ? max - 1 : max;
-        return text.substring(0, end);
-    }
-
     /** A code-defined name (a type, a logger, a function, a file): control characters dropped, cut. */
     static @Nullable String name(@Nullable String value, int max) {
         if (value == null) {
             return null;
         }
         String text = CONTROL.matcher(value).replaceAll("").strip();
-        return text.isEmpty() ? null : cut(text, max);
+        return text.isEmpty() ? null : Texts.cut(text, max);
     }
 
     private record Mask(Pattern pattern, String replacement) {

@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
@@ -64,7 +66,7 @@ class InboxStore {
             .query((rs, row) -> new WaitingBinding(rs.getObject("id", UUID.class),
                     rs.getObject("conversation_id", UUID.class), rs.getObject("system_id", UUID.class),
                     rs.getString("reason"), uuids(rs.getArray("choices")),
-                    DecisionStore.instant(rs, "waiting_since")))
+                    nullableInstant(rs, "waiting_since")))
             .list();
     }
 
@@ -115,7 +117,7 @@ class InboxStore {
             .param(limit)
             .query((rs, row) -> new WaitingAccount(rs.getObject("system_id", UUID.class),
                     rs.getObject("account_id", UUID.class), rs.getObject("holder_principal_id", UUID.class),
-                    rs.getString("reason"), rs.getInt("conversations"), DecisionStore.instant(rs, "since")))
+                    rs.getString("reason"), rs.getInt("conversations"), nullableInstant(rs, "since")))
             .list();
     }
 
@@ -134,7 +136,7 @@ class InboxStore {
     private static ConversationRow conversationRow(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         return new ConversationRow(rs.getObject("id", UUID.class), rs.getString("key"), rs.getString("title"),
                 rs.getObject("agent_id", UUID.class), rs.getString("turn_status"), rs.getString("waiting_reason"),
-                DecisionStore.instant(rs, "since"), rs.getObject("last_run_id", UUID.class),
+                nullableInstant(rs, "since"), rs.getObject("last_run_id", UUID.class),
                 rs.getObject("active_run_id", UUID.class), rs.getString("failure_class"),
                 rs.getString("failure_cause"), rs.getBoolean("shadow"), rs.getString("security_level"));
     }

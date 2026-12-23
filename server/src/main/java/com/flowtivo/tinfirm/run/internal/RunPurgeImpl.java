@@ -1,8 +1,9 @@
 package com.flowtivo.tinfirm.run.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -58,7 +59,7 @@ class RunPurgeImpl implements RunPurge {
             .params(params)
             .query((rs, row) -> new EndedRun(rs.getObject("id", UUID.class),
                     rs.getObject("conversation_id", UUID.class),
-                    rs.getObject("finished_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "finished_at")))
             .list();
     }
 
@@ -149,9 +150,5 @@ class RunPurgeImpl implements RunPurge {
 
     private static String[] ids(Collection<UUID> ids) {
         return ids.stream().map(UUID::toString).toArray(String[]::new);
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

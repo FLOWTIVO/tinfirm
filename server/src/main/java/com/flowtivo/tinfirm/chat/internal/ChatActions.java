@@ -15,6 +15,7 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.conversation.PlaceConversations;
 import com.flowtivo.tinfirm.conversation.PlaceDecisions;
+import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -272,14 +273,6 @@ class ChatActions implements ChatInbox.Handler {
     }
 
     private static @Nullable UUID uuid(@Nullable Object value) {
-        if (!(value instanceof String text)) {
-            return null;
-        }
-        try {
-            return UUID.fromString(text);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
+        return value instanceof String text ? Ids.parse(text) : null;
     }
 }

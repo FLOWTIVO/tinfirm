@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
@@ -152,7 +154,7 @@ class HoldService {
             .principalId(row.principalId())
             .principalName(row.principalId() != null ? names.get(row.principalId()) : null)
             .setByUserId(row.setBy())
-            .liftedAt(row.liftedAt() != null ? row.liftedAt().atOffset(ZoneOffset.UTC) : null)
+            .liftedAt(ts(row.liftedAt()))
             .liftedByUserId(row.liftedBy());
     }
 }

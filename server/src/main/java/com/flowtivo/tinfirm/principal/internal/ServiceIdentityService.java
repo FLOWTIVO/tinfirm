@@ -47,6 +47,7 @@ import com.flowtivo.tinfirm.shared.sql.Constraints;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 
 /**
  * Service identities (the package 1 contract, §3.1, §3.2 and §6): non-human principals that OWNER and ADMIN create,
@@ -128,7 +129,7 @@ class ServiceIdentityService {
     @Transactional
     public ServiceIdentity create(UUID companyId, ServiceIdentityCreateRequest input) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.MANAGE_SERVICE_IDENTITIES);
-        String name = requireName(input.getName());
+        String name = RequestValidation.requireName(input.getName(), MAX_NAME);
         String description = requireDescription(input.getDescription());
         if (store.serviceNameTaken(companyId, name, null)) {
             throw duplicateName();
@@ -159,7 +160,8 @@ class ServiceIdentityService {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.MANAGE_SERVICE_IDENTITIES);
         PrincipalStore.PrincipalRow current = store.lockService(companyId, principalId)
             .orElseThrow(ServiceIdentityService::notFound);
-        String name = input.getName() != null ? requireName(input.getName()) : Objects.requireNonNull(current.name());
+        String name = input.getName() != null ? RequestValidation.requireName(input.getName(), MAX_NAME)
+                : Objects.requireNonNull(current.name());
         String description = input.getDescription() != null ? requireDescription(input.getDescription())
                 : current.description();
         List<String> changed = new ArrayList<>();
@@ -220,12 +222,7 @@ class ServiceIdentityService {
         if (requested.size() > MAX_USER_GROUPS) {
             throw ApiException.validation("A service identity has at most " + MAX_USER_GROUPS + " groups of users");
         }
-        Map<UUID, String> known = groups.groupNames(companyId, requested);
-        for (UUID groupId : requested) {
-            if (!known.containsKey(groupId)) {
-                throw ApiException.validation("The group " + groupId + " is not a group of this company");
-            }
-        }
+        groups.requireGroups(companyId, requested);
         Set<UUID> previous = store.users(companyId, principalId);
         List<UUID> added = requested.stream().filter(id -> !previous.contains(id)).sorted().toList();
         List<UUID> removed = previous.stream().filter(id -> !requested.contains(id)).sorted().toList();
@@ -242,7 +239,7 @@ class ServiceIdentityService {
     @Transactional
     public ServiceIdentity suspend(UUID companyId, UUID principalId, @Nullable String reason) {
         return changeStatus(companyId, principalId, PrincipalStatus.SUSPENDED,
-                reason == null || reason.isBlank() ? null : Suspensions.requireReason(reason));
+                reason == null || reason.isBlank() ? null : RequestValidation.requireReason(reason));
     }
 
     @Transactional
@@ -296,14 +293,6 @@ class ServiceIdentityService {
         auditLog.record(audit.build());
         events.publishEvent(new PrincipalEvents.ServiceIdentityUsersChanged(companyId, principal.id(), Set.copyOf(added),
                 Set.copyOf(removed)));
-    }
-
-    private static String requireName(String requested) {
-        String name = requested.strip();
-        if (name.isEmpty() || name.length() > MAX_NAME) {
-            throw ApiException.validation("name must be 1 to " + MAX_NAME + " characters");
-        }
-        return name;
     }
 
     private static @Nullable String requireDescription(@Nullable String requested) {

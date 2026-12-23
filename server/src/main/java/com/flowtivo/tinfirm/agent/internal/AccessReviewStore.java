@@ -1,9 +1,10 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -195,10 +196,6 @@ class AccessReviewStore {
                        updated_by = EXCLUDED.updated_by""")
             .params(companyId, days, ts(at), by)
             .update();
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 
     private static @Nullable Instant instant(@Nullable Timestamp timestamp) {

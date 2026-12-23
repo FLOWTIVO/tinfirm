@@ -1,11 +1,14 @@
 package com.flowtivo.tinfirm.governance.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
@@ -310,7 +313,7 @@ class SpendStore {
                  WHERE company_id = ? AND month = ?""")
             .params(companyId, month)
             .query((rs, row) -> new CompanyAlert(rs.getObject("month", LocalDate.class),
-                    rs.getObject("crossed_at", OffsetDateTime.class).toInstant(), rs.getBigDecimal("total_usd"),
+                    instant(rs, "crossed_at"), rs.getBigDecimal("total_usd"),
                     rs.getBigDecimal("alert_usd")))
             .optional();
     }
@@ -322,18 +325,5 @@ class SpendStore {
                 rs.getObject("payer_principal_id", UUID.class), instant(rs, "started_at"), instant(rs, "ended_at"),
                 rs.getString("state"), rs.getInt("attempts"), instant(rs, "due_at"), nullableInstant(rs, "lease_until"),
                 rs.getString("last_error"), nullableInstant(rs, "failing_since"));
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getObject(column, OffsetDateTime.class).toInstant();
-    }
-
-    private static @Nullable Instant nullableInstant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

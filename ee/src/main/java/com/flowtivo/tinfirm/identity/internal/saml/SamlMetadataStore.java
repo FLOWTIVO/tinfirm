@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.identity.internal.saml;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -76,7 +78,7 @@ class SamlMetadataStore {
                        last_error_at = NULL, next_read_at = excluded.next_read_at
                 """)
             .params(registrationId, document, hash, idp.entityId(), JSON.writeValueAsString(idp.certificates()),
-                    utc(idp.validUntil()), utc(now), utc(nextReadAt))
+                    ts(idp.validUntil()), ts(now), ts(nextReadAt))
             .update();
     }
 
@@ -89,7 +91,7 @@ class SamlMetadataStore {
                    SET last_error = excluded.last_error, last_error_at = excluded.last_error_at,
                        next_read_at = excluded.next_read_at
                 """)
-            .params(registrationId, reason, utc(now), utc(nextReadAt))
+            .params(registrationId, reason, ts(now), ts(nextReadAt))
             .update();
     }
 
@@ -106,16 +108,7 @@ class SamlMetadataStore {
     private static Row row(ResultSet rs, int rowNum) throws SQLException {
         return new Row(rs.getString("registration_id"), rs.getString("document"), rs.getString("document_hash"),
                 rs.getString("entity_id"), JSON.readValue(rs.getString("certificates"), CERTIFICATES),
-                instant(rs, "valid_until"), instant(rs, "read_at"), rs.getString("last_error"),
-                instant(rs, "last_error_at"), java.util.Objects.requireNonNull(instant(rs, "next_read_at")));
-    }
-
-    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value == null ? null : value.toInstant();
-    }
-
-    private static @Nullable OffsetDateTime utc(@Nullable Instant instant) {
-        return instant == null ? null : OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
+                nullableInstant(rs, "valid_until"), nullableInstant(rs, "read_at"), rs.getString("last_error"),
+                nullableInstant(rs, "last_error_at"), instant(rs, "next_read_at"));
     }
 }

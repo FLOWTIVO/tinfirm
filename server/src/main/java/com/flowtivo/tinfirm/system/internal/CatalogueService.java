@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemToolList;
 import com.flowtivo.tinfirm.shared.api.model.SystemToolRefresh;
 import com.flowtivo.tinfirm.shared.api.model.SystemToolUpdateRequest;
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.Actor;
@@ -181,10 +182,7 @@ class CatalogueService {
      * and a project path on GitLab.
      */
     private static String repositoryUrl(SystemStore.SystemRow system, String value) {
-        String url = value.strip();
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
+        String url = OutboundUrls.withoutTrailingSlashes(value.strip());
         if (url.length() > MAX_URL_LENGTH || url.chars().anyMatch(Character::isWhitespace)) {
             throw ApiException.validation("url must be an https URL of at most " + MAX_URL_LENGTH + " characters");
         }

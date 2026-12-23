@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -7,7 +9,6 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-
 
 /**
  * What part 1 reads of {@code decision} (V005): the open decisions of a conversation for what it waits on, the
@@ -45,7 +46,7 @@ class DecisionReads {
                  WHERE company_id = ? AND conversation_id = ? AND status = 'OPEN' ORDER BY created_at, id""")
             .params(companyId, conversationId)
             .query((rs, rowNum) -> new Open(rs.getObject("id", UUID.class), rs.getString("kind"),
-                    ConversationStore.instant(rs, "created_at"), rs.getString("subject_type"),
+                    instant(rs, "created_at"), rs.getString("subject_type"),
                     rs.getObject("approver_group_id", UUID.class)))
             .list();
     }

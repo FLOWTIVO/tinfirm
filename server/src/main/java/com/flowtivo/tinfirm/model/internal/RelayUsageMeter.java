@@ -1,11 +1,8 @@
 package com.flowtivo.tinfirm.model.internal;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
 
@@ -14,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.flowtivo.tinfirm.shared.net.InflightBytes;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
@@ -162,13 +160,7 @@ final class RelayUsageMeter {
 
     /** LiteLLM's id of a key: the hex SHA-256 of the key. */
     static String keyId(String key) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(key.getBytes(StandardCharsets.UTF_8)));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return Sha256.hex(key);
     }
 
     /** The top-level {@code model} of a request's body as the relay forwards it; null without one. */

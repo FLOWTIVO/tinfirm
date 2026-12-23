@@ -6,8 +6,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
@@ -16,7 +14,7 @@ import org.springframework.web.socket.server.standard.ServletServerContainerFact
 
 import com.flowtivo.tinfirm.runner.RunnerProperties;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
-import com.flowtivo.tinfirm.shared.security.SecurityHeaders;
+import com.flowtivo.tinfirm.shared.security.SelfVerifiedEndpoints;
 
 /**
  * The runner WebSocket endpoint and its own security filter chain.
@@ -47,17 +45,7 @@ class RunnerWebSocketConfiguration implements WebSocketConfigurer {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
     SecurityFilterChain runnerTransportSecurityFilterChain(HttpSecurity http, TinfirmProperties tinfirm) throws Exception {
-        http.securityMatcher("/api/runner/v1/**")
-            .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-            .csrf(AbstractHttpConfigurer::disable)
-            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .requestCache(AbstractHttpConfigurer::disable)
-            .securityContext(AbstractHttpConfigurer::disable)
-            .formLogin(AbstractHttpConfigurer::disable)
-            .httpBasic(AbstractHttpConfigurer::disable)
-            .logout(AbstractHttpConfigurer::disable)
-            .headers(headers -> SecurityHeaders.apply(headers, tinfirm));
-        return http.build();
+        return SelfVerifiedEndpoints.chain(http, "/api/runner/v1/**", tinfirm);
     }
 
     /** Inbound frames up to {@code tinfirm.runner.max-message-bytes} (the default 8 KiB is too small). */

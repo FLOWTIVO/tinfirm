@@ -1,9 +1,10 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.Types;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -134,7 +135,7 @@ class ConversationPurgeImpl implements ConversationPurge {
         return jdbc.sql(sql.toString())
             .params(params)
             .query((rs, row) -> new Due(rs.getObject("id", UUID.class),
-                    rs.getObject("ended_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "ended_at")))
             .list();
     }
 
@@ -378,7 +379,7 @@ class ConversationPurgeImpl implements ConversationPurge {
         return jdbc.sql(sql.toString())
             .params(params)
             .query((rs, row) -> new Open(rs.getObject("id", UUID.class), rs.getString("key"), rs.getString("place"),
-                    rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                    instant(rs, "created_at")))
             .list();
     }
 
@@ -472,9 +473,5 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     private static String[] ids(Collection<UUID> ids) {
         return ids.stream().map(UUID::toString).toArray(String[]::new);
-    }
-
-    private static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 }

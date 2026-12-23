@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.run.RunInfo;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.trigger.OutboxCause;
@@ -171,7 +172,7 @@ final class OutboxPlans {
         }
         String key = "CHANGE_REQUEST:" + (outputId != null ? outputId.toString() : url);
         return Optional.of(row(place, OutboxKind.REMOTE_LINK, OutboxCause.CHANGE_REQUEST, cutKey(key), null, null,
-                outputId, null, null, null, cut(title, 255), url));
+                outputId, null, null, null, Texts.ellipsis(title, 255), url));
     }
 
     // ---- parts -----------------------------------------------------------------------------------------------------
@@ -189,7 +190,7 @@ final class OutboxPlans {
                 case TRANSITION -> {
                     if (place.jira() && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.TRANSITION, cause, causeKey, runId, null, null, null, null,
-                                null, cut(value, 255), null));
+                                null, Texts.ellipsis(value, 255), null));
                         writes.add(write(OutboxKind.TRANSITION, place, value, "Move " + key + " through “" + value
                                 + "”"));
                     }
@@ -199,7 +200,7 @@ final class OutboxPlans {
                         for (TriggerConversations.RunOutput document : documents(outputs)) {
                             rows.add(row(place, OutboxKind.ATTACHMENT, cause, cutKey(cause + ":" + runId
                                     + ":ATTACHMENT:" + document.attachmentId()), runId, null, document.id(),
-                                    document.attachmentId(), null, null, cut(document.title(), 255), null));
+                                    document.attachmentId(), null, null, Texts.ellipsis(document.title(), 255), null));
                             writes.add(write(OutboxKind.ATTACHMENT, place, document.title(), "Attach "
                                     + document.title() + " to " + key));
                         }
@@ -208,7 +209,7 @@ final class OutboxPlans {
                 case LABEL_ADD -> {
                     if (place.codeHost() && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.LABEL_ADD, cause, causeKey, runId, null, null, null, null,
-                                null, cut(value, 100), null));
+                                null, Texts.ellipsis(value, 100), null));
                         writes.add(write(OutboxKind.LABEL_ADD, place, value, "Add the label “" + value + "” to "
                                 + key));
                     }
@@ -216,7 +217,7 @@ final class OutboxPlans {
                 case LABEL_REMOVE -> {
                     if (place.codeHost() && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.LABEL_REMOVE, cause, causeKey, runId, null, null, null, null,
-                                null, cut(value, 100), null));
+                                null, Texts.ellipsis(value, 100), null));
                         writes.add(write(OutboxKind.LABEL_REMOVE, place, value, "Remove the label “" + value
                                 + "” from " + key));
                     }
@@ -274,14 +275,14 @@ final class OutboxPlans {
     }
 
     private static String linkTitle(Place place) {
-        return cut(place.triggerName() + ": " + place.conversationKey() + " in Tinfirm", 255);
+        return Texts.ellipsis(place.triggerName() + ": " + place.conversationKey() + " in Tinfirm", 255);
     }
 
     /** Why the turn did not finish, in words: the runner's message, else its class. */
     static String cause(RunInfo run) {
         String message = run.failureMessage() != null ? oneLine(run.failureMessage()) : "";
         if (!message.isEmpty()) {
-            return cut(message.replaceAll("[.]+$", ""), 300);
+            return Texts.ellipsis(message.replaceAll("[.]+$", ""), 300);
         }
         if (run.failureClass() == null || "LOST".equals(run.failureClass())) {
             return "its run was lost";
@@ -318,14 +319,10 @@ final class OutboxPlans {
     }
 
     private static String cutBody(String body) {
-        return cut(body, MAX_BODY);
+        return Texts.ellipsis(body, MAX_BODY);
     }
 
     private static String cutKey(String key) {
-        return cut(key, 200);
-    }
-
-    static String cut(String text, int max) {
-        return text.length() <= max ? text : text.substring(0, max - 1) + "…";
+        return Texts.ellipsis(key, 200);
     }
 }

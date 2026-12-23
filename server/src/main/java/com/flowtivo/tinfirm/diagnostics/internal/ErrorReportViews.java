@@ -1,10 +1,6 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-
-import org.jspecify.annotations.Nullable;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import com.flowtivo.tinfirm.diagnostics.internal.CapturedError.CapturedException;
 import com.flowtivo.tinfirm.diagnostics.internal.CapturedError.CapturedFrame;
@@ -22,23 +18,23 @@ final class ErrorReportViews {
 
     static ErrorReport summary(ReportRow row) {
         return new ErrorReport(row.id(), ErrorReport.SourceEnum.fromValue(row.source().name()), row.title(),
-                row.occurrences(), row.unreported(), offset(row.firstSeenAt()), offset(row.lastSeenAt()),
+                row.occurrences(), row.unreported(), ts(row.firstSeenAt()), ts(row.lastSeenAt()),
                 row.firstVersion(), row.lastVersion())
             .message(row.message())
             .logger(row.logger())
             .route(row.route())
-            .reportedAt(offset(row.reportedAt()));
+            .reportedAt(ts(row.reportedAt()));
     }
 
     static ErrorReportDetail detail(ReportRow row) {
         return new ErrorReportDetail(row.id(), ErrorReportDetail.SourceEnum.fromValue(row.source().name()),
-                row.title(), row.occurrences(), row.unreported(), offset(row.firstSeenAt()), offset(row.lastSeenAt()),
+                row.title(), row.occurrences(), row.unreported(), ts(row.firstSeenAt()), ts(row.lastSeenAt()),
                 row.firstVersion(), row.lastVersion(), row.exceptions().stream().map(ErrorReportViews::exception)
                     .toList())
             .message(row.message())
             .logger(row.logger())
             .route(row.route())
-            .reportedAt(offset(row.reportedAt()))
+            .reportedAt(ts(row.reportedAt()))
             .logMessage(row.logMessage())
             .commit(row.lastCommit())
             .runtime(row.runtime());
@@ -56,10 +52,5 @@ final class ErrorReportViews {
             .file(frame.file())
             .line(frame.line())
             .column(frame.column());
-    }
-
-    /** RFC 3339 in UTC; null stays null. */
-    static @Nullable OffsetDateTime offset(@Nullable Instant instant) {
-        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 }

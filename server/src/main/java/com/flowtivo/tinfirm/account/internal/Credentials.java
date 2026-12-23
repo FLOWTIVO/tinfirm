@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.account.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -168,7 +170,7 @@ class Credentials {
                         .login(row.externalLogin()),
                     access(lending.access()),
                     triggers.getOrDefault(new CredentialUses.Lending(row.id(), serviceIdentityId), 0),
-                    AccountStore.ts(lending.createdAt()), AccountStore.ts(lending.updatedAt()))
+                    ts(lending.createdAt()), ts(lending.updatedAt()))
                 .bot(bot(row))
                 .openTriggers(openTriggers(open.getOrDefault(row.id(), List.of()).stream()
                     .filter(trigger -> trigger.servicePrincipalId().equals(serviceIdentityId))
@@ -480,8 +482,8 @@ class Credentials {
             List<CredentialGrant> grants = grantsOf.getOrDefault(row.id(), List.of()).stream()
                 .map(grant -> new CredentialGrant(grant.info().id(), grant.info().groupId(),
                         Objects.requireNonNullElse(groupNames.get(grant.info().groupId()), ""),
-                        access(grant.info().access()), AccountStore.ts(grant.createdAt()),
-                        AccountStore.ts(grant.updatedAt())))
+                        access(grant.info().access()), ts(grant.createdAt()),
+                        ts(grant.updatedAt())))
                 .sorted(Comparator.comparing(CredentialGrant::getGroupName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
             List<CredentialLending> lent = lendingsOf.getOrDefault(row.id(), List.of()).stream()
@@ -493,19 +495,19 @@ class Credentials {
                                     : CredentialLending.StatusEnum.SUSPENDED,
                             access(lending.access()),
                             triggers.getOrDefault(new CredentialUses.Lending(row.id(), service.id()), 0),
-                            AccountStore.ts(lending.createdAt()), AccountStore.ts(lending.updatedAt()));
+                            ts(lending.createdAt()), ts(lending.updatedAt()));
                 })
                 .sorted(Comparator.comparing(CredentialLending::getName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
             views.add(new SystemCredential(row.id(), row.systemId(), Objects.requireNonNull(row.name()),
                     SystemCredential.KindEnum.fromValue(row.kind().name()),
                     SystemCredential.StatusEnum.fromValue(row.status().name()), row.enabled(),
-                    AccountStore.ts(row.connectedAt()), bot(row), grants, lent)
+                    ts(row.connectedAt()), bot(row), grants, lent)
                 .login(row.externalLogin())
                 .lastError(row.lastError())
                 .scopes(row.scopes())
                 .connectedByName(row.connectedBy() != null ? connectedBy.get(row.connectedBy()) : null)
-                .lastUsedAt(AccountStore.ts(row.lastUsedAt()))
+                .lastUsedAt(ts(row.lastUsedAt()))
                 .openTriggers(openTriggers(open.getOrDefault(row.id(), List.of()), serviceNames)));
         }
         return views;

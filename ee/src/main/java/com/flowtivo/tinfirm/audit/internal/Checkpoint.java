@@ -1,8 +1,6 @@
 package com.flowtivo.tinfirm.audit.internal;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -10,12 +8,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.security.Sha256;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -91,7 +90,7 @@ record Checkpoint(UUID instance, long number, Instant issuedAt, String prev, Str
 
     /** {@code hex(sha256(canonical))}. */
     String digest() {
-        return sha256(canonical().getBytes(StandardCharsets.UTF_8));
+        return Sha256.hex(canonical().getBytes(StandardCharsets.UTF_8));
     }
 
     /** The document a sink keeps: the checkpoint and its signature, one canonical line without a newline. */
@@ -187,12 +186,4 @@ record Checkpoint(UUID instance, long number, Instant issuedAt, String prev, Str
         return new Signed(checkpoint, verified, verified ? null : "its signature does not verify with " + checkpoint.keyId());
     }
 
-    static String sha256(byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
-        }
-    }
 }

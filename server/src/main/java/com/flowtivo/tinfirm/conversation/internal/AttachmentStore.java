@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.instant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.nullableInstant;
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -175,21 +177,12 @@ class AttachmentStore {
         return deleted;
     }
 
-    static OffsetDateTime ts(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
-    }
-
-    static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
-        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
-        return value != null ? value.toInstant() : null;
-    }
-
     private static AttachmentRow row(ResultSet rs, int row) throws SQLException {
         return new AttachmentRow(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                 rs.getObject("conversation_id", UUID.class), rs.getString("file_name"), rs.getString("content_type"),
                 rs.getLong("size_bytes"), rs.getString("sha256"), rs.getString("note"),
                 rs.getObject("uploaded_by_user_id", UUID.class), rs.getObject("uploaded_by_agent_id", UUID.class),
-                rs.getObject("run_id", UUID.class), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getObject("output_id", UUID.class), instant(rs, "content_purged_at"));
+                rs.getObject("run_id", UUID.class), instant(rs, "created_at"),
+                rs.getObject("output_id", UUID.class), nullableInstant(rs, "content_purged_at"));
     }
 }

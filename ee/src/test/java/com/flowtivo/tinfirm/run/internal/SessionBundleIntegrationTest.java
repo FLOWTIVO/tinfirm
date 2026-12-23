@@ -41,6 +41,7 @@ import com.flowtivo.tinfirm.run.NewTurn;
 import com.flowtivo.tinfirm.run.RunPurge;
 import com.flowtivo.tinfirm.run.TurnReason;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
@@ -123,7 +124,7 @@ class SessionBundleIntegrationTest extends RunTestBench {
             byte[] bundle = gzip("the session of turn one " + UUID.randomUUID());
             JsonNode stored = upload(host.token(), first.runId(), epoch, "session-1", bundle);
             assertThat(stored.get("status").asString()).as("%s", stored).isEqualTo("STORED");
-            assertThat(stored.get("sha256").asString()).isEqualTo(SessionBundlesImpl.sha256(bundle));
+            assertThat(stored.get("sha256").asString()).isEqualTo(Sha256.hex(bundle));
             // The store holds ciphertext only.
             List<Path> objects = objects();
             assertThat(objects).hasSize(1);
@@ -135,13 +136,13 @@ class SessionBundleIntegrationTest extends RunTestBench {
             JsonNode second = expectAssign(runner, secondRun);
             assertThat(second.get("resumeSessionId").asString()).isEqualTo("session-1");
             assertThat(second.get("sessionBundle").get("sha256").asString())
-                .isEqualTo(SessionBundlesImpl.sha256(bundle));
+                .isEqualTo(Sha256.hex(bundle));
             assertThat(second.get("sessionBundle").get("sizeBytes").asLong()).isEqualTo(bundle.length);
             long secondEpoch = second.get("epoch").asLong();
             HttpResponse<byte[]> download = download(host.token(), secondRun, secondEpoch);
             assertThat(download.statusCode()).isEqualTo(200);
             assertThat(download.body()).isEqualTo(bundle);
-            assertThat(download.headers().firstValue("X-Content-SHA256")).hasValue(SessionBundlesImpl.sha256(bundle));
+            assertThat(download.headers().firstValue("X-Content-SHA256")).hasValue(Sha256.hex(bundle));
             // Only that run's host, with that epoch.
             assertThat(download(host.token(), secondRun, secondEpoch + 1).statusCode()).isEqualTo(404);
             assertThat(download(host.token(), first.runId(), epoch).statusCode()).isEqualTo(404);
@@ -199,7 +200,7 @@ class SessionBundleIntegrationTest extends RunTestBench {
                 JsonNode second = expectAssign(machine, secondRun);
                 assertThat(second.get("resumeSessionId").asString()).isEqualTo("session-1");
                 assertThat(second.get("sessionBundle").get("sha256").asString())
-                    .isEqualTo(SessionBundlesImpl.sha256(bundle));
+                    .isEqualTo(Sha256.hex(bundle));
                 JsonNode run = getRun(bench, secondRun);
                 assertThat(run.get("isolationLevel").asString()).isEqualTo("MACHINE");
                 assertThat(run.has("placementNote")).isFalse();
@@ -496,7 +497,7 @@ class SessionBundleIntegrationTest extends RunTestBench {
             byte[] bundle = out.toByteArray();
             JsonNode stored = upload(host.token(), first.runId(), epoch, "session-1", bundle);
             assertThat(stored.get("status").asString()).as("%s", stored).isEqualTo("STORED");
-            assertThat(stored.get("sha256").asString()).isEqualTo(SessionBundlesImpl.sha256(bundle));
+            assertThat(stored.get("sha256").asString()).isEqualTo(Sha256.hex(bundle));
             try (Stream<Path> files = Files.list(BUNDLES)) {
                 assertThat(files.filter(f -> f.getFileName().toString().endsWith(".tmp"))).isEmpty();
             }

@@ -38,9 +38,11 @@ import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.sql.Constraints;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.shared.web.RequestValidation;
 
 /**
  * Groups of members (ADR-0049 §2): a named set of members of the company. OWNER and ADMIN create, rename, fill and
@@ -152,8 +154,8 @@ class GroupService {
     @Transactional
     public Group create(UUID companyId, GroupInput input) {
         companyAccess.require(companyId, CompanyPermission.MANAGE_GROUPS);
-        String name = requireName(input.getName());
-        String description = blankToNull(input.getDescription());
+        String name = RequestValidation.requireName(input.getName(), MAX_NAME);
+        String description = Texts.stripToNull(input.getDescription());
         List<UUID> members = requireMembers(companyId, input.getMemberIds());
         if (store.nameTaken(companyId, name, null)) {
             throw duplicateName();
@@ -180,8 +182,8 @@ class GroupService {
     public Group replace(UUID companyId, UUID groupId, GroupInput input) {
         companyAccess.require(companyId, CompanyPermission.MANAGE_GROUPS);
         GroupStore.GroupRow current = store.lock(companyId, groupId).orElseThrow(GroupService::notFound);
-        String name = requireName(input.getName());
-        String description = blankToNull(input.getDescription());
+        String name = RequestValidation.requireName(input.getName(), MAX_NAME);
+        String description = Texts.stripToNull(input.getDescription());
         List<UUID> members = requireMembers(companyId, input.getMemberIds());
         List<UUID> previous = store.members(groupId);
         List<UUID> added = members.stream().filter(id -> !previous.contains(id)).sorted().toList();
@@ -315,14 +317,6 @@ class GroupService {
 
     // ---- Rules -----------------------------------------------------------------------------------------------------
 
-    private static String requireName(String requested) {
-        String name = requested.strip();
-        if (name.isEmpty() || name.length() > MAX_NAME) {
-            throw ApiException.validation("name must be 1 to " + MAX_NAME + " characters");
-        }
-        return name;
-    }
-
     /** The members of a request, each once, in the order named; each must be a member of the company. */
     private List<UUID> requireMembers(UUID companyId, List<UUID> requested) {
         Set<UUID> members = new LinkedHashSet<>(requested);
@@ -365,10 +359,6 @@ class GroupService {
 
     private static List<String> ids(List<UUID> ids) {
         return ids.stream().map(UUID::toString).toList();
-    }
-
-    private static @Nullable String blankToNull(@Nullable String value) {
-        return value == null || value.isBlank() ? null : value.strip();
     }
 
     private static ApiException notFound() {

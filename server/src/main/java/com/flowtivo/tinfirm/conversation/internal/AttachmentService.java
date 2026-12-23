@@ -1,16 +1,15 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -50,6 +49,7 @@ import com.flowtivo.tinfirm.shared.directory.UserDisplayNames;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.security.Actor;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -203,7 +203,7 @@ class AttachmentService {
         UUID caller = principals.ofMember(companyId, seen.userId()).map(PrincipalInfo::id).orElse(null);
         SubmissionKeys.Claim claim = keys.claim(companyId, caller, idempotencyKey,
                 SubmissionKeys.Operation.uploadAttachment, SubmissionKeys.uploadSha256("/api/companies/" + companyId
-                        + "/conversations/" + conversationId + "/attachments", sha256(content), fileName, note));
+                        + "/conversations/" + conversationId + "/attachments", Sha256.hex(content), fileName, note));
         if (claim instanceof SubmissionKeys.Claim.Replay replay) {
             return new Submitted<>(attachments.find(conversationId, replay.resourceId()).map(this::toDto)
                 .orElseThrow(AttachmentService::notFound), true);
@@ -224,7 +224,7 @@ class AttachmentService {
         }
         requireRoom(conversationId, content.length);
         AttachmentStore.AttachmentRow row = new AttachmentStore.AttachmentRow(Ids.newId(), companyId, conversationId,
-                fileName, contentType, content.length, sha256(content), note(note), seen.userId(), null, null,
+                fileName, contentType, content.length, Sha256.hex(content), note(note), seen.userId(), null, null,
                 time.now(), null);
         try {
             attachments.insert(row, content);
@@ -376,7 +376,7 @@ class AttachmentService {
         }
         checkScan(vault.scan(companyId, content), access, false);
         StagedFileStore.StagedRow row = new StagedFileStore.StagedRow(Ids.newId(), companyId, person, userId, fileName,
-                contentType, content.length, sha256(content), now, now.plus(STAGED_LIFETIME));
+                contentType, content.length, Sha256.hex(content), now, now.plus(STAGED_LIFETIME));
         staged.insert(row, content);
         return new StagedFiles.StagedFile(row.id(), row.fileName(),
                 row.contentType(), row.sizeBytes(), row.expiresAt());
@@ -528,7 +528,7 @@ class AttachmentService {
             return refused;
         }
         AttachmentStore.AttachmentRow row = new AttachmentStore.AttachmentRow(Ids.newId(), run.companyId(),
-                run.conversationId(), fileName, contentType(upload.contentType()), content.length, sha256(content),
+                run.conversationId(), fileName, contentType(upload.contentType()), content.length, Sha256.hex(content),
                 note.isEmpty() ? null : note, null, agent.id(), run.runId(), time.now(), null);
         attachments.insert(row, content);
         auditLog.record(AuditRecord.company(run.companyId(), AuditAction.ATTACHMENT_UPLOADED, Actor.agent(agent.id()))
@@ -685,13 +685,13 @@ class AttachmentService {
                             ? userNamesById.getOrDefault(row.uploadedByUserId(), "deleted user")
                             : "deleted user";
             return new Attachment(row.id(), row.conversationId(), row.fileName(), row.contentType(), row.sizeBytes(),
-                    row.sha256(), uploadedBy, AttachmentStore.ts(row.createdAt()))
+                    row.sha256(), uploadedBy, ts(row.createdAt()))
                 .note(row.note())
                 .uploadedByUserId(row.uploadedByUserId())
                 .agentId(row.uploadedByAgentId())
                 .runId(row.runId())
                 .outputId(row.outputId())
-                .contentPurgedAt(row.contentPurgedAt() != null ? AttachmentStore.ts(row.contentPurgedAt()) : null);
+                .contentPurgedAt(ts(row.contentPurgedAt()));
         }).toList();
     }
 
@@ -785,15 +785,6 @@ class AttachmentService {
         }
         catch (InvalidMediaTypeException ex) {
             return DEFAULT_CONTENT_TYPE;
-        }
-    }
-
-    static String sha256(byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 

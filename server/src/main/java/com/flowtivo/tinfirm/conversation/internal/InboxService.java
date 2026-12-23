@@ -1,7 +1,8 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -182,7 +183,7 @@ class InboxService {
                     .map(row -> named.test(row.info()))
                     .orElse(false));
                 items.add(new Item(open.get(i).createdAt(), new InboxItem(InboxItemKind.DECISION,
-                        utc(open.get(i).createdAt())).decision(sees ? presented.get(i)
+                        ts(open.get(i).createdAt())).decision(sees ? presented.get(i)
                                 : presented.get(i).conversationTitle(null))
                     .conversation(sees ? names.conversation(conversationId) : null)));
             }
@@ -208,7 +209,7 @@ class InboxService {
                         .map(approval -> approval.getApprovedAt().toInstant())
                         .findFirst()
                         .orElse(approved.get(i).createdAt());
-                    items.add(new Item(since, new InboxItem(InboxItemKind.APPROVAL_GIVEN, utc(since))
+                    items.add(new Item(since, new InboxItem(InboxItemKind.APPROVAL_GIVEN, ts(since))
                         .decision(sees ? given.get(i) : given.get(i).conversationTitle(null))
                         .conversation(sees ? names.conversation(conversationId) : null)));
                 }
@@ -222,12 +223,12 @@ class InboxService {
                     .grantChoices(texts.choices(companyId, binding.choices()))
                     .systemKind(system != null ? SystemKind.fromValue(system.kind().name()) : null)
                     .oauthAvailable(system != null ? calls.oauthAvailable(system) : null);
-                items.add(new Item(binding.since(), new InboxItem(InboxItemKind.BINDING, utc(binding.since()))
+                items.add(new Item(binding.since(), new InboxItem(InboxItemKind.BINDING, ts(binding.since()))
                     .conversation(names.conversation(binding.conversationId()))
                     .binding(dto)));
             }
             for (InboxStore.ConversationRow failed : store.failed(caller, acting, LIMIT)) {
-                items.add(new Item(failed.since(), new InboxItem(InboxItemKind.FAILED, utc(failed.since()))
+                items.add(new Item(failed.since(), new InboxItem(InboxItemKind.FAILED, ts(failed.since()))
                     .conversation(names.conversation(failed))
                     .turn(new InboxTurn("FAILED").runId(failed.lastRunId())
                         .failureClass(failed.failureClass())
@@ -236,14 +237,14 @@ class InboxService {
             for (InboxStore.ConversationRow waiting : store.waiting(caller, LIMIT)) {
                 RunInfo run = waiting.activeRunId() != null ? runs.find(companyId, waiting.activeRunId()).orElse(null)
                         : null;
-                items.add(new Item(waiting.since(), new InboxItem(InboxItemKind.WAITING, utc(waiting.since()))
+                items.add(new Item(waiting.since(), new InboxItem(InboxItemKind.WAITING, ts(waiting.since()))
                     .conversation(names.conversation(waiting))
                     .turn(new InboxTurn(waiting.turnStatus() != null ? waiting.turnStatus() : "QUEUED")
                         .runId(waiting.activeRunId())
                         .waitingReason(waiting.waitingReason())
                         .waitingText(waiting.activeRunId() != null
                                 ? runs.queueReasonText(companyId, waiting.activeRunId()).orElse(null) : null)
-                        .retryAt(run != null && run.retryAt() != null ? utc(run.retryAt()) : null))));
+                        .retryAt(run != null && run.retryAt() != null ? ts(run.retryAt()) : null))));
             }
             counts.decisions(decisions.countOpenFor(caller, decider.groupIds(), acting, decider.admin(), client))
                 .bindings(store.countBindings(caller))
@@ -257,7 +258,7 @@ class InboxService {
                 .filter(java.util.Objects::nonNull)
                 .toList());
             for (InboxStore.WaitingAccount account : accounts) {
-                items.add(new Item(account.since(), new InboxItem(InboxItemKind.ACCOUNT, utc(account.since()))
+                items.add(new Item(account.since(), new InboxItem(InboxItemKind.ACCOUNT, ts(account.since()))
                     .account(new InboxAccount(account.systemId(), InboxAccount.ReasonEnum.fromValue(account.reason()),
                             account.conversations())
                         .systemName(names.system(account.systemId()))
@@ -378,10 +379,6 @@ class InboxService {
     }
 
     private record Item(Instant since, InboxItem item) {
-    }
-
-    private static java.time.OffsetDateTime utc(Instant instant) {
-        return instant.atOffset(ZoneOffset.UTC);
     }
 
     /** The names an inbox shows, each read once. */

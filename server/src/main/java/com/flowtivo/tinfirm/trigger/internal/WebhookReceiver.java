@@ -11,7 +11,6 @@ import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
-import com.flowtivo.tinfirm.trigger.TriggerSource;
 
 import tools.jackson.databind.JsonNode;
 

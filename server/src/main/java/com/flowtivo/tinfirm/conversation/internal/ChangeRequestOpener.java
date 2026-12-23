@@ -303,7 +303,7 @@ class ChangeRequestOpener implements ChangeRequestOpening {
                 ? systems.find(companyId, conversation.subject().systemId()).map(SystemInfo::kind).orElse(null)
                 : null;
         List<String> related = relatedLines(companyId, conversationId, null);
-        String body = ChangeRequestBodies.body(summary, conversationUrl(companyId, conversationId),
+        String body = ChangeRequestBodies.body(summary, tinfirm.conversationUrl(companyId, conversationId),
                 ChangeRequestBodies.issueLine(conversation.subject(), subjectKind, repository.url(), system.kind()),
                 related, agentName, personName, triggerName);
         return new Send(binding, repository, system.kind(),
@@ -427,11 +427,6 @@ class ChangeRequestOpener implements ChangeRequestOpening {
     /** The conversation's branch, its own or {@code agent/{key}} for one from before (R20-6). */
     static String branch(ConversationInfo conversation) {
         return conversation.branchName();
-    }
-
-    /** The conversation's page in the app. */
-    String conversationUrl(UUID companyId, UUID conversationId) {
-        return tinfirm.publicBaseUrl() + "/c/" + companyId + "/conversations/" + conversationId;
     }
 
     /** What the code host calls a change request. */

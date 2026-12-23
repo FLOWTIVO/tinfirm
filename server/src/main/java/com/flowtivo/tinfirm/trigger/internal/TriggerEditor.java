@@ -47,10 +47,10 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
+import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.ChannelSources;
 import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
-import com.flowtivo.tinfirm.trigger.TriggerAction;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
@@ -888,7 +888,7 @@ class TriggerEditor {
             throw TriggerRules.invalid("a " + label + " trigger has at most " + WebhookCondition.MAX + " conditions");
         }
         for (WebhookCondition condition : conditions) {
-            if (!pointer(condition.pointer())) {
+            if (!WebhookSystems.isPointer(condition.pointer())) {
                 throw ApiException.badRequest(ProblemCode.MAPPING_INVALID, "A condition's pointer is not a JSON "
                         + "Pointer (RFC 6901): " + condition.pointer());
             }
@@ -906,20 +906,6 @@ class TriggerEditor {
                 List.of(), TriggerRepeat.EVERY_TIME, null, null, instruction, checked, List.of(),
                 source == TriggerSource.FEED ? "anyone who can publish to the feed " + system.name() + " reads"
                         : "anyone who can make " + system.name() + " call its webhook", conditions);
-    }
-
-    /** Whether the text is a JSON Pointer (RFC 6901) of at most 500 characters. */
-    static boolean pointer(String text) {
-        if (text.length() > 500 || (!text.isEmpty() && text.charAt(0) != '/')) {
-            return false;
-        }
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '~' && (i + 1 >= text.length() || (text.charAt(i + 1) != '0'
-                    && text.charAt(i + 1) != '1'))) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /** §5.7's checks of the channels, for the author: the bot, each channel, the author in it, the claims. */

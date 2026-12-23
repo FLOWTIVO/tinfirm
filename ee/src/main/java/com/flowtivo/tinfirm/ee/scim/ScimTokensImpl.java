@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.ee.scim;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -93,7 +95,7 @@ class ScimTokensImpl implements ScimTokens {
         ScimToken view = new ScimToken(token.id(), name, now.atOffset(java.time.ZoneOffset.UTC))
             .createdBy(createdBy)
             .createdByName(creator != null ? creator.displayName() : null)
-            .expiresAt(expiresAt != null ? expiresAt.atOffset(java.time.ZoneOffset.UTC) : null);
+            .expiresAt(ts(expiresAt));
         return new ScimTokenCreated(view, secret);
     }
 }

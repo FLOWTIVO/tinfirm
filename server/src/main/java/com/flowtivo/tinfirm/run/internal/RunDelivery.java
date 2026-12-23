@@ -35,6 +35,7 @@ import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.run.RunPlacementStale;
 import com.flowtivo.tinfirm.run.RunStatus;
 import com.flowtivo.tinfirm.run.TurnSource;
+import com.flowtivo.tinfirm.run.WorkspaceDirs;
 import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.runner.RuntimeKind;
@@ -369,7 +370,7 @@ class RunDelivery {
     static List<String> dirs(List<TurnSource.Workspace> workspaces) {
         List<String> dirs = new ArrayList<>();
         for (TurnSource.Workspace workspace : workspaces) {
-            dirs.add(Branches.uniqueDir(workspace.name(), dirs));
+            dirs.add(WorkspaceDirs.unique(workspace.name(), dirs));
         }
         return dirs;
     }

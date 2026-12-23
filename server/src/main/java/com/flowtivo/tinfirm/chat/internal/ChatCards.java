@@ -7,6 +7,8 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
+
 /**
  * What the bot posts, in each platform's form (the package 5 contract, §5.9, §5.10, open point 12): Slack's Block Kit
  * ({@code section} blocks of mrkdwn of at most 3000 characters, at most 40 of them, a {@code context} block naming the
@@ -72,7 +74,7 @@ final class ChatCards {
 
     /** The name a post shows: the agent's, marked as Tinfirm's (row 16). */
     static @Nullable String username(Message message) {
-        return message.agentName() != null ? ChatStore.cut(message.agentName(), 60) + " (Tinfirm agent)" : null;
+        return message.agentName() != null ? Texts.cut(message.agentName(), 60) + " (Tinfirm agent)" : null;
     }
 
     // ---- Slack -----------------------------------------------------------------------------------------------------
@@ -110,7 +112,7 @@ final class ChatCards {
                 }
                 Map<String, Object> element = new LinkedHashMap<>();
                 element.put("type", "button");
-                element.put("text", Map.of("type", "plain_text", "text", ChatStore.cut(button.label(), 75),
+                element.put("text", Map.of("type", "plain_text", "text", Texts.cut(button.label(), 75),
                         "emoji", false));
                 if (button.url() != null) {
                     element.put("url", button.url());
@@ -154,7 +156,7 @@ final class ChatCards {
     /** The plain fallback of a Slack message: its text without marks, at most 3000 characters. */
     static String slackFallback(String markdown) {
         String plain = markdown.replaceAll("[*_~`>#]", "").strip();
-        return plain.isEmpty() ? "Tinfirm" : ChatStore.cut(plain, 3000);
+        return plain.isEmpty() ? "Tinfirm" : Texts.cut(plain, 3000);
     }
 
     // ---- Teams -----------------------------------------------------------------------------------------------------

@@ -19,6 +19,8 @@ import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.id.Ids;
+
 /**
  * The bundles' objects as files of a directory (Compose, the tests): {@code <directory>/<uuid>}, written to a
  * temporary file first and moved into place, so that a reader never sees half an object.
@@ -136,7 +138,7 @@ final class FileSystemBundleObjects implements BundleObjects {
         List<StoredObject> objects = new ArrayList<>();
         try (Stream<Path> files = Files.list(directory)) {
             for (Path file : files.sorted().toList()) {
-                UUID name = parse(file.getFileName().toString());
+                UUID name = Ids.canonical(file.getFileName().toString());
                 if (name == null || (after != null && name.toString().compareTo(after.toString()) <= 0)) {
                     continue;
                 }
@@ -153,18 +155,5 @@ final class FileSystemBundleObjects implements BundleObjects {
             }
         }
         return objects;
-    }
-
-    /** The UUID a file is named by, or null for any other file (a temporary one). */
-    private static @Nullable UUID parse(String fileName) {
-        if (fileName.length() != 36) {
-            return null;
-        }
-        try {
-            return UUID.fromString(fileName);
-        }
-        catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

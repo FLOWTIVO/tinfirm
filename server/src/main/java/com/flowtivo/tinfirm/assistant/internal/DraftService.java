@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.assistant.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -327,7 +329,7 @@ class DraftService {
             .objectId(row.objectId())
             .targetId(row.targetId())
             .targetVersion(row.targetVersion())
-            .decidedAt(row.decidedAt() != null ? row.decidedAt().atOffset(ZoneOffset.UTC) : null);
+            .decidedAt(ts(row.decidedAt()));
     }
 
     private static ApiException notFound() {

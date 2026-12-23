@@ -30,8 +30,9 @@ final class GmailReplies {
 
         static Original of(JsonNode message) {
             JsonNode payload = message.path("payload");
-            return new Original(header(payload, "Subject"), header(payload, "From"), header(payload, "Reply-To"),
-                    header(payload, "To"), header(payload, "Message-ID"), header(payload, "References"));
+            return new Original(GmailEmails.header(payload, "Subject"), GmailEmails.header(payload, "From"),
+                    GmailEmails.header(payload, "Reply-To"), GmailEmails.header(payload, "To"),
+                    GmailEmails.header(payload, "Message-ID"), GmailEmails.header(payload, "References"));
         }
     }
 
@@ -65,7 +66,7 @@ final class GmailReplies {
         String id = messageId(original.messageId());
         if (id != null) {
             header(mime, "In-Reply-To", id);
-            String references = original.references() != null ? oneLine(original.references()) : "";
+            String references = original.references() != null ? GmailEmails.oneLine(original.references()) : "";
             header(mime, "References", (references.isEmpty() ? "" : references + " ") + id);
         }
         header(mime, "MIME-Version", "1.0");
@@ -79,7 +80,7 @@ final class GmailReplies {
 
     /** {@code Re:} and the subject, once. */
     static String subject(@Nullable String subject) {
-        String plain = subject != null ? oneLine(subject) : "";
+        String plain = subject != null ? GmailEmails.oneLine(subject) : "";
         return plain.regionMatches(true, 0, "Re:", 0, 3) ? plain : ("Re: " + plain).strip();
     }
 
@@ -109,7 +110,7 @@ final class GmailReplies {
         if (header == null) {
             return found;
         }
-        for (String entry : split(oneLine(header))) {
+        for (String entry : split(GmailEmails.oneLine(header))) {
             String name = "";
             String address = entry.strip();
             Matcher angled = ANGLED.matcher(address);
@@ -174,7 +175,7 @@ final class GmailReplies {
     // ---- MIME ----------------------------------------------------------------------------------------------------------
 
     private static void header(StringBuilder mime, String name, String value) {
-        mime.append(name).append(": ").append(oneLine(value)).append("\r\n");
+        mime.append(name).append(": ").append(GmailEmails.oneLine(value)).append("\r\n");
     }
 
     private static void part(StringBuilder mime, String boundary, String type, String text) {
@@ -220,10 +221,6 @@ final class GmailReplies {
 
     private static boolean ascii(String value) {
         return value.chars().allMatch(c -> c >= 0x20 && c < 0x7f);
-    }
-
-    private static String oneLine(String value) {
-        return value.replaceAll("\\s*[\\r\\n]+\\s*", " ").strip();
     }
 
     // ---- the answer as HTML --------------------------------------------------------------------------------------------
@@ -356,14 +353,5 @@ final class GmailReplies {
         byte[] bytes = new byte[size];
         RANDOM.nextBytes(bytes);
         return bytes;
-    }
-
-    private static @Nullable String header(JsonNode payload, String name) {
-        for (JsonNode header : payload.path("headers")) {
-            if (name.equalsIgnoreCase(header.path("name").asString(""))) {
-                return header.path("value").asString("");
-            }
-        }
-        return null;
     }
 }
