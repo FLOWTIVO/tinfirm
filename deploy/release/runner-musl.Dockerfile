@@ -52,7 +52,7 @@
 ARG CACHE_SCOPE=pr
 
 # ---- 1. Toolchain: Rust, the two musl targets, zig, cargo-zigbuild ----------------------
-FROM --platform=$BUILDPLATFORM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS toolchain
+FROM --platform=$BUILDPLATFORM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS toolchain
 ARG BUILDARCH
 ARG ZIG_VERSION=0.16.0
 # From https://ziglang.org/download/index.json, "<arch>-linux".shasum of ZIG_VERSION.
@@ -231,7 +231,7 @@ CMD ["serve"]
 # (the binary reads the system's roots), procps for the `kill` that `drain` sends SIGHUP
 # with. The data, the run records (ADR-0101, decision 7) and the mirrors go to
 # /var/lib/tinfirm-runner, the volume the chart mounts there.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS image
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS image
 ARG VERSION=0.1.0-SNAPSHOT
 ARG REVISION=unknown
 ARG DEBIAN_FRONTEND=noninteractive

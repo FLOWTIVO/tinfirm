@@ -25,7 +25,7 @@
 # digest here by hand when its base-images pull request moves the server image's.
 
 # ---- 1. Toolchain: Rust with clippy and rustfmt, Node ----------------------------------
-FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS toolchain
+FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS toolchain
 # The end-to-end tests start the fake ACP agent with Node, and run the pi adapter's tests.
 COPY --from=node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 /usr/local/bin/node /usr/local/bin/node
 RUN rustup component add clippy rustfmt \
