@@ -22,3 +22,10 @@ if (typeof Range !== 'undefined') {
   Range.prototype.getClientRects ??= () =>
     Object.assign([] as DOMRect[], { item: () => null }) as unknown as DOMRectList;
 }
+
+/**
+ * jsdom 31.1 added `matchMedia`, which answers each query for its fixed 1024 × 768 window: such a
+ * window is `lg` wide and, at 768 px high, narrow. The specs were written for a window that cannot
+ * tell (`mediaQuery`'s fallback); a spec that needs a screen size stubs `matchMedia` itself.
+ */
+delete (window as { matchMedia?: unknown }).matchMedia;
