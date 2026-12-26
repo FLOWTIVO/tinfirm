@@ -13,7 +13,7 @@
 # Pinned by digest (the multi-platform index of the tag, I6 of the security review of
 # 2026-10-27): a moved tag cannot change what the sandboxes run. Change the tag and the digest
 # together: `docker buildx imagetools inspect node:<tag>` prints the index's digest.
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 ARG DEBIAN_FRONTEND=noninteractive
 
