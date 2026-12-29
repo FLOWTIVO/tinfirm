@@ -312,6 +312,26 @@ errorReports:
   # TINFIRM_ERROR_REPORTS_PROXY: http://host:port of an HTTP proxy for the delivery.
   proxy: ""
 
+# The mail server for the agents' notifications by email (ADR-0133;
+# https://docs.tinfirm.com/operator-guide/mail-server/). Without a host no company can switch
+# email on; push and Telegram need nothing here.
+mail:
+  # TINFIRM_MAIL_HOST, e.g. smtp.example.com.
+  host: ""
+  # TINFIRM_MAIL_PORT. Empty follows `security`: 587, 465 or 25.
+  port: ""
+  # TINFIRM_MAIL_SECURITY: STARTTLS or TLS, both with the server's certificate checked, or NONE,
+  # clear text, for a relay inside your network that asks for no password.
+  security: STARTTLS
+  # TINFIRM_MAIL_FROM, required with a host: an address, or "Tinfirm <agents@example.com>".
+  from: ""
+  # The Secret with the sign-in (TINFIRM_MAIL_USERNAME, TINFIRM_MAIL_PASSWORD). No name: the
+  # server signs in nowhere.
+  existingSecret: ""
+  secretKeys:
+    username: username
+    password: password
+
 # The audit chains' heads anchored outside the database (ADR-0111, Pro and Enterprise;
 # docs-site: operator-guide/audit-anchor): signed checkpoints of every chain's head, written
 # every interval while a head moved, to a sink the database's writer cannot change.
@@ -1108,6 +1128,14 @@ networkPolicy:
             cidr: ::/0
       ports:
         - 443
+    # The mail server (mail.host), on its port. Rendered only when mail.host is set. Narrow
+    # `to` to its addresses, or to a pod selector for a relay in the cluster.
+    mail:
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        - ipBlock:
+            cidr: ::/0
     # Services on the internet over https: the company's systems (Jira Cloud, GitHub,
     # GitLab, MCP servers), Slack and Teams, AI clients' metadata documents, the error
     # tracker, a company's own LiteLLM (https://docs.tinfirm.com/operator-guide/helm/, "What

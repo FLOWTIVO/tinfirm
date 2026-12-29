@@ -537,6 +537,26 @@
         "proxy": { "description": "TINFIRM_ERROR_REPORTS_PROXY: http://host:port", "type": "string", "pattern": "^(http://[^/:@]+:[0-9]{1,5}/?)?$" }
       }
     },
+    "mail": {
+      "description": "The mail server for the agents' notifications by email (ADR-0133)",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": { "description": "TINFIRM_MAIL_HOST; empty: no email", "type": "string", "pattern": "^[A-Za-z0-9._:-]*$" },
+        "port": { "description": "TINFIRM_MAIL_PORT; empty follows security", "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 65535 }, { "const": "" }] },
+        "security": { "description": "TINFIRM_MAIL_SECURITY", "enum": ["STARTTLS", "TLS", "NONE"] },
+        "from": { "description": "TINFIRM_MAIL_FROM: an address, or a name with one; required with a host", "type": "string" },
+        "existingSecret": { "description": "The Secret with the sign-in; empty: none", "type": "string" },
+        "secretKeys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "username": { "type": "string", "minLength": 1 },
+            "password": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
     "auditAnchor": {
       "description": "The audit chains' heads anchored outside the database (ADR-0111, Pro)",
       "type": "object",
@@ -1220,6 +1240,15 @@
               "properties": {
                 "to": { "type": "array", "minItems": 1, "items": { "type": "object" } },
                 "ports": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/port" } }
+              }
+            },
+            "mail": {
+              "description": "The mail server (mail.host), on its port.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["to"],
+              "properties": {
+                "to": { "type": "array", "minItems": 1, "items": { "type": "object" } }
               }
             },
             "systems": {

@@ -3,9 +3,10 @@
 # Ingress: the application port from the ingress controller and the configured extra peers
 # (from any source while neither is set), and optionally the management port from the
 # metrics scraper. Nothing else.
-# Egress (when enabled): DNS, PostgreSQL, the bundled LiteLLM, the OIDC issuers, https to
-# public addresses (the company's systems), the networks' gateways (ADR-0122), plus configured
-# extras (such as a company MCP server in another namespace). The LiteLLM pods and the
+# Egress (when enabled): DNS, PostgreSQL, the bundled LiteLLM, the OIDC issuers, the mail
+# server, https to public addresses (the company's systems, the services of the agents'
+# notifications), the networks' gateways (ADR-0122), plus configured extras (such as a company
+# MCP server in another namespace). The LiteLLM pods and the
 # gateways have policies of their own (litellm-networkpolicy.yaml,
 # network-gateway-networkpolicy.yaml).
 # Vanilla NetworkPolicy is L3/L4: it cannot pin host names, so the database, issuer and
@@ -97,6 +98,14 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
+    {{- end }}
+    {{- if .Values.mail.host }}
+    # The mail server of the agents' notifications (ADR-0133).
+    - to:
+        {{- toYaml $np.egress.mail.to | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ include "tinfirm.mail.port" . }}
     {{- end }}
     {{- with $np.egress.systems }}
     {{- if .to }}
