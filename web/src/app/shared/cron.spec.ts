@@ -1,4 +1,12 @@
-import { type Cron, formatInZone, knownTimeZone, nextFirings, parseCron, tooOften } from './cron';
+import {
+  type Cron,
+  cronText,
+  formatInZone,
+  knownTimeZone,
+  nextFirings,
+  parseCron,
+  tooOften,
+} from './cron';
 
 function cron(expression: string): Cron {
   const result = parseCron(expression);
@@ -80,5 +88,19 @@ describe('cron', () => {
     expect(knownTimeZone('Mars/Olympus')).toBe(false);
     expect(knownTimeZone('+02:00')).toBe(false);
     expect(knownTimeZone('')).toBe(false);
+  });
+
+  it('says a common cron in words, and leaves a less regular one to its fields', () => {
+    expect(cronText('0 15 * * 5')).toBe('Every Friday at 15:00');
+    expect(cronText('30 7 * * 1-5')).toBe('Monday to Friday at 07:30');
+    expect(cronText('0 9,13,17 * * *')).toBe('Every day at 09:00, 13:00 and 17:00');
+    expect(cronText('0 9 * * 0,1,3')).toBe('Monday, Wednesday and Sunday at 09:00');
+    expect(cronText('0 9 1 * *')).toBe('On day 1 of each month at 09:00');
+    expect(cronText('0 * * * *')).toBe('Every hour');
+    expect(cronText('5 * * * 1-5')).toBe('Monday to Friday, every hour, at 5 past');
+    expect(cronText('*/15 * * * *')).toBe('Every 15 minutes');
+    for (const other of ['0 9 1 1 *', '0 9 1 * 1', '0,10 9 * * *', '10,40 * * * *', 'never']) {
+      expect(cronText(other)).toBeNull();
+    }
   });
 });

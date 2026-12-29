@@ -1,9 +1,19 @@
-import type { Routes } from '@angular/router';
+import type { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
+
+/**
+ * `drafts` and `drafts/:draftId` as one route, so that the page and what it read stay while the person
+ * goes from one draft to the next (ADR-0132).
+ */
+export function draftsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
+  const [page, draftId, ...more] = segments;
+  if (page?.path !== 'drafts' || more.length > 0) return null;
+  return { consumed: segments, posParams: draftId ? { draftId } : {} };
+}
 
 /** The pages under `/c/:companyId` (plan §3); the sidebar's items are in `shell/navigation.ts`. */
 export const companyRoutes: Routes = [
@@ -14,6 +24,12 @@ export const companyRoutes: Routes = [
     path: 'inbox',
     title: 'Inbox',
     loadComponent: () => import('./pages/company/inbox/inbox').then((m) => m.Inbox),
+  },
+  // What the Setup assistant and the person's AI clients propose: reached from the inbox.
+  {
+    matcher: draftsMatcher,
+    title: 'Drafts',
+    loadComponent: () => import('./pages/company/drafts/drafts-page').then((m) => m.DraftsPage),
   },
   {
     path: 'conversations',

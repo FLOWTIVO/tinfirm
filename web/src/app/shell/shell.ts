@@ -107,6 +107,9 @@ export class Shell {
     { initialValue: this.router.url },
   );
 
+  /** The drafts page has no item of its own: it is reached from the inbox, whose item stays marked. */
+  protected readonly onDrafts = computed(() => /^\/c\/[^/]+\/drafts(\/|$|\?)/.test(this.url()));
+
   /** First crumb of the top bar: the company, or the instance-admin area. */
   protected readonly crumb = computed(() => {
     if (this.inCompany()) return this.current.name();

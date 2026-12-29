@@ -21,6 +21,7 @@ import {
   lucideCircleAlert,
   lucideEyeOff,
   lucideInbox,
+  lucideListChecks,
   lucideMessagesSquare,
   lucideX,
 } from '@ng-icons/lucide';
@@ -140,6 +141,7 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
       lucideCircleAlert,
       lucideEyeOff,
       lucideInbox,
+      lucideListChecks,
       lucideMessagesSquare,
       lucideX,
     }),
@@ -151,8 +153,22 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
     <div class="flex flex-col gap-4">
       <app-page-header
         title="Inbox"
-        description="What needs you comes first: questions, approvals and accounts to connect. Then the turns that stopped, and notices."
-      />
+        description="What needs you comes first: questions, approvals, drafts to review and accounts to connect. Then the turns that stopped, and notices."
+      >
+        @if (!viewer()) {
+          <a
+            hlmBtn
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground max-sm:-ms-3 max-sm:h-10"
+            data-testid="inbox-drafts"
+            [routerLink]="['/c', companyId, 'drafts']"
+          >
+            <ng-icon name="lucideListChecks" aria-hidden="true" />
+            All drafts
+          </a>
+        }
+      </app-page-header>
       @if (viewer()) {
         <app-viewer-notice place="inbox" />
       }

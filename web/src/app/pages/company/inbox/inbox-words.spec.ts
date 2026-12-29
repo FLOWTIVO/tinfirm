@@ -86,6 +86,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: `systems/${IDS.github}`,
     action: 'sign-in',
   },
+  DRAFTS: {
+    label: 'Drafts',
+    title: 'Claude Code drafted 4 changes',
+    tone: 'human',
+    link: 'drafts/d1',
+    action: null,
+  },
   AUDIT_CHECK: {
     label: 'Audit log',
     title: 'The daily check of the audit log failed',
@@ -198,7 +205,7 @@ describe('inbox words (plan §5)', () => {
       Object.entries(INBOX_KIND_GROUPS)
         .filter(([, g]) => g === 'needs')
         .map(([k]) => k),
-    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK']);
+    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK', 'DRAFTS']);
     expect(INBOX_KIND_GROUPS.FAILED).toBe('turns');
     expect(INBOX_KIND_GROUPS.CHAT_LINKED).toBe('notices');
     expect(inboxGroupOf('stopped')).toBe('turns');
@@ -275,6 +282,32 @@ describe('inbox words (plan §5)', () => {
       tone: 'muted',
       action: 'continue',
     });
+  });
+
+  it('names who drafted what: one by its title, several by the first three', () => {
+    const item = INBOX_ITEMS.DRAFTS();
+    expect(inboxRowView(item, MEMBER).body).toBe(
+      'Release notes, Release notes on Friday, Shop helper and 1 more',
+    );
+    const one = {
+      ...item,
+      drafts: {
+        ...item.drafts!,
+        source: 'ASSISTANT' as const,
+        clientName: null,
+        conversationId: IDS.conversation,
+        count: 1,
+        titles: ['Release notes'],
+      },
+    };
+    expect(inboxRowView(one, MEMBER)).toMatchObject({
+      kind: 'Draft',
+      title: 'The Setup assistant drafted “Release notes”',
+      body: 'Nothing changes until you apply it',
+    });
+    // One row for each client and for each conversation.
+    expect(inboxItemKey(item)).toBe('DRAFTS:Claude Code');
+    expect(inboxItemKey(one)).toBe(`DRAFTS:${IDS.conversation}`);
   });
 
   it('says a failed turn’s class and cause', () => {

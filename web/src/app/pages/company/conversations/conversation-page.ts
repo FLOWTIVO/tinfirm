@@ -45,6 +45,7 @@ import { type SignInResult, signInReturn } from '../../../shared/sign-in-result'
 import { WhoActsWhoPays, WhoActsWhoPaysLine } from '../../../shared/who-acts-who-pays';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { NotFound } from '../../not-found';
+import { ConversationDrafts } from '../drafts/conversation-drafts';
 import { Composer } from './composer';
 import { ConversationCards } from './conversation-cards';
 import { ConversationHeader, ConversationMeta } from './conversation-header';
@@ -54,7 +55,6 @@ import { ConversationStore } from './conversation-store';
 import { conversationPhase, openQuestions, turnActive } from './conversation-view';
 import { MessageList } from './message-list';
 import { OwnerNotice } from './owner-notice';
-import { SetupDrafts } from './setup-drafts';
 import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notice';
 import { ConversationProposals } from './conversation-proposals';
 
@@ -73,7 +73,7 @@ import { ConversationProposals } from './conversation-proposals';
  *
  * The thread: the messages and turns (`MessageList`, with W4b's decision cards where they were
  * raised and the live turn), what the state means (`ConversationStatus`), the Connect cards
- * (`ConversationCards`), the Setup assistant's drafts for its person (`SetupDrafts`, ADR-0127),
+ * (`ConversationCards`), the Setup assistant's drafts for its person (`ConversationDrafts`, ADR-0127),
  * and the composer, which sticks to the bottom of the screen as the page scrolls, with W4b's
  * `app-pinned-cards` above it while the reader's open cards in the thread are out of view. The Owner, who is not its person, gets the banner where the composer would be
  * (`OwnerNotice`); a conversation a chat holds says where to write instead.
@@ -106,7 +106,7 @@ import { ConversationProposals } from './conversation-proposals';
     OwnerNotice,
     ViewerNotice,
     PinnedCards,
-    SetupDrafts,
+    ConversationDrafts,
     TrackerPlaceNotice,
     ConversationProposals,
     WhoActsWhoPays,
@@ -248,7 +248,7 @@ import { ConversationProposals } from './conversation-proposals';
                 />
                 @if (setupAssistant() && mine()) {
                   <!-- The Setup assistant's drafts, which only its person applies (ADR-0127). -->
-                  <app-setup-drafts
+                  <app-conversation-drafts
                     [companyId]="companyId"
                     [conversationId]="c.id"
                     [revision]="c.updatedAt"

@@ -43,6 +43,7 @@ const SHOWN_AS: Record<InboxItemKind, string> = {
   BINDING: '[data-testid=inbox-need][data-kind=BINDING]',
   ACCOUNT: '[data-testid=inbox-need][data-kind=ACCOUNT]',
   AUDIT_CHECK: '[data-testid=inbox-need][data-kind=AUDIT_CHECK]',
+  DRAFTS: '[data-testid=inbox-need][data-kind=DRAFTS]',
   FAILED: '[data-testid=inbox-row][data-kind=FAILED]',
   WAITING: '[data-testid=inbox-row][data-kind=WAITING]',
   RETENTION_OPEN: '[data-testid=inbox-notice][data-kind=RETENTION_OPEN]',
@@ -195,14 +196,14 @@ describe('Inbox (plan §5)', () => {
       'You approved',
       'Notices',
     ]);
-    expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(4);
+    expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(5);
     expect(q('[data-testid=inbox-turns]')?.querySelectorAll('app-inbox-row')).toHaveLength(2);
     // Eleven notices, and the trigger's own (W5).
     expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(12);
     expect(
       q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-trigger-item'),
     ).toHaveLength(1);
-    expect(pillCount('needs')).toBe('4');
+    expect(pillCount('needs')).toBe('5');
     expect(pillCount('turns')).toBe('2');
     // An approval the reader gave is in a group of its own: not what needs them, and no notice.
     expect(q('[data-testid=inbox-given]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
