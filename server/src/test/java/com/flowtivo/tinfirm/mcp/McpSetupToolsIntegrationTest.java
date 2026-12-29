@@ -143,7 +143,7 @@ class McpSetupToolsIntegrationTest extends ChatTestBench {
                     .get(bench.path("/triggers/" + triggerId)).json().get("instruction"));
                 assertThat(text(got)).contains("Source: WEBHOOK").contains("Model access: BUDGET")
                     .contains("/commonLabels/namespace EQUALS [orders-prod]")
-                    .contains("changed, paused and run in Tinfirm only");
+                    .contains("paused, resumed, run and deleted in Tinfirm only");
                 assertLabelled(text(got), STEERING);
                 assertLabelled(text(got), "/commonLabels/namespace EQUALS [orders-prod]");
 

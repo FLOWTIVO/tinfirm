@@ -299,7 +299,7 @@ final class Renderings {
         text.line("Inbox: " + count(counts, "decisions", "decision") + " to decide, " + count(counts, "bindings",
                 "account choice") + ", " + count(counts, "failed", "failed conversation") + ", "
                 + count(counts, "waiting", "waiting conversation") + ", " + count(counts, "accounts",
-                        "company account") + " to reconnect.");
+                        "company account") + " to reconnect, " + count(counts, "drafts", "draft") + " to review.");
         List<JsonNode> items = items(inbox.get("items"));
         if (items.isEmpty()) {
             text.line("Nothing waits for the person now.");
@@ -335,6 +335,13 @@ final class Renderings {
             if (account != null && account.isObject()) {
                 text.line("  Company account on " + s(account, "systemName") + ": " + s(account, "reason") + ", "
                         + s(account, "conversations") + " conversations wait");
+            }
+            JsonNode drafts = item.get("drafts");
+            if (drafts != null && drafts.isObject()) {
+                text.line("  " + count(drafts, "count", "draft") + " from " + ("CLIENT".equals(s(drafts, "source"))
+                        ? quoted(s(drafts, "clientName")) : "the Setup assistant") + ": " + String.join(", ", strings(
+                                drafts.get("titles")).stream().map(Renderings::quoted).toList())
+                        + "; the person applies or discards them in Tinfirm");
             }
             JsonNode trigger = item.get("trigger");
             if (trigger != null && trigger.isObject()) {

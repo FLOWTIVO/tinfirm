@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.SystemRepositoryPage;
 import com.flowtivo.tinfirm.shared.api.model.SystemTestResult;
 import com.flowtivo.tinfirm.shared.api.model.SystemToolList;
 import com.flowtivo.tinfirm.system.SystemReads;
@@ -40,6 +41,12 @@ class SystemClientReads implements SystemReads {
     @Override
     public SystemToolList tools(UUID companyId, UUID systemId) {
         return catalogue.tools(companyId, systemId);
+    }
+
+    @Override
+    public SystemRepositoryPage repositories(UUID companyId, UUID systemId, @Nullable Integer limit,
+            @Nullable String cursor) {
+        return catalogue.repositories(companyId, systemId, limit, cursor);
     }
 
     @Override

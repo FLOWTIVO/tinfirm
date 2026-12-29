@@ -73,10 +73,13 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
     private static final List<String> READ_TOOLS = List.of("get_agent", "get_conversation", "get_decision",
             "get_inbox", "list_agents", "list_conversations", "list_decisions", "list_memory_notes",
             "list_trigger_memory_notes", "list_triggers", "get_trigger", "list_trigger_firings", "list_systems",
-            "get_system", "list_system_tools", "list_webhook_deliveries", "try_webhook_delivery", "get_spend");
+            "get_system", "list_system_tools", "list_system_repositories", "list_webhook_deliveries",
+            "try_webhook_delivery", "get_spend", "get_trigger_choices", "list_groups", "list_drafts");
 
     private static final List<String> WRITE_TOOLS = List.of("cancel_turn", "choose_account", "delete_memory_note",
-            "end_conversation", "retry_turn", "send_message", "start_conversation", "test_system");
+            "end_conversation", "retry_turn", "send_message", "start_conversation", "test_system", "draft_agent",
+            "draft_agent_change", "draft_agent_systems", "draft_agent_hosts", "draft_trigger", "draft_trigger_change",
+            "draft_personal_server", "draft_account_connection", "discard_draft");
 
     /** The frame of a conversation's end, the tool's own transaction. */
     private static final String END = "com.flowtivo.tinfirm.conversation.internal.ConversationService$$SpringCGLIB$$0"
@@ -369,8 +372,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 assertThat(tool.annotations().readOnlyHint()).as(tool.name()).isEqualTo(read);
                 assertThat(tool.inputSchema().toString()).as(tool.name()).doesNotContain("companyId");
             }
-            assertThat(tools).filteredOn(tool -> List.of("cancel_turn", "delete_memory_note", "end_conversation")
-                .contains(tool.name())).allSatisfy(tool -> assertThat(tool.annotations().destructiveHint()).isTrue());
+            assertThat(tools).filteredOn(tool -> List.of("cancel_turn", "delete_memory_note", "end_conversation",
+                    "discard_draft").contains(tool.name())).allSatisfy(tool -> assertThat(tool.annotations().destructiveHint()).isTrue());
             // Only the test reaches outside Tinfirm.
             assertThat(tools).filteredOn(tool -> Boolean.TRUE.equals(tool.annotations().openWorldHint()))
                 .extracting(McpSchema.Tool::name)
@@ -378,7 +381,8 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             assertThat(initialized.instructions()).contains("list_memory_notes")
                 .contains("a trigger's memory is reviewed in Tinfirm")
                 .contains("try_webhook_delivery")
-                .contains("Triggers, agents, systems, accounts and secrets are changed in Tinfirm only");
+                .contains("A draft changes nothing: the person reviews it in Tinfirm")
+                .contains("No tool applies a draft");
         }
     }
 
@@ -1044,6 +1048,11 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 b.memberPrincipal(), b.memberPrincipal());
         String systemOfB = b.owner().post(b.path("/systems"), Map.of("name", unique("B's hook"), "kind", "WEBHOOK",
                 "webhook", Map.of("scheme", "STANDARD", "mapping", Map.of()))).json().get("id").asString();
+        String draftOfB;
+        try (McpSyncClient ofB = connect(b.id(), personalToken(b.member(), "WRITE").secret())) {
+            draftOfB = ok(call(ofB, "draft_agent", Map.of("name", "B's draft", "instructions", "x")), "draft_agent")
+                .get("draft").get("id").asString();
+        }
         Token token = personalToken(a.member(), "DECIDE");
         // The member of A at B's endpoint: 404 to every call, naming nothing of B's (§14.11).
         {
@@ -1076,6 +1085,20 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
             calls.put("try_webhook_delivery", Map.of("systemId", systemOfB, "body", Map.of("type", "x")));
             calls.put("get_spend", Map.of());
             calls.put("test_system", Map.of("systemId", systemOfB));
+            calls.put("list_system_repositories", Map.of("systemId", systemOfB));
+            calls.put("get_trigger_choices", Map.of("agent", agentOfB.get("id").asString()));
+            calls.put("list_groups", Map.of());
+            calls.put("list_drafts", Map.of());
+            calls.put("draft_agent", Map.of("name", "X", "instructions", "x"));
+            calls.put("draft_agent_change", Map.of("agent", agentOfB.get("id").asString(), "name", "X"));
+            calls.put("draft_agent_systems", Map.of("agent", agentOfB.get("id").asString(), "systems", List.of()));
+            calls.put("draft_agent_hosts", Map.of("agent", agentOfB.get("id").asString(), "hosts", List.of()));
+            calls.put("draft_trigger", Map.of("name", "X", "agent", agentOfB.get("id").asString(), "source",
+                    "SCHEDULE", "instruction", "x"));
+            calls.put("draft_trigger_change", Map.of("triggerId", triggerOfB.toString(), "name", "X"));
+            calls.put("draft_personal_server", Map.of("name", "X", "url", "https://x.example.com/mcp"));
+            calls.put("draft_account_connection", Map.of("systemId", systemOfB));
+            calls.put("discard_draft", Map.of("draftId", draftOfB));
             assertThat(calls.keySet()).containsExactlyInAnyOrderElementsOf(concat(READ_TOOLS, WRITE_TOOLS,
                     List.of("decide")));
             calls.forEach((tool, arguments) -> assertThat(refused(b.id(), token, "tools/call", Map.of("name", tool,
@@ -1100,6 +1123,17 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                 assertThat(error(call(client, named.getKey(), named.getValue()))).as(named.getKey())
                     .startsWith("NOT_FOUND");
             }
+            // So are B's draft, and what a draft at A's endpoint would name of B's.
+            assertThat(ids(ok(call(client, "list_drafts", Map.of()), "list_drafts"))).isEmpty();
+            assertThat(error(call(client, "discard_draft", Map.of("draftId", draftOfB)))).startsWith("NOT_FOUND");
+            assertThat(error(call(client, "draft_agent_change", Map.of("agent", agentOfB.get("id").asString(), "name",
+                    "Mine")))).contains("does not see the agent");
+            assertThat(error(call(client, "draft_trigger_change", Map.of("triggerId", triggerOfB.toString(), "name",
+                    "Mine")))).contains("does not see the trigger");
+            assertThat(error(call(client, "draft_account_connection", Map.of("systemId", systemOfB))))
+                .contains("does not see the system");
+            assertThat(error(call(client, "draft_trigger", Map.of("name", "T", "agent", "draft:" + draftOfB, "source",
+                    "SCHEDULE", "instruction", "x")))).contains("no agent drafted");
             assertThat(ids(ok(call(client, "list_triggers", Map.of()), "list_triggers"))).isEmpty();
             assertThat(ids(ok(call(client, "list_systems", Map.of()), "list_systems"))).doesNotContain(systemOfB);
         }

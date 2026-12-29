@@ -151,6 +151,11 @@ class ToolInvoker {
         return call(context, tool, false, body);
     }
 
+    /** A write tool's call that builds its result itself, as {@link #call}. */
+    CallToolResult writes(McpTransportContext context, String tool, Function<UUID, CallToolResult> body) {
+        return call(context, tool, true, body);
+    }
+
     /**
      * A call; one that {@code writes} is refused to a VIEWER (ADR-0077, decision 5), as their session's writes are
      * by the access guard.

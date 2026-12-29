@@ -7,8 +7,12 @@ import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.api.model.AgentSettings;
 import com.flowtivo.tinfirm.shared.api.model.Trigger;
+import com.flowtivo.tinfirm.shared.api.model.TriggerChoices;
+import com.flowtivo.tinfirm.shared.api.model.TriggerCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerFiringPage;
 import com.flowtivo.tinfirm.shared.api.model.TriggerPage;
+import com.flowtivo.tinfirm.shared.api.model.TriggerPreview;
+import com.flowtivo.tinfirm.shared.api.model.TriggerPreviewRequest;
 import com.flowtivo.tinfirm.trigger.TriggerReads;
 
 /**
@@ -38,6 +42,18 @@ class TriggerClientReads implements TriggerReads {
     @Override
     public AgentSettings settings(UUID companyId, UUID triggerId) {
         return triggers.settings(companyId, triggerId);
+    }
+
+    @Override
+    public TriggerChoices choices(UUID companyId, UUID agentId, @Nullable UUID systemId) {
+        return triggers.choices(companyId, agentId, systemId, null, null);
+    }
+
+    @Override
+    public TriggerPreview preview(UUID companyId, TriggerPreviewRequest request) {
+        TriggerCreateRequest draft = request.getDraft();
+        return triggers.preview(companyId, request, triggers.joined(companyId, request.getTriggerId(), null,
+                draft.getChannels(), draft.getSource().getValue(), draft.getSystemId()));
     }
 
     @Override

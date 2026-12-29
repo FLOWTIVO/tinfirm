@@ -92,6 +92,22 @@ class McpSystemTools implements McpToolSet {
                 SetupRenderings::tools);
     }
 
+    @McpTool(name = "list_system_repositories", title = "List a code host's repositories",
+            description = """
+                    The repositories of a code host (GITHUB, GITLAB, GIT) that the company's agents may be given, by \
+                    name: each with its id, address and default branch. For the repositories of draft_agent. Page \
+                    with cursor and nextCursor.""",
+            annotations = @McpAnnotations(title = "List repositories", readOnlyHint = true, destructiveHint = false,
+                    idempotentHint = true, openWorldHint = false))
+    @ToolScope(ApiScope.READ)
+    CallToolResult listSystemRepositories(McpTransportContext context,
+            @McpToolParam(description = "The code host's id (a UUID)") UUID systemId,
+            @McpToolParam(required = false, description = "The nextCursor of the previous page; leave out for the first page") @Nullable String cursor,
+            @McpToolParam(required = false, description = "Repositories per page, 1 to 200; 50 when left out") @Nullable Integer limit) {
+        return invoker.read(context, "list_system_repositories",
+                companyId -> systems.repositories(companyId, systemId, limit, cursor), DraftRenderings::repositories);
+    }
+
     @McpTool(name = "test_system", title = "Test whether Tinfirm reaches a system",
             description = """
                     Reaches the system as its Test button in Tinfirm does: with the person's own connected account \

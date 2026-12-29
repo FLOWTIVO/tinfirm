@@ -8318,9 +8318,10 @@ components:
       enum: [READ, WRITE, DECIDE]
       description: |
         What a personal access token lets a client do on the MCP endpoint, as the OAuth scopes `tinfirm:read`,
-        `tinfirm:write` and `tinfirm:decide`. Each level includes the lower ones: READ reads; WRITE also comments,
-        starts conversations and threads, cancels and retries, but never decides; DECIDE also decides decisions. A
-        scope never adds to the member's role in a company.
+        `tinfirm:write` and `tinfirm:decide`. Each level includes the lower ones: READ reads; WRITE also starts
+        conversations, sends messages, cancels, retries and ends, and drafts agents, triggers and changes of them,
+        which the person applies in Tinfirm, but never decides; DECIDE also decides decisions. A scope never adds to
+        the member's role in a company.
     ScimResource:
       type: object
       additionalProperties: true
@@ -11661,7 +11662,7 @@ components:
         other:
           type: object
           additionalProperties: { type: integer, format: int64 }
-          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`; the notes cleared on the findings of the erased conversations' runs as `findingNotes` (ADR-0125)"
+          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`, and the drafts proposed to them as `drafts` (ADR-0132); the notes cleared on the findings of the erased conversations' runs as `findingNotes` (ADR-0125)"
     ErasureRemains:
       type: object
       required: [what, where, removedBy]

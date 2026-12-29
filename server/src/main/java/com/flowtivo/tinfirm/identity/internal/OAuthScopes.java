@@ -42,7 +42,8 @@ final class OAuthScopes {
         return switch (scope) {
             case READ -> "Read your conversations, your decisions and your inbox, and the agents you may use.";
             case WRITE -> "Everything Read allows, and start your conversations, send messages in them, choose "
-                    + "accounts, cancel, retry and end. Never decide.";
+                    + "accounts, cancel, retry and end, and draft agents, triggers and changes of them, which "
+                    + "you apply in Tinfirm. Never decide.";
             case DECIDE -> "Everything Read and Write allow, and answer questions, approve or deny your own "
                     + "requests, as you.";
         };
