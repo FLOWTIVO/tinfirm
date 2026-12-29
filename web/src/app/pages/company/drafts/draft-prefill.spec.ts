@@ -40,6 +40,7 @@ describe('the editors filled from a draft', () => {
       runtimes: ['CODEX', 'CLAUDE_CODE'],
       turnTimeLimitMinutes: 30,
       memoryAllowed: false,
+      notificationsAllowed: true,
       systems: [
         {
           systemId: IDS.github,

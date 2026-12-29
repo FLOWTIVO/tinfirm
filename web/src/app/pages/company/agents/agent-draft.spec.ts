@@ -580,6 +580,23 @@ describe('memory (ADR-0063)', () => {
   });
 });
 
+describe('notifications (ADR-0133)', () => {
+  it('are forbidden by default, and allowed as a change that never widens', () => {
+    expect(EMPTY_DRAFT.notificationsAllowed).toBe(false);
+    expect(createRequest(saved)).not.toHaveProperty('notificationsAllowed');
+    expect(createRequest({ ...saved, notificationsAllowed: true }).notificationsAllowed).toBe(true);
+
+    const allowed = { ...saved, notificationsAllowed: true };
+    expect(changeOf(agent, allowed).about).toEqual({ notificationsAllowed: true });
+    expect(wideningOf(agent, allowed)).toEqual([]);
+    const notifying: Agent = { ...agent, notificationsAllowed: true };
+    expect(draftOf(notifying).notificationsAllowed).toBe(true);
+    expect(
+      changeOf(notifying, { ...draftOf(notifying), notificationsAllowed: false }).about,
+    ).toEqual({ notificationsAllowed: false });
+  });
+});
+
 describe('the tools of a system', () => {
   it('lists the kinds the server lets an agent list: Slack for its history, never Teams', () => {
     expect([...AGENT_SYSTEM_KINDS].sort()).toEqual(

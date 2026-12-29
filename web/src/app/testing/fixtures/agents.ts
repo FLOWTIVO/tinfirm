@@ -60,6 +60,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
     wideningPending: false,
     widening: null,
     memoryAllowed: true,
+    notificationsAllowed: false,
     systems: [
       {
         systemId: IDS.github,

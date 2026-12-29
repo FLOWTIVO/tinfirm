@@ -1014,6 +1014,30 @@ interface Loaded<T> {
                               </span>
                             </label>
                           </div>
+                          <div
+                            class="flex min-w-0 flex-col gap-1.5"
+                            data-field="notificationsAllowed"
+                          >
+                            <span class="text-sm font-medium">Notifications</span>
+                            <label class="flex items-start gap-3" for="agent-notifications-allowed">
+                              <hlm-switch
+                                inputId="agent-notifications-allowed"
+                                class="mt-0.5"
+                                data-testid="notifications-allowed"
+                                [checked]="d.notificationsAllowed"
+                                (checkedChange)="patch({ notificationsAllowed: $event })"
+                              />
+                              <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="text-sm">It may notify the people it works for</span>
+                                <span class="text-muted-foreground text-xs text-pretty">
+                                  It gets the tool <code>notify</code>: a message to the person of
+                                  the conversation, or to a trigger’s author or team, in their inbox
+                                  and on the channels they have on, such as email. Tell it in its
+                                  instructions when to use it. It can notify nobody else.
+                                </span>
+                              </span>
+                            </label>
+                          </div>
                           @if (isolation(); as iso) {
                             <div
                               class="flex min-w-0 flex-col gap-1.5"

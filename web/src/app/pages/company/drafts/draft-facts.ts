@@ -170,6 +170,11 @@ export function agentRows(body: Draft['body'], names: DraftNames): FactRow[] {
       typeof limit === 'number' && limit > 0 ? `${limit} minutes` : null,
     ],
     ['memoryAllowed', 'Memory', body['memoryAllowed'] === false ? 'Not allowed' : null],
+    [
+      'notificationsAllowed',
+      'Notifications',
+      body['notificationsAllowed'] === true ? 'It may notify people' : null,
+    ],
   ]);
 }
 

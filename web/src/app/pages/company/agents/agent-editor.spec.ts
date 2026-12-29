@@ -686,6 +686,22 @@ describe('AgentEditor', () => {
     expect(notify.success).toHaveBeenCalledWith('Business analyst saved', 'Version 5.');
   });
 
+  it('lets the agent notify people, off until its editor allows it (ADR-0133)', async () => {
+    await open(editable());
+    const toggle = el.querySelector<HTMLButtonElement>('#agent-notifications-allowed')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    toggle.click();
+    await settle();
+    click('[data-testid=save-agent]');
+    await settle();
+    // Saved at once: it is no widening, which would ask first.
+    const about = http.expectOne({ method: 'PATCH', url: `${API}/agents/${IDS.agent}` });
+    expect(about.request.body).toEqual({ notificationsAllowed: true });
+    about.flush(anAgent({ editableByMe: true, version: 5, notificationsAllowed: true }));
+    await settle();
+    expect(notify.success).toHaveBeenCalledWith('Business analyst saved', 'Version 5.');
+  });
+
   it('chooses a level of isolation the hosts report, saying what it costs first (ADR-0113)', async () => {
     const isolation = {
       setting: 'AUTOMATIC' as const,

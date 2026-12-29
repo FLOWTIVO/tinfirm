@@ -208,6 +208,10 @@ export function mergedAgent(draft: Draft, agent: Agent, facts: DraftFacts): Agen
             : saved.turnTimeLimitMinutes,
         memoryAllowed:
           typeof body['memoryAllowed'] === 'boolean' ? body['memoryAllowed'] : saved.memoryAllowed,
+        notificationsAllowed:
+          typeof body['notificationsAllowed'] === 'boolean'
+            ? body['notificationsAllowed']
+            : saved.notificationsAllowed,
         isolation:
           typeof body['isolation'] === 'string'
             ? (body['isolation'] as AgentIsolationSetting)
@@ -288,6 +292,7 @@ const ABOUT_FIELDS: readonly { key: string; label: string }[] = [
   { key: 'isolation', label: 'Where its turns run' },
   { key: 'turnTimeLimitMinutes', label: 'Time limit of a turn' },
   { key: 'memoryAllowed', label: 'Memory' },
+  { key: 'notificationsAllowed', label: 'Notifications' },
 ];
 
 /** The words of an agent's field, now (`agent`) or as the body sets it. */
@@ -305,6 +310,8 @@ function aboutText(key: string, value: unknown, agent: Agent): string | null {
         : `${String(value)} minutes`;
     case 'memoryAllowed':
       return value === false ? 'Not allowed' : 'Allowed';
+    case 'notificationsAllowed':
+      return value === true ? 'Allowed' : 'Not allowed';
     case 'handle':
       return value === '' ? 'Made from the name' : fieldText(value);
     default:
@@ -321,6 +328,7 @@ function aboutRows(body: Draft['body'], agent: Agent): ChangeRow[] {
     isolation: agent.isolation?.setting ?? 'AUTOMATIC',
     turnTimeLimitMinutes: agent.turnTimeLimitMinutes ?? null,
     memoryAllowed: agent.memoryAllowed !== false,
+    notificationsAllowed: agent.notificationsAllowed === true,
   };
   return ABOUT_FIELDS.filter((f) => body[f.key] !== undefined)
     .map((f) => ({
