@@ -5728,7 +5728,7 @@ paths:
       description: |
         Undoes the person's discard: the draft is `PROPOSED` again, as it was. Audited as `draft.restored`. 409
         DRAFT_NOT_OPEN for an applied draft, and for one that the Setup assistant or the AI client withdrew; a proposed
-        one answers as it is.
+        one answers as it is. The most drafts that may wait limits what is proposed, never the person's own undo.
       responses:
         '200':
           description: Proposed again

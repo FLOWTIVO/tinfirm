@@ -228,7 +228,8 @@ class DraftService {
 
     /**
      * Undoes the person's own discard: the draft is proposed again, as it was. What the Setup assistant or an AI client
-     * withdrew stays withdrawn: {@code 409 DRAFT_NOT_OPEN}, as for an applied draft.
+     * withdrew stays withdrawn: {@code 409 DRAFT_NOT_OPEN}, as for an applied draft. It is not held to the most drafts
+     * that may wait: that limits what a drafter adds, and a person takes back their own discard whatever came since.
      */
     @Transactional
     public Draft restore(UUID companyId, UUID draftId) {

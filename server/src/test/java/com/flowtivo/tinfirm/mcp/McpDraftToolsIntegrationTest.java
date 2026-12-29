@@ -300,11 +300,41 @@ class McpDraftToolsIntegrationTest extends ChatTestBench {
                 .isEqualTo(200);
             ok(call(client, "draft_agent", next));
             assertThat(error(call(client, "draft_agent", first))).startsWith("TOO_MANY_DRAFTS");
+            // The limit holds what clients add: the person takes back their own discard all the same.
+            assertThat(bench.member().post(bench.path("/drafts/" + waiting + "/restore"), Map.of()).json().get("state")
+                .asString()).isEqualTo("PROPOSED");
         }
         // Another person's list is their own.
         try (McpSyncClient other = connect(bench.id(), token(join(bench, "MEMBER"), "Client", "WRITE"))) {
             ok(call(other, "draft_agent", Map.of("name", "First", "instructions", "x")));
         }
+    }
+
+    @Test
+    void aMemberWhoBecameAViewerReadsTheirDraftsAndDecidesNone() {
+        Bench bench = bench(false);
+        String token = token(bench.member(), "Client", "WRITE");
+        String draft;
+        try (McpSyncClient client = connect(bench.id(), token)) {
+            draft = ok(call(client, "draft_agent", Map.of("name", "One", "instructions", "x"))).get("draft").get("id")
+                .asString();
+        }
+        assertThat(bench.owner().patch(bench.path("/members/" + bench.company().userId("MEMBER")),
+                Map.of("role", "VIEWER")).status()).isEqualTo(200);
+
+        assertThat(bench.member().get(bench.path("/drafts/" + draft)).json().get("state").asString())
+            .isEqualTo("PROPOSED");
+        for (String write : List.of("applied", "discard", "restore")) {
+            ApiResponse refused = bench.member().post(bench.path("/drafts/" + draft + "/" + write),
+                    write.equals("applied") ? Map.of("objectId", UUID.randomUUID().toString()) : Map.of());
+            assertThat(refused.status()).as("%s: %s", write, refused).isEqualTo(403);
+            assertThat(refused.problemCode()).isEqualTo("VIEWER_READ_ONLY");
+        }
+        try (McpSyncClient client = connect(bench.id(), token)) {
+            assertThat(error(call(client, "discard_draft", Map.of("draftId", draft)))).startsWith("VIEWER_READ_ONLY");
+        }
+        assertThat(bench.member().get(bench.path("/drafts/" + draft)).json().get("state").asString())
+            .isEqualTo("PROPOSED");
     }
 
     @Test
