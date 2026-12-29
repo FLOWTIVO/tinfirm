@@ -19,3 +19,7 @@ regexes = ['''const LEAKED: &str = "glpat-TEST-ONLY-0123456789abcdefghij";''']
 description = "A list of icon names for provideIcons: the generic rule reads `lucideKeyRound, lucideTrash2` as a key and its value"
 regexTarget = "line"
 regexes = ['''provideIcons\(\{ (lucide[A-Za-z0-9]+, )*lucide[A-Za-z0-9]+ \}\)''']
+
+[[allowlists]]
+description = "The auth key of RFC 8291's published example (section 5), in the tests of push messages (PushEncryptionTest, w9-notifications.spec.ts)"
+regexes = ['''^BTBZMqHH6r4Tts7J_aSIgg$''']
