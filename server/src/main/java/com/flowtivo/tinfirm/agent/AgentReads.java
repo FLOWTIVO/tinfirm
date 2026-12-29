@@ -1,13 +1,17 @@
 package com.flowtivo.tinfirm.agent;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.api.model.Agent;
+import com.flowtivo.tinfirm.shared.api.model.AgentHostInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.AgentReadiness;
+import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 
 /**
  * The agent module's public reads as the current user (the package 6 contract, §2.2, §5.7): the REST API's
@@ -32,4 +36,20 @@ public interface AgentReads {
 
     /** The live agent with the handle ({@code dev} or {@code @dev}, ignoring case) that the caller sees. */
     Optional<UUID> idOfHandle(UUID companyId, String handle);
+
+    /**
+     * Whether the agent's editor would take the name, systems, repositories and hosts, by the rules of its Save,
+     * storing nothing: a draft is checked with it (ADR-0132), so that whoever drafts hears of a name that is taken, a
+     * tool a system does not serve or a repository whose code host is missing, not the person who applies it. A
+     * refusal is the operation's own.
+     *
+     * @param agentId      the agent that would change, or null for a new agent
+     * @param name         null: as the agent has it
+     * @param systems      null: as the agent has them
+     * @param repositories null: as the agent has them
+     * @param hosts        null: as the agent has them
+     */
+    void checkDefinition(UUID companyId, @Nullable UUID agentId, @Nullable String name,
+            @Nullable List<AgentSystemInput> systems, @Nullable List<AgentRepositoryInput> repositories,
+            @Nullable List<AgentHostInput> hosts);
 }

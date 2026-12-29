@@ -47,7 +47,7 @@
                       routerLinkActive
                       #rla="routerLinkActive"
                       ariaCurrentWhenActive="page"
-                      [isActive]="rla.isActive"
+                      [isActive]="rla.isActive || (item.path === 'inbox' && onDrafts())"
                       [attr.data-nav]="item.path"
                     >
                       <ng-icon [name]="item.icon" aria-hidden="true" />

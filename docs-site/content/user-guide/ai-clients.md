@@ -1,6 +1,6 @@
 # Work with Tinfirm from your AI client
 
-Each company in Tinfirm has an MCP endpoint. Connect an AI client on your computer to it, Claude Code for example, and the client can work in Tinfirm as you: read your inbox, start and follow your conversations with agents, and, if you allow it, answer questions and approvals for you.
+Each company in Tinfirm has an MCP endpoint. Connect an AI client on your computer to it, Claude Code for example, and the client can work in Tinfirm as you: read your inbox, start and follow your conversations with agents, draft new agents and triggers for you to apply, and, if you allow it, answer questions and approvals for you.
 
 The client signs in with your Tinfirm login, and you choose on a consent page what it may do. It never gets more rights than you have in that company. You must be a member of the company: an instance admin who is not one cannot connect a client to it.
 
@@ -35,14 +35,14 @@ You stay signed in as long as you use the client at least once every 30 days. Ot
 | Level | The client may |
 |---|---|
 | **Read** | Read your inbox, your conversations and decisions, the agents you may use and the notes they keep for you, the triggers and systems you see, and the spend you may see. |
-| **Read and write** | Also start conversations, send messages in them, choose accounts, cancel, retry and end turns and conversations, delete your memory notes, and test a system you manage. It never decides. |
+| **Read and write** | Also start conversations, send messages in them, choose accounts, cancel, retry and end turns and conversations, delete your memory notes, and test a system you manage; and draft agents, triggers and changes of them, which you apply in Tinfirm. It never decides. |
 | **Read, write and decide** | Also answer your questions and approve or deny your approvals, as you. A team's approvals, and approvals that need two approvers, are still decided in the web app only. |
 
 A client asks for the levels by their OAuth scopes: `tinfirm:read`, `tinfirm:write` and `tinfirm:decide`. The consent page offers all three whatever the client asked for, and selects the one it asked for. Claude Code asks for **Read**, so the consent page selects it first. Choose a higher level there if you want the client to act. The page never selects **Read, write and decide** for you, even when a client asks for it: choose it yourself, only for a client you sit in front of, and only when you mean to decide from it.
 
 !!! warning "What a client does in Tinfirm, it does as you"
 
-    Keep Claude Code asking you before every tool that changes something: every tool of the **Read and write** and **Read, write and decide** levels, among them `start_conversation`, `send_message`, `choose_account`, `retry_turn`, `cancel_turn`, `end_conversation`, `delete_memory_note`, `test_system` and `decide`. [MCP tools](../reference/mcp-tools.md) lists each tool's level. Never put any of them in its allow-list (`/permissions`, or `permissions.allow` in a settings file): they choose the accounts agents act with, spend your budget, delete your notes and decide as you. Never allow a wildcard such as `mcp__tinfirm-acme__*` either, which takes them in, and every new tool later. Allowing a read tool by name, such as `mcp__tinfirm-acme__get_inbox`, changes nothing in Tinfirm, but it lets the client read without asking: allow only the reads you need, and remember that what they return is other people's words.
+    Keep Claude Code asking you before every tool that changes something: every tool of the **Read and write** and **Read, write and decide** levels, among them `start_conversation`, `send_message`, `choose_account`, `retry_turn`, `cancel_turn`, `end_conversation`, `delete_memory_note`, `test_system`, the `draft_` tools and `decide`. [MCP tools](../reference/mcp-tools.md) lists each tool's level. Never put any of them in its allow-list (`/permissions`, or `permissions.allow` in a settings file): they choose the accounts agents act with, spend your budget, delete your notes and decide as you. Never allow a wildcard such as `mcp__tinfirm-acme__*` either, which takes them in, and every new tool later. Allowing a read tool by name, such as `mcp__tinfirm-acme__get_inbox`, changes nothing in Tinfirm, but it lets the client read without asking: allow only the reads you need, and remember that what they return is other people's words.
 
     What the client reads (messages, agents' results, questions, a trigger's instruction, a webhook's deliveries, an MCP server's tool descriptions, a system's errors) is other people's words, and may try to steer it, for instance to approve a pending request. Tinfirm marks those words in every result and tells the client to treat them as data, but it cannot make a client resist them. Your confirmation of each change is the guard: when the client proposes one you did not ask for, refuse it.
 
@@ -69,6 +69,18 @@ A conversation you start from a client is a personal conversation, like one you 
 A company's Owners can read any conversation in full, including these. Each such read is recorded, and you are shown that it happened. The consent page says so before you allow a client.
 
 Through a client you see only your own conversations, even as an Owner: another person's conversation is read in the web app, where the read is recorded and shown to them, never through a client.
+
+## Have it set things up: drafts
+
+Ask your client for an agent or a trigger as you would describe it to a colleague:
+
+- *Make me a Tinfirm agent that answers questions about this repository, read only.*
+- *Have it start every Monday at 9 and summarise last week's pull requests.*
+- *The release notes agent keeps asking before it reads Jira. Propose a change.*
+
+The client looks at what is there, such as the agents, systems, tools, repositories and groups you see, and proposes what you asked for as a **draft**. Nothing changes in Tinfirm: the client gives you a link, and the draft waits in your inbox and on your **Drafts** page. There you read what the agent may do and when the trigger fires, correct it in the editor if you like, and apply it as yourself, or discard it: [Review drafts](drafts.md). No tool applies a draft, so a client never finishes a setup without you.
+
+Your client can draft a new agent or trigger, a change of one you may edit, an MCP server of your own, and an account to connect. It needs **Read and write**; a Viewer's client drafts nothing. A draft that Tinfirm would refuse, such as a tool the system does not have or a name that is taken, is refused at once with the reason, so the client corrects it before you see it. Never give the client a password or token to put in a draft: you type it in Tinfirm, and Tinfirm refuses a draft that holds one. At most 100 drafts of your clients wait for you at a time.
 
 ## Disconnect a client
 
@@ -100,6 +112,6 @@ For developers, Tinfirm knows the [MCP Inspector](https://github.com/modelcontex
 
 ## What a client cannot do
 
-A client works with conversations, decisions and memory notes. Agents, your settings, systems, triggers, accounts, members, secrets and runner hosts are changed in the web app only, and no tool ever returns a secret. [MCP tools](../reference/mcp-tools.md) lists every tool and the level it needs.
+A client works with conversations, decisions and memory notes, and drafts agents and triggers. Agents, your settings, systems, triggers, accounts, members, secrets and runner hosts are changed in the web app only, and no tool ever returns a secret. A client cannot draft everything either: pausing, running or deleting a trigger, its accounts, who pays and its model once it exists, sharing an agent with single people, skills, and what only an Owner or Admin sets up, such as a company system, stay in the web app. [MCP tools](../reference/mcp-tools.md) lists every tool and the level it needs.
 
 Tinfirm cannot know which model your client uses, so it treats it as a vendor's cloud model. A conversation that read a **Confidential** or **Restricted** system ([Keep sensitive data on your own models](../admin-guide/security-levels.md)) is listed in your client by its key, agent and state, without its title, messages, results or questions, and with a link to read it in the web app; its questions and approvals are answered in the web app. The same holds for memory notes above **Standard**.

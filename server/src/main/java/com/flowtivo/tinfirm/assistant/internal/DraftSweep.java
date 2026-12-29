@@ -14,9 +14,9 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
 /**
- * Deletes the Setup assistant's drafts (ADR-0127) {@value #DAYS} days after their proposal, applied, discarded or
- * not, and at once those of a conversation whose content the retention purged or erased: a draft holds what the
- * conversation said. A draft's change, once applied, is the object's own and stays. The worker sweeps every hour.
+ * Deletes the drafts of the Setup assistant (ADR-0127) and of people's AI clients (ADR-0132) {@value #DAYS} days after
+ * their proposal, applied, discarded or not, and at once those of a conversation whose content the retention purged or
+ * erased: a draft holds what the conversation said. A draft's change, once applied, is the object's own and stays. The worker sweeps every hour.
  */
 @Component
 class DraftSweep {
@@ -57,7 +57,7 @@ class DraftSweep {
                 deleted += transactions.inCompany(companyId, () -> store.sweep(companyId, before));
             }
             catch (RuntimeException ex) {
-                log.warn("The sweep of the Setup assistant's drafts of company {} failed", companyId, ex);
+                log.warn("The sweep of the drafts of company {} failed", companyId, ex);
             }
         }
         return deleted;

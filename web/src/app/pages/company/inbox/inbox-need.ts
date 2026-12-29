@@ -19,7 +19,9 @@ import {
   lucideCirclePlay,
   lucideKeyRound,
   lucideLogIn,
+  lucideMonitorSmartphone,
   lucideShieldAlert,
+  lucideWandSparkles,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -119,7 +121,9 @@ let nextId = 0;
       lucideCirclePlay,
       lucideKeyRound,
       lucideLogIn,
+      lucideMonitorSmartphone,
       lucideShieldAlert,
+      lucideWandSparkles,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -456,9 +460,12 @@ export class InboxNeed {
   protected readonly agent = computed(() => agentOf(this.item()) ?? 'The agent');
   protected readonly agentTile = computed(() => !!agentOf(this.item()));
   protected readonly initials = computed(() => initials(this.agent()));
-  protected readonly tileIcon = computed(() =>
-    this.item().kind === 'AUDIT_CHECK' ? 'lucideShieldAlert' : 'lucideKeyRound',
-  );
+  protected readonly tileIcon = computed(() => {
+    const { kind, drafts } = this.item();
+    if (drafts)
+      return drafts.source === 'CLIENT' ? 'lucideMonitorSmartphone' : 'lucideWandSparkles';
+    return kind === 'AUDIT_CHECK' ? 'lucideShieldAlert' : 'lucideKeyRound';
+  });
   protected readonly tileClass = computed(
     () => `${TILE} ${this.agentTile() ? TILE_AGENT : TILE_NEUTRAL}`,
   );

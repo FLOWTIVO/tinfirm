@@ -40,7 +40,8 @@ export const TOKEN_SCOPES: readonly { value: TokenScope; label: string; explanat
   {
     value: 'WRITE',
     label: 'Write',
-    explanation: 'Also start conversations, send messages, cancel, retry and end. Never decide.',
+    explanation:
+      'Also start conversations, send messages, cancel, retry and end, and draft agents and triggers that you apply in Tinfirm. Never decide.',
   },
   {
     value: 'DECIDE',

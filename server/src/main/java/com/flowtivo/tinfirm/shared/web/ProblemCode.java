@@ -467,8 +467,10 @@ public enum ProblemCode {
      * {@code details.required}, {@code details.licensed}.
      */
     LICENCE_SEATS_TOO_FEW,
-    /** 409: the Setup assistant's draft was applied or discarded already (ADR-0127). */
+    /** 409: the draft was applied or discarded already (ADR-0127, ADR-0132). */
     DRAFT_NOT_OPEN,
+    /** 409: 100 drafts of the person's AI clients wait to be applied or discarded (ADR-0132). */
+    TOO_MANY_DRAFTS,
     /** 409: the company's admins switched the Setup assistant off (ADR-0127). */
     ASSISTANT_OFF,
     /**

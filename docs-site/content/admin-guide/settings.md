@@ -99,7 +99,7 @@ Under **Setup assistant**:
 
 Each member pays for their own turns with it, from their own budget or subscription, as for any agent; the cap only limits it. The page links its agent page, where you see what it is told.
 
-The assistant does not draft what only an Owner or Admin may do, such as a company system, a credential or a member's budget: it tells the member to ask you. Every draft the member applies is audited as their own change, and the audit log also records `draft.created`, `draft.applied` and `draft.discarded`, and `assistant_settings.changed` for a change here.
+The assistant does not draft what only an Owner or Admin may do, such as a company system, a credential or a member's budget: it tells the member to ask you. Every draft the member applies is audited as their own change, and the audit log also records `draft.created`, `draft.applied`, `draft.discarded` and `draft.restored`, with the AI client's name when [a member's own client](../user-guide/ai-clients.md#have-it-set-things-up-drafts) drafted it, and `assistant_settings.changed` for a change here.
 
 ## Secrets
 

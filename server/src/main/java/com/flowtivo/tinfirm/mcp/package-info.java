@@ -19,8 +19,10 @@
  * test ({@link com.flowtivo.tinfirm.system.SystemReads}), a webhook system's deliveries and the try of its mapping
  * ({@link com.flowtivo.tinfirm.trigger.WebhookReads}), and spend ({@link com.flowtivo.tinfirm.governance.Spend}). Of
  * those, only a system's test does anything, and it changes nothing but the system's last test: no tool creates,
- * changes, pauses or runs a trigger, or changes an agent, a system, an account or a secret. The module holds the endpoint, the credential's rate limit, the scope check on the
- * HTTP request (with the challenge the identity module formats, {@link com.flowtivo.tinfirm.identity.McpChallenges}),
+ * changes, pauses or runs a trigger, or changes an agent, a system, an account or a secret. A client drafts such a
+ * change for its person ({@link com.flowtivo.tinfirm.assistant.ClientDrafts}, ADR-0132), who applies it in the app.
+ * The module holds the endpoint, the credential's rate limit, the scope check on the HTTP request (with the challenge
+ * the identity module formats, {@link com.flowtivo.tinfirm.identity.McpChallenges}),
  * the invocation of a tool as the member the credential belongs to (an instance admin who is not a member gets
  * nothing), the Owner's notice and the renderings of results for the client's model.
  * <p>
@@ -37,5 +39,5 @@
  * {@code gmail_link_request}, {@code gmail_email_conversation}).
  */
 @org.springframework.modulith.ApplicationModule(displayName = "MCP", allowedDependencies = { "identity", "shared",
-        "conversation", "agent", "trigger", "system", "governance", "audit" })
+        "conversation", "agent", "trigger", "system", "governance", "audit", "assistant", "company" })
 package com.flowtivo.tinfirm.mcp;

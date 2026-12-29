@@ -378,6 +378,38 @@ class AgentService {
         return views.agent(edit.caller(), after);
     }
 
+    /**
+     * The rules of {@link #create}, {@link #replaceSystems}, {@link #replaceRepositories} and {@link #replaceHosts} on
+     * what the lists name, storing nothing ({@code AgentReads.checkDefinition}).
+     */
+    @Transactional(readOnly = true)
+    public void checkDefinition(UUID companyId, @Nullable UUID agentId, @Nullable String name,
+            @Nullable List<AgentSystemInput> systems, @Nullable List<AgentRepositoryInput> repositories,
+            @Nullable List<AgentHostInput> hosts) {
+        AgentCallers.Caller caller = callers.current(companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS));
+        AgentDefinition definition = AgentDefinition.EMPTY;
+        if (agentId != null) {
+            get(companyId, agentId);
+            definition = store.definition(companyId, agentId);
+        }
+        if (name != null && store.nameTaken(companyId, RequestValidation.requireName(name, MAX_NAME), agentId)) {
+            throw duplicateName();
+        }
+        if (systems != null) {
+            definition = new AgentDefinition(systemsInput(companyId, definition, systems, caller.principalId())
+                .entrySet()
+                .stream()
+                .map(system -> new AgentDefinition.SystemEntry(system.getKey(), system.getValue()))
+                .toList(), definition.repositories(), definition.hosts());
+        }
+        if (repositories != null) {
+            repositoriesInput(companyId, definition, repositories);
+        }
+        if (hosts != null) {
+            hostsInput(hosts);
+        }
+    }
+
     /** Replaces the agent's systems and their tools as a whole. */
     @Transactional
     public Agent replaceSystems(UUID companyId, UUID agentId, List<AgentSystemInput> input) {

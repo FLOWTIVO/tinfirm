@@ -4,6 +4,7 @@ import type {
   Decision,
   InboxBinding,
   InboxCounts,
+  InboxDrafts,
   InboxItem,
   InboxItemKind,
   InboxLicence,
@@ -33,6 +34,8 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   BINDING: 'needs',
   ACCOUNT: 'needs',
   AUDIT_CHECK: 'needs',
+  // Changes an AI client or the Setup assistant proposes, which only the reader applies (ADR-0132).
+  DRAFTS: 'needs',
   FAILED: 'turns',
   WAITING: 'turns',
   RETENTION_OPEN: 'notices',
@@ -123,6 +126,7 @@ export function inboxItemKey(item: InboxItem): string {
       item.departure?.principalId ??
       item.chat?.systemId ??
       item.auditCheck?.id ??
+      (item.drafts ? (item.drafts.conversationId ?? item.drafts.clientName) : null) ??
       item.conversation?.id ??
       item.since,
   ].join(':');
@@ -275,6 +279,28 @@ function bindingView(item: InboxItem): InboxRowView {
   };
   const [kind, title] = words[b.reason] ?? words.NONE;
   return { kind, title, body: null, tone: 'human', link: conversationLink(item), action: null };
+}
+
+/** The drafts of one AI client, or of one conversation with the Setup assistant (ADR-0132). */
+function draftsView(drafts: InboxDrafts): InboxRowView {
+  const who =
+    drafts.source === 'CLIENT' ? (drafts.clientName ?? 'An AI client') : 'The Setup assistant';
+  const [first] = drafts.titles;
+  const more = drafts.count - drafts.titles.length;
+  return {
+    kind: drafts.count === 1 ? 'Draft' : 'Drafts',
+    title:
+      drafts.count === 1 && first
+        ? `${who} drafted “${first}”`
+        : `${who} drafted ${drafts.count} changes`,
+    body:
+      drafts.count === 1
+        ? 'Nothing changes until you apply it'
+        : drafts.titles.join(', ') + (more > 0 ? ` and ${more} more` : ''),
+    tone: 'human',
+    link: { label: 'Review', commands: ['drafts', drafts.firstDraftId] },
+    action: null,
+  };
 }
 
 /** The words, tone, link and action of a row by its kind (plan §5). */
@@ -439,6 +465,9 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: 'sign-in',
       };
     }
+    case 'DRAFTS':
+      if (!item.drafts) break;
+      return draftsView(item.drafts);
     case 'AUDIT_CHECK': {
       const check = item.auditCheck;
       const why =

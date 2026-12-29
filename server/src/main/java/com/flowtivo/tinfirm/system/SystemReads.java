@@ -6,6 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.SystemRepositoryPage;
 import com.flowtivo.tinfirm.shared.api.model.SystemTestResult;
 import com.flowtivo.tinfirm.shared.api.model.SystemToolList;
 
@@ -26,6 +27,10 @@ public interface SystemReads {
 
     /** {@code listSystemTools}: an MCP server's stored catalogue, or a tracker's fixed tools, with their effects. */
     SystemToolList tools(UUID companyId, UUID systemId);
+
+    /** {@code listSystemRepositories}: a code host's repositories in the company's catalogue, by name, a page. */
+    SystemRepositoryPage repositories(UUID companyId, UUID systemId, @Nullable Integer limit,
+            @Nullable String cursor);
 
     /**
      * {@code testSystem}: reaches the system, with the caller's own {@code OK} account when they hold one, else

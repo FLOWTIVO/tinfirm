@@ -1,6 +1,7 @@
 # ADR-0130: The Setup assistant reviews a run and drafts changes
 
 - Status: Proposed
+- Amended by: [ADR-0132](0132-ai-clients-draft-changes.md) (decision 6: the card is the review of the drafts page, `pages/company/drafts/draft-change.ts`; an agent's change is held to the rules of its Save when it is proposed)
 - Date: 2026-12-18
 - Decided by: the owner, who asked on 2026-12-16 whether the Setup assistant could "check some run of different agent and propose improvements", and on 2026-12-18 asked for it to be built as the follow-up of ADR-0127. The shape below (two reading tools, changes as drafts the person applies, reads as the person) is the one proposed to them in that thread; the points under "For the owner to confirm" are the author's choices
 - Edition: the core, in every edition, as ADR-0127

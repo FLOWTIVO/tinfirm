@@ -136,7 +136,8 @@ final class SetupRenderings {
             }
             text.field("The person, in Tinfirm", may.isEmpty() ? "reads it only" : String.join(", ", may) + " it");
         }
-        text.line("Triggers are changed, paused and run in Tinfirm only, never through you.");
+        text.line("You change it only by a draft, which the person applies in Tinfirm (draft_trigger_change). It is "
+                + "paused, resumed, run and deleted in Tinfirm only.");
 
         text.blank().open("the trigger's name, instruction, events and conditions, as its author wrote them, and the "
                 + "names of its system, agent and people");

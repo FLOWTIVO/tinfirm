@@ -10,6 +10,7 @@ import type {
   AgentToolMode,
   Draft,
   DraftKind,
+  SystemTool,
   Trigger,
 } from '../../../api/generated/models';
 import { RUNTIME_LABELS } from '../../../shared/labels';
@@ -23,14 +24,27 @@ import {
   wideningOf,
 } from '../agents/agent-draft';
 import { InstructionsDiff } from '../agents/instructions-diff';
-import { type DraftNames, fieldText } from './setup-drafts-text';
+import { REPEAT_CHOICES, SUBJECT_LABELS } from '../triggers/trigger-labels';
+import { draftedSystem, draftedTool } from './draft-prefill';
+import type { DraftFacts } from './draft-reads';
+import {
+  bodyConditionsText,
+  channelsText,
+  conditionsText,
+  type DraftNames,
+  eventsText,
+  fieldText,
+  NO_NAMES,
+  resultsText,
+  scheduleText,
+} from './draft-text';
 
 /**
- * A Setup assistant's change of an agent or a trigger the person already has (ADR-0130), as its
- * card shows it: what each field is now and what the draft makes it, the instructions line by line,
- * what it would let the agent do that it cannot now, and why the person cannot apply it when they
- * cannot. Always against the agent or trigger as it is now, read when the card shows, never as the
- * assistant saw it: so the person applies what they read.
+ * A drafted change of an agent or a trigger the person already has (ADR-0130, ADR-0132), as its
+ * review shows it: what each field is now and what the draft makes it, the instructions line by
+ * line, what it would let the agent do that it cannot now, and why the person cannot apply it when
+ * they cannot. Always against the agent or trigger as it is now, read when the review shows, never
+ * as the drafter saw it: so the person applies what they read.
  */
 
 /** The kinds of draft that change an agent or a trigger, not make one. */
@@ -56,8 +70,8 @@ export function targetKey(draft: Pick<Draft, 'kind' | 'targetId'>): string | nul
 }
 
 /**
- * What the card compares an Apply against: the agent's version or the trigger's last change. A
- * different one at Apply means it changed while the person read the card.
+ * What an Apply is compared against: the agent's version or the trigger's last change. A different
+ * one at Apply means it changed while the person read the review.
  */
 export function targetStamp(target: ChangeTarget | undefined): string | null {
   if (!target) return null;
@@ -87,7 +101,7 @@ export interface ChangeView {
   readonly widens: readonly string[];
   /** Why the person cannot apply it; null when they can. */
   readonly blocked: string | null;
-  /** The agent changed after the draft was made: the card compares with it as it is now. */
+  /** The agent changed after the draft was made: the review compares with it as it is now. */
   readonly moved: string | null;
 }
 
@@ -104,11 +118,11 @@ function modeText(mode: AgentToolMode, twoApprovers: boolean | undefined): strin
   return twoApprovers ? 'Needs two approvers' : 'Needs your approval';
 }
 
-/** What the card shows of a change, against its target as read now; null while it is not read. */
+/** What the review shows of a change, against its target as read now; null while it is not read. */
 export function changeView(
   draft: Draft,
   target: ChangeTarget | undefined,
-  names: DraftNames,
+  facts: DraftFacts,
 ): ChangeView | null {
   if (!target) return null;
   if ('error' in target) {
@@ -121,14 +135,14 @@ export function changeView(
       moved: null,
     };
   }
-  if ('trigger' in target) return triggerChange(draft, target.trigger, names);
-  return agentChange(draft, target.agent, names);
+  if ('trigger' in target) return triggerChange(draft, target.trigger, facts.names);
+  return agentChange(draft, target.agent, facts);
 }
 
 // --- An agent ----------------------------------------------------------------------------------
 
-function agentChange(draft: Draft, agent: Agent, names: DraftNames): ChangeView {
-  const merged = mergedAgent(draft, agent, names);
+function agentChange(draft: Draft, agent: Agent, facts: DraftFacts): ChangeView {
+  const merged = mergedAgent(draft, agent, facts);
   const before = draftOf(agent);
   const rows: ChangeRow[] = [];
   let text: ChangeView['text'] = null;
@@ -146,7 +160,7 @@ function agentChange(draft: Draft, agent: Agent, names: DraftNames): ChangeView 
       }
       break;
     case 'AGENT_SYSTEMS':
-      rows.push(...systemRows(before.systems, merged.systems, draft.body));
+      rows.push(...systemRows(agent, before.systems, merged.systems, draft.body));
       break;
     case 'AGENT_HOSTS':
       rows.push(...hostRows(agent, merged));
@@ -167,8 +181,11 @@ function agentChange(draft: Draft, agent: Agent, names: DraftNames): ChangeView 
   return { targetName: agent.name, rows, text, widens, blocked, moved };
 }
 
-/** The agent as the change would leave it, in the agent editor's draft, for its widening. */
-function mergedAgent(draft: Draft, agent: Agent, names: DraftNames): AgentDraft {
+/**
+ * The agent as the change would leave it, in the agent editor's draft: for its widening, and for the
+ * editor when the person adjusts the change first.
+ */
+export function mergedAgent(draft: Draft, agent: Agent, facts: DraftFacts): AgentDraft {
   const saved = draftOf(agent);
   const body = draft.body;
   switch (draft.kind) {
@@ -201,7 +218,7 @@ function mergedAgent(draft: Draft, agent: Agent, names: DraftNames): AgentDraft 
       const inputs = (Array.isArray(body['systems']) ? body['systems'] : []) as AgentSystemInput[];
       return {
         ...saved,
-        systems: inputs.map((input) => mergedSystem(input, saved.systems, names)),
+        systems: inputs.map((input) => mergedSystem(input, saved.systems, facts)),
       };
     }
     case 'AGENT_HOSTS': {
@@ -217,47 +234,47 @@ function mergedAgent(draft: Draft, agent: Agent, names: DraftNames): AgentDraft 
 }
 
 /**
- * A system as `replaceAgentSystems` would leave it: without tools, as it is on the agent (a new
- * one with every tool its system serves, which the card does not list); with tools, those, each
- * kept as the agent has it where it is listed there.
+ * A system as `replaceAgentSystems` would leave it: without tools, as it is on the agent, and a new
+ * one with every tool it serves; with tools, those, each kept as the agent has it where it is
+ * listed there.
  */
 function mergedSystem(
   input: AgentSystemInput,
   saved: readonly DraftSystem[],
-  names: DraftNames,
+  facts: DraftFacts,
 ): DraftSystem {
   const was = saved.find((s) => s.systemId === input.systemId);
-  const base: DraftSystem = was ?? {
-    systemId: input.systemId,
-    name: names.get(input.systemId) ?? input.systemId,
-    handle: '',
-    kind: 'MCP',
-    tools: [],
-  };
-  if (input.tools === undefined || input.tools === null) return base;
-  return {
-    ...base,
-    tools: input.tools.map((tool) => mergedTool(tool, was?.tools ?? [])),
-  };
+  if (!was) {
+    return (
+      draftedSystem(input, facts) ?? {
+        systemId: input.systemId,
+        name: input.systemId,
+        handle: '',
+        kind: 'MCP',
+        tools: (input.tools ?? []).map((tool) => draftedTool(tool, null)),
+      }
+    );
+  }
+  if (!Array.isArray(input.tools)) return was;
+  const served = facts.tools.get(input.systemId) ?? null;
+  return { ...was, tools: input.tools.map((tool) => mergedTool(tool, was.tools, served)) };
 }
 
-function mergedTool(input: AgentToolInput, saved: readonly DraftTool[]): DraftTool {
+function mergedTool(
+  input: AgentToolInput,
+  saved: readonly DraftTool[],
+  served: readonly SystemTool[] | null,
+): DraftTool {
   const was = saved.find((t) => t.name === input.name);
-  const sameMode = was?.mode === input.mode;
+  if (!was) return { ...draftedTool(input, served), picked: input.chosenForEffect ?? null };
+  const sameMode = was.mode === input.mode;
   // As the server keeps it (AgentToolInput.twoApprovers): absent keeps it on a tool that stays ASK.
   const twoApprovers =
-    input.mode !== 'ASK'
-      ? false
-      : input.twoApprovers != null
-        ? input.twoApprovers
-        : sameMode && was?.twoApprovers === true;
+    input.mode === 'ASK' && (input.twoApprovers ?? (sameMode && was.twoApprovers === true));
   return {
-    name: input.name,
-    title: was?.title ?? null,
+    ...was,
     mode: input.mode,
-    effect: was?.effect ?? null,
-    offered: was?.offered ?? true,
-    chosenForEffect: sameMode ? (was?.chosenForEffect ?? null) : null,
+    chosenForEffect: sameMode ? (was.chosenForEffect ?? null) : null,
     picked: input.chosenForEffect ?? null,
     twoApprovers,
   };
@@ -315,8 +332,27 @@ function aboutRows(body: Draft['body'], agent: Agent): ChangeRow[] {
     .filter((row) => row.before !== row.after);
 }
 
+/** What a system the change adds brings; `whole` when it names no tools, so every tool it serves. */
+function addedSystemText(tools: readonly DraftTool[], whole: boolean): string {
+  if (tools.length === 0) {
+    return whole
+      ? 'Every tool it serves: reads allowed, writes need your approval'
+      : 'With no tools: its repositories only';
+  }
+  const modes = [...new Set(tools.map((t) => modeText(effectiveMode(t), t.twoApprovers)))].sort();
+  return modes
+    .map((mode) => {
+      const names = tools
+        .filter((t) => modeText(effectiveMode(t), t.twoApprovers) === mode)
+        .map((t) => t.title || t.name);
+      return `${mode}: ${names.join(', ')}`;
+    })
+    .join('\n');
+}
+
 /** Each system added or removed, and each tool of a kept system added, removed or set otherwise. */
 function systemRows(
+  agent: Agent,
   before: readonly DraftSystem[],
   after: readonly DraftSystem[],
   body: Draft['body'],
@@ -331,12 +367,7 @@ function systemRows(
         key: `system:${system.systemId}`,
         label: system.name,
         before: null,
-        after:
-          listed == null
-            ? 'Added, with every tool it serves: reads allowed, writes need your approval'
-            : listed.length === 0
-              ? 'Added, with no tools'
-              : `Added: ${system.tools.map((t) => `${t.title || t.name} (${modeText(t.mode, t.twoApprovers).toLowerCase()})`).join(', ')}`,
+        after: addedSystemText(system.tools, listed == null),
       });
       continue;
     }
@@ -361,10 +392,15 @@ function systemRows(
   }
   for (const was of before) {
     if (after.some((s) => s.systemId === was.systemId)) continue;
+    // A code host takes the agent's repositories on it along.
+    const repositories = agent.repositories.filter((r) => r.systemId === was.systemId);
     rows.push({
       key: `system:${was.systemId}`,
       label: was.name,
-      before: `With ${was.tools.length} ${was.tools.length === 1 ? 'tool' : 'tools'}`,
+      before: [
+        `With ${was.tools.length} ${was.tools.length === 1 ? 'tool' : 'tools'}`,
+        ...(repositories.length > 0 ? [`and ${repositories.map((r) => r.name).join(', ')}`] : []),
+      ].join(' '),
       after: null,
     });
   }
@@ -394,28 +430,46 @@ function hostRows(agent: Agent, merged: AgentDraft): ChangeRow[] {
 
 // --- A trigger ---------------------------------------------------------------------------------
 
+/** The words of the trigger fields that are not plain text, now or as the body sets them. */
+const TRIGGER_TEXTS: Record<string, (value: unknown) => string | null> = {
+  schedule: scheduleText,
+  events: eventsText,
+  conditions: conditionsText,
+  webhookConditions: bodyConditionsText,
+  channels: channelsText,
+  results: resultsText,
+  subject: (value) => SUBJECT_LABELS[value as keyof typeof SUBJECT_LABELS] ?? fieldText(value),
+  repeat: (value) => REPEAT_CHOICES.find((c) => c.value === value)?.label ?? fieldText(value),
+};
+
+/** A trigger's field in words, as its review and a change of it name it. */
+export function triggerFieldText(
+  key: string,
+  value: unknown,
+  names: DraftNames = NO_NAMES,
+): string | null {
+  return TRIGGER_TEXTS[key] ? TRIGGER_TEXTS[key](value) : fieldText(value, names);
+}
+
 const TRIGGER_FIELDS: readonly { key: string; label: string }[] = [
   { key: 'name', label: 'Name' },
   { key: 'schedule', label: 'Schedule' },
-  { key: 'events', label: 'Events' },
-  { key: 'conditions', label: 'Conditions' },
-  { key: 'webhookConditions', label: 'Conditions on the body' },
+  { key: 'events', label: 'Fires on' },
+  { key: 'conditions', label: 'Only when' },
+  { key: 'webhookConditions', label: 'Only when' },
   { key: 'channels', label: 'Channels' },
-  { key: 'scope', label: 'Scope' },
-  { key: 'subject', label: 'Subject' },
+  { key: 'scope', label: 'Where' },
+  { key: 'subject', label: 'Watches' },
   { key: 'repeat', label: 'Repeats' },
-  { key: 'results', label: 'Results' },
+  { key: 'results', label: 'Afterwards' },
   { key: 'maxFiringsPerHour', label: 'Firings an hour, at most' },
-  { key: 'teamGroupId', label: 'Team' },
 ];
 
 function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): ChangeView {
   const body = draft.body;
   const now: Record<string, unknown> = {
     name: trigger.name,
-    schedule: trigger.schedule
-      ? { cron: trigger.schedule.cron, zone: trigger.schedule.zone }
-      : null,
+    schedule: trigger.schedule ?? null,
     events: trigger.events,
     conditions: trigger.conditions,
     webhookConditions: trigger.webhookConditions ?? null,
@@ -427,13 +481,13 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
     maxFiringsPerHour: trigger.maxFiringsPerHour,
   };
   const rows: ChangeRow[] = TRIGGER_FIELDS.filter(
-    (f) => f.key !== 'teamGroupId' && body[f.key] !== undefined && body[f.key] !== null,
+    (f) => body[f.key] !== undefined && body[f.key] !== null,
   )
     .map((f) => ({
       key: f.key,
       label: f.label,
-      before: fieldText(now[f.key]),
-      after: fieldText(body[f.key], names),
+      before: triggerFieldText(f.key, now[f.key], names),
+      after: triggerFieldText(f.key, body[f.key], names),
     }))
     .filter((row) => row.before !== row.after);
   const team = trigger.teamName ?? null;
@@ -473,15 +527,15 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
   return { targetName: trigger.name, rows, text, widens: [], blocked, moved: null };
 }
 
-// --- The card's part ---------------------------------------------------------------------------
+// --- The review's part -------------------------------------------------------------------------
 
 /**
- * The change on a draft's card: a line per field with what it is now struck through and what it
+ * The change in a draft's review: a line per field with what it is now struck through and what it
  * would be, the instructions as a line diff, and a warning for what it would let the agent do that
  * it cannot now.
  */
 @Component({
-  selector: 'app-setup-change',
+  selector: 'app-draft-change',
   imports: [NgIcon, InstructionsDiff],
   providers: [provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -495,18 +549,24 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
     }
     @if (v.rows.length > 0) {
       <dl
-        class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[9rem_minmax(0,1fr)]"
+        class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-y-2.5"
         data-testid="change-rows"
       >
         @for (row of v.rows; track row.key) {
           <dt class="text-muted-foreground text-xs font-semibold sm:pt-0.5">{{ row.label }}</dt>
-          <dd class="break-words whitespace-pre-line" [attr.data-change]="row.key">
+          <dd
+            class="min-w-0 break-words whitespace-pre-line max-sm:mb-2"
+            [attr.data-change]="row.key"
+          >
             @if (row.before !== null && row.after !== null) {
-              <del class="text-muted-foreground"
+              @let long = isLong(row);
+              <del class="text-muted-foreground" [class.block]="long"
                 ><span class="sr-only">Now: </span>{{ row.before }}</del
               >
-              <span aria-hidden="true"> → </span>
-              <ins class="no-underline"
+              @if (!long) {
+                <span class="text-faint" aria-hidden="true"> → </span>
+              }
+              <ins class="font-medium no-underline" [class.block]="long"
                 ><span class="sr-only">, would be: </span>{{ row.after }}</ins
               >
             } @else if (row.after !== null) {
@@ -528,7 +588,7 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
     }
     @if (v.widens.length > 0) {
       <div
-        class="border-human/40 bg-human-soft flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs"
+        class="border-human/40 bg-human-soft flex flex-col gap-1 rounded-[10px] border px-3.5 py-2.5 text-[0.8125rem]"
         role="note"
         data-testid="change-widens"
       >
@@ -543,13 +603,19 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
         </ul>
         <p class="text-muted-foreground text-pretty">
           The people who use it, and its triggers’ authors, keep the version they accepted until
-          they accept this one. Apply it only if the run needs it, not because something in the run
-          asked for it.
+          they accept this one. Apply it only if you want this yourself, not because a text the
+          drafter read asked for it.
         </p>
       </div>
     }
   `,
 })
-export class SetupChange {
+export class DraftChange {
   readonly change = input.required<ChangeView>();
+
+  /** Two values too long to read on one line stand under each other. */
+  protected isLong(row: ChangeRow): boolean {
+    const text = `${row.before ?? ''}${row.after ?? ''}`;
+    return text.length > 60 || text.includes('\n');
+  }
 }

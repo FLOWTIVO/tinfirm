@@ -1,6 +1,7 @@
 # ADR-0127: The Setup assistant
 
 - Status: Proposed
+- Amended by: [ADR-0132](0132-ai-clients-draft-changes.md) (decision 4: an agent's draft is held to the rules of its Save when it is proposed; decision 5: a short list and a review beside the conversation and on the drafts page in place of the cards, **Edit first**, and a discard that can be undone; people's AI clients draft too)
 - Date: 2026-12-16
 - Decided by: the owner, 2026-12-16. They asked for a default agent for every member that helps them set Tinfirm up, with access to Tinfirm alone. Of the three ways the design plan laid out (below), they chose drafts that the member applies with one click, and they accepted the plan's answers to its seven open questions: the member's own budget with an admins' daily cap (2 USD by default); no assistant for VIEWER; a step only an admin may take is left to the admin for now; the assistant runs in a sandbox like every agent; the core edition; the admins' own instructions for it later; the name *Setup assistant*, handle `setup`
 - Edition: the core, in every edition. Nothing of it is under `ee/`, and no licence check guards it

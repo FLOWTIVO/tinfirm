@@ -7,6 +7,7 @@ export * from './accounts';
 export * from './agents';
 export * from './chats';
 export * from './conversations';
+export * from './drafts';
 export * from './ids';
 export * from './inbox';
 export * from './licence';

@@ -318,10 +318,10 @@ tags:
       (`MANAGE_MODEL_ACCESS`).
   - name: Drafts
     description: |
-      Drafts (ADR-0127): changes the Setup assistant proposes in a conversation, each the body of the request the app's
-      editor would send. Only the conversation's person reads them; the app applies one by sending that request
-      through the usual operation, as the person, and then records it here. Nothing here changes an agent, a trigger,
-      a system or an account.
+      Drafts (ADR-0127, ADR-0132): changes the Setup assistant proposes in a conversation, or a person's AI client
+      through the MCP endpoint, each the body of the request the app's editor would send. Only the person they were
+      proposed to reads them; the app applies one by sending that request through the usual operation, as the person,
+      and then records it here. Nothing here changes an agent, a trigger, a system or an account.
   - name: Decisions
     description: |
       Decisions (the package 3 contract, §3.12, §5.8; the package 4 contract, §5.8; the package 5 contract, §5.8): the
@@ -5630,6 +5630,25 @@ paths:
               schema: { $ref: '#/components/schemas/DraftList' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/drafts:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Drafts]
+      operationId: listDrafts
+      summary: The caller's drafts, from the Setup assistant and from their AI clients (every member)
+      description: |
+        The drafts proposed to the caller, oldest first, whichever conversation or AI client proposed them: every
+        proposed draft, every draft a proposed one depends on, and the newest 100 applied or discarded. Never another
+        person's. Empty for a caller without a principal in the company (an instance admin who is not a member).
+      responses:
+        '200':
+          description: The drafts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/companies/{companyId}/drafts/{draftId}:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -5637,7 +5656,7 @@ paths:
     get:
       tags: [Drafts]
       operationId: getDraft
-      summary: One draft (its conversation's person)
+      summary: One draft (the person it was proposed to)
       responses:
         '200':
           description: The draft
@@ -5653,13 +5672,13 @@ paths:
     post:
       tags: [Drafts]
       operationId: markDraftApplied
-      summary: Record that the person applied the draft (its conversation's person)
+      summary: Record that the person applied the draft (the person it was proposed to)
       description: |
         After the app sent the draft's request through its usual operation (`createAgent`, `createTrigger`,
         `createSystem`, and for a change `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts` or `updateTrigger`)
         and it succeeded, or after the person connected the account a `CONNECT_ACCOUNT` draft names: `objectId` the
-        agent, trigger, system or account it made, or for a change its `targetId`. The assistant's next turn reads the
-        outcome. Audited as `draft.applied`. 400 VALIDATION_FAILED when `objectId` names no live object of the
+        agent, trigger, system or account it made, or for a change its `targetId`. The assistant's next turn, or the AI
+        client's next `list_drafts`, reads the outcome. Audited as `draft.applied`. 400 VALIDATION_FAILED when `objectId` names no live object of the
         draft's kind that is the caller's own (an agent they own, a trigger they author, a personal server of theirs,
         their account on the draft's system), or for a change is not its live `targetId`. 409 DRAFT_NOT_OPEN for a
         draft already applied or discarded; the same `objectId` again answers the draft as it is.
@@ -5685,13 +5704,34 @@ paths:
     post:
       tags: [Drafts]
       operationId: discardDraft
-      summary: Discard a draft (its conversation's person)
+      summary: Discard a draft (the person it was proposed to)
       description: |
-        The draft stays for the conversation's history, `DISCARDED`. Audited as `draft.discarded`. 409 DRAFT_NOT_OPEN
-        for an applied draft; a discarded one answers as it is.
+        The draft stays for the history, `DISCARDED`, and may be restored. Audited as `draft.discarded`. 409
+        DRAFT_NOT_OPEN for an applied draft; a discarded one answers as it is.
       responses:
         '200':
           description: Discarded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/companies/{companyId}/drafts/{draftId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/DraftId'
+    post:
+      tags: [Drafts]
+      operationId: restoreDraft
+      summary: Propose again a draft the person discarded (the person it was proposed to)
+      description: |
+        Undoes the person's discard: the draft is `PROPOSED` again, as it was. Audited as `draft.restored`. 409
+        DRAFT_NOT_OPEN for an applied draft, and for one that the Setup assistant or the AI client withdrew; a proposed
+        one answers as it is. The most drafts that may wait limits what is proposed, never the person's own undo.
+      responses:
+        '200':
+          description: Proposed again
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Draft' }
@@ -8278,9 +8318,10 @@ components:
       enum: [READ, WRITE, DECIDE]
       description: |
         What a personal access token lets a client do on the MCP endpoint, as the OAuth scopes `tinfirm:read`,
-        `tinfirm:write` and `tinfirm:decide`. Each level includes the lower ones: READ reads; WRITE also comments,
-        starts conversations and threads, cancels and retries, but never decides; DECIDE also decides decisions. A
-        scope never adds to the member's role in a company.
+        `tinfirm:write` and `tinfirm:decide`. Each level includes the lower ones: READ reads; WRITE also starts
+        conversations, sends messages, cancels, retries and ends, and drafts agents, triggers and changes of them,
+        which the person applies in Tinfirm, but never decides; DECIDE also decides decisions. A scope never adds to
+        the member's role in a company.
     ScimResource:
       type: object
       additionalProperties: true
@@ -11621,7 +11662,7 @@ components:
         other:
           type: object
           additionalProperties: { type: integer, format: int64 }
-          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`; the notes cleared on the findings of the erased conversations' runs as `findingNotes` (ADR-0125)"
+          description: "What the chats', the triggers' and the systems' modules removed, by kind (`systemTests`: the systems' last tests that no longer name the person); a person's dismissed inbox notices as `inboxDismissals`, and the drafts proposed to them as `drafts` (ADR-0132); the notes cleared on the findings of the erased conversations' runs as `findingNotes` (ADR-0125)"
     ErasureRemains:
       type: object
       required: [what, where, removedBy]
@@ -11825,8 +11866,8 @@ components:
       type: string
       enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE]
       description: |
-        AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name a draft of the same
-        conversation as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
+        AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name an AGENT draft of the
+        same conversation, or of the person's AI clients, as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
         `{systemId}`, an account the person connects on the Accounts page. A change of what exists (ADR-0130), of the
         draft's `targetId`: AGENT_CHANGE, `updateAgent`'s body; AGENT_SYSTEMS, `replaceAgentSystems`' body, the
         agent's systems and tools as a whole; AGENT_HOSTS, `replaceAgentHosts`' body, its network hosts as a whole;
@@ -11834,15 +11875,37 @@ components:
     DraftState:
       type: string
       enum: [PROPOSED, APPLIED, DISCARDED]
+    DraftSource:
+      type: string
+      enum: [ASSISTANT, CLIENT]
+      description: |
+        Who proposed the draft: ASSISTANT, the Setup assistant in the draft's conversation; CLIENT, an AI client of the
+        person's through the MCP endpoint (ADR-0132)
     Draft:
       type: object
       description: |
-        A change the Setup assistant proposed (ADR-0127). The body holds no secret: tokens and sign-ins go through the
-        Accounts page and the systems' forms
-      required: [id, conversationId, kind, operation, title, body, dependsOn, state, createdAt]
+        A change the Setup assistant (ADR-0127) or an AI client of the person's (ADR-0132) proposed. The body holds no
+        secret: tokens and sign-ins go through the Accounts page and the systems' forms
+      required: [id, source, kind, operation, title, body, dependsOn, state, createdAt]
       properties:
         id: { type: string, format: uuid }
-        conversationId: { type: string, format: uuid }
+        source: { $ref: '#/components/schemas/DraftSource' }
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The conversation the Setup assistant proposed it in; null for an AI client's
+        conversationTitle:
+          type: string
+          nullable: true
+          description: That conversation's title; null for an AI client's
+        clientName:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: |
+            The AI client that proposed it, as the person knows it when it did: the connected app's name, or the
+            personal access token's; null for the Setup assistant's
         kind: { $ref: '#/components/schemas/DraftKind' }
         operation:
           type: string
@@ -11861,12 +11924,17 @@ components:
           format: int32
           nullable: true
           description: The agent's version the change was drafted against; null for a trigger's change and for a draft that creates
-        title: { type: string, maxLength: 200, description: "The assistant's short name for it" }
+        title:
+          type: string
+          maxLength: 200
+          description: |
+            The assistant's short name for it; for an AI client's draft, Tinfirm's own: the name of what it makes or
+            changes
         note:
           type: string
           nullable: true
           maxLength: 2000
-          description: "The assistant's words on why: its own, not a person's"
+          description: "The assistant's or the AI client's words on why: its own, not a person's"
         body:
           type: object
           additionalProperties: true
@@ -11874,7 +11942,7 @@ components:
         dependsOn:
           type: array
           items: { type: string, format: uuid }
-          description: Drafts of the conversation to apply first, which the body names as `draft:<id>`
+          description: Drafts of the conversation, or of the person's AI clients, to apply first, which the body names as `draft:<id>`
         state: { $ref: '#/components/schemas/DraftState' }
         objectId:
           type: string
@@ -13075,8 +13143,11 @@ components:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
-             APPROVAL_GIVEN, ACCESS_REVIEW]
+             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS]
       description: |
+        `DRAFTS` (the person they were proposed to; ADR-0132): the drafts of one AI client, or of one conversation with
+        the Setup assistant, that wait to be applied or discarded, in `drafts`, since the oldest; counted in
+        `counts.drafts`, not in `counts.notices`; not dismissible.
         `ACCESS_REVIEW` (the agent's owner; OWNER and ADMIN for an agent whose owner cannot act: none, a suspended
         one, a Viewer; ADR-0128): an agent whose access review is due, in `accessReview`, until someone who may edit
         the agent marks it reviewed; not dismissible.
@@ -13255,6 +13326,9 @@ components:
         accessReview:
           allOf: [{ $ref: '#/components/schemas/InboxAccessReview' }]
           nullable: true
+        drafts:
+          allOf: [{ $ref: '#/components/schemas/InboxDrafts' }]
+          nullable: true
         noticeKey:
           type: string
           nullable: true
@@ -13283,6 +13357,7 @@ components:
         failed: { type: integer, format: int32 }
         waiting: { type: integer, format: int32 }
         accounts: { type: integer, format: int32 }
+        drafts: { type: integer, format: int32, description: 'Drafts proposed to the caller that wait to be applied or discarded' }
         notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED and CHAT_SUBSCRIPTION_SILENT, but those the caller dismissed' }
     Inbox:
       type: object
@@ -15213,6 +15288,22 @@ components:
       required: [intervalDays]
       properties:
         intervalDays: { type: integer, format: int32, minimum: 30, maximum: 365, default: 90 }
+    InboxDrafts:
+      type: object
+      description: The drafts of one source that wait for the caller (ADR-0132)
+      required: [source, count, titles, firstDraftId]
+      properties:
+        source: { $ref: '#/components/schemas/DraftSource' }
+        clientName: { type: string, nullable: true, description: 'The AI client, for source CLIENT' }
+        conversationId: { type: string, format: uuid, nullable: true, description: 'The conversation, for source ASSISTANT' }
+        conversationTitle: { type: string, nullable: true, description: "That conversation's title" }
+        count: { type: integer, format: int32, minimum: 1 }
+        titles:
+          type: array
+          maxItems: 3
+          items: { type: string }
+          description: The titles of the oldest three
+        firstDraftId: { type: string, format: uuid, description: 'The oldest, where a review starts' }
     InboxAccessReview:
       type: object
       description: An agent whose access review is due (ADR-0128)

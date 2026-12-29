@@ -24,7 +24,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Triggers and webhook systems, read (the package 6 contract's later work; open point 15 stands: no tool creates,
- * edits, pauses or runs a trigger), through {@link TriggerReads} and {@link WebhookReads}, the reads of the Triggers
+ * edits, pauses or runs a trigger; {@link McpDraftTools} drafts a new or changed one for the person to apply,
+ * ADR-0132), through {@link TriggerReads} and {@link WebhookReads}, the reads of the Triggers
  * and Webhooks APIs with their rules: a trigger is seen by its author, its team, OWNER and ADMIN, and anyone else gets
  * {@code NOT_FOUND}; a webhook system's deliveries and the try of its mapping are for OWNER and ADMIN. The try stores
  * and fires nothing, so it is a read.
@@ -54,8 +55,8 @@ class McpTriggerTools implements McpToolSet {
                     SCHEDULE), system, agent, status (ACTIVE, PAUSED with the reason), what it waits on, and its \
                     last firing. \
                     Filter by systemId, agentId, authorId (a principal), teamGroupId, status or \
-                    accountHolderPrincipalId. Page with cursor and nextCursor. Triggers are changed in Tinfirm \
-                    only.""",
+                    accountHolderPrincipalId. Page with cursor and nextCursor. A new one: \
+                    draft_trigger.""",
             annotations = @McpAnnotations(title = "List triggers", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
     @ToolScope(ApiScope.READ)

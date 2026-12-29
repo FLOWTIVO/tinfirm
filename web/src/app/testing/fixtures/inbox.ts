@@ -78,6 +78,21 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         conversations: 3,
       },
     }),
+  DRAFTS: () =>
+    anInboxItem({
+      kind: 'DRAFTS',
+      ...NO_CARD,
+      dismissible: false,
+      drafts: {
+        source: 'CLIENT',
+        clientName: 'Claude Code',
+        conversationId: null,
+        conversationTitle: null,
+        count: 4,
+        titles: ['Release notes', 'Release notes on Friday', 'Shop helper'],
+        firstDraftId: 'd1',
+      },
+    }),
   AUDIT_CHECK: () =>
     anInboxItem({
       kind: 'AUDIT_CHECK',
@@ -220,7 +235,15 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
 /** An admin's inbox with one item of every kind. */
 export function aFullInbox(overrides: Partial<Inbox> = {}): Inbox {
   return {
-    counts: { decisions: 1, bindings: 1, failed: 1, waiting: 1, accounts: 1, notices: 7 },
+    counts: {
+      decisions: 1,
+      bindings: 1,
+      failed: 1,
+      waiting: 1,
+      accounts: 1,
+      drafts: 4,
+      notices: 7,
+    },
     items: Object.values(INBOX_ITEMS).map((make) => make()),
     ...overrides,
   };

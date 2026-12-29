@@ -1,10 +1,12 @@
 import type { Draft } from '../../../api/generated/models';
-import { anAgent, aTrigger, IDS } from '../../../testing/fixtures';
-import { changeView, targetKey, targetStamp } from './setup-change';
+import { anAgent, aSystem, aSystemTool, aTrigger, IDS } from '../../../testing/fixtures';
+import { changeView, targetKey, targetStamp } from './draft-change';
+import { type DraftFacts, NO_FACTS } from './draft-reads';
 
 function aChange(overrides: Partial<Draft> = {}): Draft {
   return {
     id: 'd6',
+    source: 'ASSISTANT',
     conversationId: 'conv1',
     kind: 'AGENT_CHANGE',
     operation: 'updateAgent',
@@ -20,7 +22,22 @@ function aChange(overrides: Partial<Draft> = {}): Draft {
   };
 }
 
-const NAMES = new Map([[IDS.slack, 'Slack']]);
+/** What the person sees of what the drafts name: Slack with its tools, and GitHub's search. */
+const FACTS: DraftFacts = {
+  ...NO_FACTS,
+  systems: [aSystem({ id: IDS.slack, name: 'Slack', handle: 'slack', kind: 'SLACK' })],
+  tools: new Map([
+    [
+      IDS.slack,
+      [
+        aSystemTool({ name: 'read_channel', title: 'Read a channel', effect: 'READ' }),
+        aSystemTool({ name: 'post_message', title: 'Post a message', effect: 'WRITE' }),
+      ],
+    ],
+    [IDS.github, [aSystemTool({ name: 'search_code', title: 'Search the code', effect: 'READ' })]],
+  ]),
+  names: new Map([[IDS.slack, 'Slack']]),
+};
 const EDITABLE = anAgent({ editableByMe: true });
 
 describe('changeView', () => {
@@ -36,7 +53,7 @@ describe('changeView', () => {
         },
       }),
       { agent: EDITABLE },
-      NAMES,
+      FACTS,
     )!;
     expect(view.targetName).toBe('Business analyst');
     expect(view.rows).toEqual([
@@ -71,7 +88,7 @@ describe('changeView', () => {
       {
         agent: anAgent(),
       },
-      NAMES,
+      FACTS,
     )!;
     expect(view.blocked).toBe(
       'You may not edit Business analyst. Ask its owner, Bob Svoboda, to make this change.',
@@ -80,20 +97,34 @@ describe('changeView', () => {
       'Business analyst changed after this was drafted (version 3, now 4). This compares the change with it as it is now.',
     );
     expect(
-      changeView(aChange({ body: { name: 'Business analyst' } }), { agent: EDITABLE }, NAMES)!
+      changeView(aChange({ body: { name: 'Business analyst' } }), { agent: EDITABLE }, FACTS)!
         .blocked,
     ).toBe('It would change nothing: Business analyst is already this way. Discard it.');
     expect(
       changeView(
         aChange({ body: { name: 'X' } }),
         { agent: { ...EDITABLE, builtIn: true } },
-        NAMES,
+        FACTS,
       )!.blocked,
     ).toBe('The Setup assistant itself cannot be changed.');
-    expect(changeView(aChange(), { error: 'The agent it changes is gone.' }, NAMES)!.blocked).toBe(
+    expect(changeView(aChange(), { error: 'The agent it changes is gone.' }, FACTS)!.blocked).toBe(
       'The agent it changes is gone.',
     );
-    expect(changeView(aChange(), undefined, NAMES)).toBeNull();
+    expect(changeView(aChange(), undefined, FACTS)).toBeNull();
+  });
+
+  it('names the repositories that go with a code host the change removes', () => {
+    const view = changeView(
+      aChange({ kind: 'AGENT_SYSTEMS', operation: 'replaceAgentSystems', body: { systems: [] } }),
+      { agent: EDITABLE },
+      FACTS,
+    )!;
+    expect(view.rows).toContainEqual({
+      key: `system:${IDS.github}`,
+      label: 'GitHub',
+      before: 'With 2 tools and acme/shop, acme/docs',
+      after: null,
+    });
   });
 
   it('lists the systems and tools a change adds, removes and sets otherwise', () => {
@@ -115,7 +146,7 @@ describe('changeView', () => {
         },
       }),
       { agent: EDITABLE },
-      NAMES,
+      FACTS,
     )!;
     expect(view.rows).toEqual([
       {
@@ -126,7 +157,7 @@ describe('changeView', () => {
       },
       {
         key: `tool:${IDS.github}:search_code`,
-        label: 'GitHub · search_code',
+        label: 'GitHub · Search the code',
         before: null,
         after: 'Needs your approval',
       },
@@ -140,15 +171,33 @@ describe('changeView', () => {
         key: `system:${IDS.slack}`,
         label: 'Slack',
         before: null,
-        after: 'Added, with every tool it serves: reads allowed, writes need your approval',
+        after: 'Allowed: Read a channel\nNeeds your approval: Post a message',
       },
       { key: `system:${IDS.jira}`, label: 'Jira', before: 'With 1 tool', after: null },
     ]);
     expect(view.widens).toEqual([
       'GitHub · Open a pull request: Allowed, where it needed your approval',
-      'GitHub · search_code: Needs your approval (new)',
-      'Slack (new)',
+      'GitHub · Search the code: Needs your approval (new)',
+      'Slack (new), with 2 tools: 1 allowed, 1 needs your approval',
     ]);
+  });
+
+  it('says what a system brings whose tools it could not read, or that brings none', () => {
+    const rows = (systems: unknown[], facts: DraftFacts) =>
+      changeView(aChange({ kind: 'AGENT_SYSTEMS', body: { systems } }), { agent: EDITABLE }, facts)!
+        .rows.filter((r) => r.key === `system:${IDS.slack}`)
+        .map((r) => [r.label, r.after]);
+    const unread = { ...FACTS, tools: new Map([[IDS.slack, null]]) };
+    expect(rows([{ systemId: IDS.slack }], unread)).toEqual([
+      ['Slack', 'Every tool it serves: reads allowed, writes need your approval'],
+    ]);
+    expect(rows([{ systemId: IDS.slack, tools: [] }], FACTS)).toEqual([
+      ['Slack', 'With no tools: its repositories only'],
+    ]);
+    // One the person does not see stays, by its id: the server refuses it at Apply.
+    expect(
+      rows([{ systemId: IDS.slack, tools: [{ name: 'post', mode: 'ALLOW' }] }], NO_FACTS),
+    ).toEqual([[IDS.slack, 'Allowed: post']]);
   });
 
   it('keeps two approvers on a tool that stays asking, and says when a change turns them off', () => {
@@ -171,7 +220,7 @@ describe('changeView', () => {
         },
       }),
       { agent },
-      NAMES,
+      FACTS,
     )!;
     expect(kept.rows).toEqual([]);
     expect(kept.blocked).toBe(
@@ -190,7 +239,7 @@ describe('changeView', () => {
         },
       }),
       { agent },
-      NAMES,
+      FACTS,
     )!;
     expect(off.rows.map((r) => [r.before, r.after])).toEqual([
       ['Needs two approvers', 'Needs your approval'],
@@ -212,7 +261,7 @@ describe('changeView', () => {
         },
       }),
       { agent: EDITABLE },
-      NAMES,
+      FACTS,
     )!;
     expect(added.rows).toEqual([
       {
@@ -226,7 +275,7 @@ describe('changeView', () => {
     const removed = changeView(
       aChange({ kind: 'AGENT_HOSTS', body: { hosts: [] } }),
       { agent: EDITABLE },
-      NAMES,
+      FACTS,
     )!;
     expect(removed.rows).toEqual([
       {
@@ -252,7 +301,7 @@ describe('changeView', () => {
         clearTeam: true,
       },
     });
-    const view = changeView(draft, { trigger: aTrigger() }, NAMES)!;
+    const view = changeView(draft, { trigger: aTrigger() }, FACTS)!;
     expect(view.targetName).toBe('Prepare assigned issues');
     expect(view.rows).toEqual([
       { key: 'maxFiringsPerHour', label: 'Firings an hour, at most', before: '30', after: '10' },
@@ -269,13 +318,13 @@ describe('changeView', () => {
       changeView(
         draft,
         { trigger: aTrigger({ rights: { ...aTrigger().rights, edits: false } }) },
-        NAMES,
+        FACTS,
       )!.blocked,
     ).toBe(
       'You may not edit Prepare assigned issues. Ask its author, Alice Novak, or an admin to make this change.',
     );
     expect(
-      changeView(draft, { trigger: aTrigger({ deletedAt: '2026-12-18T09:00:00Z' }) }, NAMES)!
+      changeView(draft, { trigger: aTrigger({ deletedAt: '2026-12-18T09:00:00Z' }) }, FACTS)!
         .blocked,
     ).toBe('Prepare assigned issues was deleted.');
   });

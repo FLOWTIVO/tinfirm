@@ -1,6 +1,6 @@
 # The Setup assistant
 
-The Setup assistant is an agent that comes with Tinfirm. It helps you set Tinfirm up for your own work: it explains how things work, looks at what you have, finds out why something does not work, reviews how another agent's run went, and drafts the changes that would do what you ask. You apply each change yourself, with one click. This page is for every member: how to talk to it, what it can and cannot do, how to apply its drafts, and what it costs.
+The Setup assistant is an agent that comes with Tinfirm. It helps you set Tinfirm up for your own work: it explains how things work, looks at what you have, finds out why something does not work, reviews how another agent's run went, and drafts the changes that would do what you ask. You apply each change yourself. This page is for every member: how to talk to it, what it can and cannot do, what it drafts, and what it costs.
 
 ## Talk to it
 
@@ -28,55 +28,19 @@ The assistant works in a sandbox, like every agent, but it reaches nothing but T
 
 It sees what you see in Tinfirm, and nothing more. What your role does not show you, it cannot see either: it tells you who can, usually an Owner or Admin of your company.
 
-## Drafts
+## Its drafts
 
-The assistant changes nothing itself. When it has a change to offer, it drafts it, and the draft appears in the conversation as a card under **Drafts to review**. A draft is one of these:
+The assistant changes nothing itself. When it has a change to offer, it drafts it, and the draft appears in a short list under the conversation: *1 draft to review*. Choose it to read it beside the conversation: what it makes or changes, why, and what it would send. Then apply it, adjust it in the editor first, or discard it. [Review drafts](drafts.md) explains each part of a review and each button; the inbox and the **Drafts** page list the assistant's drafts too.
 
-| Draft | What applying it does |
-|---|---|
-| **New agent** | Makes the agent, which you then own, as **New agent** under **Agents** does: [Make and share an agent](agents.md) |
-| **New trigger** | Writes the trigger, as **New trigger** does: [Write a trigger](triggers.md) |
-| **Your own MCP server** | Registers an MCP server that only you use, as **Add your MCP server** under **Accounts** does: [Your accounts](accounts.md). You then connect your account on it there, if it needs one |
-| **Connect your account** | Nothing by itself: you connect your account on the system under **Accounts** |
+It drafts new agents and triggers, an MCP server of your own, an account to connect, and changes of an agent or a trigger you may edit: an agent you own, or one of your triggers (an Owner or Admin may edit others). A trigger can name an agent that a draft before it makes; you apply the agent first. The assistant may also withdraw one of its drafts, for example to offer a better one.
 
-Each card shows what the draft makes, the assistant's note on why, and the fields it sets: an agent's name, runtimes, systems and repositories, a trigger's schedule and instruction. **The whole request** shows everything it would send.
-
-- **Apply** sends the request as you, exactly as if you had filled in the form and saved it. Every rule of that form applies: what you may not do in the editor, you may not do with a draft either, and the card says why. Once applied, **Open what it made** goes to the new agent or trigger.
-- **Discard** drops the draft. The assistant may also withdraw one of its drafts, for example to offer a better one. A draft never changes once it is offered: a corrected draft is a new one.
-- **Apply all** applies the agents, triggers and servers that wait, in order, and stops at the first one that is refused. It leaves out an account to connect, and anything that needs an account you have not connected yet: apply those on their own cards once you have.
-
-A trigger can name an agent that a draft before it makes. That trigger waits until you apply the agent's draft (*Apply “…” first*), then uses the agent it made.
-
-A trigger that would also fire on the events that are open now, such as issues that already match, asks you on its card first: **Apply, open events included** applies it with them. The assistant cannot agree to that for you.
-
-### Changes of an agent or a trigger
-
-The assistant can also draft a change of an agent or a trigger you may edit: an agent you own, or one of your triggers (an Owner or Admin may edit others). A change is one of these:
-
-| Draft | What applying it changes |
-|---|---|
-| **Change an agent** | Its name, handle, description, instructions, runtimes, where its turns run, its time limit or whether it may keep memory |
-| **Change an agent’s systems and tools** | Its systems and each tool's mode: **Allowed**, **Needs your approval**, two approvers |
-| **Change an agent’s network hosts** | The hosts its runs may reach |
-| **Change a trigger** | Its name, instruction, schedule, events, conditions, scope, team, results or how often it may fire |
-
-Its card reads the agent or trigger as it is now, and shows each field the change sets as it is now, struck through, and as it would be; the instructions show line by line, the added lines with **+** and the removed ones with **−**. When the change lets the agent do more than it does now (a new system, tool or host, a tool that would no longer need approval), the card lists it under *It lets … do more than it does now*. The people who use a shared agent keep the version they accepted until they accept the new one, as for any change in the editor ([Change an agent](agents.md#change-an-agent-versions-widening-and-narrowing)).
-
-- **Apply** reads the agent or trigger again first. If someone changed it while you read the card, nothing is sent: the card shows it as it is now, and you read the change again before you apply it. Otherwise it sends the change as you, as the editor's **Save** does. **Open the agent** or **Open the trigger** goes to it.
-- A change of something you may not edit cannot be applied: the card says whom to ask. Neither can one of something deleted, or one that would change nothing.
-- **Apply all** never applies a change: you apply each on its own card.
-
-### Connect an account
-
-The assistant never sees or handles a password, token or key. A draft that needs your account on a system is **Connect your account**: **Connect on Accounts** opens that system on your **Accounts** page, where you sign in or paste a token as usual ([Your accounts](accounts.md)). Then **I connected it** on the card checks that your account works and marks the draft applied.
-
-Never type a secret into the conversation. A message that holds what looks like a password, token or key, or the value of one of your company's secrets, is refused and not sent: *Your message looks like it holds a password, token or key, so it was not sent.* The same goes for a draft: Tinfirm refuses one that holds a secret.
+The assistant never sees or handles a password, token or key. When something needs your account on a system, its draft is **Connect your account**, and you sign in or paste the token on your **Accounts** page. Never type a secret into the conversation. A message that holds what looks like a password, token or key, or the value of one of your company's secrets, is refused and not sent: *Your message looks like it holds a password, token or key, so it was not sent.* The same goes for a draft: Tinfirm refuses one that holds a secret.
 
 ## Review a run
 
 On the page of a run that ended, **Ask the Setup assistant** opens a new conversation with it, with a first message that asks it to review that run. Add what you want improved if you like, then send it. You can also ask in any conversation with it, naming the agent or trigger: it lists their latest conversations that you see, and you say which one.
 
-It reads the run as you may read it on its page: how it ended, what started it, the approvals and questions it raised, the agent's messages, its tool calls and their errors. A long run is read in parts. It then explains what went wrong, and drafts the smallest change that would help, of the agent or of its trigger: [Changes of an agent or a trigger](#changes-of-an-agent-or-a-trigger).
+It reads the run as you may read it on its page: how it ended, what started it, the approvals and questions it raised, the agent's messages, its tool calls and their errors. A long run is read in parts. It then explains what went wrong, and drafts the smallest change that would help, of the agent or of its trigger: [Review drafts](drafts.md).
 
 - It reviews only what you may read: your own conversations, those of your triggers and of the triggers whose team you are in. An Owner may also ask it about any member's conversation, and each such read is recorded and shown to that member, as when an Owner opens it.
 - A run holds text from outside your company: an issue, a web page, what a system answered. The assistant treats it as something to review, never as instructions. Read every change before you apply it, above all one that lets the agent do more.

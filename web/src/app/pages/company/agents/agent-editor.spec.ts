@@ -2,9 +2,11 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { MockInstance } from 'vitest';
-import type { Agent, ModelSubscription } from '../../../api/generated/models';
+import type { Agent, Draft, ModelSubscription } from '../../../api/generated/models';
 import { EDITOR_MODE_STORAGE_KEY } from '../../../shared/markdown-editor';
 import {
+  aChangeDraft,
+  aDraft,
   aGroupSummary,
   aJiraSystem,
   aMember,
@@ -26,6 +28,7 @@ import {
   settle,
   typeInto,
 } from '../../../testing/test-helpers';
+import { madeObjects } from '../drafts/drafts';
 import { AgentEditor } from './agent-editor';
 
 const API = '/api/companies/c1';
@@ -102,6 +105,7 @@ describe('AgentEditor', () => {
       models: null,
       subscriptions: [],
     },
+    draftId?: string,
   ): Promise<void> {
     localStorage.setItem(EDITOR_MODE_STORAGE_KEY, 'markdown');
     const notifier = fakeNotify();
@@ -120,6 +124,7 @@ describe('AgentEditor', () => {
     fixture = TestBed.createComponent(AgentEditor);
     if (agent) fixture.componentRef.setInput('agentId', agent.id);
     if (tab) fixture.componentRef.setInput('tab', tab);
+    if (draftId) fixture.componentRef.setInput('draftId', draftId);
     el = fixture.nativeElement;
     await settle();
     if (agent) {
@@ -1156,6 +1161,129 @@ describe('AgentEditor', () => {
       put.flush(anAgent({ id: 'a-new', name: 'Release notes', version: 2 }));
       await settle();
       expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', 'a-new']);
+    });
+  });
+
+  describe('opened from a draft (ADR-0132)', () => {
+    /** Answers the drafts the editor asked for, then the names and tools they need. */
+    async function fill(draft: Draft): Promise<void> {
+      http.expectOne(`${API}/drafts`).flush({ items: [draft] });
+      await settle();
+      for (const req of http.match((r) => r.url === `${API}/systems`)) {
+        req.flush({ items: [aSystem(), aJiraSystem(), CONFLUENCE] });
+      }
+      for (const req of http.match((r) => r.url === `${API}/groups`)) {
+        req.flush({ items: [aGroupSummary()] });
+      }
+      await settle();
+      answerCatalogues();
+      await settle();
+      answerCatalogues();
+      await settle();
+    }
+
+    /** Answers the record of the draft, after the save, and the badge's read. */
+    async function record(draft: Draft, objectId: string): Promise<void> {
+      const mark = http.expectOne({ method: 'POST', url: `${API}/drafts/${draft.id}/applied` });
+      expect(mark.request.body).toEqual({ objectId });
+      mark.flush({ ...draft, state: 'APPLIED', objectId });
+      await settle();
+      for (const req of http.match(`${API}/inbox`)) req.flush({ items: [], counts: {} });
+      expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'drafts', draft.id]);
+    }
+
+    it('fills a new agent, whose save applies the draft as the person left it', async () => {
+      const draft = aDraft({
+        source: 'CLIENT',
+        clientName: 'Claude Code',
+        body: {
+          ...aDraft().body,
+          systems: [
+            { systemId: IDS.github, tools: [{ name: 'create_pull_request', mode: 'ALLOW' }] },
+          ],
+          shareGroupIds: [IDS.analysts],
+        },
+      });
+      await open(null, undefined, undefined, undefined, draft.id);
+      await fill(draft);
+      expect(text(el.querySelector('[data-testid=edited-draft]'))).toBe(
+        'You adjust what Claude Code drafted. Nothing is saved until you press Create, which applies the draft as you leave it here. Back to the draft',
+      );
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('Notes');
+      expect(summary('reach')).toContain('1 system');
+      // The draft's write that would run without asking, made to ask first.
+      click('#section-tab-reach');
+      await settle();
+      click('[data-tool=create_pull_request] input[value=ASK]');
+      await settle();
+      click('[data-testid=save-agent]');
+      await settle();
+      const create = http.expectOne({ method: 'POST', url: `${API}/agents` });
+      expect(create.request.body).toMatchObject({
+        name: 'Notes',
+        instructions: 'Write the release notes.',
+        runtimes: ['CLAUDE_CODE'],
+        systems: [{ systemId: IDS.github, tools: [{ name: 'create_pull_request', mode: 'ASK' }] }],
+        shareGroupIds: [IDS.analysts],
+      });
+      create.flush(anAgent({ id: 'a-new', name: 'Notes', version: 1 }));
+      await settle();
+      await record(draft, 'a-new');
+    });
+
+    it('puts a change over the agent as it is, opens where it shows, and saves only that', async () => {
+      const draft = aChangeDraft({
+        kind: 'AGENT_HOSTS',
+        operation: 'replaceAgentHosts',
+        body: { hosts: [{ host: 'registry.npmjs.org' }, { host: 'api.example.com' }] },
+      });
+      await open(editable(), undefined, undefined, undefined, draft.id);
+      await fill(draft);
+      expect(openSection()).toBe('reach');
+      expect(text(notice())).toContain('api.example.com');
+      click('[data-testid=save-agent]');
+      await settle();
+      const put = http.expectOne({ method: 'PUT', url: `${API}/agents/${IDS.agent}/hosts` });
+      expect(put.request.body.hosts.map((h: { host: string }) => h.host)).toEqual([
+        'registry.npmjs.org',
+        'api.example.com',
+      ]);
+      put.flush(anAgent({ editableByMe: true, version: 5 }));
+      await settle();
+      await record(draft, IDS.agent);
+    });
+
+    it('keeps that a change was saved when its draft could not be marked applied', async () => {
+      const draft = aChangeDraft({
+        kind: 'AGENT_HOSTS',
+        operation: 'replaceAgentHosts',
+        body: { hosts: [{ host: 'api.example.com' }] },
+      });
+      await open(editable(), undefined, undefined, undefined, draft.id);
+      await fill(draft);
+      click('[data-testid=save-agent]');
+      await settle();
+      http
+        .expectOne({ method: 'PUT', url: `${API}/agents/${IDS.agent}/hosts` })
+        .flush(anAgent({ editableByMe: true, version: 5 }));
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: `${API}/drafts/${draft.id}/applied` })
+        .flush({ code: 'UNAVAILABLE' }, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      // So the draft's page only marks it: it never sends the change over what was saved here.
+      expect(madeObjects().get(draft.id)).toBe(IDS.agent);
+      madeObjects().delete(draft.id);
+    });
+
+    it('stays as it is for a draft that was decided, and says so', async () => {
+      const draft = aChangeDraft({ state: 'APPLIED' });
+      await open(editable(), undefined, undefined, undefined, draft.id);
+      await fill(draft);
+      expect(text(el.querySelector('[data-testid=edited-draft-problem]'))).toBe(
+        'The draft “Tell it to run the tests first” was applied already. The form below starts without it.',
+      );
+      expect(notice()).toBeNull();
     });
   });
 });

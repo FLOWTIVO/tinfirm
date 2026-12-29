@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.shared.api.model.ErasureCounts;
 import com.flowtivo.tinfirm.shared.api.model.ErasurePreview;
 import com.flowtivo.tinfirm.shared.api.model.ErasureRemains;
 import com.flowtivo.tinfirm.shared.retention.IdentityContent;
+import com.flowtivo.tinfirm.shared.retention.PersonContent;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
@@ -83,6 +84,8 @@ class ErasureService {
 
     private final ObjectProvider<IdentityContent> identityContent;
 
+    private final ObjectProvider<PersonContent> personContent;
+
     private final CompanyAccessGuard companyAccess;
 
     private final AuditLog auditLog;
@@ -93,7 +96,8 @@ class ErasureService {
 
     ErasureService(ConversationPurge conversations, Conversations conversationInfo, RunPurge runs,
             RetentionStore store, HoldService holds, Principals principals, Systems systems,
-            ObjectProvider<IdentityContent> identityContent, CompanyAccessGuard companyAccess, AuditLog auditLog,
+            ObjectProvider<IdentityContent> identityContent, ObjectProvider<PersonContent> personContent,
+            CompanyAccessGuard companyAccess, AuditLog auditLog,
             TimeSource time, AgentMemory memory) {
         this.conversations = conversations;
         this.conversationInfo = conversationInfo;
@@ -103,6 +107,7 @@ class ErasureService {
         this.principals = principals;
         this.systems = systems;
         this.identityContent = identityContent;
+        this.personContent = personContent;
         this.companyAccess = companyAccess;
         this.auditLog = auditLog;
         this.time = time;
@@ -165,6 +170,9 @@ class ErasureService {
         if (findingNotes > 0) {
             other.put("findingNotes", findingNotes);
         }
+        // What other modules keep for the person: the drafts their AI clients proposed (ADR-0132).
+        personContent.orderedStream().forEach(module -> count(other, module.kind(),
+                module.erase(companyId, principalId)));
         ErasureCounts counts = counts(purged, runTexts, runEvents, other);
         AuditRecord.Builder record = AuditRecord
             .company(companyId, AuditAction.PRINCIPAL_ERASED, CurrentActor.actor())
@@ -199,6 +207,8 @@ class ErasureService {
         if (findingNotes > 0) {
             other.put("findingNotes", findingNotes);
         }
+        personContent.orderedStream().forEach(module -> count(other, module.kind(),
+                module.count(companyId, principalId)));
         return new ErasurePreview(counts(purged, runTexts, runEvents, other),
                 withFindings(personRemains(scope), scope.all()), holds.dtos(companyId, covering));
     }
@@ -446,6 +456,12 @@ class ErasureService {
     }
 
     /** A person's erasure's counts from the other modules, each only when it removed anything. */
+    private static void count(Map<String, Long> other, String kind, long count) {
+        if (count > 0) {
+            other.merge(kind, count, Long::sum);
+        }
+    }
+
     private static Map<String, Long> other(long memoryNotes, long dismissals, long systemTests) {
         Map<String, Long> other = new LinkedHashMap<>();
         if (memoryNotes > 0) {
