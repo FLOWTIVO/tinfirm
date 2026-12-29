@@ -607,7 +607,8 @@ interface ListParams extends ConversationFilters {
           aria-hidden="true"
           >{{ initialsOf(c.agentName) }}</span
         >
-        <div class="flex min-w-0 flex-col gap-0.5">
+        <!-- 6px: the title's touch target ends 2px below it, and those of the links beneath begin 4px above them. -->
+        <div class="flex min-w-0 flex-col gap-1.5">
           <a
             class="focus-visible:ring-ring/50 -my-0.5 min-w-0 self-start rounded-sm py-0.5 text-[0.9375rem] leading-snug font-semibold break-words underline-offset-2 outline-none after:absolute after:inset-0 hover:underline focus-visible:ring-3"
             data-testid="conversation-link"
