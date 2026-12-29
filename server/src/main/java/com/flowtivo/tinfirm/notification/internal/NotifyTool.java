@@ -206,6 +206,8 @@ class NotifyTool implements ServerTools {
         UUID companyId = run.companyId();
         ConversationInfo conversation = conversations.find(companyId, run.conversationId())
             .orElseThrow(() -> new Refusal(RUN_NOT_ACTIVE, "The run is not active."));
+        // One call of a conversation at a time: a request sent twice at once notifies once, and the hour's count holds.
+        store.lockConversation(conversation.id());
         if (store.sent(companyId, run.runId(), requestId)) {
             // A request sent again (a reconnect, another replica): what its first one did.
             return answer(conversation, store.sentTo(companyId, run.runId(), requestId));
@@ -236,7 +238,6 @@ class NotifyTool implements ServerTools {
                     + "one. Leave it out and call the tool again.");
         }
         Instant now = time.now();
-        store.lockConversation(conversation.id());
         if (store.countInConversation(companyId, conversation.id(), now.minus(Duration.ofHours(1)))
                 >= MAX_PER_CONVERSATION) {
             throw new Refusal(null, "Nobody was notified: this conversation notified people " + MAX_PER_CONVERSATION

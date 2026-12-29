@@ -1,10 +1,16 @@
 package com.flowtivo.tinfirm.notification.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +23,7 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
+import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestConversations;
 import com.flowtivo.tinfirm.support.TestRuns;
 
@@ -109,6 +116,39 @@ class NotifyToolTest extends NotificationBench {
         assertThat(bench.person().put(bench.path("/inbox/dismissals/" + notice.get("noticeKey").asString()
             .replace(":", "%3A")), null).status()).isEqualTo(204);
         assertThat(notices(bench.person(), bench)).isEmpty();
+    }
+
+    @Test
+    void aRequestSentTwiceAtOnceNotifiesOnceAndAnswersBoth() throws Exception {
+        Bench bench = bench();
+        Talk talk = talk(bench);
+        UUID request = UUID.randomUUID();
+        ExecutorService replicas = Executors.newFixedThreadPool(2);
+        try (TenantSql another = TenantSql.in(bench.id())) {
+            another.column("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "notification:" + talk.id());
+            Future<RunnerMessages.RunRequestAck> one = replicas.submit(
+                    () -> notify(talk, request, Map.of("message", "Done.")));
+            Future<RunnerMessages.RunRequestAck> two = replicas.submit(
+                    () -> notify(talk, request, Map.of("message", "Done.")));
+            await().atMost(WAIT).until(() -> callsWaiting(bench) == 2);
+            another.commit();
+            assertThat(said(one.get(60, TimeUnit.SECONDS))).endsWith("was notified in Tinfirm's inbox.")
+                .isEqualTo(said(two.get(60, TimeUnit.SECONDS)));
+        }
+        finally {
+            replicas.shutdownNow();
+        }
+        assertThat(notices(bench.person(), bench)).hasSize(1);
+    }
+
+    /** The calls that wait for their conversation's lock. */
+    private static long callsWaiting(Bench bench) throws SQLException {
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            return sql.count("""
+                    SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'
+                       AND query LIKE 'SELECT pg_advisory_xact_lock(hashtextextended%'""");
+        }
     }
 
     @Test
