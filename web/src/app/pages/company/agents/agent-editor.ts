@@ -93,6 +93,9 @@ import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { NotFound } from '../../not-found';
+import { mergedAgent } from '../drafts/draft-change';
+import { agentPrefill } from '../drafts/draft-prefill';
+import { EditedDraft, EditedDraftNote } from '../drafts/edited-draft';
 import {
   AGENT_SYSTEM_KINDS,
   type AgentDraft,
@@ -425,6 +428,7 @@ interface Loaded<T> {
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
+    EditedDraftNote,
     ErrorState,
     ListSkeleton,
     MarkdownEditor,
@@ -432,6 +436,7 @@ interface Loaded<T> {
     Segmented,
   ],
   providers: [
+    EditedDraft,
     provideIcons({
       lucideArrowLeft,
       lucideArrowRight,
@@ -475,7 +480,7 @@ interface Loaded<T> {
           {{ saved()?.name ?? 'Agents' }}
         </a>
 
-        @if (editing() && agentRes.isLoading() && !saved()) {
+        @if ((editing() && agentRes.isLoading() && !saved()) || fromDraft.loading()) {
           <ng-container [ngTemplateOutlet]="heading" />
           <app-list-skeleton [rows]="4" />
         } @else if (editing() && agentRes.error() && !saved()) {
@@ -510,9 +515,10 @@ interface Loaded<T> {
                     hlmBtn
                     variant="outline"
                     [routerLink]="
-                      saved()
+                      fromDraft.back() ??
+                      (saved()
                         ? ['/c', companyId, 'agents', saved()!.id]
-                        : ['/c', companyId, 'agents']
+                        : ['/c', companyId, 'agents'])
                     "
                     >Cancel</a
                   >
@@ -552,6 +558,10 @@ interface Loaded<T> {
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <p hlmAlertDescription>{{ message }}</p>
               </div>
+            }
+
+            @if (draftId()) {
+              <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
             }
 
             @if (widening().length > 0) {
@@ -2275,6 +2285,9 @@ export class AgentEditor {
   readonly agentId = input<string | undefined>(undefined);
   /** `?tab=skills` opens that section first (the agent page's "Edit skills"). */
   readonly tab = input<string | undefined>(undefined);
+  /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
+  readonly draftId = input<string | undefined>(undefined);
+  protected readonly fromDraft = inject(EditedDraft);
 
   protected readonly sections = computed<AgentSection[]>(() => {
     const saved = this.saved();
@@ -2620,7 +2633,13 @@ export class AgentEditor {
         if (this.saved()?.id === agent.id) return;
         this.saved.set(agent);
         this.draft.set(draftOf(agent));
+        void this.fillFromDraft(agent);
       });
+    });
+    // A new agent a draft describes: the draft fills the form, once.
+    effect(() => {
+      if (!this.current.id() || !this.draftId() || this.agentId()) return;
+      untracked(() => void this.fillFromDraft(null));
     });
     // Each system on the draft: its tools; each code host: its repositories.
     effect(() => {
@@ -2634,6 +2653,34 @@ export class AgentEditor {
         }
       });
     });
+  }
+
+  /** "Edit first": the form as the draft would make or leave the agent, opened where that shows. */
+  private async fillFromDraft(agent: Agent | null): Promise<void> {
+    const companyId = this.current.id();
+    const draftId = this.draftId();
+    if (!companyId || !draftId) return;
+    const opened = await this.fromDraft.open(
+      companyId,
+      draftId,
+      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS'] : ['AGENT'],
+      agent?.id ?? null,
+    );
+    if (!opened) return;
+    const { draft, body, facts } = opened;
+    this.draft.set(
+      agent ? mergedAgent(draft, agent, facts) : agentPrefill(body, facts, this.draft()),
+    );
+    if (Array.isArray(body['runtimes'])) this.runtimesPicked.set(true);
+    if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS') this.section.set('reach');
+    else if (agent && 'instructions' in body) this.section.set('instructions');
+  }
+
+  /** Where a save leads: the draft it applied, with what waits next, else the agent. */
+  private async leave(companyId: string, agentId: string): Promise<void> {
+    const back = this.fromDraft.back();
+    await this.fromDraft.saved(agentId);
+    void this.router.navigate(back ?? ['/c', companyId, 'agents', agentId]);
   }
 
   private ensureTools(companyId: string, systemId: string): Promise<readonly SystemTool[]> {
@@ -3217,6 +3264,7 @@ export class AgentEditor {
           });
         } catch (error) {
           this.notify.error(`${agent.name} created without its skills`, error);
+          await this.fromDraft.saved(agent.id);
           void this.router.navigate(['/c', companyId, 'agents', agent.id, 'edit'], {
             queryParams: { tab: 'skills' },
           });
@@ -3229,7 +3277,7 @@ export class AgentEditor {
           ? 'Version 1, shared with the groups and people you picked.'
           : 'Version 1, private to you until you share it.',
       );
-      void this.router.navigate(['/c', companyId, 'agents', agent.id]);
+      await this.leave(companyId, agent.id);
     } catch (error) {
       this.fail(error, 'create');
     }
@@ -3294,7 +3342,7 @@ export class AgentEditor {
       `${agent.name} saved`,
       agent.version > start.version ? `Version ${agent.version}.` : undefined,
     );
-    void this.router.navigate(['/c', companyId, 'agents', agentId]);
+    await this.leave(companyId, agentId);
   }
 
   private fail(error: unknown, section: AgentSection | 'create', done: AgentSection[] = []): void {

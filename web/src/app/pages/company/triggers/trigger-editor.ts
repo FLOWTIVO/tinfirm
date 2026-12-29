@@ -79,6 +79,8 @@ import { modelHostingOf } from '../../../shared/security-levels';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
 import { NotFound } from '../../not-found';
 import { runtimesText } from '../agents/agent-labels';
+import { mergedTrigger, triggerPrefill } from '../drafts/draft-prefill';
+import { EditedDraft, EditedDraftNote } from '../drafts/edited-draft';
 import { TriggerAccountsFields } from './trigger-accounts-fields';
 import {
   allRowsOwn,
@@ -237,6 +239,7 @@ function capitalised(text: string): string {
     HlmSheetImports,
     HlmSpinner,
     AgentSettingsForm,
+    EditedDraftNote,
     ErrorState,
     ListSkeleton,
     MarkdownEditor,
@@ -249,6 +252,7 @@ function capitalised(text: string): string {
     WhoActsWhoPays,
   ],
   providers: [
+    EditedDraft,
     provideIcons({
       lucideArrowLeft,
       lucideArrowRight,
@@ -314,9 +318,10 @@ function capitalised(text: string): string {
                   hlmBtn
                   variant="ghost"
                   [routerLink]="
-                    triggerId()
+                    fromDraft.back() ??
+                    (triggerId()
                       ? ['/c', companyId, 'triggers', triggerId()]
-                      : ['/c', companyId, 'triggers']
+                      : ['/c', companyId, 'triggers'])
                   "
                   >Cancel</a
                 >
@@ -347,7 +352,7 @@ function capitalised(text: string): string {
           }
         </div>
 
-        @if (loading()) {
+        @if (loading() || fromDraft.loading()) {
           <app-list-skeleton [rows]="5" />
         } @else if (loadError(); as error) {
           <app-error-state [error]="error" heading="Couldn't load the trigger" (retry)="retry()" />
@@ -371,6 +376,9 @@ function capitalised(text: string): string {
               You change {{ saved()!.authorName ?? 'its author' }}’s trigger on their behalf: every
               choice must be one they may use, and they are told what you changed.
             </p>
+          }
+          @if (draftId()) {
+            <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
           }
           <form
             class="flex min-w-0 flex-col gap-5"
@@ -992,6 +1000,9 @@ export class TriggerEditor {
   readonly triggerId = input<string | undefined>(undefined);
   /** `?agentId=` preselects the agent of a new trigger. */
   readonly agentId = input<string | undefined>(undefined);
+  /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
+  readonly draftId = input<string | undefined>(undefined);
+  protected readonly fromDraft = inject(EditedDraft);
 
   /** The form's state; see `trigger-draft.ts`. */
   protected readonly draft = signal<TriggerDraft>(emptyDraft(browserTimeZone()));
@@ -1368,6 +1379,12 @@ export class TriggerEditor {
       untracked(() => this.adopt(trigger, settings));
     });
 
+    // A new trigger a draft describes: the draft fills the form, once.
+    effect(() => {
+      if (!this.current.id() || !this.draftId() || this.triggerId()) return;
+      untracked(() => void this.fillFromDraft(null));
+    });
+
     // A new trigger: the agent in the address.
     effect(() => {
       const agentId = this.agentId();
@@ -1383,8 +1400,12 @@ export class TriggerEditor {
       if (!agent || this.triggerId()) return;
       untracked(() =>
         this.draft.update((d) =>
-          d.agentId === agent.id && d.settings === null
-            ? { ...d, agentVersion: agent.version, settings: defaultSettingsDraft() }
+          d.agentId === agent.id && (d.settings === null || d.agentVersion === null)
+            ? {
+                ...d,
+                agentVersion: agent.version,
+                settings: d.settings ?? defaultSettingsDraft(),
+              }
             : d,
         ),
       );
@@ -1435,6 +1456,37 @@ export class TriggerEditor {
     const draft = draftOf(trigger, settings);
     this.baseline.set(draft);
     this.draft.set(draft);
+    void this.fillFromDraft({ trigger, settings });
+  }
+
+  /** "Edit first": the form as the draft would make or leave the trigger; what is saved stays the baseline. */
+  private async fillFromDraft(
+    saved: { trigger: Trigger; settings: AgentSettings } | null,
+  ): Promise<void> {
+    const companyId = this.current.id();
+    const draftId = this.draftId();
+    if (!companyId || !draftId) return;
+    const opened = await this.fromDraft.open(
+      companyId,
+      draftId,
+      saved ? ['TRIGGER_CHANGE'] : ['TRIGGER'],
+      saved?.trigger.id ?? null,
+    );
+    if (!opened) return;
+    const { body, facts } = opened;
+    if (saved) {
+      this.draft.set(mergedTrigger(body, saved.trigger, saved.settings));
+      return;
+    }
+    const kind = facts.systems.find((s) => s.id === body['systemId'])?.kind ?? null;
+    this.draft.set(triggerPrefill(body, kind));
+  }
+
+  /** Where a save leads: the draft it applied, with what waits next, else the trigger. */
+  private async leave(companyId: string, triggerId: string): Promise<void> {
+    const back = this.fromDraft.back();
+    await this.fromDraft.saved(triggerId);
+    void this.router.navigate(back ?? ['/c', companyId, 'triggers', triggerId]);
   }
 
   protected retry(): void {
@@ -1765,7 +1817,7 @@ export class TriggerEditor {
           body: createRequest(draft),
         });
         this.notify.success('Trigger created', 'It fires from now on; nothing before counts.');
-        void this.router.navigate(['/c', companyId, 'triggers', trigger.id]);
+        await this.leave(companyId, trigger.id);
         return;
       }
       // Each step that is written moves the baseline: when a later one fails, a save again
@@ -1820,7 +1872,7 @@ export class TriggerEditor {
         'Trigger saved',
         'Its open conversations keep the accounts they started with.',
       );
-      void this.router.navigate(['/c', companyId, 'triggers', triggerId]);
+      await this.leave(companyId, triggerId);
     } catch (error) {
       const failure = triggerFailure(error);
       this.failure.set(failure);
