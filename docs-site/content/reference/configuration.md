@@ -266,6 +266,22 @@ The audit's checks, export and anchor, and retention periods, are part of Pro an
 
 [Error reports](../operator-guide/error-reports.md) explains the modes.
 
+## Email
+
+The mail server for the agents' notifications by email. Without a host, no company can switch email on.
+
+| Variable | Default | Meaning | Helm value |
+|---|---|---|---|
+| `TINFIRM_MAIL_HOST` | unset: no email | The SMTP server's host name | `mail.host` |
+| `TINFIRM_MAIL_PORT` | by the security: `587`, `465` or `25` | Its port | `mail.port` |
+| `TINFIRM_MAIL_SECURITY` | `STARTTLS` | `STARTTLS` or `TLS`, each with the server's certificate checked, or `NONE`, clear text, without a password | `mail.security` |
+| `TINFIRM_MAIL_FROM` | unset; required with a host | The sender: an address, or a name with one, such as `Tinfirm <agents@example.com>` | `mail.from` |
+| `TINFIRM_MAIL_USERNAME` | unset | The sign-in's user name; with a password or not at all | `mail.existingSecret`, `mail.secretKeys.username` |
+| `TINFIRM_MAIL_PASSWORD` | unset | **Secret.** The sign-in's password | `mail.existingSecret`, `mail.secretKeys.password` |
+| `TINFIRM_MAIL_TIMEOUT` | `PT20S` | Of the connection and of each answer, at most `PT1M` | `extraConfig` |
+
+[Connect a mail server](../operator-guide/mail-server.md) has the steps.
+
 ## Logging, metrics and the JVM
 
 | Variable | Default | Meaning | Helm value |
@@ -318,4 +334,4 @@ Other properties of the server are internal schedules and are not part of this c
 | `TINFIRM_SERVER_MEM_LIMIT`, `TINFIRM_LITELLM_MEM_LIMIT` | `2g`, `2g` | Memory limits of the containers |
 | `TINFIRM_JAVA_TOOL_OPTIONS` | as `JAVA_TOOL_OPTIONS` above | The server's JVM options |
 
-The server also receives `TINFIRM_PUBLIC_URL`, `TINFIRM_VAULT_KEYS`, `TINFIRM_VAULT_ACTIVE_KEY`, `TINFIRM_BOOTSTRAP_ADMIN_EMAIL`, `TINFIRM_BOOTSTRAP_ADMIN_PASSWORD`, `TINFIRM_CONNECTION_INTERNAL_HOSTS`, `TINFIRM_AUTH_LOCAL_ENABLED`, `TINFIRM_AUTH_OIDC_AUTO_PROVISION`, `TINFIRM_SESSION_IDLE_TIMEOUT`, `TINFIRM_SESSION_MAX_AGE`, `TINFIRM_ROLES` and the four `TINFIRM_ERROR_REPORTS*` from `.env`. Every value in `.env.example` is public: replace each secret before anyone else can reach the machine. When `TINFIRM_PUBLIC_URL` is not a localhost URL, the server refuses to start with the development vault key of `.env.example` as the active key, with its LiteLLM master key, or with its bootstrap password.
+The server also receives `TINFIRM_PUBLIC_URL`, `TINFIRM_VAULT_KEYS`, `TINFIRM_VAULT_ACTIVE_KEY`, `TINFIRM_BOOTSTRAP_ADMIN_EMAIL`, `TINFIRM_BOOTSTRAP_ADMIN_PASSWORD`, `TINFIRM_CONNECTION_INTERNAL_HOSTS`, `TINFIRM_AUTH_LOCAL_ENABLED`, `TINFIRM_AUTH_OIDC_AUTO_PROVISION`, `TINFIRM_SESSION_IDLE_TIMEOUT`, `TINFIRM_SESSION_MAX_AGE`, `TINFIRM_ROLES`, the four `TINFIRM_ERROR_REPORTS*` and the `TINFIRM_MAIL_*` but the timeout from `.env`. Every value in `.env.example` is public: replace each secret before anyone else can reach the machine. When `TINFIRM_PUBLIC_URL` is not a localhost URL, the server refuses to start with the development vault key of `.env.example` as the active key, with its LiteLLM master key, or with its bootstrap password.

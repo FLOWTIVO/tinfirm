@@ -37,6 +37,7 @@ The conversation keeps the accounts it started with until it ends. [Concepts](..
 
 - [Talk to an agent](conversations.md): start a conversation, give it files, follow and steer a turn, cancel, retry and end.
 - [Your inbox](inbox.md): answer questions, decide approvals and reviews, connect the accounts a conversation waits for.
+- [Get notified outside Tinfirm](notifications.md): agents tell you by email, on your browsers and phones, or in Telegram that something is done.
 - [Make and share an agent](agents.md): write an agent's instructions, choose its systems, tools, repositories and skills, and share it.
 - [The Setup assistant](setup-assistant.md): ask the built-in assistant to set things up with you or to review a run.
 - [Review drafts](drafts.md): read, adjust and apply what the assistant or your AI client proposes.

@@ -17,7 +17,7 @@ Owners and Admins see a second section in the sidebar, **Company**:
 | **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
 | **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
 | **Retention** | How long this company keeps what its conversations said and made. The audit log is kept for good. |
-| **Settings** | How the company is named, what may arrive from outside, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
+| **Settings** | How the company is named, what may arrive from outside, how agents may notify people, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
 
 On the **Work** pages, Owners and Admins also see and edit every agent, skill and trigger in the company, not only their own.
 
@@ -47,6 +47,7 @@ Members can then make agents, connect their own accounts and start conversations
 - [Provision people with SCIM](scim.md): let your identity provider add, change and remove your members, with its token.
 - [Set up SCIM with Microsoft Entra ID](scim-entra-id.md) and [with Okta](scim-okta.md): each step at the provider.
 - [Service accounts](service-accounts.md): accounts of the company that triggers act with and pay from.
+- [Let agents notify people](notifications.md): switch on email, push and Telegram for what agents tell the people they work for.
 - [Company settings](settings.md): the company's name, what may arrive from outside, memory, secrets and the licence.
 
 ### Systems
