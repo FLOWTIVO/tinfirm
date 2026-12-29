@@ -18,8 +18,9 @@ import com.flowtivo.tinfirm.support.TestConversations;
 /**
  * The sweep of the Setup assistant's drafts (ADR-0127): a draft goes 30 days after its proposal, whatever became of
  * it, unless a newer proposed draft that stays needs it (through older proposed ones too), and at once when its
- * conversation's content is purged;
- * a newer one of a conversation that keeps its content stays.
+ * conversation's content is purged; a newer one of a conversation that keeps its content stays. A draft of a person's AI
+ * client, which has no conversation (ADR-0132), goes by its age alone, and the table takes none that names both an AI
+ * client and a conversation, or neither.
  */
 class DraftSweepTest extends IntegrationTest {
 
@@ -105,5 +106,41 @@ class DraftSweepTest extends IntegrationTest {
                 .forEach(id -> left.add((UUID) id));
         }
         assertThat(left).containsExactlyInAnyOrder(fresh, needed, waiting, chainRoot, chainMiddle, chainTop);
+    }
+
+    @Test
+    void aDraftOfAnAiClientGoesByItsAgeAlone() throws Exception {
+        TestCompany company = companyWithRoles();
+        UUID person = memberPrincipal(company, company.userId("MEMBER"));
+        UUID fresh = UUID.randomUUID();
+        UUID needed = UUID.randomUUID();
+        String insert = """
+                INSERT INTO setup_draft (id, company_id, conversation_id, run_id, request_id, client_name, principal_id,
+                                         kind, operation, title, body, depends_on, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'AGENT', 'createAgent', 'A draft', '{}', ?::uuid[],
+                        now() - CAST(? AS interval))""";
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.update(insert, needed, company.id(), null, null, null, "Claude Code", person, "{}", "31 days");
+            sql.update(insert, fresh, company.id(), null, null, null, "Claude Code", person, "{" + needed + "}",
+                    "29 days");
+            sql.update(insert, UUID.randomUUID(), company.id(), null, null, null, "Claude Code", person, "{}",
+                    "31 days");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), null, null, null, null, person, "{}",
+                    "1 day")).isEqualTo("setup_draft_source_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), null, null, null, " ", person, "{}",
+                    "1 day")).isEqualTo("setup_draft_source_ck");
+            assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), null, UUID.randomUUID(),
+                    UUID.randomUUID(), "Claude Code", person, "{}", "1 day")).isEqualTo("setup_draft_source_ck");
+            sql.commit();
+        }
+
+        assertThat(sweep.sweep()).isPositive();
+
+        List<UUID> left = new ArrayList<>();
+        try (TenantSql sql = TenantSql.in(company.id())) {
+            sql.column("SELECT id FROM setup_draft WHERE company_id = ?", company.id())
+                .forEach(id -> left.add((UUID) id));
+        }
+        assertThat(left).containsExactlyInAnyOrder(fresh, needed);
     }
 }

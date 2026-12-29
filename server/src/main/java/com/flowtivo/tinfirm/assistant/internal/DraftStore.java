@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** SQL access to {@code setup_draft} (V102, V103), under row-level security. */
+/** SQL access to {@code setup_draft} (V102, V103, V105), under row-level security. */
 @Repository
 class DraftStore {
 
@@ -56,24 +56,34 @@ class DraftStore {
 
     /**
      * A draft as stored; {@code body} is JSON text. {@code targetId} is what a change changes, {@code targetVersion} the
-     * agent's version it was drafted against; both null for a draft that creates.
+     * agent's version it was drafted against; both null for a draft that creates. The Setup assistant's has its
+     * conversation, run and request; an AI client's (ADR-0132) has {@code clientName} in their place.
      */
-    record Row(UUID id, UUID companyId, UUID conversationId, UUID principalId, UUID runId, UUID requestId, Kind kind,
-            String title, @Nullable String note, String body, List<UUID> dependsOn, State state,
-            @Nullable UUID objectId, Instant createdAt, @Nullable Instant decidedAt, @Nullable UUID decidedBy,
-            @Nullable UUID targetId, @Nullable Integer targetVersion) {
+    record Row(UUID id, UUID companyId, @Nullable UUID conversationId, UUID principalId, @Nullable UUID runId,
+            @Nullable UUID requestId, Kind kind, String title, @Nullable String note, String body,
+            List<UUID> dependsOn, State state, @Nullable UUID objectId, Instant createdAt,
+            @Nullable Instant decidedAt, @Nullable UUID decidedBy, @Nullable UUID targetId,
+            @Nullable Integer targetVersion, @Nullable String clientName) {
 
         Row {
             dependsOn = List.copyOf(dependsOn);
+        }
+
+        /** Whether an AI client of the person's proposed it, not the Setup assistant. */
+        boolean ofClient() {
+            return clientName != null;
         }
     }
 
     private static final String COLUMNS = "id, company_id, conversation_id, principal_id, run_id, request_id, kind, "
             + "title, note, body::text AS body, depends_on, state, object_id, created_at, decided_at, decided_by, "
-            + "target_id, target_version";
+            + "target_id, target_version, client_name";
 
     /** At most this many drafts a conversation holds while proposed, and lists of those decided. */
     static final int MAX_PER_CONVERSATION = 100;
+
+    /** At most this many drafts of a person's AI clients wait at a time, and a person's list holds of those decided. */
+    static final int MAX_PER_PERSON = 100;
 
     private final JdbcClient jdbc;
 
@@ -86,13 +96,13 @@ class DraftStore {
         return jdbc.sql("""
                 INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
                                          operation, title, note, body, depends_on, state, created_at, target_id,
-                                         target_version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?, ?, ?)
+                                         target_version, client_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?, ?, ?, ?)
                 ON CONFLICT (run_id, request_id) DO NOTHING""")
             .params(row.id(), row.companyId(), row.conversationId(), row.principalId(), row.runId(), row.requestId(),
                     row.kind().name(), row.kind().operation(), row.title(), row.note(), row.body(),
                     row.dependsOn().stream().map(UUID::toString).toArray(String[]::new), ts(row.createdAt()),
-                    row.targetId(), row.targetVersion())
+                    row.targetId(), row.targetVersion(), row.clientName())
             .update() == 1;
     }
 
@@ -140,15 +150,63 @@ class DraftStore {
             .list();
     }
 
+    /**
+     * The drafts proposed to the person, by the Setup assistant or their AI clients (ADR-0132), oldest first: as
+     * {@link #ofConversation}, every proposed one, every draft one of those depends on, and the newest
+     * {@value #MAX_PER_PERSON} applied or discarded.
+     */
+    List<Row> ofPrincipal(UUID companyId, UUID principalId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM (SELECT *, row_number() OVER (PARTITION BY state = 'PROPOSED' "
+                + """
+                ORDER BY created_at DESC, id DESC) AS newest
+                  FROM setup_draft WHERE company_id = ? AND principal_id = ?) d
+                 WHERE state = 'PROPOSED' OR newest <= ?
+                    OR EXISTS (SELECT 1 FROM setup_draft p
+                                WHERE p.company_id = d.company_id AND p.principal_id = d.principal_id
+                                  AND p.state = 'PROPOSED' AND d.id = ANY (p.depends_on))
+                 ORDER BY created_at, id""")
+            .params(companyId, principalId, MAX_PER_PERSON)
+            .query(DraftStore::row)
+            .list();
+    }
+
+    /** The drafts that wait for the person, by whatever proposed them, oldest first: the inbox's. */
+    List<Row> waitingFor(UUID companyId, UUID principalId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM setup_draft " + """
+                 WHERE company_id = ? AND principal_id = ? AND state = 'PROPOSED'
+                 ORDER BY created_at, id""")
+            .params(companyId, principalId)
+            .query(DraftStore::row)
+            .list();
+    }
+
+    /** The person's AI clients' waiting draft of the same change, if any: a client that asks again gets it. */
+    Optional<Row> sameOfClient(UUID companyId, UUID principalId, Kind kind, @Nullable UUID targetId, String body,
+            List<UUID> dependsOn) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM setup_draft " + """
+                 WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL AND state = 'PROPOSED'
+                   AND kind = ? AND target_id IS NOT DISTINCT FROM CAST(? AS uuid) AND body = CAST(? AS jsonb)
+                   AND depends_on = CAST(? AS uuid[])
+                 ORDER BY created_at, id
+                 LIMIT 1""")
+            .params(companyId, principalId, kind.name(), targetId != null ? targetId.toString() : null, body,
+                    dependsOn.stream().map(UUID::toString).toArray(String[]::new))
+            .query(DraftStore::row)
+            .optional();
+    }
+
     /** The size of a body as the table's check measures it: the bytes of its {@code jsonb} text. */
     int storedSize(String body) {
         return jdbc.sql("SELECT octet_length(CAST(? AS jsonb)::text)").params(body).query(Integer.class).single();
     }
 
-    /** Holds the conversation's proposals until the transaction ends: one proposal counts and inserts at a time. */
-    void lockProposals(UUID conversationId) {
+    /**
+     * Holds the proposals of a conversation, or of a person's AI clients (their principal), until the transaction ends:
+     * one proposal counts and inserts at a time.
+     */
+    void lockProposals(UUID ownerId) {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")
-            .params("setup_draft:" + conversationId)
+            .params("setup_draft:" + ownerId)
             .query((rs, row) -> 1)
             .list();
     }
@@ -161,6 +219,47 @@ class DraftStore {
             .params(companyId, conversationId)
             .query(Integer.class)
             .single();
+    }
+
+    /** How many drafts of the person's AI clients are proposed. */
+    int proposedByClients(UUID companyId, UUID principalId) {
+        return jdbc.sql("""
+                SELECT count(*) FROM setup_draft
+                 WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL AND state = 'PROPOSED'""")
+            .params(companyId, principalId)
+            .query(Integer.class)
+            .single();
+    }
+
+    /** Proposes a discarded draft again, as it was. */
+    void reopen(UUID companyId, UUID id) {
+        jdbc.sql("""
+                UPDATE setup_draft SET state = 'PROPOSED', decided_at = NULL, decided_by = NULL
+                 WHERE company_id = ? AND id = ? AND state = 'DISCARDED'""")
+            .params(companyId, id)
+            .update();
+    }
+
+    /**
+     * How many drafts the person's AI clients proposed, in any state. The Setup assistant's belong to their
+     * conversations, whose purge and erasure take them (V102's cascade, {@link #sweep}).
+     */
+    long countOfClients(UUID companyId, UUID principalId) {
+        return jdbc.sql("""
+                SELECT count(*) FROM setup_draft
+                 WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL""")
+            .params(companyId, principalId)
+            .query(Long.class)
+            .single();
+    }
+
+    /** Deletes every draft the person's AI clients proposed; answers how many. */
+    long deleteOfClients(UUID companyId, UUID principalId) {
+        return jdbc.sql("""
+                DELETE FROM setup_draft
+                 WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL""")
+            .params(companyId, principalId)
+            .update();
     }
 
     /** Decides a proposed draft: applied with the object it made, or discarded. */
@@ -212,7 +311,7 @@ class DraftStore {
                 uuids(rs.getArray("depends_on")), State.valueOf(rs.getString("state")),
                 rs.getObject("object_id", UUID.class), instant(rs, "created_at"), instant(rs, "decided_at"),
                 rs.getObject("decided_by", UUID.class), rs.getObject("target_id", UUID.class),
-                rs.getObject("target_version", Integer.class));
+                rs.getObject("target_version", Integer.class), rs.getString("client_name"));
     }
 
     private static List<UUID> uuids(@Nullable Array array) throws SQLException {

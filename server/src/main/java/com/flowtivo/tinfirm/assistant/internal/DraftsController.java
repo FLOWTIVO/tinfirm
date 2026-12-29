@@ -25,6 +25,11 @@ class DraftsController implements DraftsApi {
     }
 
     @Override
+    public ResponseEntity<DraftList> listDrafts(UUID companyId) {
+        return ResponseEntity.ok(drafts.listOwn(companyId));
+    }
+
+    @Override
     public ResponseEntity<Draft> getDraft(UUID companyId, UUID draftId) {
         return ResponseEntity.ok(drafts.get(companyId, draftId));
     }
@@ -37,5 +42,10 @@ class DraftsController implements DraftsApi {
     @Override
     public ResponseEntity<Draft> discardDraft(UUID companyId, UUID draftId) {
         return ResponseEntity.ok(drafts.discard(companyId, draftId));
+    }
+
+    @Override
+    public ResponseEntity<Draft> restoreDraft(UUID companyId, UUID draftId) {
+        return ResponseEntity.ok(drafts.restore(companyId, draftId));
     }
 }

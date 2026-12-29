@@ -404,8 +404,9 @@ public enum AuditAction {
      */
     ASSISTANT_SETTINGS_CHANGED("assistant_settings.changed"),
     /**
-     * The Setup assistant proposed a draft in a conversation (ADR-0127): {@code conversationId}, {@code kind},
-     * {@code operation}, {@code title}; never its body.
+     * The Setup assistant proposed a draft in a conversation (ADR-0127: {@code conversationId}), or a person's AI client
+     * through the MCP endpoint (ADR-0132: {@code clientName}); {@code kind}, {@code operation}, a change's
+     * {@code targetId}; never its title, note or body.
      */
     DRAFT_CREATED("draft.created"),
     /**
@@ -414,10 +415,15 @@ public enum AuditAction {
      */
     DRAFT_APPLIED("draft.applied"),
     /**
-     * A draft was discarded (ADR-0127): {@code conversationId}, {@code kind}, {@code by} ({@code PERSON} or
-     * {@code ASSISTANT}).
+     * A draft was discarded (ADR-0127): {@code conversationId}, {@code kind}, {@code by} ({@code PERSON},
+     * {@code ASSISTANT}, or {@code CLIENT} for the person's AI client, ADR-0132).
      */
     DRAFT_DISCARDED("draft.discarded"),
+    /**
+     * A person proposed again a draft they had discarded (ADR-0132): {@code conversationId} or {@code clientName},
+     * {@code kind}.
+     */
+    DRAFT_RESTORED("draft.restored"),
     /**
      * A conversation started (the package 3 contract, §8): {@code agentId}, {@code personPrincipalId}, {@code place},
      * {@code origin}, {@code subjectSystemId}, {@code subjectKey}, {@code payerPrincipalId}, {@code modelAccess},

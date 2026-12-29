@@ -282,15 +282,22 @@ class InboxService {
         // The caller's dismissed notices leave their inbox and its count while their keys stand.
         Set<String> dismissed = caller != null ? dismissals.keys(companyId, caller) : Set.of();
         int notices = 0;
+        int drafts = 0;
         for (InboxItems.Item other : notices(who)) {
             String key = other.item().getNoticeKey();
             if (key != null && dismissed.contains(key)) {
                 continue;
             }
             items.add(new Item(other.since(), other.item()));
-            notices++;
+            if (other.item().getDrafts() != null) {
+                // The drafts wait for the caller to act, as a decision does (ADR-0132): each counts, not the item.
+                drafts += other.item().getDrafts().getCount();
+            }
+            else {
+                notices++;
+            }
         }
-        counts.notices(notices);
+        counts.notices(notices).drafts(drafts);
         items.sort(Comparator.comparing(Item::since));
         return new Inbox(items.stream().map(Item::item).toList(), counts);
     }

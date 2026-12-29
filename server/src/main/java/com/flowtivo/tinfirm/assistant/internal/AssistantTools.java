@@ -614,7 +614,7 @@ class AssistantTools implements ServerTools {
         Optional<DraftStore.Row> known = transactions.inCompany(companyId,
                 () -> drafts.drafts(companyId, conversation.id())
                     .stream()
-                    .filter(row -> row.runId().equals(run.runId()) && row.requestId().equals(requestId))
+                    .filter(row -> run.runId().equals(row.runId()) && requestId.equals(row.requestId()))
                     .findFirst());
         if (known.isPresent()) {
             return done(run, requestId, proposed(known.get()));
@@ -659,8 +659,9 @@ class AssistantTools implements ServerTools {
         DraftChecks.Checked checked;
         try {
             // One read-only transaction as the person: the ids the body names as they see them, the vault's scan.
-            checked = Objects.requireNonNull(readOnly.execute(status -> checks.check(conversation, kind, targetId,
-                    title, note, (ObjectNode) body, dependsOn, id -> drafts.draftOf(conversation, id))));
+            checked = Objects.requireNonNull(readOnly.execute(status -> checks.check(companyId,
+                    DraftChecks.Drafter.ASSISTANT, kind, targetId, title, note, (ObjectNode) body, dependsOn,
+                    id -> drafts.draftOf(conversation, id))));
         }
         catch (DraftChecks.Refused refused) {
             throw new Refusal(INVALID_REQUEST, refused.getMessage() + " Nothing was proposed.");

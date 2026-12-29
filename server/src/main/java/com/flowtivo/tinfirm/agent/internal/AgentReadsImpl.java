@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.agent.internal;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -8,8 +9,11 @@ import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentReads;
 import com.flowtivo.tinfirm.shared.api.model.Agent;
+import com.flowtivo.tinfirm.shared.api.model.AgentHostInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.AgentReadiness;
+import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 
 /** {@link AgentReads} over the services the REST controller calls. */
 @Component
@@ -42,5 +46,12 @@ class AgentReadsImpl implements AgentReads {
     @Override
     public Optional<UUID> idOfHandle(UUID companyId, String handle) {
         return agents.idOfHandle(companyId, handle);
+    }
+
+    @Override
+    public void checkDefinition(UUID companyId, @Nullable UUID agentId, @Nullable String name,
+            @Nullable List<AgentSystemInput> systems, @Nullable List<AgentRepositoryInput> repositories,
+            @Nullable List<AgentHostInput> hosts) {
+        agents.checkDefinition(companyId, agentId, name, systems, repositories, hosts);
     }
 }
