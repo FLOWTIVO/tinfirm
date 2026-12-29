@@ -170,7 +170,9 @@ public final class BotFramework {
 
     /**
      * A connector call with the bot's token, to {@code serviceUrl} on the system's origin; a {@code 401} drops the
-     * kept token and asks for a new one once.
+     * kept token and asks for a new one once. A {@code 403} is {@code FORBIDDEN} and no refusal of the token: Teams
+     * answers it for one conversation the bot may not write to any more, since its user removed or blocked the app
+     * ({@code MessageWritesBlocked}) or it left the team.
      */
     private CallResult<JsonNode> send(ChatCalls.TeamsBot bot, String method, String serviceUrl, String path,
             @Nullable Map<String, Object> body) {
@@ -210,6 +212,10 @@ public final class BotFramework {
                     .orElse(Duration.ofSeconds(1));
                 return CallResult.failed(new CallResult.Failure(CallResult.Kind.RATE_LIMITED, "The Bot Framework "
                         + "is rate limited", wait));
+            }
+            if (response.status() == 403) {
+                return CallResult.failed(CallResult.Kind.FORBIDDEN, "Teams does not let the bot write there: the app "
+                        + "was removed or blocked");
             }
             if (!response.success()) {
                 return CallResult.failed(OutboundHttp.kindOf(response.status()), "The Bot Framework answered "

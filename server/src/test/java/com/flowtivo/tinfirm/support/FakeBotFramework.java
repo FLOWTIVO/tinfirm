@@ -163,6 +163,26 @@ public final class FakeBotFramework {
                     .withBody("{\"id\":\"a:dm-{{jsonPath request.body '$.members[0].id'}}\"}")));
         }
 
+        /** The user of the personal chat removed or blocked the app: Teams takes no message of the bot there. */
+        public void blocks(TeamsUser user) {
+            SERVER.stubFor(post(urlPathMatching("/v3/conversations/[^/]+" + user.id().substring("29:".length())
+                    + "/activities"))
+                .withHeader("Authorization", equalTo("Bearer test-bot-token-" + appId))
+                .atPriority(1)
+                .willReturn(aResponse().withStatus(403).withHeader("Content-Type", "application/json")
+                    .withBody("{\"error\":{\"code\":\"MessageWritesBlocked\",\"message\":\"The message write is"
+                            + " blocked.\"}}")));
+        }
+
+        /** The user of the personal chat added the app again. */
+        public void unblocks(TeamsUser user) {
+            SERVER.stubFor(post(urlPathMatching("/v3/conversations/[^/]+" + user.id().substring("29:".length())
+                    + "/activities"))
+                .withHeader("Authorization", equalTo("Bearer test-bot-token-" + appId))
+                .atPriority(1)
+                .willReturn(json(Map.of("id", "1:again"))));
+        }
+
         /** A user of the tenant, as the roster answers: {@code 29:} id, Entra object id, role. */
         public TeamsUser user(String name, String role) {
             return userOf(name, role, tenantId);
