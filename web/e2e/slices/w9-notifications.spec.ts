@@ -16,6 +16,10 @@ import {
  * worker, its scope and what it shows are the real ones.
  */
 
+// The whole Chromium: its headless shell, which Playwright takes by default, tells every page that notifications are
+// denied, also where a test grants them.
+test.use({ channel: 'chromium' });
+
 /** A push subscription as Chromium's push service answers it, with the keys of RFC 8291's example. */
 async function fakePushService(page: Page, endpoint: string): Promise<void> {
   await page.context().grantPermissions(['notifications']);
