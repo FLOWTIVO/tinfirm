@@ -5,7 +5,6 @@ import static org.awaitility.Awaitility.await;
 
 import java.net.URI;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -13,13 +12,14 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 
+import com.flowtivo.tinfirm.chat.ChatTestBench;
 import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
+import com.flowtivo.tinfirm.support.FakeBotFramework;
 import com.flowtivo.tinfirm.support.FakeTelegram;
-import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestConversations;
 import com.flowtivo.tinfirm.support.TestRuns;
@@ -31,12 +31,10 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The bench of the notifications' integration tests (TEST FIXTURE ONLY, ADR-0133): a company with its OWNER, ADMIN and
  * MEMBER, whose agent may notify; conversations as rows with a running turn that calls {@code notify} as the
- * conversation module does; the mail server and Telegram of the stubs. The deliveries and the readings of the bot run on
- * demand.
+ * conversation module does; the mail server, Telegram and the chat module's Slack and Teams of the stubs. The deliveries
+ * and the readings of the Telegram bot run on demand.
  */
-abstract class NotificationBench extends IntegrationTest {
-
-    static final Duration WAIT = Duration.ofSeconds(20);
+abstract class NotificationBench extends ChatTestBench {
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -131,8 +129,42 @@ abstract class NotificationBench extends IntegrationTest {
     }
 
     static void emailOn(Bench bench) {
-        ApiResponse on = bench.admin().put(bench.path("/notifications/settings"), Map.of("emailEnabled", true));
+        switchOn(bench, "emailEnabled");
+    }
+
+    static void switchOn(Bench bench, String channel) {
+        ApiResponse on = bench.admin().put(bench.path("/notifications/settings"), Map.of(channel, true));
         assertThat(on.status()).as("%s", on).isEqualTo(200);
+    }
+
+    /** The company as the chat module's bench knows it. */
+    ChatTestBench.Bench chats(Bench bench) {
+        TestCompany company = bench.company();
+        return new ChatTestBench.Bench(company, bench.owner(), bench.admin(), bench.person(),
+                memberPrincipal(company, company.userId("OWNER")), memberPrincipal(company, company.userId("ADMIN")),
+                bench.personPrincipal());
+    }
+
+    /** A Slack user of this name, linked by the person; answers their id. */
+    String linkSlackUser(Bench bench, Slack slack, String name) {
+        String user = slack.workspace().member(name);
+        Map<String, Object> message = slack.workspace().directMessage(user, "hello", null);
+        assertThat(slack.workspace().deliver(port, slack.systemId(), message).status()).isEqualTo(200);
+        confirmLink(bench.company(), slack.systemId(), bench.person(), (String) message.get("event_id"),
+                () -> slack.workspace().posts("D" + user));
+        return user;
+    }
+
+    /** A Teams user of this name, linked by the person, whose chat with the bot is {@code a:dm-} and their id. */
+    FakeBotFramework.TeamsUser linkTeamsUser(Bench bench, Teams teams, String name) {
+        FakeBotFramework.Tenant tenant = teams.tenant();
+        FakeBotFramework.TeamsUser user = tenant.user(name, "user");
+        String chat = "a:dm-" + user.id();
+        Map<String, Object> message = tenant.personalMessage(user, "hello");
+        assertThat(tenant.deliver(port, teams.systemId(), message).status()).isEqualTo(200);
+        confirmLink(bench.company(), teams.systemId(), bench.person(), chat + ":" + message.get("id"),
+                () -> tenant.posts(chat));
+        return user;
     }
 
     static FakeTelegram.Bot botOn(Bench bench) {
@@ -195,15 +227,6 @@ abstract class NotificationBench extends IntegrationTest {
             .valueStream()
             .filter(item -> item.get("kind").asString().equals("NOTIFICATION"))
             .toList();
-    }
-
-    static List<Map<String, Object>> rows(UUID companyId, String sql, Object... params) {
-        try (TenantSql tenant = TenantSql.in(companyId)) {
-            return tenant.rows(sql, params);
-        }
-        catch (SQLException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     static int update(UUID companyId, String sql, Object... params) {

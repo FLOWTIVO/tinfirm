@@ -33,7 +33,7 @@ import jakarta.annotation.PreDestroy;
 
 /**
  * Sends the notifications out of Tinfirm (ADR-0133), on worker replicas: every few seconds the due deliveries, each
- * claimed by one replica, sent outside any transaction and then recorded. One that the mail server or Telegram does not
+ * claimed by one replica, sent outside any transaction and then recorded. One that the mail server or a chat does not
  * take now is tried again after {@link #WAITS}, or as late as they ask, and given up {@link #KEPT} after its
  * notification: news that old misleads. What the member would get is decided at each try: nothing once the channel is
  * off or they stopped acting in the company, and no content once the conversation is above {@code STANDARD}
@@ -80,7 +80,7 @@ class Deliveries {
 
     private final TimeSource time;
 
-    /** A few at a time, so that a mail server that does not answer holds up nobody's Telegram. */
+    /** A few at a time, so that a mail server that does not answer holds up nobody's chat. */
     private final ExecutorService senders = Executors.newFixedThreadPool(SENDERS,
             Thread.ofVirtual().name("notification-", 0).factory());
 
@@ -189,7 +189,7 @@ class Deliveries {
         boolean withheld = conversation.securityLevel().above(SecurityLevel.STANDARD);
         return new Outgoing(delivery.id(),
                 agents.find(companyId, conversation.agentId()).map(AgentInfo::name).orElse("An agent"),
-                companyName(companyId), withheld ? null : conversation.title(),
+                companyName(companyId), conversation.id(), withheld ? null : conversation.title(),
                 withheld ? null : notification.title(), withheld ? null : notification.message(),
                 withheld ? conversation.securityLevel().label() : null,
                 properties.conversationUrl(companyId, conversation.id()), properties.notificationsUrl(companyId),

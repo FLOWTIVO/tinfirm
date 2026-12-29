@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
  * @param id                the delivery's, the same for each try
  * @param agent             the agent's name
  * @param company           the company's name
+ * @param conversationId    null for a test
  * @param conversationTitle null when the content is withheld, and for a test
  * @param title             null for none, and when the content is withheld
  * @param message           null when the content is withheld
@@ -21,8 +22,9 @@ import org.jspecify.annotations.Nullable;
  * @param settingsUrl       where the person switches the channel off
  * @param until             when it is too old to arrive
  */
-record Outgoing(UUID id, String agent, String company, @Nullable String conversationTitle, @Nullable String title,
-        @Nullable String message, @Nullable String level, String url, String settingsUrl, Instant until) {
+record Outgoing(UUID id, String agent, String company, @Nullable UUID conversationId,
+        @Nullable String conversationTitle, @Nullable String title, @Nullable String message, @Nullable String level,
+        String url, String settingsUrl, Instant until) {
 
     /** A line for a subject or a first line: the agent, and what it is about. */
     String subject() {

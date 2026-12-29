@@ -10,8 +10,10 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -252,13 +254,23 @@ class ChatStore {
             .optional();
     }
 
-    /** The chat user of a Teams Entra object id. */
-    Optional<ChatUser> userByAad(UUID systemId, String aadObjectId) {
-        return jdbc.sql("SELECT " + USER_COLUMNS + " FROM chat_user WHERE system_id = ? AND aad_object_id = ?"
-                + " ORDER BY last_seen_at DESC LIMIT 1")
-            .params(systemId, aadObjectId)
+    /** What a link names of a chat user ({@code ChatLinks.identity}): Slack's user id, Teams' Entra object id. */
+    private static final String IDENTITY = "coalesce(lower(chat_user.aad_object_id), chat_user.external_id)";
+
+    /** The system's chat users of these identities, as links name them; of several of one, the one seen last. */
+    Map<String, ChatUser> usersOfIdentities(UUID systemId, Collection<String> identities) {
+        Map<String, ChatUser> users = new LinkedHashMap<>();
+        if (identities.isEmpty()) {
+            return users;
+        }
+        jdbc.sql("SELECT " + USER_COLUMNS + " FROM chat_user WHERE system_id = ? AND " + IDENTITY + " = ANY (?)"
+                + " ORDER BY last_seen_at")
+            .params(systemId, identities.toArray(String[]::new))
             .query(ChatStore::user)
-            .optional();
+            .list()
+            .forEach(user -> users.put(user.aadObjectId() != null ? user.aadObjectId().toLowerCase(Locale.ROOT)
+                    : user.externalId(), user));
+        return users;
     }
 
     /** What the platform said of the user just now (§5.3). */
@@ -590,6 +602,15 @@ class ChatStore {
     private static final String POST_COLUMNS = "id, system_id, conversation_id, decision_id, binding_id, purpose,"
             + " channel_id, thread_id, external_id";
 
+    /** The conversation the bot's notification at this place told a member about (ADR-0133); empty for another post. */
+    Optional<UUID> notified(UUID systemId, String channelId, String externalId) {
+        return jdbc.sql("SELECT conversation_id FROM chat_post WHERE system_id = ? AND external_id = ?"
+                + " AND channel_id = ? AND purpose = 'NOTIFY'")
+            .params(systemId, externalId, channelId)
+            .query(UUID.class)
+            .optional();
+    }
+
     List<Post> postsOfDecision(UUID decisionId) {
         return jdbc.sql("SELECT " + POST_COLUMNS + " FROM chat_post WHERE decision_id = ? ORDER BY created_at")
             .param(decisionId)
@@ -628,9 +649,14 @@ class ChatStore {
             .update();
     }
 
-    /** Deletes the company's chat users last seen before the cutoff; answers how many. */
+    /**
+     * Deletes the company's chat users last seen before the cutoff; answers how many. One linked to a member stays
+     * while the link does: it says where the bot writes to them (ADR-0133).
+     */
     long deleteUsersSeenBefore(UUID companyId, Instant cutoff) {
-        return jdbc.sql("DELETE FROM chat_user WHERE company_id = ? AND last_seen_at < ?")
+        return jdbc.sql("DELETE FROM chat_user WHERE company_id = ? AND last_seen_at < ? AND NOT EXISTS ("
+                + "SELECT 1 FROM account a WHERE a.system_id = chat_user.system_id AND a.principal_id IS NOT NULL"
+                + " AND a.external_id = " + IDENTITY + ")")
             .params(companyId, ts(cutoff))
             .update();
     }

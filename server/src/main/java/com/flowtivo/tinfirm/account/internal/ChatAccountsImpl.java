@@ -1,6 +1,8 @@
 package com.flowtivo.tinfirm.account.internal;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -177,6 +179,12 @@ class ChatAccountsImpl implements ChatAccounts {
     @Transactional(readOnly = true)
     public Optional<AccountInfo> ofIdentity(UUID companyId, UUID systemId, String externalId) {
         return store.withIdentity(companyId, systemId, externalId).map(AccountStore.AccountRow::info);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountInfo> ofMembers(UUID companyId, UUID systemId, @Nullable Collection<UUID> principalIds) {
+        return store.ofMembers(companyId, systemId, principalIds).stream().map(AccountStore.AccountRow::info).toList();
     }
 
     @Override

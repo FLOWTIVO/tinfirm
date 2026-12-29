@@ -16,8 +16,9 @@ import com.flowtivo.tinfirm.support.FakeSlack;
 
 /**
  * The chat's records kept for a fixed time (the package 5 contract, §3.3, §3.7; the package 6 contract's seam
- * {@code RetainedRecords}): an event goes a day after it arrived, a chat user 90 days after they were last seen, each
- * swept in the company's tenant context and nothing earlier.
+ * {@code RetainedRecords}): an event goes a day after it arrived, a chat user 90 days after they were last seen unless a
+ * member links them (their notifications go there, ADR-0133), each swept in the company's tenant context and nothing
+ * earlier.
  */
 class ChatRetentionTest extends ChatTestBench {
 
@@ -59,5 +60,18 @@ class ChatRetentionTest extends ChatTestBench {
         assertThat(transactions.inCompany(bench.id(), () -> users.sweep(bench.id(), now.plus(Duration.ofDays(91)))))
             .isEqualTo(1);
         assertThat(rows(bench.id(), "SELECT 1 FROM chat_user WHERE system_id = ?", slack.systemId())).isEmpty();
+    }
+
+    @Test
+    void keepsALinkedChatUserUntilTheLinkGoes() {
+        Bench bench = bench(false);
+        Slack slack = slack(bench);
+        linkSlack(bench, slack, bench.member(), slack.workspace().member("Lena"));
+        Instant later = Instant.now().plus(Duration.ofDays(91));
+        assertThat(transactions.inCompany(bench.id(), () -> users.sweep(bench.id(), later))).isZero();
+        assertThat(rows(bench.id(), "SELECT 1 FROM chat_user WHERE system_id = ?", slack.systemId())).hasSize(1);
+
+        inCompany(bench.id(), "DELETE FROM account WHERE system_id = ? AND kind = 'LINK'", slack.systemId());
+        assertThat(transactions.inCompany(bench.id(), () -> users.sweep(bench.id(), later))).isEqualTo(1);
     }
 }

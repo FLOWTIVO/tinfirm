@@ -83,7 +83,7 @@ class PushEncryptionTest {
     @Test
     void theLongestMessageFitsInAnyAlphabet() {
         for (String letter : new String[] { "x", "ž", "漢", "😀", "\"" }) {
-            byte[] message = PushChannel.message(new Outgoing(UUID.randomUUID(), "Reporter", "Acme", "Title",
+            byte[] message = PushChannel.message(new Outgoing(UUID.randomUUID(), "Reporter", "Acme", null, "Title",
                     letter.repeat(60), letter.repeat(2000), null, "https://tinfirm.example.test/c/1/conversations/2",
                     "https://tinfirm.example.test/c/1/notifications", Instant.now()));
             assertThat(message.length).as(letter).isLessThanOrEqualTo(PushEncryption.MAX_BYTES);

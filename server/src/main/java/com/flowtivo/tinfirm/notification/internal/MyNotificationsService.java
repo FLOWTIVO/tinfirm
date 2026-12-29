@@ -20,10 +20,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
+import com.flowtivo.tinfirm.chat.MemberMessages;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
 import com.flowtivo.tinfirm.shared.access.CompanyPermission;
+import com.flowtivo.tinfirm.shared.api.model.MyChatNotifications;
 import com.flowtivo.tinfirm.shared.api.model.MyEmailNotifications;
 import com.flowtivo.tinfirm.shared.api.model.MyNotifications;
 import com.flowtivo.tinfirm.shared.api.model.MyPushNotifications;
@@ -49,8 +51,9 @@ import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
 
 /**
- * A member's own channels (ADR-0133): email switched off or on, the browsers that take push notifications, their
- * Telegram account connected and disconnected, and a test of each. Every member's, for themselves alone; an instance
+ * A member's own channels (ADR-0133): email, Slack and Teams switched off or on, the browsers that take push
+ * notifications, their Telegram account connected and disconnected, and a test of each. The chat user that Slack and
+ * Teams write to is the one they linked under Accounts (§15.16). Every member's, for themselves alone; an instance
  * admin who is not a member has none.
  */
 @Service
@@ -70,6 +73,8 @@ class MyNotificationsService {
     private final PushCalls push;
 
     private final Audience audience;
+
+    private final MemberMessages chats;
 
     private final Deliveries deliveries;
 
@@ -94,14 +99,15 @@ class MyNotificationsService {
         .build();
 
     MyNotificationsService(NotificationSettingsStore settings, ChannelStore channels, DeviceStore devices,
-            PushCalls push, Audience audience, Deliveries deliveries, List<Channel> senders, Principals principals,
-            CompanyAccessGuard companyAccess, AuditLog auditLog, PlatformTransactionManager transactionManager,
-            TinfirmProperties properties, TimeSource time) {
+            PushCalls push, Audience audience, MemberMessages chats, Deliveries deliveries, List<Channel> senders,
+            Principals principals, CompanyAccessGuard companyAccess, AuditLog auditLog,
+            PlatformTransactionManager transactionManager, TinfirmProperties properties, TimeSource time) {
         this.settings = settings;
         this.channels = channels;
         this.devices = devices;
         this.push = push;
         this.audience = audience;
+        this.chats = chats;
         this.deliveries = deliveries;
         this.senders = senders.stream().collect(Collectors.toMap(Channel::kind, Function.identity()));
         this.principals = principals;
@@ -117,10 +123,11 @@ class MyNotificationsService {
         return view(companyId, me(companyId));
     }
 
+    /** Email, Slack or Teams, off or on for the caller. */
     @Transactional
-    public MyNotifications setEmail(UUID companyId, boolean enabled) {
+    public MyNotifications set(UUID companyId, ChannelKind kind, boolean enabled) {
         UUID me = me(companyId);
-        channels.setEmail(companyId, me, enabled, time.now());
+        channels.set(companyId, me, kind, enabled, time.now());
         return view(companyId, me);
     }
 
@@ -194,9 +201,10 @@ class MyNotificationsService {
             me(companyId);
             List<Channel.Target> targets = audience.targets(companyId, me, kind, "notification_test");
             if (targets.isEmpty()) {
-                throw off("Notifications by " + kind.label() + " are off for the company or for you");
+                throw off("Notifications by " + kind.label() + " are off for the company or for you"
+                        + (kind.chat() != null ? ", or you linked no " + kind.label() + " user" : ""));
             }
-            return new Ready(targets, new Outgoing(Ids.newId(), "Tinfirm", deliveries.companyName(companyId), null,
+            return new Ready(targets, new Outgoing(Ids.newId(), "Tinfirm", deliveries.companyName(companyId), null, null,
                     "this is a test", "Agents can notify you here. Nothing else to do.", null,
                     properties.notificationsUrl(companyId), properties.notificationsUrl(companyId),
                     time.now().plus(LINK)));
@@ -231,18 +239,19 @@ class MyNotificationsService {
 
     private MyNotifications view(UUID companyId, UUID me) {
         NotificationSettingsStore.Row company = settings.find(companyId);
-        boolean email = channels.find(companyId, me, ChannelKind.EMAIL).map(ChannelStore.Row::enabled).orElse(true);
         ChannelStore.@Nullable Row telegram = channels.find(companyId, me, ChannelKind.TELEGRAM).orElse(null);
         Instant linkEnds = channels.linkEnds(companyId, me, time.now()).orElse(null);
         NotificationSettingsStore.Bot bot = company.bot();
         NotificationSettingsStore.PushKey key = company.pushKey();
         return new MyNotifications(
-                new MyEmailNotifications(audience.emailOffered(company), email, CurrentActor.requireUser().email()),
+                new MyEmailNotifications(audience.emailOffered(company), enabled(companyId, me, ChannelKind.EMAIL),
+                        CurrentActor.requireUser().email()),
                 new MyPushNotifications(company.pushEnabled(), devices.of(companyId, me)
                     .stream()
                     .map(device -> new PushDevice(device.id(), device.label(), Sha256.hex(device.endpoint()),
                             device.createdAt().atOffset(ZoneOffset.UTC)))
                     .toList()).publicKey(company.pushEnabled() && key != null ? key.publicKey() : null),
+                chat(companyId, me, company, ChannelKind.SLACK), chat(companyId, me, company, ChannelKind.TEAMS),
                 new MyTelegramNotifications(bot != null, telegram != null)
                     .botUsername(bot != null ? bot.username() : null)
                     .account(telegram != null ? telegram.label() : null)
@@ -250,5 +259,19 @@ class MyNotificationsService {
                     .problem(telegram != null ? telegram.brokenReason() : null)
                     .linkExpiresAt(linkEnds != null ? linkEnds.atOffset(ZoneOffset.UTC) : null)
                     .linkProblem(linkEnds != null ? company.readError() : null));
+    }
+
+    private boolean enabled(UUID companyId, UUID me, ChannelKind kind) {
+        return channels.find(companyId, me, kind).map(ChannelStore.Row::enabled).orElse(true);
+    }
+
+    private MyChatNotifications chat(UUID companyId, UUID me, NotificationSettingsStore.Row company,
+            ChannelKind kind) {
+        MemberMessages.Platform platform = Objects.requireNonNull(kind.chat());
+        boolean offered = audience.chatOffered(companyId, company, platform);
+        MemberMessages.Recipient to = offered ? chats.recipients(companyId, platform, List.of(me)).get(me) : null;
+        return new MyChatNotifications(offered, enabled(companyId, me, kind), to != null)
+            .chat(to != null ? to.chat() : null)
+            .account(to != null ? to.account() : null);
     }
 }

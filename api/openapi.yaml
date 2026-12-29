@@ -5639,11 +5639,12 @@ paths:
     put:
       tags: [Notifications]
       operationId: putNotificationSettings
-      summary: Switch the company's email and push notifications on or off (OWNER and ADMIN)
+      summary: Switch the company's email, push, Slack and Teams notifications on or off (OWNER and ADMIN)
       description: |
         Audited as `notification_settings.changed` with what changed; a request that changes nothing is not.
         Problems: 409 MAIL_NOT_CONFIGURED (switching email on while the deployment names no mail server,
-        `TINFIRM_MAIL_HOST`).
+        `TINFIRM_MAIL_HOST`); 409 BOT_NOT_SET (switching Slack or Teams on while no such system of the company has a bot,
+        or an admin paused it).
       requestBody:
         required: true
         content:
@@ -5728,7 +5729,53 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/MyEmailNotificationsRequest' }
+            schema: { $ref: '#/components/schemas/MyNotificationChannelRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyNotifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/slack:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    put:
+      tags: [Notifications]
+      operationId: putMySlackNotifications
+      summary: Switch the caller's own Slack notifications on or off (every member)
+      description: |
+        They go to the Slack user the caller linked (`GET /me/accounts`), in their direct message with the Tinfirm bot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MyNotificationChannelRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyNotifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/teams:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    put:
+      tags: [Notifications]
+      operationId: putMyTeamsNotifications
+      summary: Switch the caller's own Teams notifications on or off (every member)
+      description: |
+        They go to the Teams user the caller linked (`GET /me/accounts`), in their direct message with the Tinfirm bot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MyNotificationChannelRequest' }
       responses:
         '200':
           description: Saved
@@ -12104,14 +12151,16 @@ components:
           description: What each member may spend on it per day (UTC), in USD
     NotificationChannel:
       type: string
-      enum: [EMAIL, PUSH, TELEGRAM]
+      enum: [EMAIL, PUSH, SLACK, TEAMS, TELEGRAM]
     NotificationSettings:
       type: object
       description: The company's channels for the agents' notifications (ADR-0133)
-      required: [email, push, telegram, agents]
+      required: [email, push, slack, teams, telegram, agents]
       properties:
         email: { $ref: '#/components/schemas/EmailNotificationSettings' }
         push: { $ref: '#/components/schemas/PushNotificationSettings' }
+        slack: { $ref: '#/components/schemas/ChatNotificationSettings' }
+        teams: { $ref: '#/components/schemas/ChatNotificationSettings' }
         telegram: { $ref: '#/components/schemas/TelegramNotificationSettings' }
         agents: { type: integer, format: int32, description: How many live agents may notify people }
     EmailNotificationSettings:
@@ -12131,6 +12180,20 @@ components:
       properties:
         enabled: { type: boolean, description: Whether admins switched push notifications on; false by default }
         members: { type: integer, format: int32, description: How many members take them on at least one browser; 0 while push is off }
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/NotificationFailure' }]
+          nullable: true
+    ChatNotificationSettings:
+      type: object
+      description: Notifications by the Tinfirm bot of the company's Slack or Teams, to the chat user each member linked
+      required: [chats, enabled, members]
+      properties:
+        chats:
+          type: array
+          description: The names of the company's systems of the kind whose bot writes; none, and it cannot be switched on
+          items: { type: string }
+        enabled: { type: boolean, description: Whether admins switched it on; false by default }
+        members: { type: integer, format: int32, description: 'How many members get them: those who linked their chat user, but who switched them off; 0 while it is off' }
         lastFailure:
           allOf: [{ $ref: '#/components/schemas/NotificationFailure' }]
           nullable: true
@@ -12157,6 +12220,8 @@ components:
       properties:
         emailEnabled: { type: boolean, nullable: true }
         pushEnabled: { type: boolean, nullable: true }
+        slackEnabled: { type: boolean, nullable: true }
+        teamsEnabled: { type: boolean, nullable: true }
     TelegramBotRequest:
       type: object
       required: [token]
@@ -12169,10 +12234,12 @@ components:
     MyNotifications:
       type: object
       description: The caller's own channels (ADR-0133). The inbox shows every notification whatever is set here
-      required: [email, push, telegram]
+      required: [email, push, slack, teams, telegram]
       properties:
         email: { $ref: '#/components/schemas/MyEmailNotifications' }
         push: { $ref: '#/components/schemas/MyPushNotifications' }
+        slack: { $ref: '#/components/schemas/MyChatNotifications' }
+        teams: { $ref: '#/components/schemas/MyChatNotifications' }
         telegram: { $ref: '#/components/schemas/MyTelegramNotifications' }
     MyEmailNotifications:
       type: object
@@ -12216,6 +12283,17 @@ components:
           pattern: '^[A-Za-z0-9_-]{22}$'
           description: 'The subscription''s key `auth`, base64url without padding'
         label: { type: string, minLength: 1, maxLength: 100 }
+    MyChatNotifications:
+      type: object
+      required: [offered, enabled, linked]
+      properties:
+        offered: { type: boolean, description: Whether the company sends notifications by the chat }
+        enabled: { type: boolean, description: Whether the caller takes them; true unless they switched them off }
+        linked:
+          type: boolean
+          description: Whether the caller linked a chat user the bot can write to, once offered
+        chat: { type: string, nullable: true, description: 'The system they come from; with several, the one where the caller wrote to the bot last' }
+        account: { type: string, nullable: true, description: 'The linked chat user, as the chat names them' }
     MyTelegramNotifications:
       type: object
       required: [offered, connected]
@@ -12231,7 +12309,7 @@ components:
           description: Why nothing arrives there any more (the caller blocked the bot), until they connect it again
         linkExpiresAt: { type: string, format: date-time, nullable: true, description: 'While a link of the caller''s waits to be opened: when it ends' }
         linkProblem: { type: string, nullable: true, description: 'While such a link waits: why Tinfirm cannot read the bot''s messages now' }
-    MyEmailNotificationsRequest:
+    MyNotificationChannelRequest:
       type: object
       required: [enabled]
       properties:
@@ -12251,7 +12329,7 @@ components:
       type: object
       required: [delivered]
       properties:
-        delivered: { type: boolean, description: 'Whether the mail server, the push service or Telegram took it' }
+        delivered: { type: boolean, description: 'Whether the mail server, the push service or the chat took it' }
         problem: { type: string, nullable: true, description: Why not }
     DraftKind:
       type: string

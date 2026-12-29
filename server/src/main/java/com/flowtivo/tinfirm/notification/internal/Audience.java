@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.notification.internal;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -10,11 +11,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.chat.MemberMessages;
 import com.flowtivo.tinfirm.identity.UserDirectory;
 import com.flowtivo.tinfirm.identity.UserSummary;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
@@ -44,8 +47,10 @@ class Audience {
 
     private final VaultService vault;
 
+    private final MemberMessages chats;
+
     Audience(NotificationSettingsStore settings, ChannelStore channels, DeviceStore devices, MailProperties mail,
-            Principals principals, UserDirectory users, VaultService vault) {
+            Principals principals, UserDirectory users, VaultService vault, MemberMessages chats) {
         this.settings = settings;
         this.channels = channels;
         this.devices = devices;
@@ -53,6 +58,7 @@ class Audience {
         this.principals = principals;
         this.users = users;
         this.vault = vault;
+        this.chats = chats;
     }
 
     /** The members among the principals who act in the company now, each with their account. */
@@ -81,33 +87,71 @@ class Audience {
         return row.emailEnabled() && mail.configured();
     }
 
+    /** Whether the company sends notifications by the chat: an admin switched it on, and a bot of it writes. */
+    boolean chatOffered(UUID companyId, NotificationSettingsStore.Row row, MemberMessages.Platform chat) {
+        return row.enabled(chat) && !chats.chats(companyId, chat).isEmpty();
+    }
+
+    /** The members who act in the company now, whom the chat reaches and who did not switch it off. */
+    int membersByChat(UUID companyId, ChannelKind kind) {
+        Set<UUID> linked = chats.recipients(companyId, Objects.requireNonNull(kind.chat()), null).keySet();
+        Map<UUID, List<ChannelStore.Row>> own = channels.ofAll(companyId, linked);
+        return (int) active(companyId, linked).stream().filter(id -> enabled(row(own, id, kind))).count();
+    }
+
     /** The channels each of the members is reached on now. */
     Map<UUID, Set<ChannelKind>> channels(UUID companyId, Collection<UUID> principalIds) {
         NotificationSettingsStore.Row company = settings.find(companyId);
         Map<UUID, List<ChannelStore.Row>> own = channels.ofAll(companyId, principalIds);
-        Set<UUID> push = company.pushEnabled() ? devices.members(companyId, principalIds) : Set.of();
+        Map<ChannelKind, Set<UUID>> reached = new EnumMap<>(ChannelKind.class);
+        for (ChannelKind kind : ChannelKind.values()) {
+            reached.put(kind, reached(companyId, company, kind, principalIds, own));
+        }
         return principalIds.stream().collect(Collectors.toMap(id -> id, id -> {
             Set<ChannelKind> on = EnumSet.noneOf(ChannelKind.class);
-            for (ChannelKind kind : ChannelKind.values()) {
-                if (on(company, kind, own.getOrDefault(id, List.of())
-                    .stream()
-                    .filter(channel -> channel.kind() == kind)
-                    .findFirst()
-                    .orElse(null), push.contains(id))) {
+            reached.forEach((kind, members) -> {
+                if (members.contains(id)) {
                     on.add(kind);
                 }
-            }
+            });
             return on;
         }));
     }
 
-    private boolean on(NotificationSettingsStore.Row company, ChannelKind kind, ChannelStore.@Nullable Row own,
-            boolean device) {
+    /** Which of the members the channel reaches: the company and they switched it on, and it knows where to. */
+    private Set<UUID> reached(UUID companyId, NotificationSettingsStore.Row company, ChannelKind kind,
+            Collection<UUID> principalIds, Map<UUID, List<ChannelStore.Row>> own) {
         return switch (kind) {
-            case EMAIL -> emailOffered(company) && (own == null || own.enabled());
-            case PUSH -> company.pushEnabled() && device;
-            case TELEGRAM -> company.bot() != null && own != null && own.enabled() && own.brokenReason() == null;
+            case EMAIL -> emailOffered(company) ? those(principalIds, id -> enabled(row(own, id, kind))) : Set.of();
+            case PUSH -> company.pushEnabled() ? devices.members(companyId, principalIds) : Set.of();
+            case SLACK, TEAMS -> {
+                MemberMessages.Platform chat = Objects.requireNonNull(kind.chat());
+                yield company.enabled(chat) ? those(chats.recipients(companyId, chat, principalIds).keySet(),
+                        id -> enabled(row(own, id, kind))) : Set.of();
+            }
+            case TELEGRAM -> company.bot() != null ? those(principalIds, id -> {
+                ChannelStore.Row account = row(own, id, kind);
+                return account != null && account.enabled() && account.brokenReason() == null;
+            }) : Set.of();
         };
+    }
+
+    private static Set<UUID> those(Collection<UUID> principalIds, Predicate<UUID> test) {
+        return principalIds.stream().filter(test).collect(Collectors.toSet());
+    }
+
+    private static ChannelStore.@Nullable Row row(Map<UUID, List<ChannelStore.Row>> own, UUID principalId,
+            ChannelKind kind) {
+        return own.getOrDefault(principalId, List.of())
+            .stream()
+            .filter(channel -> channel.kind() == kind)
+            .findFirst()
+            .orElse(null);
+    }
+
+    /** Email, Slack and Teams are on until the member switches them off. */
+    private static boolean enabled(ChannelStore.@Nullable Row own) {
+        return own == null || own.enabled();
     }
 
     /**
@@ -122,24 +166,32 @@ class Audience {
             return List.of();
         }
         NotificationSettingsStore.Row company = settings.find(companyId);
-        ChannelStore.Row own = channels.find(companyId, principalId, kind).orElse(null);
-        List<DeviceStore.Row> browsers = kind == ChannelKind.PUSH ? devices.of(companyId, principalId) : List.of();
-        if (!on(company, kind, own, !browsers.isEmpty())) {
+        Map<UUID, List<ChannelStore.Row>> own = channels.ofAll(companyId, List.of(principalId));
+        if (!reached(companyId, company, kind, List.of(principalId), own).contains(principalId)) {
             return List.of();
         }
         return switch (kind) {
             case EMAIL -> List.of(new Channel.Target(member.email(), null));
             case PUSH -> {
                 String key = secret(companyId, Objects.requireNonNull(company.pushKey()).secretId(), purpose);
-                yield browsers.stream().map(browser -> new Channel.Target(browser.endpoint(), key, browser)).toList();
+                yield devices.of(companyId, principalId)
+                    .stream()
+                    .map(browser -> new Channel.Target(browser, key))
+                    .toList();
             }
+            case SLACK, TEAMS -> chats
+                .recipients(companyId, Objects.requireNonNull(kind.chat()), List.of(principalId))
+                .values()
+                .stream()
+                .map(Channel.Target::new)
+                .toList();
             case TELEGRAM -> List.of(new Channel.Target(
-                    Objects.requireNonNull(Objects.requireNonNull(own).address()),
+                    Objects.requireNonNull(Objects.requireNonNull(row(own, principalId, kind)).address()),
                     secret(companyId, Objects.requireNonNull(company.bot()).secretId(), purpose)));
         };
     }
 
-    /** Nothing arrives at the target any more: the browser is forgotten, another channel says so to its member. */
+    /** Nothing arrives at the target any more: the browser is forgotten, a Telegram account says so to its member. */
     void gone(UUID companyId, UUID principalId, ChannelKind kind, Channel.Target target, String problem, Instant at) {
         if (target.device() != null) {
             devices.deleteEndpoint(companyId, target.device().id(), target.address());

@@ -6,7 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.flowtivo.tinfirm.shared.api.NotificationsApi;
-import com.flowtivo.tinfirm.shared.api.model.MyEmailNotificationsRequest;
+import com.flowtivo.tinfirm.shared.api.model.MyNotificationChannelRequest;
 import com.flowtivo.tinfirm.shared.api.model.MyNotifications;
 import com.flowtivo.tinfirm.shared.api.model.NotificationSettings;
 import com.flowtivo.tinfirm.shared.api.model.NotificationSettingsRequest;
@@ -57,8 +57,20 @@ class NotificationsController implements NotificationsApi {
 
     @Override
     public ResponseEntity<MyNotifications> putMyEmailNotifications(UUID companyId,
-            MyEmailNotificationsRequest request) {
-        return ResponseEntity.ok(mine.setEmail(companyId, request.getEnabled()));
+            MyNotificationChannelRequest request) {
+        return ResponseEntity.ok(mine.set(companyId, ChannelKind.EMAIL, request.getEnabled()));
+    }
+
+    @Override
+    public ResponseEntity<MyNotifications> putMySlackNotifications(UUID companyId,
+            MyNotificationChannelRequest request) {
+        return ResponseEntity.ok(mine.set(companyId, ChannelKind.SLACK, request.getEnabled()));
+    }
+
+    @Override
+    public ResponseEntity<MyNotifications> putMyTeamsNotifications(UUID companyId,
+            MyNotificationChannelRequest request) {
+        return ResponseEntity.ok(mine.set(companyId, ChannelKind.TEAMS, request.getEnabled()));
     }
 
     @Override

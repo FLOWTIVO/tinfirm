@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.flowtivo.tinfirm.chat.MemberMessages;
+
 /** SQL access to {@code notification_settings} (V106), under row-level security. */
 @Repository
 class NotificationSettingsStore {
@@ -29,10 +31,18 @@ class NotificationSettingsStore {
      * @param nextUpdate the bot's next message to read
      * @param readError  why its messages could not be read the last time; null when they could
      */
-    record Row(boolean emailEnabled, boolean pushEnabled, @Nullable PushKey pushKey, @Nullable Bot bot, long nextUpdate,
-            @Nullable String readError) {
+    record Row(boolean emailEnabled, boolean pushEnabled, @Nullable PushKey pushKey, boolean slackEnabled,
+            boolean teamsEnabled, @Nullable Bot bot, long nextUpdate, @Nullable String readError) {
 
-        static final Row NONE = new Row(false, false, null, null, 0, null);
+        static final Row NONE = new Row(false, false, null, false, false, null, 0, null);
+
+        /** Whether an admin switched the chat's channel on. */
+        boolean enabled(MemberMessages.Platform chat) {
+            return switch (chat) {
+                case SLACK -> slackEnabled;
+                case TEAMS -> teamsEnabled;
+            };
+        }
     }
 
     private final JdbcClient jdbc;
@@ -57,8 +67,9 @@ class NotificationSettingsStore {
 
     private Row read(UUID companyId, String lock) {
         return jdbc.sql("""
-                SELECT email_enabled, push_enabled, push_secret_id, push_public_key, telegram_secret_id,
-                       telegram_bot_id, telegram_bot_username, telegram_next_update, telegram_read_error
+                SELECT email_enabled, push_enabled, push_secret_id, push_public_key, slack_enabled, teams_enabled,
+                       telegram_secret_id, telegram_bot_id, telegram_bot_username, telegram_next_update,
+                       telegram_read_error
                   FROM notification_settings WHERE company_id = ?""" + lock)
             .param(companyId)
             .query((rs, n) -> {
@@ -66,7 +77,7 @@ class NotificationSettingsStore {
                 UUID pushSecretId = rs.getObject("push_secret_id", UUID.class);
                 return new Row(rs.getBoolean("email_enabled"), rs.getBoolean("push_enabled"),
                         pushSecretId == null ? null : new PushKey(pushSecretId, rs.getString("push_public_key")),
-                        secretId == null ? null
+                        rs.getBoolean("slack_enabled"), rs.getBoolean("teams_enabled"), secretId == null ? null
                         : new Bot(secretId, rs.getLong("telegram_bot_id"), rs.getString("telegram_bot_username")),
                         rs.getLong("telegram_next_update"), rs.getString("telegram_read_error"));
             })
@@ -76,6 +87,16 @@ class NotificationSettingsStore {
 
     void saveEmail(UUID companyId, boolean enabled, Instant at, UUID by) {
         jdbc.sql("UPDATE notification_settings SET email_enabled = ?, updated_at = ?, updated_by = ? WHERE company_id = ?")
+            .params(enabled, ts(at), by, companyId)
+            .update();
+    }
+
+    void saveChat(UUID companyId, MemberMessages.Platform chat, boolean enabled, Instant at, UUID by) {
+        String column = switch (chat) {
+            case SLACK -> "slack_enabled";
+            case TEAMS -> "teams_enabled";
+        };
+        jdbc.sql("UPDATE notification_settings SET " + column + " = ?, updated_at = ?, updated_by = ? WHERE company_id = ?")
             .params(enabled, ts(at), by, companyId)
             .update();
     }

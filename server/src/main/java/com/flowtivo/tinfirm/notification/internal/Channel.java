@@ -5,6 +5,8 @@ import java.util.List;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.chat.MemberMessages;
+
 /** Sends notifications one way (ADR-0133). A send runs outside any transaction and answers a value, never throws. */
 interface Channel {
 
@@ -20,14 +22,25 @@ interface Channel {
     /**
      * Where a notification goes on one channel, read before the send.
      *
-     * @param address an email address, the private chat with the bot, or the endpoint of a browser's push service
-     * @param token   the bot's token, or the company's push key pair; null for email
+     * @param address an email address, the private chat with the Telegram bot, or the endpoint of a browser's push
+     *                service; the chat's name for Slack and Teams
+     * @param token   the Telegram bot's token, or the company's push key pair; null for the others
      * @param device  the browser; null but for push
+     * @param chat    the member's chat user; null but for Slack and Teams, whose bot's token the chat module holds
      */
-    record Target(String address, @Nullable String token, DeviceStore.@Nullable Row device) {
+    record Target(String address, @Nullable String token, DeviceStore.@Nullable Row device,
+            MemberMessages.@Nullable Recipient chat) {
 
         Target(String address, @Nullable String token) {
-            this(address, token, null);
+            this(address, token, null, null);
+        }
+
+        Target(DeviceStore.Row device, String token) {
+            this(device.endpoint(), token, device, null);
+        }
+
+        Target(MemberMessages.Recipient chat) {
+            this(chat.chat(), null, null, chat);
         }
 
         @Override

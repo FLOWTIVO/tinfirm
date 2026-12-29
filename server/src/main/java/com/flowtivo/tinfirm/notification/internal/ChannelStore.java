@@ -27,9 +27,10 @@ import com.flowtivo.tinfirm.shared.id.Ids;
 class ChannelStore {
 
     /**
-     * A member's channel. Email has a row once the member switched it off (or on again); Telegram once connected.
+     * A member's channel. Email, Slack and Teams have a row once the member switched them off (or on again); Telegram
+     * once connected.
      *
-     * @param address      the private chat with the bot; null for email
+     * @param address      the private chat with the Telegram bot; null for the others
      * @param label        the Telegram account, as Telegram names it
      * @param brokenReason why nothing arrives there any more; null while it works
      */
@@ -63,13 +64,14 @@ class ChannelStore {
             .collect(Collectors.groupingBy(Row::principalId));
     }
 
-    void setEmail(UUID companyId, UUID principalId, boolean enabled, Instant at) {
+    /** Switches email, Slack or Teams off or on for the member. */
+    void set(UUID companyId, UUID principalId, ChannelKind kind, boolean enabled, Instant at) {
         jdbc.sql("""
                 INSERT INTO notification_channel (id, company_id, principal_id, kind, enabled, created_at, updated_at)
-                VALUES (?, ?, ?, 'EMAIL', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (principal_id, kind) DO UPDATE
                    SET enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at""")
-            .params(Ids.newId(), companyId, principalId, enabled, ts(at), ts(at))
+            .params(Ids.newId(), companyId, principalId, kind.name(), enabled, ts(at), ts(at))
             .update();
     }
 

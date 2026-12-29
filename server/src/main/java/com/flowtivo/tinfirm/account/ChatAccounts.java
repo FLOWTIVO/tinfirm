@@ -1,5 +1,7 @@
 package com.flowtivo.tinfirm.account;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,6 +60,12 @@ public interface ChatAccounts {
 
     /** The account of an identity on a system, whoever holds it. */
     Optional<AccountInfo> ofIdentity(UUID companyId, UUID systemId, String externalId);
+
+    /**
+     * The members' own accounts on a chat system, each their link to a chat user: of these principals, or of every
+     * member for null.
+     */
+    List<AccountInfo> ofMembers(UUID companyId, UUID systemId, @Nullable Collection<UUID> principalIds);
 
     /**
      * An admin removes a member's account on a chat system, a {@code LINK} or the {@code OAUTH} account that serves as

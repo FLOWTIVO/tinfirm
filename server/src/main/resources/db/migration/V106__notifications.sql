@@ -1,12 +1,13 @@
 -- Agents notify the people their conversations belong to (ADR-0133; CONVENTIONS §15.39). The schema owner runs this file.
 --
 --   agent.notifications_allowed  whether the agent's runs list the tool notify: its editor's choice, off by default
---   notification_settings        the company's channels out of Tinfirm: email, push, and its Telegram bot
---   notification_channel         a member's own channels: email switched off or on, their Telegram account
+--   notification_settings        the company's channels out of Tinfirm: email, push, its chats' bots, its Telegram bot
+--   notification_channel         a member's own channels: email, Slack and Teams switched off or on, their Telegram account
 --   notification_device          a member's browser that takes push notifications
 --   notification_link            a member's request to connect their Telegram account, until its code is used or ends
 --   notification                 what an agent told one member, which the inbox shows
 --   notification_delivery        a notification on its way out on one channel, tried again until it arrives or is given up
+--   chat_post.purpose            gains NOTIFY: a notification the bot of a chat wrote to a member (V017)
 --
 -- The conventions of V001 apply: company_id, ENABLE plus FORCE ROW LEVEL SECURITY, a policy on app_company_id(),
 -- composite foreign keys with the company id, and grants to ${app_role}. A notification holds the agent's words, never a
@@ -29,6 +30,9 @@ CREATE TABLE notification_settings (
     push_enabled          boolean       NOT NULL DEFAULT false,
     push_secret_id        uuid,
     push_public_key       varchar(100),
+    -- Slack and Teams: the bots of the company's chat systems (V017), to the chat users the members linked.
+    slack_enabled         boolean       NOT NULL DEFAULT false,
+    teams_enabled         boolean       NOT NULL DEFAULT false,
     -- The bot's token, an internal secret of the vault (V002), with who the bot is as Telegram said at the connection.
     telegram_secret_id    uuid,
     telegram_bot_id       bigint,
@@ -74,9 +78,10 @@ CREATE TABLE notification_channel (
     company_id     uuid          NOT NULL REFERENCES company (id),
     principal_id   uuid          NOT NULL,
     kind           varchar(16)   NOT NULL,
-    -- EMAIL: whether the member takes them (no row: yes); a connected Telegram account is always on.
+    -- EMAIL, SLACK, TEAMS: whether the member takes them (no row: yes); a connected Telegram account is always on.
     enabled        boolean       NOT NULL DEFAULT true,
-    -- TELEGRAM: the private chat with the bot; null for EMAIL, which goes to the member's account email.
+    -- TELEGRAM: the private chat with the bot; null for EMAIL, which goes to the member's account email, and for SLACK
+    -- and TEAMS, which go to the chat user their link names (V017).
     address        varchar(200),
     -- TELEGRAM: the account as Telegram names it.
     label          varchar(200),
@@ -87,8 +92,8 @@ CREATE TABLE notification_channel (
     CONSTRAINT notification_channel_principal_fk FOREIGN KEY (principal_id, company_id)
         REFERENCES principal (id, company_id),
     CONSTRAINT notification_channel_uq UNIQUE (principal_id, kind),
-    CONSTRAINT notification_channel_kind_ck CHECK (kind IN ('EMAIL', 'TELEGRAM')),
-    CONSTRAINT notification_channel_address_ck CHECK ((kind = 'EMAIL') = (address IS NULL)),
+    CONSTRAINT notification_channel_kind_ck CHECK (kind IN ('EMAIL', 'SLACK', 'TEAMS', 'TELEGRAM')),
+    CONSTRAINT notification_channel_address_ck CHECK ((kind = 'TELEGRAM') = (address IS NOT NULL)),
     CONSTRAINT notification_channel_telegram_ck CHECK (kind <> 'TELEGRAM' OR address ~ '^[1-9][0-9]{0,18}$')
 );
 
@@ -204,7 +209,7 @@ CREATE TABLE notification_delivery (
     company_id       uuid          NOT NULL REFERENCES company (id),
     notification_id  uuid          NOT NULL,
     channel          varchar(16)   NOT NULL,
-    -- PENDING: to be sent, or sent again; SENT: the mail server, a browser's push service or Telegram took it;
+    -- PENDING: to be sent, or sent again; SENT: the mail server, a browser's push service or the chat took it;
     -- FAILED: given up; SKIPPED: the member, the company or the channel no longer takes it.
     state            varchar(16)   NOT NULL DEFAULT 'PENDING',
     attempts         integer       NOT NULL DEFAULT 0,
@@ -217,7 +222,7 @@ CREATE TABLE notification_delivery (
     CONSTRAINT notification_delivery_notification_fk FOREIGN KEY (notification_id, company_id)
         REFERENCES notification (id, company_id) ON DELETE CASCADE,
     CONSTRAINT notification_delivery_uq UNIQUE (notification_id, channel),
-    CONSTRAINT notification_delivery_channel_ck CHECK (channel IN ('EMAIL', 'PUSH', 'TELEGRAM')),
+    CONSTRAINT notification_delivery_channel_ck CHECK (channel IN ('EMAIL', 'PUSH', 'SLACK', 'TEAMS', 'TELEGRAM')),
     CONSTRAINT notification_delivery_state_ck CHECK (state IN ('PENDING', 'SENT', 'FAILED', 'SKIPPED')),
     CONSTRAINT notification_delivery_finished_ck CHECK ((state = 'PENDING') = (finished_at IS NULL)),
     CONSTRAINT notification_delivery_error_ck CHECK ((last_error IS NULL) = (last_error_at IS NULL))
@@ -234,6 +239,14 @@ CREATE POLICY notification_delivery_tenant ON notification_delivery FOR ALL
     WITH CHECK (company_id = app_company_id());
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON notification_delivery TO ${app_role};
+
+-- ---- the chats' bots ----------------------------------------------------------------------------------------------
+
+-- A notification the bot wrote to a member, top level in their direct message: a reply in its thread starts no
+-- conversation, the bot says where to answer.
+ALTER TABLE chat_post DROP CONSTRAINT chat_post_purpose_ck;
+ALTER TABLE chat_post ADD CONSTRAINT chat_post_purpose_ck CHECK (purpose IN (
+    'ANSWER', 'FAILURE', 'QUESTION', 'APPROVAL', 'CONNECT', 'NOTICE', 'PICKER', 'LINK', 'SYSTEM', 'NOTIFY'));
 
 -- ---- the workers' lookups ----------------------------------------------------------------------------------------
 

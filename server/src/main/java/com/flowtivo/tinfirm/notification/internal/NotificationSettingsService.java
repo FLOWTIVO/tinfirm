@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -18,8 +19,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
+import com.flowtivo.tinfirm.chat.MemberMessages;
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
 import com.flowtivo.tinfirm.shared.access.CompanyPermission;
+import com.flowtivo.tinfirm.shared.api.model.ChatNotificationSettings;
 import com.flowtivo.tinfirm.shared.api.model.EmailNotificationSettings;
 import com.flowtivo.tinfirm.shared.api.model.NotificationFailure;
 import com.flowtivo.tinfirm.shared.api.model.NotificationSettings;
@@ -37,8 +40,9 @@ import com.flowtivo.tinfirm.vault.SecretWriter;
 /**
  * The company's notification channels (ADR-0133), which OWNER and ADMIN choose ({@code MANAGE_NOTIFICATIONS}): email,
  * once the deployment names a mail server; push notifications, with a key pair of the company's own, made when they are
- * first switched on; and the company's own Telegram bot, whose token is checked with Telegram. The key pair and the token
- * are internal secrets of the vault. Audited as {@code notification_settings.changed}.
+ * first switched on; the Tinfirm bots of its Slack and Teams, once one is set on the system (§15.16); and the company's
+ * own Telegram bot, whose token is checked with Telegram. The key pair and that token are internal secrets of the
+ * vault. Audited as {@code notification_settings.changed}.
  */
 @Service
 class NotificationSettingsService {
@@ -61,6 +65,8 @@ class NotificationSettingsService {
 
     private final Audience audience;
 
+    private final MemberMessages chats;
+
     private final MailProperties mail;
 
     private final TelegramCalls telegram;
@@ -76,14 +82,15 @@ class NotificationSettingsService {
     private final TimeSource time;
 
     NotificationSettingsService(NotificationSettingsStore store, ChannelStore channels, DeviceStore devices,
-            NotificationStore notifications, Audience audience, MailProperties mail, TelegramCalls telegram,
-            SecretWriter secrets, CompanyAccessGuard companyAccess, AuditLog auditLog,
+            NotificationStore notifications, Audience audience, MemberMessages chats, MailProperties mail,
+            TelegramCalls telegram, SecretWriter secrets, CompanyAccessGuard companyAccess, AuditLog auditLog,
             PlatformTransactionManager transactionManager, TimeSource time) {
         this.store = store;
         this.channels = channels;
         this.devices = devices;
         this.notifications = notifications;
         this.audience = audience;
+        this.chats = chats;
         this.mail = mail;
         this.telegram = telegram;
         this.secrets = secrets;
@@ -120,10 +127,29 @@ class NotificationSettingsService {
             store.savePush(companyId, push, key, now, CurrentActor.requireUser().id());
             changed.add("pushEnabled");
         }
+        chat(companyId, before, MemberMessages.Platform.SLACK, request.getSlackEnabled(), now)
+            .ifPresent(changed::add);
+        chat(companyId, before, MemberMessages.Platform.TEAMS, request.getTeamsEnabled(), now)
+            .ifPresent(changed::add);
         if (!changed.isEmpty()) {
             audit(companyId, changed);
         }
         return view(companyId);
+    }
+
+    /** Switches a chat's channel, if that changes it: the name of what changed. */
+    private Optional<String> chat(UUID companyId, NotificationSettingsStore.Row before, MemberMessages.Platform chat,
+            @Nullable Boolean enabled, Instant now) {
+        if (enabled == null || enabled == before.enabled(chat)) {
+            return Optional.empty();
+        }
+        boolean slack = chat == MemberMessages.Platform.SLACK;
+        if (enabled && chats.chats(companyId, chat).isEmpty()) {
+            throw ApiException.conflict(ProblemCode.BOT_NOT_SET, "No " + (slack ? "Slack" : "Teams") + " with a Tinfirm "
+                    + "bot is connected, or its system is paused: set one up under Systems first");
+        }
+        store.saveChat(companyId, chat, enabled, now, CurrentActor.requireUser().id());
+        return Optional.of(slack ? "slackEnabled" : "teamsEnabled");
     }
 
     /** The key pair the members' browsers subscribe with, made once: another one would end every subscription. */
@@ -202,6 +228,8 @@ class NotificationSettingsService {
             .detail("changed", changed)
             .detail("emailEnabled", saved.emailEnabled())
             .detail("pushEnabled", saved.pushEnabled())
+            .detail("slackEnabled", saved.slackEnabled())
+            .detail("teamsEnabled", saved.teamsEnabled())
             .detail("telegramBot", bot != null ? bot.username() : null)
             .build());
     }
@@ -216,10 +244,19 @@ class NotificationSettingsService {
                     .lastFailure(failure(companyId, ChannelKind.EMAIL)),
                 new PushNotificationSettings(row.pushEnabled(), row.pushEnabled() ? devices.members(companyId) : 0)
                     .lastFailure(failure(companyId, ChannelKind.PUSH)),
+                chat(companyId, row, ChannelKind.SLACK), chat(companyId, row, ChannelKind.TEAMS),
                 new TelegramNotificationSettings(bot != null, channels.membersByTelegram(companyId))
                     .botUsername(bot != null ? bot.username() : null)
                     .lastFailure(failure(companyId, ChannelKind.TELEGRAM)),
                 store.agents(companyId));
+    }
+
+    private ChatNotificationSettings chat(UUID companyId, NotificationSettingsStore.Row row, ChannelKind kind) {
+        MemberMessages.Platform platform = Objects.requireNonNull(kind.chat());
+        List<String> names = chats.chats(companyId, platform);
+        boolean enabled = row.enabled(platform);
+        return new ChatNotificationSettings(names, enabled, enabled ? audience.membersByChat(companyId, kind) : 0)
+            .lastFailure(failure(companyId, kind));
     }
 
     private @Nullable NotificationFailure failure(UUID companyId, ChannelKind channel) {
