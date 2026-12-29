@@ -42,7 +42,8 @@ public final class FakeMailServer {
 
     private static ServerSocket open() {
         try {
-            ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+            // A test stub on the loopback address: the plain mail server of an operator's own machine.
+            ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()); // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             Thread.ofVirtual().name("fake-mail-server").start(() -> {
                 while (!socket.isClosed()) {
                     try {

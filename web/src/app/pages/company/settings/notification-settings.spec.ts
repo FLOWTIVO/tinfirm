@@ -17,7 +17,7 @@ import { SettingsData } from './settings-data';
 
 const BASE = '/api/companies/c1';
 const SETTINGS = `${BASE}/notifications/settings`;
-const TOKEN = '123456789:AAH-abcdefghijklmnopqrstuvwxyz_01234';
+const TOKEN = '123456789:TEST-ONLY-never-a-token-of-a-bot_01234';
 
 function settings(overrides: Partial<NotificationSettings> = {}): NotificationSettings {
   return {
