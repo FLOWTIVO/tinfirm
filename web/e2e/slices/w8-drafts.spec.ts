@@ -173,7 +173,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
         await expect(page.getByLabel('Name', { exact: true })).toHaveValue(names.agent);
         await page.getByLabel('Name', { exact: true }).fill(renamed);
         await page.getByTestId('save-agent').click();
-        await expect(page).toHaveURL(new RegExp(`/drafts/${agent.id}$`));
+        await expect(page).toHaveURL(new URL(appPath(`/drafts/${agent.id}`), page.url()).href);
         await expect(page.getByTestId('draft-outcome')).toContainText('Applied');
         const agents: Body[] = await alice.all(apiPath('/agents'));
         const saved = agents.find((a) => a.name === renamed);
