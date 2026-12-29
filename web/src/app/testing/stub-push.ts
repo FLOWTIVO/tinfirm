@@ -9,6 +9,8 @@ export interface StubbedPush {
   userAgent: string;
   readonly register: Mock;
   readonly subscribe: Mock;
+  /** Called before a subscription ends. */
+  readonly unsubscribe: Mock;
   readonly requestPermission: Mock;
   /** The endpoint of the newest subscription. */
   endpoint(): string;
@@ -23,7 +25,7 @@ export interface StubbedPush {
  */
 export function stubPush(): StubbedPush {
   let count = 0;
-  const registrations = new Map<string, { active: object; pushManager: object }>();
+  const registrations = new Map<string, { active: object; pushManager: object; scope: string }>();
   const subscriptions = new Map<string, PushSubscription>();
 
   function subscription(scope: string, key: Uint8Array<ArrayBuffer>): PushSubscription {
@@ -32,14 +34,19 @@ export function stubPush(): StubbedPush {
       endpoint,
       options: { applicationServerKey: key.slice().buffer, userVisibleOnly: true },
       toJSON: () => ({ endpoint, keys: { p256dh: 'cDI1NmRo', auth: 'YXV0aA' } }),
-      unsubscribe: async () => subscriptions.delete(scope),
+      unsubscribe: async () => {
+        await unsubscribe();
+        return subscriptions.delete(scope);
+      },
     } as unknown as PushSubscription;
   }
 
   const subscribe = vi.fn();
+  const unsubscribe = vi.fn();
   const register = vi.fn(async (_url: string, { scope }: { scope: string }) => {
     const registration = {
       active: {},
+      scope: `https://tinfirm.example${scope}`,
       pushManager: {
         getSubscription: async () => subscriptions.get(scope) ?? null,
         subscribe: async (options: { applicationServerKey: Uint8Array<ArrayBuffer> }) => {
@@ -61,6 +68,7 @@ export function stubPush(): StubbedPush {
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
     register,
     subscribe,
+    unsubscribe,
     requestPermission: vi.fn(async () => (browser.permission = browser.answer)),
     endpoint: () => `https://fcm.googleapis.com/fcm/send/${count}`,
     replace: () => {
@@ -91,6 +99,7 @@ export function stubPush(): StubbedPush {
     serviceWorker: {
       register,
       getRegistration: async (scope: string) => registrations.get(scope),
+      getRegistrations: async () => [...registrations.values()],
     },
   });
   return browser;

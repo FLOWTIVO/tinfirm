@@ -163,9 +163,9 @@ describe('NotificationsPage (ADR-0133)', () => {
 
     toggle('notify-push').click();
     await settle();
-    expect(push.switchOff).toHaveBeenCalledWith('c1');
     http.expectOne({ method: 'DELETE', url: `${MINE}/devices/here` }).flush(null);
     await settle();
+    expect(push.switchOff).toHaveBeenCalledWith('c1');
     expect(isOn('notify-push')).toBe('false');
 
     // The other browser is removed from here.

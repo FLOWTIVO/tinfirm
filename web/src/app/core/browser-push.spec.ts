@@ -165,6 +165,37 @@ describe('BrowserPush (ADR-0133)', () => {
     await push.signOut();
   });
 
+  it('ends it at the server on sign-out though the browser would not, and here the next time', async () => {
+    await switchOn();
+    browser.unsubscribe.mockRejectedValueOnce(new Error('The push service is away.'));
+    const done = push.signOut();
+    (await request('DELETE', `${DEVICES}/d1`)).flush(null);
+    await done;
+    expect(await push.here('c1')).not.toBeNull();
+
+    const again = push.signOut();
+    (await request('DELETE', `${DEVICES}/d1`)).flush(problem(404), {
+      status: 404,
+      statusText: 'Not Found',
+    });
+    await again;
+    expect(await push.here('c1')).toBeNull();
+    expect(localStorage.getItem(KEPT)).toBeNull();
+  });
+
+  it('ends the subscription on sign-out in a browser that keeps nothing', async () => {
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage is off.', 'QuotaExceededError');
+    });
+    await switchOn();
+    full.mockRestore();
+    expect(localStorage.getItem(KEPT)).toBeNull();
+    expect(await push.here('c1')).not.toBeNull();
+    // The server's half it cannot name: the push service answers its next message that the browser is gone.
+    await push.signOut();
+    expect(await push.here('c1')).toBeNull();
+  });
+
   it.each([
     [
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0',

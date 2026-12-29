@@ -33,6 +33,9 @@ function scopeOf(companyId: string): string {
   return `/c/${companyId}/`;
 }
 
+/** The path of `scopeOf`. */
+const SCOPE = /^\/c\/([^/]+)\/$/;
+
 function readKept(companyId: string): KeptSubscription | null {
   try {
     const text = globalThis.localStorage?.getItem(STORAGE_PREFIX + companyId);
@@ -47,7 +50,7 @@ function writeKept(companyId: string, kept: KeptSubscription | null): void {
     if (kept) globalThis.localStorage?.setItem(STORAGE_PREFIX + companyId, JSON.stringify(kept));
     else globalThis.localStorage?.removeItem(STORAGE_PREFIX + companyId);
   } catch {
-    // Without storage the subscription still works; it is only not renewed by itself.
+    // Without storage the subscription works and ends at sign-out; it is only not renewed by itself.
   }
 }
 
@@ -181,9 +184,10 @@ export class BrowserPush {
 
   /** Ends the subscription in this browser; what the server holds of it is the caller's to delete. */
   async switchOff(companyId: string): Promise<void> {
-    writeKept(companyId, null);
     const subscription = await this.subscription(companyId);
     await subscription?.unsubscribe();
+    // Last: one that would not end stays known, for the next sign-out to end.
+    writeKept(companyId, null);
   }
 
   /**
@@ -202,18 +206,36 @@ export class BrowserPush {
     }
   }
 
-  /** Ends every subscription of this browser, before its session ends. Never rejects. */
+  /**
+   * Ends every subscription of this browser, before its session ends: here and at the server, each
+   * whatever becomes of the other, since either alone keeps the messages from who comes next. Never
+   * rejects.
+   */
   async signOut(): Promise<void> {
-    await Promise.allSettled(
-      keptCompanies().map(async (companyId) => {
-        const kept = readKept(companyId);
-        await this.switchOff(companyId);
-        if (kept) {
-          const { deviceId } = kept;
-          await this.api.invoke(deleteMyPushDevice, { companyId, deviceId }, skipAuthRedirect());
-        }
+    await Promise.all(
+      [...(await this.companies())].map((companyId) => {
+        const deviceId = readKept(companyId)?.deviceId;
+        return Promise.allSettled([
+          this.switchOff(companyId),
+          deviceId &&
+            this.api.invoke(deleteMyPushDevice, { companyId, deviceId }, skipAuthRedirect()),
+        ]);
       }),
     );
+  }
+
+  /** The companies this browser keeps a subscription of, or has a push worker of: storage may be off. */
+  private async companies(): Promise<Set<string>> {
+    const companies = new Set(keptCompanies());
+    try {
+      for (const { scope } of (await navigator.serviceWorker?.getRegistrations()) ?? []) {
+        const companyId = SCOPE.exec(new URL(scope).pathname)?.[1];
+        if (companyId) companies.add(companyId);
+      }
+    } catch {
+      // A browser that refuses its workers takes no push either.
+    }
+    return companies;
   }
 
   private async subscription(companyId: string): Promise<PushSubscription | null> {

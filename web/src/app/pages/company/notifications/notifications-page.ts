@@ -416,8 +416,9 @@ export class NotificationsPage {
         this.settings.set(await this.push.switchOn(companyId, userId, key));
         this.here.set(await this.push.here(companyId));
       } else {
-        await this.push.switchOff(companyId);
+        // The server's half first: without it nothing arrives, whatever the browser answers.
         if (device) await this.api.invoke(deleteMyPushDevice, { companyId, deviceId: device.id });
+        await this.push.switchOff(companyId);
         this.here.set(null);
         if (device) this.forget(device);
       }
