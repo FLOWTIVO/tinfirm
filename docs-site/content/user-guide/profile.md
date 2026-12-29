@@ -68,7 +68,7 @@ A personal access token lets a script, a CI job or an AI client without a browse
     | Scope | It may |
     |---|---|
     | **Read** | Read your conversations, decisions and inbox, and the agents you may use |
-    | **Write** | Also start conversations, send messages, cancel, retry and end. Never decide |
+    | **Write** | Also start conversations, send messages, cancel, retry and end, and draft agents and triggers that you apply in Tinfirm. Never decide |
     | **Decide** | Also answer, approve or deny your own decisions. Only for a person at the keyboard |
 
     Choose the lowest the work needs: **Read** for anything that runs unattended.
