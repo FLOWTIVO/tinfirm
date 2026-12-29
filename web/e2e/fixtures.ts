@@ -350,9 +350,11 @@ export async function expectNoAxeViolations(
   let results: Awaited<ReturnType<AxeBuilder['analyze']>>;
   for (let attempt = 1; ; attempt++) {
     await expect.poll(toastsWhole).toBeGreaterThanOrEqual(0);
+    // Counted before the wait: one that starts between the two (the theme that a page has just been told to change)
+    // is then new to the count after the analysis.
+    const starts = await started();
     await settled();
     const before = await toastsWhole();
-    const starts = await started();
     results = await builder.analyze();
     const still =
       before >= 0 &&
