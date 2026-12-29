@@ -31,6 +31,8 @@ const CHANNELS = {
   agents: 2,
   email: { configured: true, enabled: true, members: 3 },
   push: { enabled: false, members: 0 },
+  slack: { chats: [], enabled: false, members: 0 },
+  teams: { chats: [], enabled: false, members: 0 },
   telegram: { connected: true, botUsername: 'acme_bot', members: 1 },
 };
 const secret = (id: string, managed: boolean) =>

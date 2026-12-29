@@ -20,10 +20,13 @@ import {
   disconnectMyTelegram,
   getMyNotifications,
   putMyEmailNotifications,
+  putMySlackNotifications,
+  putMyTeamsNotifications,
   startMyTelegramLink,
   testMyNotifications,
 } from '../../../api/generated/functions';
 import type {
+  MyChatNotifications,
   MyNotifications,
   NotificationChannel,
   PushDevice,
@@ -60,11 +63,22 @@ export const PUSH_HELP: Record<PushSupport, string> = {
   unsupported: 'This browser has no push notifications. Use another one, or its newest version.',
 };
 
+/** The channels a member switches on or off as a whole, and what saves each. */
+type Switched = Exclude<NotificationChannel, 'PUSH' | 'TELEGRAM'>;
+
+const SAVES = {
+  EMAIL: putMyEmailNotifications,
+  SLACK: putMySlackNotifications,
+  TEAMS: putMyTeamsNotifications,
+} as const;
+
 /** "email, push and Telegram": the channels the company has not switched on; empty for none. */
 export function offChannels(settings: MyNotifications): string {
   const off = [
     settings.email.offered ? null : 'email',
     settings.push.offered ? null : 'push notifications',
+    settings.slack.offered ? null : 'Slack',
+    settings.teams.offered ? null : 'Teams',
     settings.telegram.offered ? null : 'Telegram',
   ].filter((name) => name !== null);
   return off.length > 1 ? `${off.slice(0, -1).join(', ')} and ${off.at(-1)}` : (off[0] ?? '');
@@ -74,8 +88,9 @@ export function offChannels(settings: MyNotifications): string {
  * The reader's notifications in the company, `/c/:companyId/notifications` (ADR-0133): the channels
  * on which its agents may tell them something outside Tinfirm. Every message is in their inbox
  * whatever is set here. Email goes to their account's address; push to each browser they switch it
- * on in, this one by its switch, the others listed to be removed; Telegram once they press Start in
- * the company's bot, which a link of one use opens. A channel the company has not switched on is
+ * on in, this one by its switch, the others listed to be removed; Slack and Teams to the user they
+ * linked under Accounts; Telegram once they press Start in the company's bot, which a link of one
+ * use opens. A channel the company has not switched on is
  * only named, with the way there for who may.
  */
 @Component({
@@ -141,15 +156,15 @@ export function offChannels(settings: MyNotifications): string {
               }
             </span>
             <span class="text-muted-foreground text-[0.8125rem] font-semibold" aria-hidden="true">{{
-              emailOn() ? 'On' : 'Off'
+              on().EMAIL ? 'On' : 'Off'
             }}</span>
             <hlm-switch
               inputId="notify-email"
               aria-label="Notify me by email"
               aria-describedby="notify-email-help"
-              [checked]="emailOn()"
+              [checked]="on().EMAIL"
               [disabled]="saving() !== null"
-              (checkedChange)="setEmail($event)"
+              (checkedChange)="setOn('EMAIL', $event)"
             />
           </app-setting-row>
         }
@@ -224,6 +239,68 @@ export function offChannels(settings: MyNotifications): string {
               </ul>
             </div>
           }
+        }
+
+        @for (chat of chats(); track chat.channel) {
+          <app-setting-row [rowId]="'notify-' + chat.id" kind="switch" [label]="chat.name">
+            <span help>
+              @if (chat.mine.linked) {
+                To
+                <b
+                  class="text-foreground font-semibold"
+                  [attr.data-testid]="chat.id + '-account'"
+                  >{{ chat.mine.account ?? 'your linked user' }}</b
+                >
+                in {{ chat.mine.chat }}, in your direct messages with the Tinfirm bot.
+                {{ chat.name }} can read them.
+                @if (chat.mine.enabled) {
+                  <button
+                    type="button"
+                    [attr.data-testid]="'test-' + chat.id"
+                    [class]="linkClass"
+                    [disabled]="testing() !== null"
+                    (click)="test(chat.channel)"
+                  >
+                    Send a test
+                  </button>
+                }
+              } @else {
+                <span [attr.data-testid]="chat.id + '-unlinked'"
+                  >Link your {{ chat.name }} user first: send the Tinfirm bot a direct message in
+                  {{ chat.name }}, and confirm the link it answers with.</span
+                >
+              }
+              @if (tested()?.channel === chat.channel) {
+                <span class="block" role="status" data-testid="tested">{{ tested()!.text }}</span>
+              }
+            </span>
+            @if (chat.mine.linked) {
+              <span
+                class="text-muted-foreground text-[0.8125rem] font-semibold"
+                aria-hidden="true"
+                >{{ on()[chat.channel] ? 'On' : 'Off' }}</span
+              >
+              <hlm-switch
+                [inputId]="'notify-' + chat.id"
+                [aria-label]="'Notify me by ' + chat.name"
+                [aria-describedby]="'notify-' + chat.id + '-help'"
+                [checked]="on()[chat.channel]"
+                [disabled]="saving() !== null"
+                (checkedChange)="setOn(chat.channel, $event)"
+              />
+            } @else {
+              <a
+                hlmBtn
+                variant="outline"
+                size="sm"
+                class="max-md:h-11"
+                [attr.data-testid]="'link-' + chat.id"
+                [attr.aria-describedby]="'notify-' + chat.id + '-help'"
+                [routerLink]="['/c', current.id(), 'accounts']"
+                >Your accounts</a
+              >
+            }
+          </app-setting-row>
         }
 
         @if (s.telegram.offered) {
@@ -384,7 +461,28 @@ export class NotificationsPage {
   protected readonly otherDevices = computed(() =>
     (this.loaded()?.push.devices ?? []).filter((device) => device.id !== this.thisDevice()?.id),
   );
-  protected readonly emailOn = linkedSignal(() => this.loaded()?.email.enabled ?? false);
+  protected readonly on = linkedSignal<Record<Switched, boolean>>(() => {
+    const settings = this.loaded();
+    return {
+      EMAIL: settings?.email.enabled ?? false,
+      SLACK: settings?.slack.enabled ?? false,
+      TEAMS: settings?.teams.enabled ?? false,
+    };
+  });
+  /** The chats the company sends notifications by. */
+  protected readonly chats = computed(() => {
+    const settings = this.loaded();
+    if (!settings) return [];
+    const chat = (channel: 'SLACK' | 'TEAMS', name: string, mine: MyChatNotifications) => ({
+      channel,
+      id: channel.toLowerCase(),
+      name,
+      mine,
+    });
+    return [chat('SLACK', 'Slack', settings.slack), chat('TEAMS', 'Teams', settings.teams)].filter(
+      ({ mine }) => mine.offered,
+    );
+  });
   protected readonly pushOn = linkedSignal(() => this.thisDevice() !== null);
 
   /** The link that connects Telegram, while it waits to be opened. */
@@ -394,14 +492,13 @@ export class NotificationsPage {
     pollWhileVisible(() => void this.checkLink(), LINK_POLL_MS);
   }
 
-  protected async setEmail(enabled: boolean): Promise<void> {
-    this.emailOn.set(enabled);
-    const done = await this.save('EMAIL', async (companyId) => {
-      this.settings.set(
-        await this.api.invoke(putMyEmailNotifications, { companyId, body: { enabled } }),
-      );
+  protected async setOn(channel: Switched, enabled: boolean): Promise<void> {
+    const show = (value: boolean) => this.on.update((shown) => ({ ...shown, [channel]: value }));
+    show(enabled);
+    const done = await this.save(channel, async (companyId) => {
+      this.settings.set(await this.api.invoke(SAVES[channel], { companyId, body: { enabled } }));
     });
-    if (!done) this.emailOn.set(!enabled);
+    if (!done) show(!enabled);
   }
 
   protected async setPush(on: boolean): Promise<void> {

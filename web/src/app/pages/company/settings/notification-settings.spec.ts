@@ -24,6 +24,8 @@ function settings(overrides: Partial<NotificationSettings> = {}): NotificationSe
     agents: 0,
     email: { configured: true, enabled: false, from: 'tinfirm@acme.example', members: 0 },
     push: { enabled: false, members: 0 },
+    slack: { chats: [], enabled: false, members: 0 },
+    teams: { chats: [], enabled: false, members: 0 },
     telegram: { connected: false, members: 0 },
     ...overrides,
   };
@@ -43,6 +45,13 @@ it('says the channels that are on in the words of the settings’ index', () => 
       push: { enabled: true, members: 1 },
     }),
   ).toBe('Email, push and Telegram');
+  expect(
+    notificationsDetail({
+      ...settings(),
+      slack: { chats: ['Slack'], enabled: true, members: 1 },
+      teams: { chats: ['Teams'], enabled: true, members: 1 },
+    }),
+  ).toBe('Slack and Teams');
 });
 
 describe('NotificationSettingsSection (ADR-0133)', () => {
@@ -113,6 +122,55 @@ describe('NotificationSettingsSection (ADR-0133)', () => {
     await open(settings({ email: { configured: false, enabled: false, members: 0 } }));
     expect(toggle('email-channel').disabled).toBe(true);
     expect(words(q('email-unconfigured'))).toContain('TINFIRM_MAIL_HOST');
+  });
+
+  it('switches a chat on once a system of its kind has a bot, and says where to add one', async () => {
+    const slack = { chats: ['Acme Slack'], enabled: false, members: 0 };
+    await open(settings({ slack }));
+    expect(toggle('teams-channel').disabled).toBe(true);
+    expect(words(q('teams-unavailable'))).toContain('No Teams system with a working Tinfirm bot.');
+    expect(q('teams-unavailable')!.querySelector('a')!.getAttribute('href')).toBe('/c/c1/systems');
+
+    expect(words(q('slack-chats'))).toBe('Acme Slack');
+    toggle('slack-channel').click();
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url: SETTINGS });
+    expect(put.request.body).toEqual({ slackEnabled: true });
+    put.flush(settings({ slack: { ...slack, enabled: true, members: 2 } }));
+    await settle();
+    expect(isOn('slack-channel')).toBe('true');
+    expect(words(q('slack-members'))).toBe('Used by 2 members.');
+    expect(notify.success).toHaveBeenCalledWith('Slack notifications on');
+
+    // Its bot went meanwhile: the switch goes back.
+    toggle('slack-channel').click();
+    await settle();
+    http
+      .expectOne(SETTINGS)
+      .flush(problem(409, 'BOT_NOT_SET'), { status: 409, statusText: 'Conflict' });
+    await settle();
+    expect(isOn('slack-channel')).toBe('true');
+  });
+
+  it('switches off a chat whose bot is gone', async () => {
+    await open(
+      settings({
+        teams: {
+          chats: [],
+          enabled: true,
+          members: 0,
+          lastFailure: { at: '2026-12-29T10:00:00Z', reason: 'The app was removed or blocked' },
+        },
+      }),
+    );
+    expect(words(q('teams-failure'))).toContain('The app was removed or blocked');
+    toggle('teams-channel').click();
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url: SETTINGS });
+    expect(put.request.body).toEqual({ teamsEnabled: false });
+    put.flush(settings());
+    await settle();
+    expect(toggle('teams-channel').disabled).toBe(true);
   });
 
   it('shows the last failure of a channel', async () => {

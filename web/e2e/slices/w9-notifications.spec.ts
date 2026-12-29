@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import type { Body } from '../harness/api.ts';
-import { company } from '../harness/config.ts';
+import { company, urls } from '../harness/config.ts';
+import { waitFor } from '../harness/http-util.ts';
+import { linkSlackUser } from '../harness/slack-link.ts';
 import {
   expect,
   expectNoAxeViolations,
@@ -11,7 +13,8 @@ import {
 
 /**
  * W9, notifications (ADR-0133): an agent whose editor allows it tells the person of its conversation something, which
- * their inbox shows; an admin switches the company's channels on, and each member takes push in their browser. The
+ * their inbox shows; an admin switches the company's channels on, and each member takes push in their browser, or, once
+ * they linked their Slack user, a direct message of the Tinfirm bot (on the harness's stub of Slack). The
  * browser's own push service is out of reach here, so a test gives the page the subscription that service would; the
  * worker, its scope and what it shows are the real ones.
  */
@@ -143,7 +146,9 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
 
         await fakePushService(page, endpoint);
         await page.goto(appPath('/notifications'));
-        await expect(page.getByTestId('channels-off')).toContainText('email and Telegram');
+        await expect(page.getByTestId('channels-off')).toContainText(
+          'email, Slack, Teams and Telegram',
+        );
         const here = page.getByRole('switch', { name: 'Notify me on this browser' });
         await expect(here).toBeEnabled();
         await here.click();
@@ -201,6 +206,75 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
         expect(mine.push.devices).toEqual([]);
       } finally {
         await admin.put(apiPath('/notifications/settings'), { pushEnabled: false });
+      }
+    },
+  );
+
+  test(
+    'an admin switches Slack on, and a member who linked their user gets a direct message @serial',
+    { tag: '@phone' },
+    async (
+      { alicePage: page, adminPage, api, apiPath, appPath, runner, slack, startConversation },
+      testInfo,
+    ) => {
+      const phone = testInfo.project.name === 'phone';
+      const alice = await api('alice');
+      const admin = await api('admin');
+      const link = await linkSlackUser({
+        admin,
+        member: alice,
+        path: apiPath,
+        serverUrl: urls.server,
+        slack,
+        tag: `N${phone ? 'P' : 'D'}${Date.now().toString(36).slice(-5).toUpperCase()}`,
+        displayName: 'Alice Analyst',
+      });
+      const agent: Body = await alice.post(apiPath('/agents'), {
+        name: `Messenger ${testInfo.project.name} ${Date.now()}`,
+        runtimes: ['CLAUDE_CODE'],
+        systems: [],
+        notificationsAllowed: true,
+      });
+      try {
+        await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
+        await adminPage.goto(appPath('/settings/notifications'));
+        await expect(adminPage.getByTestId('slack-chats')).toContainText(link.systemName);
+        await expect(adminPage.getByTestId('teams-unavailable')).toBeVisible();
+        await adminPage.getByRole('switch', { name: 'Send notifications by Slack' }).click();
+        await expect(adminPage.getByTestId('slack-members')).toHaveText('Used by 1 member.');
+        await expectNoAxeViolations(adminPage, testInfo);
+        if (phone) await expectNoHorizontalOverflow(adminPage);
+        await shoot(adminPage, testInfo, 'w9', 'company-settings-slack');
+
+        await page.goto(appPath('/notifications'));
+        await expect(page.getByTestId('slack-account')).toHaveText('Alice Analyst');
+        await expect(page.getByRole('switch', { name: 'Notify me by Slack' })).toBeChecked();
+        await page.getByTestId('test-slack').click();
+        await expect(page.getByTestId('tested')).toHaveText('Sent. It arrives in a moment.');
+        await expectNoAxeViolations(page, testInfo);
+        if (phone) await expectNoHorizontalOverflow(page);
+        await shoot(page, testInfo, 'w9', 'my-notifications-slack');
+
+        const { conversation, run } = await startConversation('alice', 'Tell me when it is done.', {
+          agentId: agent.id,
+        });
+        const ack = await runner.tool(run.runId, {
+          tool: 'notify',
+          arguments: { title: 'Done', message: 'All *12* checks passed.' },
+          endTurn: true,
+        });
+        expect(ack.status).toBe('DONE');
+        const sent = await waitFor('the notification in Slack', async () =>
+          (await slack.posts(`D${link.chatUserId}`)).find((post) =>
+            JSON.stringify(post.body).includes('All *12* checks passed.'),
+          ),
+        );
+        expect(sent.body['username']).toBe(`${agent.name} (Tinfirm agent)`);
+        expect(JSON.stringify(sent.body['blocks'])).toContain(`/conversations/${conversation.id}`);
+      } finally {
+        await admin.put(apiPath('/notifications/settings'), { slackEnabled: false });
+        await alice.delete(apiPath(`/agents/${agent.id}`));
+        await link.remove();
       }
     },
   );

@@ -23,7 +23,12 @@ import {
   getNotificationSettings,
   putNotificationSettings,
 } from '../../../api/generated/functions';
-import type { NotificationSettings } from '../../../api/generated/models';
+import type {
+  ChatNotificationSettings,
+  NotificationChannel,
+  NotificationSettings,
+  NotificationSettingsRequest,
+} from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
@@ -39,6 +44,8 @@ export function notificationsDetail(settings: NotificationSettings | null | unde
   const on = [
     settings.email.enabled ? 'email' : null,
     settings.push.enabled ? 'push' : null,
+    settings.slack.enabled ? 'Slack' : null,
+    settings.teams.enabled ? 'Teams' : null,
     settings.telegram.connected ? 'Telegram' : null,
   ].filter((name) => name !== null);
   if (on.length === 0) return 'Inbox only';
@@ -46,13 +53,24 @@ export function notificationsDetail(settings: NotificationSettings | null | unde
   return names[0].toUpperCase() + names.slice(1);
 }
 
+/** The channels with a switch; Telegram is on while its bot is connected. */
+type Switched = Exclude<NotificationChannel, 'TELEGRAM'>;
+
+const SWITCHES: Record<Switched, { name: string; field: keyof NotificationSettingsRequest }> = {
+  EMAIL: { name: 'Email', field: 'emailEnabled' },
+  PUSH: { name: 'Push', field: 'pushEnabled' },
+  SLACK: { name: 'Slack', field: 'slackEnabled' },
+  TEAMS: { name: 'Teams', field: 'teamsEnabled' },
+};
+
 /** The form of a bot's token, as @BotFather shows it: digits, a colon, 30 characters or more. */
 const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
 
 /**
  * The settings' Notifications section (ADR-0133): the channels that carry what agents tell people
  * out of Tinfirm. Email goes through the deployment's mail server, push through the browsers' own
- * push services, Telegram through a bot of the company's, whose token goes to the vault. Each member
+ * push services, Slack and Teams through the Tinfirm bot of the company's system of that kind,
+ * Telegram through a bot of the company's, whose token goes to the vault. Each member
  * then has every channel on or off for themselves; the inbox shows every message anyway. A switch
  * saves at once.
  */
@@ -139,13 +157,13 @@ const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
               class="text-muted-foreground text-[0.8125rem] font-semibold"
               aria-hidden="true"
               data-testid="email-channel-state"
-              >{{ emailOn() ? 'On' : 'Off' }}</span
+              >{{ on().EMAIL ? 'On' : 'Off' }}</span
             >
             <hlm-switch
               inputId="email-channel"
               aria-label="Send notifications by email"
               aria-describedby="email-channel-help"
-              [checked]="emailOn()"
+              [checked]="on().EMAIL"
               [disabled]="saving() !== null || (!s.email.configured && !s.email.enabled)"
               (checkedChange)="toggle('EMAIL', $event)"
             />
@@ -171,17 +189,69 @@ const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
               class="text-muted-foreground text-[0.8125rem] font-semibold"
               aria-hidden="true"
               data-testid="push-channel-state"
-              >{{ pushOn() ? 'On' : 'Off' }}</span
+              >{{ on().PUSH ? 'On' : 'Off' }}</span
             >
             <hlm-switch
               inputId="push-channel"
               aria-label="Send push notifications"
               aria-describedby="push-channel-help"
-              [checked]="pushOn()"
+              [checked]="on().PUSH"
               [disabled]="saving() !== null"
               (checkedChange)="toggle('PUSH', $event)"
             />
           </app-setting-row>
+
+          @for (chat of chats(); track chat.channel) {
+            <app-setting-row [rowId]="chat.id + '-channel'" kind="switch" [label]="chat.name">
+              <span help>
+                @if (chat.settings.chats.length > 0) {
+                  Through the Tinfirm bot of
+                  <b
+                    class="text-foreground font-semibold"
+                    [attr.data-testid]="chat.id + '-chats'"
+                    >{{ chat.settings.chats.join(', ') }}</b>, to members who linked their
+                  {{ chat.name }} user, until they switch it off. {{ chat.name }} can read these
+                  messages.
+                  @if (chat.settings.enabled) {
+                    <span class="block" [attr.data-testid]="chat.id + '-members'">{{
+                      membersText(chat.settings.members)
+                    }}</span>
+                  }
+                } @else {
+                  <span [attr.data-testid]="chat.id + '-unavailable'"
+                    >No {{ chat.name }} system with a working Tinfirm bot. Add one, or resume it,
+                    under
+                    <a
+                      class="text-primary font-semibold underline underline-offset-4"
+                      [routerLink]="['/c', companyId(), 'systems']"
+                      >Systems</a
+                    >.</span
+                  >
+                }
+                @if (chat.settings.lastFailure; as failure) {
+                  <span class="text-destructive block" [attr.data-testid]="chat.id + '-failure'"
+                    >Last failure <app-time [value]="failure.at" />: {{ failure.reason }}</span
+                  >
+                }
+              </span>
+              <span
+                class="text-muted-foreground text-[0.8125rem] font-semibold"
+                aria-hidden="true"
+                [attr.data-testid]="chat.id + '-channel-state'"
+                >{{ on()[chat.channel] ? 'On' : 'Off' }}</span
+              >
+              <hlm-switch
+                [inputId]="chat.id + '-channel'"
+                [aria-label]="'Send notifications by ' + chat.name"
+                [aria-describedby]="chat.id + '-channel-help'"
+                [checked]="on()[chat.channel]"
+                [disabled]="
+                  saving() !== null || (chat.settings.chats.length === 0 && !chat.settings.enabled)
+                "
+                (checkedChange)="toggle(chat.channel, $event)"
+              />
+            </app-setting-row>
+          }
 
           @if (s.telegram.connected && !replacing()) {
             <app-setting-row rowId="telegram-channel" kind="switch" label="Telegram">
@@ -349,15 +419,33 @@ export class NotificationSettingsSection {
   protected readonly saved = computed(() =>
     this.data.notifications.hasValue() ? this.data.notifications.value() : undefined,
   );
-  protected readonly emailOn = linkedSignal(() => this.saved()?.email.enabled ?? false);
-  protected readonly pushOn = linkedSignal(() => this.saved()?.push.enabled ?? false);
+  protected readonly on = linkedSignal<Record<Switched, boolean>>(() => {
+    const saved = this.saved();
+    return {
+      EMAIL: saved?.email.enabled ?? false,
+      PUSH: saved?.push.enabled ?? false,
+      SLACK: saved?.slack.enabled ?? false,
+      TEAMS: saved?.teams.enabled ?? false,
+    };
+  });
+  protected readonly chats = computed(() => {
+    const saved = this.saved();
+    if (!saved) return [];
+    const chat = (channel: 'SLACK' | 'TEAMS', settings: ChatNotificationSettings) => ({
+      channel,
+      id: channel.toLowerCase(),
+      name: SWITCHES[channel].name,
+      settings,
+    });
+    return [chat('SLACK', saved.slack), chat('TEAMS', saved.teams)];
+  });
 
   protected readonly token = signal('');
   protected readonly tokenInvalid = signal(false);
   /** Whether the token's field stands in place of the bot, to give the bot a new one. */
   protected readonly replacing = signal(false);
   protected readonly confirming = signal(false);
-  protected readonly saving = signal<'EMAIL' | 'PUSH' | 'TELEGRAM' | null>(null);
+  protected readonly saving = signal<NotificationChannel | null>(null);
   protected readonly error = signal<string | null>(null);
 
   protected membersText(count: number): string {
@@ -368,18 +456,15 @@ export class NotificationSettingsSection {
     return count === 1 ? 'One agent may notify people.' : `${count} agents may notify people.`;
   }
 
-  protected async toggle(channel: 'EMAIL' | 'PUSH', on: boolean): Promise<void> {
-    const shown = channel === 'EMAIL' ? this.emailOn : this.pushOn;
-    const name = channel === 'EMAIL' ? 'Email' : 'Push';
-    shown.set(on);
+  protected async toggle(channel: Switched, on: boolean): Promise<void> {
+    const { name, field } = SWITCHES[channel];
+    const show = (value: boolean) => this.on.update((shown) => ({ ...shown, [channel]: value }));
+    show(on);
     const done = await this.save(channel, (companyId) =>
-      this.api.invoke(putNotificationSettings, {
-        companyId,
-        body: channel === 'EMAIL' ? { emailEnabled: on } : { pushEnabled: on },
-      }),
+      this.api.invoke(putNotificationSettings, { companyId, body: { [field]: on } }),
     );
     if (done) this.notify.success(`${name} notifications ${on ? 'on' : 'off'}`);
-    else shown.set(!on);
+    else show(!on);
   }
 
   protected async connect(event: Event): Promise<void> {
@@ -415,7 +500,7 @@ export class NotificationSettingsSection {
 
   /** Runs one change, keeps what it answered, and says why it failed. */
   private async save(
-    channel: 'EMAIL' | 'PUSH' | 'TELEGRAM',
+    channel: NotificationChannel,
     change: (companyId: string) => Promise<NotificationSettings>,
   ): Promise<boolean> {
     const companyId = this.current.id();

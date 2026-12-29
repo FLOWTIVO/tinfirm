@@ -28,6 +28,8 @@ function settings(hashes: string[]): MyNotifications {
         createdAt: '2026-12-29T10:00:00Z',
       })),
     },
+    slack: { offered: false, enabled: true, linked: false },
+    teams: { offered: false, enabled: true, linked: false },
     telegram: { offered: false, connected: false },
   };
 }

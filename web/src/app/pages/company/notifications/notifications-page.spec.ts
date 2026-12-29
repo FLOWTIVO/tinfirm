@@ -34,6 +34,8 @@ function mine(overrides: Partial<MyNotifications> = {}): MyNotifications {
   return {
     email: { offered: true, enabled: true, address: 'me@example.com' },
     push: { offered: true, publicKey: 'BAECAw', devices: [] },
+    slack: { offered: true, enabled: true, linked: true, chat: 'Acme Slack', account: 'Me' },
+    teams: { offered: true, enabled: true, linked: false },
     telegram: { offered: true, connected: false, botUsername: 'acme_bot' },
     ...overrides,
   };
@@ -96,19 +98,49 @@ describe('NotificationsPage (ADR-0133)', () => {
       mine({
         email: { offered: false, enabled: true, address: 'me@example.com' },
         push: { offered: false, devices: [] },
+        slack: { offered: false, enabled: true, linked: false },
+        teams: { offered: false, enabled: true, linked: false },
         telegram: { offered: false, connected: false },
       }),
       { role: 'ADMIN' },
     );
     expect(words(q('my-notifications'))).toContain('Inbox Every message, for 30 days.');
     expect(words(q('channels-off'))).toBe(
-      'Your company has not switched on email, push notifications and Telegram. Choose the company’s channels',
+      'Your company has not switched on email, push notifications, Slack, Teams and Telegram. Choose the company’s channels',
     );
     expect(q('channels-off')!.querySelector('a')!.getAttribute('href')).toBe(
       '/c/c1/settings/notifications',
     );
     expect(toggle('notify-email')).toBeNull();
+    expect(toggle('notify-slack')).toBeNull();
     expect(q('telegram-connect')).toBeNull();
+  });
+
+  it('sends to the linked chat user, and shows how to link one', async () => {
+    await open(mine());
+    expect(words(q('teams-unlinked'))).toContain('Link your Teams user first');
+    expect(q('link-teams')!.getAttribute('href')).toBe('/c/c1/accounts');
+    expect(toggle('notify-teams')).toBeNull();
+
+    expect(words(q('slack-account'))).toBe('Me');
+    expect(words(el)).toContain('in Acme Slack, in your direct messages with the Tinfirm bot.');
+    q('test-slack')!.click();
+    await settle();
+    const test = http.expectOne({ method: 'POST', url: `${MINE}/test` });
+    expect(test.request.body).toEqual({ channel: 'SLACK' });
+    test.flush({ delivered: true });
+    await settle();
+    expect(words(q('tested'))).toBe('Sent. It arrives in a moment.');
+
+    toggle('notify-slack').click();
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url: `${MINE}/slack` });
+    expect(put.request.body).toEqual({ enabled: false });
+    put.flush(mine({ slack: { offered: true, enabled: false, linked: true, chat: 'Acme Slack' } }));
+    await settle();
+    expect(isOn('notify-slack')).toBe('false');
+    expect(q('test-slack')).toBeNull();
+    expect(words(q('slack-account'))).toBe('your linked user');
   });
 
   it('switches email off, and back when the server refuses', async () => {
