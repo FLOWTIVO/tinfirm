@@ -401,10 +401,42 @@ describe('DraftsPage', () => {
     fixture.destroy();
     given = {};
     await mount();
+    expect(button('draft-apply').textContent?.trim()).toBe('Mark as applied');
+    expect($('[data-testid=draft-edit]')).toBeNull();
     const served = await click('draft-apply');
     expect(sent(served)).toEqual(['drafts/d1/applied']);
     expect(body(served, 'drafts/d1/applied')).toEqual({ objectId: 'a9' });
     expect(madeObjects().get('d1')).toBeUndefined();
+  });
+
+  it('records a change that was saved without sending it again when the record failed', async () => {
+    // Once it is saved the agent is this way already: that must not hold what is left to do.
+    let agent = EDITABLE;
+    await open([aChangeDraft()], {
+      routes: {
+        [`GET ${API}/agents/${IDS.agent}`]: () => agent,
+        [`PATCH ${API}/agents/${IDS.agent}`]: () =>
+          (agent = { ...EDITABLE, ...aChangeDraft().body, version: 5 }),
+        [`POST ${API}/drafts/d6/applied`]: new Refuse(503, 'UNAVAILABLE'),
+      },
+    });
+    await click('draft-apply');
+    expect(say('draft-error')).toContain(
+      'It was changed, but the draft could not be marked applied',
+    );
+    expect($('[data-testid=change-blocked]')).toBeNull();
+    expect(button('draft-apply').textContent?.trim()).toBe('Mark as applied');
+    fixture.destroy();
+    given = { [`GET ${API}/agents/${IDS.agent}`]: () => agent };
+    await mount();
+    expect(say('draft-applies')).toBe(
+      'The change was saved already. Only its draft is not marked as applied yet.',
+    );
+    const served = await click('draft-apply');
+    expect(sent(served)).toEqual(['drafts/d6/applied']);
+    expect(sent(served, 'PATCH')).toEqual([]);
+    expect(body(served, 'drafts/d6/applied')).toEqual({ objectId: IDS.agent });
+    expect(say('draft-outcome')).toContain('Applied: the agent is changed.');
   });
 
   it('shows a change against the agent as it is now, and applies it while it is so', async () => {

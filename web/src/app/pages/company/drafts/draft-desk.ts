@@ -32,7 +32,7 @@ import type {
 import { problemMessage } from '../../../api/problem';
 import { InboxCounts } from '../../../core/inbox-counts';
 import { Notify } from '../../../core/notify';
-import { type ChangeTarget, targetKey, targetStamp } from './draft-change';
+import { type ChangeTarget, isChange, targetKey, targetStamp } from './draft-change';
 import { applicableDrafts, bodyToSend, draftedAgentOf, draftedBy, madeObjects } from './drafts';
 
 /** Which drafts a place shows: all of the person's, or one conversation's. */
@@ -104,6 +104,13 @@ export class DraftDesk {
 
   reload(): void {
     this.list.reload();
+  }
+
+  /** Whether the draft's request went through already, here or in an editor, and only its record failed. */
+  unrecorded(draft: Draft): boolean {
+    // Read again after each action: the kept ids are no signal.
+    this.busy();
+    return draft.state === 'PROPOSED' && this.made.get(draft.id) !== undefined;
   }
 
   find(draftId: string): Draft | null {
@@ -301,10 +308,10 @@ export class DraftDesk {
       this.made.delete(draft.id);
       this.replace(marked);
     } catch (error) {
-      // What it made stands: only the draft's record failed. Saying so keeps the person from applying twice.
+      // What it made or changed stands: only the draft's record failed. Saying so keeps the person from applying twice.
       this.setError(
         draft.id,
-        `It was made, but the draft could not be marked applied: ${problemMessage(error)} Apply again records it without making it twice.`,
+        `It was ${isChange(draft) ? 'changed' : 'made'}, but the draft could not be marked applied: ${problemMessage(error)}`,
       );
       throw error;
     }

@@ -622,12 +622,15 @@ export class DraftReview {
     this.factsRes.hasValue() ? (this.factsRes.value() ?? NO_FACTS) : NO_FACTS,
   );
 
+  /** Applied already, but the draft's record failed: only that is left, whatever else would hold Apply. */
+  protected readonly unrecorded = computed(() => this.desk.unrecorded(this.draft()));
+
   /** Counts the applies here: what a change changes is read again, applied or refused. */
   private readonly attempts = signal(0);
 
   private readonly targetWanted = computed(() => {
     const d = this.draft();
-    return d.state === 'PROPOSED' && isChange(d)
+    return d.state === 'PROPOSED' && isChange(d) && !this.unrecorded()
       ? `${this.companyId()}|${d.id}|${this.attempts()}`
       : null;
   });
@@ -651,7 +654,8 @@ export class DraftReview {
   /** Everything the preview's request is made of, but the person's own choice below. */
   private readonly planWanted = computed(() => {
     const d = this.draft();
-    if (d.state !== 'PROPOSED' || this.waits().length > 0 || this.lost().length > 0) return null;
+    if (d.state !== 'PROPOSED' || this.unrecorded()) return null;
+    if (this.waits().length > 0 || this.lost().length > 0) return null;
     if (d.kind === 'TRIGGER') {
       const made = d.dependsOn.map((id) => this.desk.find(id)?.objectId ?? null);
       return JSON.stringify([this.companyId(), d.id, made]);
@@ -795,12 +799,14 @@ export class DraftReview {
 
   protected readonly editor = computed(() => {
     const d = this.draft();
+    if (this.unrecorded()) return null;
     // An editor needs the agent a trigger starts, and the right to edit what a change changes.
     if (this.waits().length > 0 || this.lost().length > 0) return null;
     if (isChange(d) && (this.reading() || this.change()?.blocked)) return null;
     return draftEditor(this.companyId(), d);
   });
   protected readonly applyText = computed(() => {
+    if (this.unrecorded()) return 'Mark as applied';
     switch (this.draft().kind) {
       case 'AGENT':
         return 'Create agent';
@@ -815,6 +821,7 @@ export class DraftReview {
 
   /** Why Apply waits, with the draft to review first where there is one. */
   protected readonly hold = computed<{ id: string; text: string; first?: Draft } | null>(() => {
+    if (this.unrecorded()) return null;
     const d = this.draft();
     const quoted = (titles: readonly string[]) => titles.map((t) => `“${t}”`).join(' and ');
     if (this.lost().length > 0) {
@@ -870,6 +877,11 @@ export class DraftReview {
   });
   /** What Apply does, once nothing holds it. */
   protected readonly applies = computed(() => {
+    if (this.unrecorded()) {
+      return isChange(this.draft())
+        ? 'The change was saved already. Only its draft is not marked as applied yet.'
+        : 'It was made already. Only its draft is not marked as applied yet.';
+    }
     switch (this.draft().kind) {
       case 'AGENT':
         return 'It is made as yours, as if you saved it in Tinfirm’s editor.';

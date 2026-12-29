@@ -86,8 +86,9 @@ export class EditedDraft {
     if (!current) return;
     const { companyId, draft } = current;
     const made = madeObjects();
-    // Kept until it is recorded, so that Apply on the draft then only records it, never makes it twice.
-    if (!isChange(draft)) made.set(draft.id, objectId);
+    // Kept until it is recorded, so that the draft's page then only records it: it never makes it
+    // twice, nor sends a change again over what the person saved here.
+    made.set(draft.id, objectId);
     try {
       await this.api.invoke(markDraftApplied, {
         companyId,
@@ -115,7 +116,7 @@ function whyNot(
     return `The draft “${draft.title}” is not one of this form.`;
   }
   if (madeObjects().get(draft.id)) {
-    return `The draft “${draft.title}” was applied, but not recorded yet: apply it on its page, which only records it.`;
+    return `The draft “${draft.title}” was applied, but not recorded yet: mark it as applied on its page.`;
   }
   return null;
 }

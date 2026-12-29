@@ -28,6 +28,7 @@ import {
   settle,
   typeInto,
 } from '../../../testing/test-helpers';
+import { madeObjects } from '../drafts/drafts';
 import { AgentEditor } from './agent-editor';
 
 const API = '/api/companies/c1';
@@ -1250,6 +1251,29 @@ describe('AgentEditor', () => {
       put.flush(anAgent({ editableByMe: true, version: 5 }));
       await settle();
       await record(draft, IDS.agent);
+    });
+
+    it('keeps that a change was saved when its draft could not be marked applied', async () => {
+      const draft = aChangeDraft({
+        kind: 'AGENT_HOSTS',
+        operation: 'replaceAgentHosts',
+        body: { hosts: [{ host: 'api.example.com' }] },
+      });
+      await open(editable(), undefined, undefined, undefined, draft.id);
+      await fill(draft);
+      click('[data-testid=save-agent]');
+      await settle();
+      http
+        .expectOne({ method: 'PUT', url: `${API}/agents/${IDS.agent}/hosts` })
+        .flush(anAgent({ editableByMe: true, version: 5 }));
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: `${API}/drafts/${draft.id}/applied` })
+        .flush({ code: 'UNAVAILABLE' }, { status: 503, statusText: 'Unavailable' });
+      await settle();
+      // So the draft's page only marks it: it never sends the change over what was saved here.
+      expect(madeObjects().get(draft.id)).toBe(IDS.agent);
+      madeObjects().delete(draft.id);
     });
 
     it('stays as it is for a draft that was decided, and says so', async () => {

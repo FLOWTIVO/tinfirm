@@ -55,6 +55,7 @@ The review says what it waits for, beside the button:
 | *Tinfirm would refuse it as it stands* | The reason stands above, such as a model to choose or an account to connect. **Edit first** to fix it |
 | *Anyone can drive it* | People you do not know could start the trigger, for example with an issue in a public repository. Read who, then tick **I understand**, or choose **Ask before every write** |
 | *It changed while you read this* | Someone changed the agent or trigger meanwhile. Nothing was sent: the review shows it as it is now. Read the change again, then apply it |
+| *… could not be marked applied* | It was made or changed, and only the draft's record failed. **Mark as applied** records it; nothing is sent twice |
 
 A change of something you may not edit, of something that was deleted, or that would change nothing cannot be applied, and the review says so.
 
