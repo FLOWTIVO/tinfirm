@@ -224,6 +224,11 @@
       <version>${bucket4j.version}</version>
     </dependency>
     <dependency>
+      <!-- The agents' notifications by email (ADR-0133), over the operator's SMTP server. -->
+      <groupId>org.eclipse.angus</groupId>
+      <artifactId>jakarta.mail</artifactId>
+    </dependency>
+    <dependency>
       <groupId>net.javacrumbs.shedlock</groupId>
       <artifactId>shedlock-provider-jdbc-template</artifactId>
       <version>${shedlock.version}</version>

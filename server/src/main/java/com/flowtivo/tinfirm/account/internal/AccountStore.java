@@ -167,6 +167,20 @@ class AccountStore {
             .optional();
     }
 
+    /** The members' own accounts on the system: of these principals, or of every member for null. */
+    List<AccountRow> ofMembers(UUID companyId, UUID systemId, @Nullable Collection<UUID> principalIds) {
+        List<Object> params = new ArrayList<>(List.of(companyId, systemId));
+        if (principalIds != null) {
+            params.add(principalIds.toArray(UUID[]::new));
+        }
+        return jdbc.sql("SELECT " + ACCOUNT_COLUMNS + " FROM account WHERE company_id = ? AND system_id = ?"
+                + (principalIds != null ? " AND principal_id = ANY (?)" : " AND principal_id IS NOT NULL")
+                + " ORDER BY id")
+            .params(params)
+            .query(AccountStore::account)
+            .list();
+    }
+
     /** The system's credentials, by name. */
     List<AccountRow> credentialsOn(UUID companyId, UUID systemId) {
         return jdbc.sql("SELECT " + ACCOUNT_COLUMNS + " FROM account WHERE company_id = ? AND system_id = ?"

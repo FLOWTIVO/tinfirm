@@ -116,6 +116,7 @@ class McpDraftTools implements McpToolSet {
             @McpToolParam(required = false, description = "The groups whose members may use it (list_groups); only the person when left out") @Nullable List<UUID> shareGroupIds,
             @McpToolParam(required = false, description = "How long one turn may run, 5 to 1440 minutes; the company's default when left out") @Nullable Integer turnTimeLimitMinutes,
             @McpToolParam(required = false, description = "false: nobody may turn its memory on; true when left out") @Nullable Boolean memoryAllowed,
+            @McpToolParam(required = false, description = "true: it may notify the people its conversations belong to, in Tinfirm and on the channels they switched on; false when left out") @Nullable Boolean notificationsAllowed,
             @McpToolParam(required = false, description = NOTE) @Nullable String note) {
         return draft(context, "draft_agent", companyId -> {
             Body body = new Body().put("name", name)
@@ -128,7 +129,8 @@ class McpDraftTools implements McpToolSet {
                 .put("hosts", hosts)
                 .put("shareGroupIds", shareGroupIds)
                 .put("turnTimeLimitMinutes", turnTimeLimitMinutes)
-                .put("memoryAllowed", memoryAllowed);
+                .put("memoryAllowed", memoryAllowed)
+                .put("notificationsAllowed", notificationsAllowed);
             return new Drafted(new ClientDrafts.Change(DraftKind.AGENT, null, note, body.node, List.of()), null);
         });
     }
@@ -136,7 +138,7 @@ class McpDraftTools implements McpToolSet {
     @McpTool(name = "draft_agent_change", title = "Draft a change of an agent",
             description = """
                     Drafts a change of an agent the person may edit: its name, description, instructions, runtimes, \
-                    turn time limit or memory. """ + NOTHING_CHANGES + """
+                    turn time limit, memory or notifications. """ + NOTHING_CHANGES + """
                     Read it first with get_agent. Give only what changes, each as a whole: instructions replace the \
                     old ones, so send the full new text. Its systems and tools: draft_agent_systems; its hosts: \
                     draft_agent_hosts.""",
@@ -152,6 +154,7 @@ class McpDraftTools implements McpToolSet {
             @McpToolParam(required = false, description = "Its runtimes, the default first") @Nullable List<AgentRuntime> runtimes,
             @McpToolParam(required = false, description = "Its turn time limit, 5 to 1440 minutes; 0 for the company's default") @Nullable Integer turnTimeLimitMinutes,
             @McpToolParam(required = false, description = "Whether its memory may be turned on") @Nullable Boolean memoryAllowed,
+            @McpToolParam(required = false, description = "Whether it may notify the people its conversations belong to") @Nullable Boolean notificationsAllowed,
             @McpToolParam(required = false, description = NOTE) @Nullable String note) {
         return draft(context, "draft_agent_change", companyId -> changeOf(DraftKind.AGENT_CHANGE,
                 references.agent(companyId, agent), note, new Body().put("name", name)
@@ -160,7 +163,8 @@ class McpDraftTools implements McpToolSet {
                     .put("instructions", instructions)
                     .put("runtimes", runtimes)
                     .put("turnTimeLimitMinutes", turnTimeLimitMinutes)
-                    .put("memoryAllowed", memoryAllowed)));
+                    .put("memoryAllowed", memoryAllowed)
+                    .put("notificationsAllowed", notificationsAllowed)));
     }
 
     @McpTool(name = "draft_agent_systems", title = "Draft a change of an agent's systems and tools",

@@ -27,6 +27,7 @@ nav = [
     { "Work with agents" = [
       "user-guide/conversations.md",
       "user-guide/inbox.md",
+      "user-guide/notifications.md",
       "user-guide/agents.md",
       "user-guide/setup-assistant.md",
       "user-guide/drafts.md",
@@ -65,6 +66,7 @@ nav = [
       "admin-guide/saml-okta.md",
       "admin-guide/saml-adfs.md",
       "admin-guide/service-accounts.md",
+      "admin-guide/notifications.md",
       "admin-guide/settings.md",
     ] },
     { "Systems" = [
@@ -102,6 +104,7 @@ nav = [
       "operator-guide/scim.md",
       "operator-guide/model-gateway.md",
       "operator-guide/networks.md",
+      "operator-guide/mail-server.md",
       "operator-guide/runner-hosts.md",
       "operator-guide/sandbox-nodes.md",
       "operator-guide/kubernetes-pod-per-run.md",

@@ -103,6 +103,7 @@ export function agentPrefill(
     runtimes: runtimes.length > 0 ? runtimes : base.runtimes,
     turnTimeLimitMinutes: typeof limit === 'number' && limit > 0 ? String(limit) : '',
     memoryAllowed: request.memoryAllowed !== false,
+    notificationsAllowed: request.notificationsAllowed === true,
     isolation: request.isolation ?? base.isolation,
     systems: records<AgentSystemInput>(request.systems).flatMap(
       (input) => draftedSystem(input, facts) ?? [],

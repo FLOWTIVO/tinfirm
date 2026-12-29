@@ -240,6 +240,7 @@ class AgentService {
         List<RuntimeKind> runtimes = runtimes(input.getRuntimes());
         Integer turnTimeLimit = turnTimeLimit(input.getTurnTimeLimitMinutes());
         boolean memoryAllowed = !Boolean.FALSE.equals(input.getMemoryAllowed());
+        boolean notificationsAllowed = Boolean.TRUE.equals(input.getNotificationsAllowed());
         if (store.nameTaken(companyId, name, null)) {
             throw duplicateName();
         }
@@ -249,7 +250,7 @@ class AgentService {
         Instant now = time.now();
         AgentStore.AgentRow row = new AgentStore.AgentRow(Ids.newId(), companyId, name, handle, description,
                 instructions, runtimes, turnTimeLimit, memoryAllowed, owner, AgentStatus.ACTIVE, null, null, 1, null, now,
-                now, caller.userId(), isolation);
+                now, caller.userId(), isolation, null, notificationsAllowed);
         try {
             store.insert(row);
         }
@@ -316,6 +317,8 @@ class AgentService {
         Integer turnTimeLimit = input.getTurnTimeLimitMinutes() != null
                 ? turnTimeLimit(input.getTurnTimeLimitMinutes()) : row.turnTimeLimitMinutes();
         boolean memoryAllowed = input.getMemoryAllowed() != null ? input.getMemoryAllowed() : row.memoryAllowed();
+        boolean notificationsAllowed = input.getNotificationsAllowed() != null ? input.getNotificationsAllowed()
+                : row.notificationsAllowed();
         IsolationLevel isolation = input.getIsolation() != null
                 ? isolations.requireOffered(companyId, runtimes, input.getIsolation(), row.isolationLevel())
                 : row.isolationLevel();
@@ -347,6 +350,10 @@ class AgentService {
         if (memoryAllowed != row.memoryAllowed()) {
             changed.add("memoryAllowed");
         }
+        // Nor are notifications (ADR-0133): they reach only the people who read the conversation already.
+        if (notificationsAllowed != row.notificationsAllowed()) {
+            changed.add("notificationsAllowed");
+        }
         // Isolation is not a widening (ADR-0113): it chooses which hosts run the turns, never what they reach.
         if (isolation != row.isolationLevel()) {
             changed.add("isolation");
@@ -361,7 +368,7 @@ class AgentService {
         Instant now = time.now();
         try {
             store.update(companyId, agentId, name, handle, description, instructions, runtimes, turnTimeLimit,
-                    memoryAllowed, isolation, now);
+                    memoryAllowed, notificationsAllowed, isolation, now);
         }
         catch (DataIntegrityViolationException ex) {
             throw duplicate(ex);
@@ -1119,6 +1126,7 @@ class AgentService {
             .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
             .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
             .detail("memoryAllowed", row.memoryAllowed())
+            .detail("notificationsAllowed", row.notificationsAllowed())
             .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
             .detail("ownerPrincipalId", row.ownerPrincipalId() != null ? row.ownerPrincipalId().toString() : null)
             .detail("version", row.version());

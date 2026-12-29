@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.chat.MemberMessages;
 import com.flowtivo.tinfirm.shared.text.Texts;
 
 /**
@@ -23,6 +24,14 @@ final class ChatCards {
     static final int SECTIONS = 40;
 
     static final int BUTTONS = 25;
+
+    /** The longest heading Slack takes. */
+    private static final int HEADER = 150;
+
+    /** The most lines of a member's message on Teams that stand alone. */
+    private static final int LINES = 60;
+
+    private static final String OPEN = "Open in Tinfirm";
 
     private ChatCards() {
     }
@@ -73,8 +82,8 @@ final class ChatCards {
     }
 
     /** The name a post shows: the agent's, marked as Tinfirm's (row 16). */
-    static @Nullable String username(Message message) {
-        return message.agentName() != null ? Texts.cut(message.agentName(), 60) + " (Tinfirm agent)" : null;
+    static @Nullable String username(@Nullable String agentName) {
+        return agentName != null ? Texts.cut(agentName, 60) + " (Tinfirm agent)" : null;
     }
 
     // ---- Slack -----------------------------------------------------------------------------------------------------
@@ -159,7 +168,81 @@ final class ChatCards {
         return plain.isEmpty() ? "Tinfirm" : Texts.cut(plain, 3000);
     }
 
+    /**
+     * A message to a member (ADR-0133): its subject as the heading, its body as written, who wrote it, and the button to
+     * its page. Every text is {@code plain_text}: no mark, mention or link in it is Slack's.
+     */
+    static List<Map<String, Object>> slackBlocks(MemberMessages.Message message) {
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        blocks.add(Map.of("type", "header", "text", plain(message.subject(), HEADER)));
+        for (String section : sections(message.body(), SECTION)) {
+            blocks.add(Map.of("type", "section", "text", plain(section, SECTION)));
+        }
+        blocks.add(Map.of("type", "context", "elements", List.of(plain(message.signature(), SECTION))));
+        blocks.add(Map.of("type", "actions", "elements", List.of(Map.of("type", "button", "action_id",
+                "tinfirm-link-0", "text", plain(OPEN, 75), "url", message.url()))));
+        return blocks;
+    }
+
+    private static Map<String, Object> plain(String text, int max) {
+        return Map.of("type", "plain_text", "text", Texts.ellipsis(text, max), "emoji", true);
+    }
+
+    /** What Slack shows of it in a notification of its own: escaped, since Slack reads marks there. */
+    static String slackFallback(MemberMessages.Message message) {
+        return ChatMarkdown.escapeSlack(Texts.ellipsis(message.subject() + "\n" + message.body(), 600));
+    }
+
     // ---- Teams -----------------------------------------------------------------------------------------------------
+
+    /**
+     * A message to a member (ADR-0133) as an Adaptive Card, each line a {@code TextRun}, which has no Markdown, and
+     * {@code summary} what Teams shows of it in a notification of its own.
+     */
+    static Map<String, Object> teamsActivity(MemberMessages.Message message) {
+        List<Map<String, Object>> body = new ArrayList<>();
+        body.add(teamsLine(message.subject(), "none", Map.of("weight", "bolder", "size", "medium")));
+        boolean apart = true;
+        List<String> lines = message.body().lines().toList();
+        for (int i = 0; i < lines.size(); i++) {
+            // The rest in one, so that a text of line breaks makes no card Teams refuses.
+            boolean last = body.size() == LINES;
+            String line = last ? String.join(" ", lines.subList(i, lines.size())) : lines.get(i);
+            if (!line.isBlank()) {
+                body.add(teamsLine(line, apart ? "medium" : "none", Map.of()));
+            }
+            if (last) {
+                break;
+            }
+            apart = line.isBlank();
+        }
+        body.add(teamsLine(message.signature(), "medium", Map.of("size", "small", "isSubtle", true)));
+        Map<String, Object> card = teamsCard(body, List.of(Map.of("type", "Action.OpenUrl", "title", OPEN, "url",
+                message.url())));
+        Map<String, Object> activity = new LinkedHashMap<>();
+        activity.put("type", "message");
+        activity.put("summary", Texts.ellipsis(message.subject() + ": " + message.body().replaceAll("\\s+", " "), 300));
+        activity.put("attachments", List.of(card));
+        return activity;
+    }
+
+    private static Map<String, Object> teamsLine(String text, String spacing, Map<String, Object> look) {
+        Map<String, Object> run = new LinkedHashMap<>(look);
+        run.put("type", "TextRun");
+        // Teams' apps read Markdown there at times: a link would show a name in place of its address.
+        run.put("text", text.replace("](", "] ("));
+        return Map.of("type", "RichTextBlock", "spacing", spacing, "inlines", List.of(run));
+    }
+
+    private static Map<String, Object> teamsCard(List<Map<String, Object>> body, List<Map<String, Object>> actions) {
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("type", "AdaptiveCard");
+        card.put("$schema", "http://adaptivecards.io/schemas/adaptive-card.json");
+        card.put("version", "1.5");
+        card.put("body", body);
+        card.put("actions", actions);
+        return Map.of("contentType", "application/vnd.microsoft.card.adaptive", "content", card);
+    }
 
     /** An activity of one part: Markdown text headed by the agent's name, and the buttons as an Adaptive Card. */
     static Map<String, Object> teamsActivity(Message message, String markdownPart, boolean last) {
@@ -179,7 +262,7 @@ final class ChatCards {
                 }
             }
             if (message.pageUrl() != null) {
-                actions.add(Map.of("type", "Action.OpenUrl", "title", "Open in Tinfirm", "url", message.pageUrl()));
+                actions.add(Map.of("type", "Action.OpenUrl", "title", OPEN, "url", message.pageUrl()));
             }
         }
         if (actions.isEmpty()) {
@@ -187,14 +270,8 @@ final class ChatCards {
             activity.put("text", head + markdownPart);
             return activity;
         }
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("type", "AdaptiveCard");
-        card.put("$schema", "http://adaptivecards.io/schemas/adaptive-card.json");
-        card.put("version", "1.5");
-        card.put("body", List.of(Map.of("type", "TextBlock", "text", head + markdownPart, "wrap", true)));
-        card.put("actions", actions);
-        activity.put("attachments", List.of(Map.of("contentType", "application/vnd.microsoft.card.adaptive",
-                "content", card)));
+        activity.put("attachments", List.of(teamsCard(List.of(Map.of("type", "TextBlock", "text", head + markdownPart,
+                "wrap", true)), actions)));
         return activity;
     }
 }

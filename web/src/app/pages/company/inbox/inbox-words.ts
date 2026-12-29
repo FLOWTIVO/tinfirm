@@ -52,6 +52,8 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   // A call the reader approved, which waits for its second approver: it needs nothing from them.
   APPROVAL_GIVEN: 'given',
   ACCESS_REVIEW: 'notices',
+  // What an agent told the reader with its tool `notify` (ADR-0133).
+  NOTIFICATION: 'notices',
 };
 
 export interface InboxGroupView {
@@ -587,6 +589,17 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
         tone: 'human',
         link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
+        action: null,
+      };
+    }
+    case 'NOTIFICATION': {
+      const n = item.notification!;
+      return {
+        kind: 'Message',
+        title: n.title ? `${agent}: ${n.title}` : `${agent} says`,
+        body: n.message,
+        tone: 'muted',
+        link: conversationLink(item),
         action: null,
       };
     }

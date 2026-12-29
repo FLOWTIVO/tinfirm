@@ -1,11 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { toProblem } from '../../api/problem';
+import { BrowserPush } from '../../core/browser-push';
 import { CurrentCompany } from '../../core/current-company';
 import { KillSwitchState } from '../../core/kill-switch-state';
 import { LicenceState } from '../../core/licence';
 import { managesCompany } from '../../core/permissions';
 import { pollWhileVisible } from '../../core/polling';
+import { Session } from '../../core/session';
 import { ErrorState } from '../../shared/error-state';
 import { KillSwitchBanner } from '../../shared/kill-switch-banner';
 import { LicenceBanner } from '../../shared/licence-banner';
@@ -65,7 +67,16 @@ export class CompanyLayout {
     'status:404': "This company doesn't exist, or you are not a member of it.",
   };
 
+  private readonly push = inject(BrowserPush);
+  private readonly session = inject(Session);
+
   constructor() {
+    // The browser may have replaced the subscription of its push notifications since (ADR-0133).
+    effect(() => {
+      const companyId = this.current.id();
+      const userId = this.session.user()?.id;
+      if (companyId && userId) void this.push.renew(companyId, userId);
+    });
     pollWhileVisible(() => this.switches.reload(), SWITCHES_POLL_MS);
     pollWhileVisible(() => this.licence.reload(), LICENCE_POLL_MS);
   }

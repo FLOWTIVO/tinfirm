@@ -25,6 +25,13 @@ export const companyRoutes: Routes = [
     title: 'Inbox',
     loadComponent: () => import('./pages/company/inbox/inbox').then((m) => m.Inbox),
   },
+  // Where agents may reach the person outside Tinfirm (ADR-0133): from the inbox and the user menu.
+  {
+    path: 'notifications',
+    title: 'Notifications',
+    loadComponent: () =>
+      import('./pages/company/notifications/notifications-page').then((m) => m.NotificationsPage),
+  },
   // What the Setup assistant and the person's AI clients propose: reached from the inbox.
   {
     matcher: draftsMatcher,
@@ -268,6 +275,14 @@ export const companyRoutes: Routes = [
         loadComponent: () =>
           import('./pages/company/settings/assistant-settings').then(
             (m) => m.AssistantSettingsSection,
+          ),
+      },
+      {
+        path: 'notifications',
+        title: 'Notification settings',
+        loadComponent: () =>
+          import('./pages/company/settings/notification-settings').then(
+            (m) => m.NotificationSettingsSection,
           ),
       },
       {

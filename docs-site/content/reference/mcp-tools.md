@@ -53,7 +53,7 @@ A client changes no agent, trigger, system or account. It drafts the change, and
 | Tool | What it does | Level |
 |---|---|---|
 | `draft_agent` | Draft a new agent: its instructions, runtimes, systems and tools, repositories, network hosts, and the groups that may use it | Read and write |
-| `draft_agent_change` | Draft a change of an agent you may edit: its name, handle, description, instructions, runtimes, time limit or memory | Read and write |
+| `draft_agent_change` | Draft a change of an agent you may edit: its name, handle, description, instructions, runtimes, time limit, memory or notifications | Read and write |
 | `draft_agent_systems` | Draft an agent's systems and tools, as a whole list | Read and write |
 | `draft_agent_hosts` | Draft an agent's network hosts, as a whole list | Read and write |
 | `draft_trigger` | Draft a new trigger of any source: a tracker, a schedule, a webhook, a feed or a chat channel. For an agent that exists, it also shows who its runs act as, who pays and when it fires next | Read and write |

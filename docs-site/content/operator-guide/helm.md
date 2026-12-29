@@ -321,6 +321,10 @@ In Community, leave it empty: the anchor needs a Pro or Enterprise licence, and 
 
 `errorReports.mode`, `.dsnSecret`, `.label` and `.proxy` decide whether the errors of the server and the web app stay on the installation or also go to the vendor: [Error reports](error-reports.md).
 
+### Mail server
+
+`mail.host`, `.port`, `.security`, `.from`, `.existingSecret` and `.secretKeys` name the mail server for the agents' notifications by email. Without a host, no company can switch email on: [Connect a mail server](mail-server.md).
+
 ## The bundled model gateway
 
 By default the chart deploys LiteLLM as the model gateway, beside the server: a Deployment and a Service named `<release>-litellm`. Its own port 4000, with every route, is the server's, which manages its keys and budgets through the admin API with the master key and sends its model requests there too. The company's other services reach it only where you admit them in `litellm.from`, with LiteLLM keys of their own ([The company's own services](model-gateway.md#the-companys-own-services)). Runner hosts never reach LiteLLM: the server relays their model requests.
@@ -615,6 +619,7 @@ An empty `podSelector` admits the whole namespace. `networkPolicy.ingress.extraF
 | PostgreSQL | `networkPolicy.egress.database.to`, `.port` | Any address on the database port. Narrow it to your database. |
 | The bundled LiteLLM | none | LiteLLM's pods, port 4000 |
 | Identity providers | `networkPolicy.egress.oidc.to`, `.ports` | Any address on port 443, only while `auth.oidc.providers` is not empty |
+| The mail server | `networkPolicy.egress.mail.to` | Any address on the mail server's port, only while `mail.host` is set. Narrow it to your mail server. |
 | The internet over https | `networkPolicy.egress.systems.to`, `.ports` | Port 443 on every public IPv4 and IPv6 address: not the private, shared, unique local, site-local, loopback, link-local, unspecified, multicast or reserved ranges, nor the special-use ranges no internet host is in (documentation, benchmarking, IETF protocol assignments, discard-only), nor the local-use translation prefix `64:ff9b:1::/48`. `to: []` drops the rule. |
 | The networks' gateways | none | The gateways' pods the chart renders for `networks`, port 3128 ([Networks of MCP servers](networks.md)). A gateway you run yourself (`proxy`) needs a rule in `extra`. |
 | Everything else | `networkPolicy.egress.extra` | Nothing |
@@ -630,6 +635,8 @@ Besides its database and LiteLLM, the server calls:
 - the metadata documents of people's AI clients, such as `claude.ai`;
 - Google (`www.googleapis.com` and `gmail.googleapis.com`), when you run the Gmail add-on;
 - the error tracker of [Error reports](error-reports.md), when you set one;
+- your [mail server](mail-server.md), when you set one;
+- Telegram (`api.telegram.org`), when a company connects a bot for its [agents' notifications](../admin-guide/notifications.md), and the browsers' push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`), when a company switches push on;
 - a company's own LiteLLM, when it uses one instead of the bundled gateway;
 - NodeLocal DNSCache, if your cluster uses it.
 

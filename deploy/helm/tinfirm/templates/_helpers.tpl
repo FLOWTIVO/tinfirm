@@ -105,6 +105,11 @@ Called with (dict "context" <the values' context> "root" $).
 {{- end }}
 {{- end }}
 
+{{/* The mail server's port (mail.port), or the usual one of its security. */}}
+{{- define "tinfirm.mail.port" -}}
+{{- .Values.mail.port | default (get (dict "STARTTLS" 587 "TLS" 465 "NONE" 25) .Values.mail.security) }}
+{{- end }}
+
 {{/*
 The NetworkPolicies' DNS egress rules: networkPolicy.egress.dns on port 53, and on OpenShift
 its DNS too, whose pods in openshift-dns answer on 5353 behind the Service's port 53 (a

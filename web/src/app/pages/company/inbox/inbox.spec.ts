@@ -28,6 +28,7 @@ import {
   settle,
   typeInto,
 } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { Inbox } from './inbox';
 
 const INBOX = '/api/companies/c1/inbox';
@@ -58,6 +59,7 @@ const SHOWN_AS: Record<InboxItemKind, string> = {
   LICENCE: '[data-testid=inbox-notice][data-kind=LICENCE]',
   SCIM_LAST_OWNER: '[data-testid=inbox-notice][data-kind=SCIM_LAST_OWNER]',
   ACCESS_REVIEW: '[data-testid=inbox-notice][data-kind=ACCESS_REVIEW]',
+  NOTIFICATION: '[data-testid=inbox-notice][data-kind=NOTIFICATION]',
 };
 
 describe('Inbox (plan §5)', () => {
@@ -198,8 +200,8 @@ describe('Inbox (plan §5)', () => {
     ]);
     expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(5);
     expect(q('[data-testid=inbox-turns]')?.querySelectorAll('app-inbox-row')).toHaveLength(2);
-    // Eleven notices, and the trigger's own (W5).
-    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(12);
+    // Twelve notices, and the trigger's own (W5).
+    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(13);
     expect(
       q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-trigger-item'),
     ).toHaveLength(1);
@@ -209,7 +211,7 @@ describe('Inbox (plan §5)', () => {
     expect(q('[data-testid=inbox-given]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
     expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-need')).toHaveLength(0);
     expect(pillCount('given')).toBe('1');
-    expect(pillCount('notices')).toBe('12');
+    expect(pillCount('notices')).toBe('13');
     expect(q('[data-filter=needs] span')?.className).toContain('text-human');
     expect(q('[data-filter=turns] span')?.className).not.toContain('text-human');
     expect(q('[data-testid=inbox-truncated]')).toBeNull();
@@ -734,6 +736,35 @@ describe('Inbox (plan §5)', () => {
     await reread(anInbox({ items: [] }));
   });
 
+  it('shows what an agent told the reader in its own lines, a long one at first in part', async () => {
+    const item = INBOX_ITEMS.NOTIFICATION();
+    const long = ['Three tickets need you:', '- SHOP-1', '- SHOP-2', '- <b>SHOP-3</b>'].join('\n');
+    await render(
+      anInbox({
+        items: [
+          item,
+          { ...item, noticeKey: 'NOTIFICATION:2', notification: { id: '2', message: long } },
+        ],
+        counts: NO_COUNTS,
+      }),
+    );
+    const [short, whole] = [...el.querySelectorAll('[data-testid=inbox-notice]')];
+    expect(short.querySelector('[data-testid=inbox-notice-whole]')).toBeNull();
+    expect(words(whole.querySelector('[data-testid=inbox-notice-title]'))).toBe(
+      'Business analyst says',
+    );
+    const body = whole.querySelector('[data-testid=inbox-notice-text]')!;
+    // As plain text: an agent's words are never markup.
+    expect(body.textContent).toBe(long);
+    expect(body.classList).toContain('line-clamp-3');
+    const button = whole.querySelector<HTMLButtonElement>('[data-testid=inbox-notice-whole]')!;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    button.click();
+    await settle();
+    expect(body.classList).not.toContain('line-clamp-3');
+    expect(words(button)).toBe('Show less');
+  });
+
   it('accepts a trigger’s new version from its notice, naming the version', async () => {
     await render(anInbox({ items: [INBOX_ITEMS.TRIGGER()] }));
     expect(text('[data-testid=inbox-notice-text]')).toBe(
@@ -780,6 +811,7 @@ describe('Inbox (plan §5)', () => {
         'CHAT_LINKED',
         'SEAT_FALLBACK',
         'LICENCE',
+        'NOTIFICATION',
         'SCIM_LAST_OWNER',
       ]);
       // Named for a screen reader by what it dismisses; 44px on a phone.

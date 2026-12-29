@@ -15,7 +15,10 @@
  * ({@code PlaceOutbox}), written by the system's bot ({@code ChatPlaceWriter}, the {@code BOT} writer of
  * {@code CHAT_THREAD}); mentions in a channel fire its channel triggers ({@code ChannelMentions}, through
  * {@code ChannelTriggers}), and the module answers the trigger module's port {@code ChannelSources} (the bot's state, the
- * channels, the author's membership). Nothing depends on this module.
+ * channels, the author's membership).
+ * <p>
+ * What a bot writes to a member first, their notifications (ADR-0133), comes from the {@code notification} module, the
+ * only one that depends on this, through {@link com.flowtivo.tinfirm.chat.MemberMessages}.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Chats")
 package com.flowtivo.tinfirm.chat;

@@ -74,6 +74,11 @@ export type ProblemCode =
   | 'UNKNOWN_TOOL'
   | 'RUNTIME_NOT_LISTED'
   | 'MODEL_NOT_ALLOWED'
+  | 'MAIL_NOT_CONFIGURED'
+  | 'TELEGRAM_TOKEN_REFUSED'
+  | 'TELEGRAM_BOT_BUSY'
+  | 'PUSH_SERVICE_UNKNOWN'
+  | 'NOTIFICATION_CHANNEL_OFF'
   | 'MODEL_REQUIRED'
   | 'SUBSCRIPTION_NOT_SERVING'
   | 'SETTINGS_WIDEN'
@@ -273,6 +278,14 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   UNKNOWN_TOOL: 'This tool is not offered here.',
   RUNTIME_NOT_LISTED: 'The agent does not list this runtime.',
   MODEL_NOT_ALLOWED: 'Your model access does not allow this model.',
+  MAIL_NOT_CONFIGURED: 'This Tinfirm has no mail server yet. Whoever runs it sets one up first.',
+  TELEGRAM_TOKEN_REFUSED:
+    'Telegram does not know this token. Copy it from @BotFather again: digits, a colon, then letters.',
+  TELEGRAM_BOT_BUSY:
+    'This bot already sends its messages to another program. Make a bot of its own for Tinfirm.',
+  PUSH_SERVICE_UNKNOWN:
+    'Tinfirm does not know the push service of this browser. Use another browser.',
+  NOTIFICATION_CHANNEL_OFF: 'This channel is off now. Load the page again.',
   MODEL_REQUIRED: 'Choose a model: a budget pays only for a model the company’s gateway serves.',
   SUBSCRIPTION_NOT_SERVING: 'This subscription does not serve the runtime on your runner host.',
   SETTINGS_WIDEN: 'Your settings can narrow the agent, never widen it.',

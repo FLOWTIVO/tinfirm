@@ -1,7 +1,8 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { currentUser, problem, provideTestHttp } from '../testing/test-helpers';
+import { currentUser, problem, provideTestHttp, settle } from '../testing/test-helpers';
+import { BrowserPush } from './browser-push';
 import { Session } from './session';
 
 describe('Session', () => {
@@ -71,6 +72,7 @@ describe('Session', () => {
   it('logout() posts to the server and forgets the user', async () => {
     session.setUser(currentUser());
     const done = session.logout();
+    await settle(1);
     const req = http.expectOne({ method: 'POST', url: '/api/auth/logout' });
     req.flush(null, { status: 204, statusText: 'No Content' });
     await done;
@@ -84,8 +86,24 @@ describe('Session', () => {
   it('logout() forgets the user even when the server call fails', async () => {
     session.setUser(currentUser());
     const done = session.logout();
+    await settle(1);
     http.expectOne('/api/auth/logout').error(new ProgressEvent('error'));
     await expect(done).rejects.toBeTruthy();
     expect(session.user()).toBeNull();
+  });
+
+  it('logout() ends this browser’s push notifications while the session still holds', async () => {
+    let ended!: () => void;
+    vi.spyOn(TestBed.inject(BrowserPush), 'signOut').mockReturnValue(
+      new Promise<void>((resolve) => (ended = resolve)),
+    );
+    session.setUser(currentUser());
+    const done = session.logout();
+    await settle(1);
+    http.expectNone('/api/auth/logout');
+    ended();
+    await settle(1);
+    http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+    await done;
   });
 });

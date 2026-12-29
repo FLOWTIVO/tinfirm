@@ -211,6 +211,18 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         lastReviewedAt: null,
       },
     }),
+  NOTIFICATION: () =>
+    anInboxItem({
+      kind: 'NOTIFICATION',
+      decision: null,
+      noticeKey: 'NOTIFICATION:n-release',
+      dismissible: true,
+      notification: {
+        id: 'n-release',
+        title: 'The release notes are ready',
+        message: 'Version 2.4 is out. Two tickets still miss a description.',
+      },
+    }),
   SCIM_LAST_OWNER: () =>
     anInboxItem({
       kind: 'SCIM_LAST_OWNER',

@@ -36,6 +36,7 @@ Any member can make an agent, and owns the agents they make.
 | **Runtimes** | The runtimes its instructions work on: **Claude Code**, **Codex**, **pi** and **OpenCode**. One is the **Default** (**Make default** changes it); each person may pick another of them in their settings. A new agent starts on the runtime that suits how your company pays for models, and says why: **Claude Code** when the company's gateway serves a Claude model, **Codex** when it serves OpenAI's models only, **pi** when it serves other providers' models; without a gateway, the runtime of your own subscription, else **Claude Code**. |
 | **Time limit of a turn** | Minutes one turn may run before the runner host stops it, from 5 to 1440. Empty: the installation's default, which the field shows (usually 60). A stopped turn keeps its work: retry it and the agent goes on from where it stopped. |
 | **Memory** | **People and triggers may turn its memory on**, on by default. Each person who turns memory on gets notes of their own; a trigger's notes wait for its team's review. Turning it off keeps the notes, unread and unwritten. See [Agent memory](memory.md). |
+| **Notifications** | **It may notify the people it works for**, off by default. On, the agent can tell the person of its conversation, or its trigger's author or team, that something is done or needs them: in their inbox, and by email, push, Slack, Teams or Telegram as they chose. It reaches nobody else, so nobody has to accept the change. Tell the agent in its instructions when to do it. See [Get notified outside Tinfirm](notifications.md). |
 | **Isolation** | Where its turns run. **Automatic**, the default, sends them to the strongest level of isolation your company's runner hosts report, and names that level. Your own runner host takes your turns too when it reports that level or a stronger one; a turn never waits for it. **Only hosts that report** a level keeps them on the company's hosts of that level, and on your own host when it reports it or a stronger one. The choice appears only where the company's hosts report more than one level, or one is chosen. A turn never moves to a weaker host by itself: it waits for a host of its level. Choosing a level warns first: open conversations whose session is on a host of another level start a new session of the runtime on their next turn, keeping the conversation and its workspace. |
 
 ### Instructions
@@ -127,6 +128,7 @@ Besides the systems' tools, Tinfirm gives every run a few tools of its own. They
 | `list_repositories` | Lists the repositories the run may ask for. |
 | `finish` | Reports how the turn ended: the outcome, a summary, next steps and open questions. |
 | `remember`, `forget`, `recall` | Keep and read memory notes, listed only while memory is on for the conversation ([Agent memory](memory.md)). |
+| `notify` | Tells the person of the conversation, or the trigger's author or team, that something is done or needs them; listed only while the agent may notify ([Get notified outside Tinfirm](notifications.md)). |
 
 ## The agent's page
 

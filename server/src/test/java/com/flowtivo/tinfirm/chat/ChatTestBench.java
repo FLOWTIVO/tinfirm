@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -241,18 +242,22 @@ public abstract class ChatTestBench extends IntegrationTest {
     protected String linkSlack(Bench bench, Slack slack, ApiClient member, String userId) {
         Map<String, Object> envelope = slack.workspace().directMessage(userId, "hello", null);
         assertThat(slack.workspace().deliver(port, slack.systemId(), envelope).status()).isEqualTo(200);
-        String eventId = (String) envelope.get("event_id");
-        awaitEvent(bench.id(), slack.systemId(), eventId, "AWAITING_LINK");
-        // The link is posted after the hold commits: wait for it, not only for the hold.
-        List<JsonNode> posts = await().atMost(WAIT).until(() -> slack.workspace().posts("D" + userId),
-                found -> LINK.matcher(found.toString()).find());
-        String[] link = linkIn(posts);
-        ApiResponse confirmed = member.post(bench.path("/chat-links/confirm"), Map.of("token", link[1]));
-        assertThat(confirmed.status()).as("%s", confirmed).isEqualTo(200);
-        awaitEvent(bench.id(), slack.systemId(), eventId, "IGNORED");
+        confirmLink(bench.company(), slack.systemId(), member, (String) envelope.get("event_id"),
+                () -> slack.workspace().posts("D" + userId));
         Map<String, Object> again = slack.workspace().directMessage(userId, "hello", null);
         assertThat(slack.workspace().deliver(port, slack.systemId(), again).status()).isEqualTo(200);
         return (String) again.get("event_id");
+    }
+
+    /** The member confirms the sign-in link that answers a waiting message, which is dropped then. */
+    protected static void confirmLink(TestCompany company, UUID systemId, ApiClient member, String eventId,
+            Callable<List<JsonNode>> posts) {
+        awaitEvent(company.id(), systemId, eventId, "AWAITING_LINK");
+        // The link is posted after the hold commits: wait for it, not only for the hold.
+        String[] link = linkIn(await().atMost(WAIT).until(posts, found -> LINK.matcher(found.toString()).find()));
+        ApiResponse confirmed = member.post(company.path("/chat-links/confirm"), Map.of("token", link[1]));
+        assertThat(confirmed.status()).as("%s", confirmed).isEqualTo(200);
+        awaitEvent(company.id(), systemId, eventId, "IGNORED");
     }
 
     /** The posts' texts and blocks, flattened, for assertions on what the bot said. */

@@ -226,6 +226,14 @@ services:
       TINFIRM_ERROR_REPORTS_DSN: ${TINFIRM_ERROR_REPORTS_DSN:-}
       TINFIRM_ERROR_REPORTS_LABEL: ${TINFIRM_ERROR_REPORTS_LABEL:-}
       TINFIRM_ERROR_REPORTS_PROXY: ${TINFIRM_ERROR_REPORTS_PROXY:-}
+      # The mail server for the agents' notifications by email (ADR-0133): off without a host.
+      # The port 0 follows the security: 587, 465 or 25.
+      TINFIRM_MAIL_HOST: ${TINFIRM_MAIL_HOST:-}
+      TINFIRM_MAIL_PORT: ${TINFIRM_MAIL_PORT:-0}
+      TINFIRM_MAIL_SECURITY: ${TINFIRM_MAIL_SECURITY:-STARTTLS}
+      TINFIRM_MAIL_USERNAME: ${TINFIRM_MAIL_USERNAME:-}
+      TINFIRM_MAIL_PASSWORD: ${TINFIRM_MAIL_PASSWORD:-}
+      TINFIRM_MAIL_FROM: ${TINFIRM_MAIL_FROM:-}
       # The bundled LiteLLM (CONVENTIONS §4): its admin API on the gateway network with its
       # master key; the model requests the server relays, and its own, go to the same URL.
       TINFIRM_MODEL_GATEWAY_VENDOR: LITELLM

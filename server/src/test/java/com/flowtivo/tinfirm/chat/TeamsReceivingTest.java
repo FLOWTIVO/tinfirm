@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -114,5 +115,22 @@ class TeamsReceivingTest extends ChatTestBench {
         tenant.deliver(port, teams.systemId(), group);
         assertThat(events(bench.id(), teams.systemId())).filteredOn(row -> "NOT_SERVED".equals(row.get("reason")))
             .hasSize(1);
+    }
+
+    @Test
+    void aUserWhoBlockedTheAppStopsTheBotForNobodyElse() {
+        Bench bench = bench(false);
+        Teams teams = teams(bench);
+        FakeBotFramework.Tenant tenant = teams.tenant();
+        FakeBotFramework.TeamsUser gone = tenant.user("Gus Gone", "user");
+        tenant.blocks(gone);
+        tenant.deliver(port, teams.systemId(), tenant.personalMessage(gone, "hello"));
+        await().atMost(WAIT).until(() -> !tenant.posts("a:dm-" + gone.id()).isEmpty());
+
+        FakeBotFramework.TeamsUser next = tenant.user("Nia Next", "user");
+        tenant.deliver(port, teams.systemId(), tenant.personalMessage(next, "hello"));
+        await().atMost(WAIT).until(() -> said(tenant.posts("a:dm-" + next.id())).contains("/link/"));
+        assertThat(rows(bench.id(), "SELECT status FROM account WHERE system_id = ? AND kind <> 'LINK'",
+                teams.systemId())).isNotEmpty().allSatisfy(row -> assertThat(row.get("status")).isEqualTo("OK"));
     }
 }

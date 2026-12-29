@@ -176,6 +176,9 @@ class BuiltInAgentsImpl implements BuiltInAgents {
         if (row.memoryAllowed()) {
             changed.add("memoryAllowed");
         }
+        if (row.notificationsAllowed()) {
+            changed.add("notificationsAllowed");
+        }
         if (row.isolationLevel() != null) {
             changed.add("isolation");
         }
@@ -185,7 +188,7 @@ class BuiltInAgentsImpl implements BuiltInAgents {
         Instant now = time.now();
         AgentDefinition before = store.definition(row.companyId(), row.id());
         store.update(row.companyId(), row.id(), name, row.handle(), DESCRIPTION, INSTRUCTIONS, RUNTIMES,
-                TURN_MINUTES, false, null, now);
+                TURN_MINUTES, false, false, null, now);
         AgentVersions.Versioned versioned = versions.next(row, before, name, row.handle(), RUNTIMES, null, now);
         AgentStore.AgentRow after = store.findLive(row.companyId(), row.id()).orElseThrow();
         auditLog.record(audit(AuditAction.AGENT_CHANGED, after).detail("changed", changed).build());
@@ -201,6 +204,7 @@ class BuiltInAgentsImpl implements BuiltInAgents {
             .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
             .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
             .detail("memoryAllowed", row.memoryAllowed())
+            .detail("notificationsAllowed", row.notificationsAllowed())
             .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
             .detail("ownerPrincipalId", null)
             .detail("builtIn", row.builtinKey())

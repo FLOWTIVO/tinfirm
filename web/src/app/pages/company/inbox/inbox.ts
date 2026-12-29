@@ -16,6 +16,7 @@ import {
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
+  lucideBell,
   lucideBot,
   lucideCheck,
   lucideCircleAlert,
@@ -136,6 +137,7 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
   ],
   providers: [
     provideIcons({
+      lucideBell,
       lucideBot,
       lucideCheck,
       lucideCircleAlert,
@@ -155,12 +157,23 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
         title="Inbox"
         description="What needs you comes first: questions, approvals, drafts to review and accounts to connect. Then the turns that stopped, and notices."
       >
+        <a
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground max-sm:-ms-3 max-sm:h-10"
+          data-testid="inbox-notifications"
+          [routerLink]="['/c', companyId, 'notifications']"
+        >
+          <ng-icon name="lucideBell" aria-hidden="true" />
+          Notifications
+        </a>
         @if (!viewer()) {
           <a
             hlmBtn
             variant="ghost"
             size="sm"
-            class="text-muted-foreground max-sm:-ms-3 max-sm:h-10"
+            class="text-muted-foreground max-sm:h-10"
             data-testid="inbox-drafts"
             [routerLink]="['/c', companyId, 'drafts']"
           >

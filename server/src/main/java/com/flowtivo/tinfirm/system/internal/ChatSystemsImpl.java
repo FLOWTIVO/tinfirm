@@ -4,6 +4,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -80,6 +81,16 @@ class ChatSystemsImpl implements ChatSystems {
             .params(companyId, systemId)
             .query(ChatSystemsImpl::row)
             .optional();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ChatSystemInfo> withBot(UUID companyId, SystemKind kind) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM external_system WHERE company_id = ? AND kind = ?"
+                + " AND kind IN ('SLACK', 'TEAMS') AND bot_account_id IS NOT NULL ORDER BY lower(name), id")
+            .params(companyId, kind.name())
+            .query(ChatSystemsImpl::row)
+            .list();
     }
 
     @Override

@@ -221,6 +221,7 @@ class AgentViews {
             .turnTimeLimitMinutes(row.turnTimeLimitMinutes())
             .defaultTurnTimeLimitMinutes(defaultTurnTimeLimitMinutes)
             .memoryAllowed(row.memoryAllowed())
+            .notificationsAllowed(row.notificationsAllowed())
             .isolation(isolations.view(row))
             .pausedAt(ts(row.pausedAt()))
             .ownerPrincipalId(row.ownerPrincipalId())

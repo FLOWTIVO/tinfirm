@@ -49,6 +49,7 @@ describe('changeView', () => {
           description: 'Prepares tickets.',
           turnTimeLimitMinutes: 90,
           memoryAllowed: true,
+          notificationsAllowed: true,
           instructions: 'Run the tests first.\nRead the issue and the code, then write a brief.',
         },
       }),
@@ -69,6 +70,12 @@ describe('changeView', () => {
         label: 'Time limit of a turn',
         before: 'The default (60 minutes)',
         after: '90 minutes',
+      },
+      {
+        key: 'notificationsAllowed',
+        label: 'Notifications',
+        before: 'Not allowed',
+        after: 'Allowed',
       },
     ]);
     expect(view.text).toEqual({

@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.system;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,6 +18,9 @@ public interface ChatSystems {
 
     /** A {@code SLACK} or {@code TEAMS} system; empty for another kind or an unknown id. */
     Optional<ChatSystemInfo> find(UUID companyId, UUID systemId);
+
+    /** The company's systems of the kind, {@code SLACK} or {@code TEAMS}, that have a bot, by name. */
+    List<ChatSystemInfo> withBot(UUID companyId, SystemKind kind);
 
     /** As {@link #find}, its row locked for the change that follows. */
     Optional<ChatSystemInfo> lock(UUID companyId, UUID systemId);

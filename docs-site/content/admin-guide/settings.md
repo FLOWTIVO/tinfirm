@@ -1,8 +1,8 @@
 # Company settings
 
-This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
+This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, the channels on which agents notify people, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
 
-Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Memory**, **Setup assistant**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
+Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Notifications**, **Memory**, **Setup assistant**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
 
 How the company's people sign in is the deployment's configuration, not a setting: [Declare companies and how their people sign in](../operator-guide/sign-in.md). **Sign-in** shows the identity providers that fill your company, as their own company or through their claim ([One provider for several companies](../operator-guide/sign-in.md#one-provider-for-several-companies)), with the claim's values that give each role here, and holds SCIM provisioning, which the deployment allows.
 
@@ -72,6 +72,10 @@ What arrives from Slack, Teams and webhooks beyond these limits is refused befor
 Each is a whole number from 1. The default for webhooks is at most the maximum. Change the numbers, then choose **Save the limits**. If another Owner or Admin saved meanwhile, the page reads their limits again and tells you; make your change again on top of them.
 
 The size of a request is the operator's to set, not a limit here. [Receive webhooks](webhooks.md) and [Set up Slack and Microsoft Teams](chat-systems.md) say more about each kind of system.
+
+## Notifications
+
+Agents whose editor allows it can tell the people they work for that something is done or needs them. Every message is in the inbox; here you choose which channels carry it out of Tinfirm: **Email**, **Browser and phone push**, **Slack**, **Teams** and **Telegram**. [Let agents notify people](notifications.md) says what each needs and what leaves Tinfirm.
 
 ## Memory
 

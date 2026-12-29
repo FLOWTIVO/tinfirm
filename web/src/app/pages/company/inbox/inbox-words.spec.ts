@@ -177,6 +177,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: 'members',
     action: null,
   },
+  NOTIFICATION: {
+    label: 'Message',
+    title: 'Business analyst: The release notes are ready',
+    tone: 'muted',
+    link: CONVERSATION,
+    action: null,
+  },
   ACCESS_REVIEW: {
     label: 'Access review',
     title: 'Review what Business analyst can reach',

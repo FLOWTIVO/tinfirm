@@ -343,6 +343,11 @@ final class Renderings {
                                 drafts.get("titles")).stream().map(Renderings::quoted).toList())
                         + "; the person applies or discards them in Tinfirm");
             }
+            JsonNode notification = item.get("notification");
+            if (notification != null && notification.isObject()) {
+                text.line("  The agent says" + optional(" ", s(notification, "title")) + ": "
+                        + oneLine(s(notification, "message"), 2000));
+            }
             JsonNode trigger = item.get("trigger");
             if (trigger != null && trigger.isObject()) {
                 text.line("  Trigger " + quoted(s(trigger, "name")) + " (id " + s(trigger, "triggerId") + "): "

@@ -17,6 +17,7 @@ import {
   lucideBellOff,
   lucideCheck,
   lucideLink2,
+  lucideMessageSquareText,
   lucideTrendingUp,
   lucideUserMinus,
   lucideUserRoundCog,
@@ -46,6 +47,7 @@ const ICONS: Partial<Record<InboxItemKind, string>> = {
   LICENCE: 'lucideBadgeCheck',
   SCIM_LAST_OWNER: 'lucideUserRoundCog',
   ACCESS_REVIEW: 'lucideShieldCheck',
+  NOTIFICATION: 'lucideMessageSquareText',
 };
 
 /** A notice's action, as a link in its line: 13px green, 44px tall on a phone. */
@@ -63,6 +65,9 @@ export const NOTICE_DONE =
  * Dismiss button, 44px on a phone: it emits `dismiss`, and the page hides it for the reader (`PUT
  * /inbox/dismissals/{noticeKey}`) with an undo, until its condition changes. One that asks the
  * reader to act has none: it leaves once handled.
+ *
+ * What an agent told the reader (`NOTIFICATION`, ADR-0133) stands in lines of its own as the agent
+ * wrote it, as plain text; a long one shows its first lines, and the rest on "Show all".
  */
 @Component({
   selector: 'app-inbox-notice',
@@ -76,6 +81,7 @@ export const NOTICE_DONE =
       lucideBellOff,
       lucideCheck,
       lucideLink2,
+      lucideMessageSquareText,
       lucideTrendingUp,
       lucideUserMinus,
       lucideUserRoundCog,
@@ -107,13 +113,35 @@ export const NOTICE_DONE =
         <strong class="text-foreground font-semibold" data-testid="inbox-notice-title">{{
           v.title
         }}</strong>
-        @if (body() ?? v.body; as text) {
+        @if (!written() && (body() ?? v.body); as text) {
           · <span data-testid="inbox-notice-text">{{ text }}</span>
+        }
+        @if (written(); as text) {
+          <span
+            class="whitespace-pre-line"
+            data-testid="inbox-notice-text"
+            [id]="'notice-text-' + i.notification!.id"
+            [class.line-clamp-3]="long() && !whole()"
+            [class.block]="!long() || whole()"
+            >{{ text }}</span
+          >
         }
       </p>
       <div class="col-start-2 flex flex-wrap items-center gap-x-4 md:contents">
         <span class="flex flex-wrap items-center gap-x-3 empty:hidden">
           <ng-content />
+          @if (long()) {
+            <button
+              type="button"
+              data-testid="inbox-notice-whole"
+              [class]="linkClass"
+              [attr.aria-expanded]="whole()"
+              [attr.aria-controls]="'notice-text-' + i.notification!.id"
+              (click)="whole.set(!whole())"
+            >
+              {{ whole() ? 'Show less' : 'Show all' }}
+            </button>
+          }
           @if (v.action === 'unlink') {
             @if (unlinked()) {
               <span [class]="doneClass" role="status"
@@ -204,6 +232,14 @@ export class InboxNotice {
   );
   /** What Dismiss dismisses, for a screen reader. */
   protected readonly dismissName = computed(() => `Dismiss the notice: ${this.view().title}`);
+  /** What an agent wrote to the reader, which keeps its own lines. */
+  protected readonly written = computed(() => this.item().notification?.message ?? null);
+  /** Whether that takes more than the lines a notice has for it. */
+  protected readonly long = computed(() => {
+    const text = this.written() ?? '';
+    return text.length > 240 || text.split('\n').length > 3;
+  });
+  protected readonly whole = signal(false);
   protected readonly busy = signal(false);
   protected readonly unlinked = signal(false);
   protected readonly error = signal<string | null>(null);

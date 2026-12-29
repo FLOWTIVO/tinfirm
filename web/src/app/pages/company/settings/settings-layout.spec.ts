@@ -26,6 +26,15 @@ const ASSISTANT_ON = {
   state: 'READY',
   agentId: 'setup1',
 };
+const NOTIFICATIONS = '/api/companies/c1/notifications/settings';
+const CHANNELS = {
+  agents: 2,
+  email: { configured: true, enabled: true, members: 3 },
+  push: { enabled: false, members: 0 },
+  slack: { chats: [], enabled: false, members: 0 },
+  teams: { chats: [], enabled: false, members: 0 },
+  telegram: { connected: true, botUsername: 'acme_bot', members: 1 },
+};
 const secret = (id: string, managed: boolean) =>
   ({ id, name: `S_${id}`, version: 1, managed }) as SecretMeta;
 
@@ -78,6 +87,7 @@ describe('SettingsLayout', () => {
       .expectOne(MEMORY)
       .flush({ compactionModel: 'claude-haiku-4-5', compactionModelAllowed: true });
     http.expectOne(ASSISTANT).flush(ASSISTANT_ON);
+    http.expectOne(NOTIFICATIONS).flush(CHANNELS);
     await settle();
     h.detectChanges();
 
@@ -86,6 +96,7 @@ describe('SettingsLayout', () => {
       'Chats and webhooks',
       'Memory',
       'Setup assistant',
+      'Notifications',
       'Secrets',
       'Sign-in',
       'Licence',
@@ -95,6 +106,7 @@ describe('SettingsLayout', () => {
       '/c/c1/settings/limits',
       '/c/c1/settings/memory',
       '/c/c1/settings/assistant',
+      '/c/c1/settings/notifications',
       '/c/c1/settings/secrets',
       '/c/c1/settings/sign-in',
       '/c/c1/settings/licence',
@@ -102,12 +114,14 @@ describe('SettingsLayout', () => {
     expect(sections(h)[0].getAttribute('aria-current')).toBe('page');
     expect(detail(h, 'memory')).toBe('Tidied by claude-haiku-4-5');
     expect(detail(h, 'assistant')).toBe('On · 2.00 USD a day per member');
+    expect(detail(h, 'notifications')).toBe('Email and Telegram');
     expect(detail(h, 'secrets')).toBe('3 stored · 1 managed');
     expect(detail(h, 'sign-in')).toBe('SCIM provisioning');
     expect(detail(h, 'licence')).toBe('Pro · 12 of 20 seats used');
 
     await h.navigateByUrl('/c/c1/settings/secrets');
     expect(sections(h).map((a) => a.getAttribute('aria-current'))).toEqual([
+      null,
       null,
       null,
       null,
@@ -123,12 +137,18 @@ describe('SettingsLayout', () => {
     http.expectOne((r) => r.url === '/api/companies/c1/secrets').flush({ items: [] });
     http.expectOne(MEMORY).flush({ compactionModelAllowed: false });
     http.expectOne(ASSISTANT).flush({ ...ASSISTANT_ON, enabled: false });
+    http.expectOne(NOTIFICATIONS).flush({
+      ...CHANNELS,
+      email: { configured: false, enabled: false, members: 0 },
+      telegram: { connected: false, members: 0 },
+    });
     await settle();
     h.detectChanges();
 
     expect(detail(h, 'memory')).toBe('Duplicates only');
     expect(detail(h, 'secrets')).toBe('None yet');
     expect(detail(h, 'assistant')).toBe('Off');
+    expect(detail(h, 'notifications')).toBe('Inbox only');
   });
 
   it('names the memory model an admin chose that is not allowed', async () => {
@@ -136,6 +156,7 @@ describe('SettingsLayout', () => {
     http.expectOne((r) => r.url === '/api/companies/c1/secrets').flush({ items: [] });
     http.expectOne(MEMORY).flush({ compactionModel: 'gpt-5.4', compactionModelAllowed: false });
     http.expectOne(ASSISTANT).flush(ASSISTANT_ON);
+    http.expectOne(NOTIFICATIONS).flush(CHANNELS);
     await settle();
     h.detectChanges();
 

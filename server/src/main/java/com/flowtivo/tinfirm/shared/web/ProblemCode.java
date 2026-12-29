@@ -489,5 +489,15 @@ public enum ProblemCode {
      * which it never needs: {@code credentialMatches}, never the value. Nothing was stored; a secret goes in Tinfirm's
      * own forms.
      */
-    CREDENTIAL_IN_MESSAGE
+    CREDENTIAL_IN_MESSAGE,
+    /** 409: the deployment names no mail server ({@code TINFIRM_MAIL_HOST}), so email cannot be switched on (ADR-0133). */
+    MAIL_NOT_CONFIGURED,
+    /** 400: Telegram does not know the bot's token (ADR-0133). */
+    TELEGRAM_TOKEN_REFUSED,
+    /** 409: the bot delivers its messages to another program's webhook, so Tinfirm cannot read them (ADR-0133). */
+    TELEGRAM_BOT_BUSY,
+    /** 400: a browser's push subscription names a service that is none of the browsers' known ones (ADR-0133). */
+    PUSH_SERVICE_UNKNOWN,
+    /** 409: the company, or the caller, does not have the notification channel on (ADR-0133). */
+    NOTIFICATION_CHANNEL_OFF
 }
