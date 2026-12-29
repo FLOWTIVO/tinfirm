@@ -166,6 +166,8 @@ CREATE TABLE notification (
     id               uuid           PRIMARY KEY,
     company_id       uuid           NOT NULL REFERENCES company (id),
     conversation_id  uuid           NOT NULL,
+    -- The conversation's trigger, NULL in a personal one: a member sees it while they act in the trigger's conversations.
+    trigger_id       uuid,
     -- Whom it was sent to.
     principal_id     uuid           NOT NULL,
     -- The run and request of the tool call: a request sent again notifies nobody twice.

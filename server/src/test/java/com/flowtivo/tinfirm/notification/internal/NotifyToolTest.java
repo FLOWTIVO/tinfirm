@@ -214,6 +214,30 @@ class NotifyToolTest extends NotificationBench {
     }
 
     @Test
+    void whatAMemberNoLongerSeesHidesNoOlderNotice() {
+        Bench bench = bench();
+        List<UUID> members = List.of(bench.company().userId("ADMIN"), bench.company().userId("MEMBER"));
+        UUID left = createGroup(bench.owner(), bench.company(), unique("Left"), members);
+        UUID kept = createGroup(bench.owner(), bench.company(), unique("Kept"), members);
+        said(notify(triggered(bench, kept), Map.of("message", "Older.", "to", "team")));
+        said(notify(triggered(bench, left), Map.of("message", "Newer.", "to", "team")));
+        // As many as the inbox lists of a kind.
+        update(bench.id(), """
+                INSERT INTO notification (id, company_id, conversation_id, trigger_id, principal_id, run_id, request_id,
+                                          message, created_at)
+                SELECT gen_random_uuid(), n.company_id, n.conversation_id, n.trigger_id, n.principal_id, n.run_id,
+                       gen_random_uuid(), n.message, n.created_at
+                  FROM notification n, generate_series(1, 99) WHERE n.message = 'Newer.'""");
+        assertThat(notices(bench.admin(), bench)).hasSize(100)
+            .noneSatisfy(item -> assertThat(item.get("notification").get("message").asString()).isEqualTo("Older."));
+
+        assertThat(bench.owner().delete(bench.path("/groups/" + left + "/members/"
+                + bench.company().userId("ADMIN"))).status()).isIn(200, 204);
+        assertThat(notices(bench.admin(), bench)).singleElement()
+            .satisfies(item -> assertThat(item.get("notification").get("message").asString()).isEqualTo("Older."));
+    }
+
+    @Test
     void anotherCompanysMemberAndASuspendedPersonGetNothing() {
         Bench bench = bench();
         Talk talk = talk(bench);

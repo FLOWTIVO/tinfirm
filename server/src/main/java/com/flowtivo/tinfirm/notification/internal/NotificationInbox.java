@@ -1,9 +1,11 @@
 package com.flowtivo.tinfirm.notification.internal;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,7 +57,13 @@ class NotificationInbox implements InboxItems {
         if (caller.principalId() == null) {
             return List.of();
         }
-        return store.to(caller.companyId(), caller.principalId(), time.now().minus(Duration.ofDays(DAYS)), limit)
+        Instant since = time.now().minus(Duration.ofDays(DAYS));
+        // Asked before the limit, so that those out of sight leave no gap.
+        List<UUID> triggerIds = store.triggersOf(caller.companyId(), caller.principalId(), since)
+            .stream()
+            .filter(triggerId -> triggers.acts(caller.companyId(), caller.userId(), triggerId))
+            .toList();
+        return store.to(caller.companyId(), caller.principalId(), since, triggerIds, limit)
             .stream()
             .map(row -> item(caller, row))
             .flatMap(Optional::stream)
@@ -64,9 +72,6 @@ class NotificationInbox implements InboxItems {
 
     private Optional<Item> item(Caller caller, NotificationStore.Row row) {
         return conversations.find(caller.companyId(), row.conversationId())
-            .filter(conversation -> conversation.triggerId() != null
-                    ? triggers.acts(caller.companyId(), caller.userId(), conversation.triggerId())
-                    : caller.principalId() != null && caller.principalId().equals(conversation.personPrincipalId()))
             .map(conversation -> new Item(row.createdAt(), new InboxItem(InboxItemKind.NOTIFICATION,
                     row.createdAt().atOffset(ZoneOffset.UTC))
                 .conversation(conversation(conversation))

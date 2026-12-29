@@ -253,8 +253,8 @@ class NotifyTool implements ServerTools {
                     >= MAX_PER_PERSON) {
                 out = Set.of();
             }
-            store.insert(companyId, new NotificationStore.Row(Ids.newId(), conversation.id(), recipient, run.runId(),
-                    requestId, title, message, now), out);
+            store.insert(companyId, new NotificationStore.Row(Ids.newId(), conversation.id(),
+                    conversation.triggerId(), recipient, run.runId(), requestId, title, message, now), out);
             sent.add(new NotificationStore.SentTo(recipient, List.copyOf(out)));
         }
         Set<ChannelKind> used = EnumSet.noneOf(ChannelKind.class);

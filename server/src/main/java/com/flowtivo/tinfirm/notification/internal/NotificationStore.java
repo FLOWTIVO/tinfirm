@@ -6,6 +6,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -21,9 +22,9 @@ import com.flowtivo.tinfirm.shared.id.Ids;
 @Repository
 class NotificationStore {
 
-    /** What an agent told one member. */
-    record Row(UUID id, UUID conversationId, UUID principalId, UUID runId, UUID requestId, @Nullable String title,
-            String message, Instant createdAt) {
+    /** What an agent told one member; the trigger is its conversation's, null in a personal one. */
+    record Row(UUID id, UUID conversationId, @Nullable UUID triggerId, UUID principalId, UUID runId, UUID requestId,
+            @Nullable String title, String message, Instant createdAt) {
     }
 
     /** A notification on its way out on one channel. */
@@ -60,11 +61,11 @@ class NotificationStore {
 
     void insert(UUID companyId, Row row, Set<ChannelKind> channels) {
         jdbc.sql("""
-                INSERT INTO notification (id, company_id, conversation_id, principal_id, run_id, request_id, title,
-                                          message, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""")
-            .params(row.id(), companyId, row.conversationId(), row.principalId(), row.runId(), row.requestId(),
-                    row.title(), row.message(), ts(row.createdAt()))
+                INSERT INTO notification (id, company_id, conversation_id, trigger_id, principal_id, run_id, request_id,
+                                          title, message, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+            .params(row.id(), companyId, row.conversationId(), row.triggerId(), row.principalId(), row.runId(),
+                    row.requestId(), row.title(), row.message(), ts(row.createdAt()))
             .update();
         for (ChannelKind channel : channels) {
             jdbc.sql("""
@@ -134,12 +135,23 @@ class NotificationStore {
             .optional();
     }
 
-    /** The member's notifications since, the newest first. */
-    List<Row> to(UUID companyId, UUID principalId, Instant since, int limit) {
+    /** The triggers whose conversations notified the member since. */
+    List<UUID> triggersOf(UUID companyId, UUID principalId, Instant since) {
+        return jdbc.sql("""
+                SELECT DISTINCT trigger_id FROM notification
+                 WHERE company_id = ? AND principal_id = ? AND created_at > ? AND trigger_id IS NOT NULL""")
+            .params(companyId, principalId, ts(since))
+            .query(UUID.class)
+            .list();
+    }
+
+    /** The member's notifications since from personal conversations and those of the triggers, the newest first. */
+    List<Row> to(UUID companyId, UUID principalId, Instant since, Collection<UUID> triggerIds, int limit) {
         return jdbc.sql("""
                 SELECT * FROM notification WHERE company_id = ? AND principal_id = ? AND created_at > ?
+                   AND (trigger_id IS NULL OR trigger_id = ANY (?))
                  ORDER BY created_at DESC, id LIMIT ?""")
-            .params(companyId, principalId, ts(since), limit)
+            .params(companyId, principalId, ts(since), triggerIds.toArray(UUID[]::new), limit)
             .query(NotificationStore::row)
             .list();
     }
@@ -236,8 +248,8 @@ class NotificationStore {
 
     private static Row row(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getObject("id", UUID.class), rs.getObject("conversation_id", UUID.class),
-                rs.getObject("principal_id", UUID.class), rs.getObject("run_id", UUID.class),
-                rs.getObject("request_id", UUID.class), rs.getString("title"), rs.getString("message"),
-                instant(rs, "created_at"));
+                rs.getObject("trigger_id", UUID.class), rs.getObject("principal_id", UUID.class),
+                rs.getObject("run_id", UUID.class), rs.getObject("request_id", UUID.class), rs.getString("title"),
+                rs.getString("message"), instant(rs, "created_at"));
     }
 }
