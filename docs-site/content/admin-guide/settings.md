@@ -75,7 +75,7 @@ The size of a request is the operator's to set, not a limit here. [Receive webho
 
 ## Notifications
 
-Agents whose editor allows it can tell the people they work for that something is done or needs them. Every message is in the inbox; here you choose which channels carry it out of Tinfirm: **Email**, **Browser and phone push** and **Telegram**. [Let agents notify people](notifications.md) says what each needs and what leaves Tinfirm.
+Agents whose editor allows it can tell the people they work for that something is done or needs them. Every message is in the inbox; here you choose which channels carry it out of Tinfirm: **Email**, **Browser and phone push**, **Slack**, **Teams** and **Telegram**. [Let agents notify people](notifications.md) says what each needs and what leaves Tinfirm.
 
 ## Memory
 

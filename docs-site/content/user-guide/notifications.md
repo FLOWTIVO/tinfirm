@@ -1,6 +1,6 @@
 # Get notified outside Tinfirm
 
-An agent that finished a long task, or found something in the night, can tell you so on your phone or in your mailbox. This page is for every member: which channels there are, how to switch each on and off, and what arrives. An Owner or Admin first chooses [the company's channels](../admin-guide/notifications.md).
+An agent that finished a long task, or found something in the night, can tell you so on your phone, in your mailbox or in your company's chat. This page is for every member: which channels there are, how to switch each on and off, and what arrives. An Owner or Admin first chooses [the company's channels](../admin-guide/notifications.md).
 
 ## When an agent notifies you
 
@@ -19,6 +19,7 @@ Open the account menu at the foot of the sidebar, under your name and email, and
 | **Inbox** | Nothing; it is always on | You |
 | **Email** | Nothing: it goes to your account's address and is on until you switch it off | You, and whoever runs the mail servers on the way |
 | **This browser** | Your permission in each browser | You: the message is encrypted for your browser |
+| **Slack** or **Teams** | Your chat account, linked once; on until you switch it off | You, Slack or Microsoft, and whoever may export your company's chat |
 | **Telegram** | Your Telegram account, connected once | You, and Telegram |
 
 A channel your company has not switched on is not in the list; the page says which ones. **Send a test** beside a channel sends you a message at once.
@@ -41,6 +42,17 @@ If the browser says that notifications are blocked, allow them for Tinfirm's add
 
 **Signing out ends it** on that browser, so that the next person at a shared computer does not get your messages. A session that only ran out does not.
 
+### Slack and Microsoft Teams
+
+These are direct messages from the same Tinfirm bot you [talk to agents](chats.md) with, so they need nothing new once your chat account is linked:
+
+1. If the page says **Link your Slack user first**, send the Tinfirm bot any direct message in Slack. It answers with a link; open it and confirm. Teams works the same, and may link you by itself. With more than one workspace linked, the messages go to the one where you last wrote to the bot.
+2. Back on **Notifications**, choose **Send a test**.
+
+**Open in Tinfirm** in a message takes you to its conversation. Answer there: the agent does not read what you reply under the message in Slack, and the bot tells you so. In Teams, a message you write to the bot is a new request to an agent, as always.
+
+Switch **Slack** or **Teams** off to stop these messages; you can still talk to agents there. If you remove or block the Tinfirm app in Teams, nothing arrives until you add it again.
+
 ### Telegram
 
 1. Choose **Connect** beside **Telegram**. The page gives you a link to your company's bot. It works once, for 15 minutes; keep it to yourself, since whoever opens it gets your messages.
@@ -60,4 +72,4 @@ A question or an approval an agent waits for does not notify you by itself: it i
 
 ## When you leave a company
 
-Your connections and the messages in Tinfirm are deleted when you leave the company. Emails and Telegram messages you already got stay where they are.
+Your connections and the messages in Tinfirm are deleted when you leave the company. Emails and chat messages you already got stay where they are.

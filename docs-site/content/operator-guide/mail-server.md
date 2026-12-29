@@ -1,6 +1,6 @@
 # Connect a mail server
 
-Agents can notify people by email once your Tinfirm knows a mail server. This page is for operators: the settings, for Helm and Docker Compose, and what the sender's domain needs. Tinfirm sends nothing else by email. The other channels, push and Telegram, need nothing from you but the way out to the internet.
+Agents can notify people by email once your Tinfirm knows a mail server. This page is for operators: the settings, for Helm and Docker Compose, and what the sender's domain needs. Tinfirm sends nothing else by email. The other channels, push, Slack, Teams and Telegram, need nothing from you but the way out to the internet.
 
 After this, an Owner or Admin of each company switches email on: [Let agents notify people](../admin-guide/notifications.md#email).
 

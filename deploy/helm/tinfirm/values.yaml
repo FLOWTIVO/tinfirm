@@ -314,7 +314,7 @@ errorReports:
 
 # The mail server for the agents' notifications by email (ADR-0133;
 # https://docs.tinfirm.com/operator-guide/mail-server/). Without a host no company can switch
-# email on; push and Telegram need nothing here.
+# email on; the other channels need nothing here.
 mail:
   # TINFIRM_MAIL_HOST, e.g. smtp.example.com.
   host: ""
