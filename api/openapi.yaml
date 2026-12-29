@@ -322,6 +322,13 @@ tags:
       through the MCP endpoint, each the body of the request the app's editor would send. Only the person they were
       proposed to reads them; the app applies one by sending that request through the usual operation, as the person,
       and then records it here. Nothing here changes an agent, a trigger, a system or an account.
+  - name: Notifications
+    description: |
+      Notifications (ADR-0133): what an agent tells the people its conversations belong to, with its tool `notify`
+      while its editor allows it (`Agent.notificationsAllowed`). Every notification is a notice of the inbox
+      (`NOTIFICATION`); it also goes out by email, to the browsers that take push notifications and by the company's
+      Telegram bot, to each person who has the channel on. OWNER and ADMIN choose the company's channels
+      (`MANAGE_NOTIFICATIONS`); each member connects, tests and switches off their own.
   - name: Decisions
     description: |
       Decisions (the package 3 contract, §3.12, §5.8; the package 4 contract, §5.8; the package 5 contract, §5.8): the
@@ -5610,6 +5617,227 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/notifications/settings:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Notifications]
+      operationId: getNotificationSettings
+      summary: The company's notification channels (OWNER and ADMIN)
+      description: |
+        Which channels carry the agents' notifications out of Tinfirm, how many members use each, and the last
+        delivery that failed. The inbox shows every notification whatever is set here.
+      responses:
+        '200':
+          description: The channels
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Notifications]
+      operationId: putNotificationSettings
+      summary: Switch the company's email and push notifications on or off (OWNER and ADMIN)
+      description: |
+        Audited as `notification_settings.changed` with what changed; a request that changes nothing is not.
+        Problems: 409 MAIL_NOT_CONFIGURED (switching email on while the deployment names no mail server,
+        `TINFIRM_MAIL_HOST`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationSettingsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/companies/{companyId}/notifications/settings/telegram:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    put:
+      tags: [Notifications]
+      operationId: connectTelegramBot
+      summary: Connect the company's Telegram bot, or give it a new token (OWNER and ADMIN)
+      description: |
+        The token @BotFather gave the bot, checked with Telegram before it is stored in the vault, which never shows it
+        again. A token of the bot connected now replaces the old one and keeps the members' links; another bot's
+        ends them, because a member has to start each bot themselves. Audited as `notification_settings.changed`,
+        never with the token. Problems: 400 TELEGRAM_TOKEN_REFUSED; 409 TELEGRAM_BOT_BUSY (the bot already delivers its
+        messages to another program's webhook); 502 GATEWAY_UNREACHABLE (Telegram did not answer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TelegramBotRequest' }
+      responses:
+        '200':
+          description: Connected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+    delete:
+      tags: [Notifications]
+      operationId: disconnectTelegramBot
+      summary: Disconnect the company's Telegram bot (OWNER and ADMIN)
+      description: |
+        Deletes the token and every member's link to the bot; notifications no longer go to Telegram. Audited as
+        `notification_settings.changed`. Nothing to disconnect is 204 too.
+      responses:
+        '204': { description: Disconnected }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Notifications]
+      operationId: getMyNotifications
+      summary: The channels on which agents may notify the caller (every member)
+      responses:
+        '200':
+          description: The caller's channels
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyNotifications' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/email:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    put:
+      tags: [Notifications]
+      operationId: putMyEmailNotifications
+      summary: Switch the caller's own email notifications on or off (every member)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MyEmailNotificationsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyNotifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/telegram:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    post:
+      tags: [Notifications]
+      operationId: startMyTelegramLink
+      summary: Start connecting the caller's own Telegram account (every member)
+      description: |
+        Answers a link to the company's bot that works once, for 15 minutes, for the caller alone. Opening it in
+        Telegram and pressing Start connects that Telegram account; `GET /me/notifications` then shows it. A new link
+        ends the one before. Problems: 409 NOTIFICATION_CHANNEL_OFF (the company connected no bot).
+      responses:
+        '200':
+          description: The link
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TelegramLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Notifications]
+      operationId: disconnectMyTelegram
+      summary: Disconnect the caller's own Telegram account (every member)
+      description: Nothing to disconnect is 204 too.
+      responses:
+        '204': { description: Disconnected }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/devices:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    put:
+      tags: [Notifications]
+      operationId: putMyPushDevice
+      summary: Take push notifications on this browser (every member)
+      description: |
+        Stores the browser's push subscription (W3C Push API), made with the company's `push.publicKey`. The same
+        endpoint again updates it; one another member of the company used in this browser is the caller's from now on. At
+        most 10 per member: the oldest goes. Problems: 400 PUSH_SERVICE_UNKNOWN (the endpoint is not one of the push
+        services Tinfirm knows: Google's, Mozilla's, Apple's and Microsoft's), VALIDATION_FAILED; 409
+        NOTIFICATION_CHANNEL_OFF (push is off for the company).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushDeviceRequest' }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyNotifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/companies/{companyId}/me/notifications/devices/{deviceId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - name: deviceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [Notifications]
+      operationId: deleteMyPushDevice
+      summary: Stop push notifications on one of the caller's browsers (every member)
+      description: One that is gone already, or never was the caller's, is 204 too.
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/companies/{companyId}/me/notifications/test:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    post:
+      tags: [Notifications]
+      operationId: testMyNotifications
+      summary: Send the caller a test notification on one of their channels (every member)
+      description: |
+        Sent at once and only to the caller; the answer says whether the channel took it, and why not. At most 5 a
+        minute. Problems: 409 NOTIFICATION_CHANNEL_OFF (the channel is off for the company or the caller); 429
+        RATE_LIMITED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationTestRequest' }
+      responses:
+        '200':
+          description: What became of it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationTestResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/companies/{companyId}/conversations/{conversationId}/drafts:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -10472,6 +10700,12 @@ components:
             Whether the people who use the agent, and its triggers' authors, may turn its memory on (ADR-0063; true
             unless its editor forbids it). Memory is opt-in (`AgentSettings.memory`): each person's notes are theirs,
             each trigger's are reviewed by its audience. Not a widening
+        notificationsAllowed:
+          type: boolean
+          description: |
+            Whether the agent may notify the people its conversations belong to (ADR-0133; false unless its editor allows
+            it): its runs then list the tool `notify`. A notification reaches them in Tinfirm's inbox and on the
+            channels they switched on (`/me/notifications`), never anyone else. Not a widening
         isolation: { $ref: '#/components/schemas/AgentIsolation' }
         status: { $ref: '#/components/schemas/AgentStatus' }
         pausedAt: { type: string, format: date-time, nullable: true }
@@ -10590,6 +10824,9 @@ components:
         memoryAllowed:
           type: boolean
           description: Whether its people and triggers may turn its memory on (`Agent.memoryAllowed`); absent is true
+        notificationsAllowed:
+          type: boolean
+          description: Whether it may notify the people its conversations belong to (`Agent.notificationsAllowed`); absent is false
         isolation:
           allOf: [{ $ref: '#/components/schemas/AgentIsolationSetting' }]
           description: |
@@ -10642,6 +10879,9 @@ components:
           description: |
             Whether its people and triggers may turn its memory on (`Agent.memoryAllowed`). Forbidding it keeps the
             notes, unread and unwritten, until their owner deletes them or retention does
+        notificationsAllowed:
+          type: boolean
+          description: Whether it may notify the people its conversations belong to (`Agent.notificationsAllowed`); absent keeps it
         isolation:
           allOf: [{ $ref: '#/components/schemas/AgentIsolationSetting' }]
           description: |
@@ -11862,6 +12102,157 @@ components:
           minimum: 0
           maximum: 1000
           description: What each member may spend on it per day (UTC), in USD
+    NotificationChannel:
+      type: string
+      enum: [EMAIL, PUSH, TELEGRAM]
+    NotificationSettings:
+      type: object
+      description: The company's channels for the agents' notifications (ADR-0133)
+      required: [email, push, telegram, agents]
+      properties:
+        email: { $ref: '#/components/schemas/EmailNotificationSettings' }
+        push: { $ref: '#/components/schemas/PushNotificationSettings' }
+        telegram: { $ref: '#/components/schemas/TelegramNotificationSettings' }
+        agents: { type: integer, format: int32, description: How many live agents may notify people }
+    EmailNotificationSettings:
+      type: object
+      required: [configured, enabled, members]
+      properties:
+        configured: { type: boolean, description: 'Whether the deployment names a mail server (`TINFIRM_MAIL_HOST`)' }
+        enabled: { type: boolean, description: Whether admins switched email on; false by default }
+        from: { type: string, nullable: true, description: "The sender's address, when configured" }
+        members: { type: integer, format: int32, description: 'How many members get emails: all but those who switched them off; 0 while email is off' }
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/NotificationFailure' }]
+          nullable: true
+    PushNotificationSettings:
+      type: object
+      required: [enabled, members]
+      properties:
+        enabled: { type: boolean, description: Whether admins switched push notifications on; false by default }
+        members: { type: integer, format: int32, description: How many members take them on at least one browser; 0 while push is off }
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/NotificationFailure' }]
+          nullable: true
+    TelegramNotificationSettings:
+      type: object
+      required: [connected, members]
+      properties:
+        connected: { type: boolean, description: Whether admins connected a bot }
+        botUsername: { type: string, nullable: true, description: 'The bot, as Telegram names it, without the @' }
+        members: { type: integer, format: int32, description: How many members connected their Telegram account }
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/NotificationFailure' }]
+          nullable: true
+    NotificationFailure:
+      type: object
+      description: The channel's latest delivery that failed for good or waits to be tried again, of the last 7 days, unless a later one arrived
+      required: [at, reason]
+      properties:
+        at: { type: string, format: date-time }
+        reason: { type: string }
+    NotificationSettingsRequest:
+      type: object
+      description: What it leaves out stays as it is
+      properties:
+        emailEnabled: { type: boolean, nullable: true }
+        pushEnabled: { type: boolean, nullable: true }
+    TelegramBotRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 10
+          maxLength: 200
+          description: 'The bot''s token, as @BotFather shows it: `123456789:AA…`'
+    MyNotifications:
+      type: object
+      description: The caller's own channels (ADR-0133). The inbox shows every notification whatever is set here
+      required: [email, push, telegram]
+      properties:
+        email: { $ref: '#/components/schemas/MyEmailNotifications' }
+        push: { $ref: '#/components/schemas/MyPushNotifications' }
+        telegram: { $ref: '#/components/schemas/MyTelegramNotifications' }
+    MyEmailNotifications:
+      type: object
+      required: [offered, enabled, address]
+      properties:
+        offered: { type: boolean, description: Whether the company sends notifications by email }
+        enabled: { type: boolean, description: Whether the caller takes them; true unless they switched them off }
+        address: { type: string, description: "The caller's account email, where they go" }
+    MyPushNotifications:
+      type: object
+      required: [offered, devices]
+      properties:
+        offered: { type: boolean, description: Whether the company sends push notifications }
+        publicKey:
+          type: string
+          nullable: true
+          description: While offered, the key the browser subscribes with (`applicationServerKey`, base64url)
+        devices:
+          type: array
+          description: The caller's browsers that take them, the newest first
+          items: { $ref: '#/components/schemas/PushDevice' }
+    PushDevice:
+      type: object
+      required: [id, label, endpointHash, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string, description: 'The browser and its system, as the browser said: `Firefox on Windows`' }
+        endpointHash: { type: string, description: 'The hex SHA-256 of the subscription''s endpoint, by which a browser finds itself' }
+        createdAt: { type: string, format: date-time }
+    PushDeviceRequest:
+      type: object
+      required: [endpoint, p256dh, auth, label]
+      properties:
+        endpoint: { type: string, minLength: 10, maxLength: 2000, description: 'The subscription''s `endpoint`' }
+        p256dh:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{87}$'
+          description: 'The subscription''s key `p256dh`, base64url without padding'
+        auth:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{22}$'
+          description: 'The subscription''s key `auth`, base64url without padding'
+        label: { type: string, minLength: 1, maxLength: 100 }
+    MyTelegramNotifications:
+      type: object
+      required: [offered, connected]
+      properties:
+        offered: { type: boolean, description: Whether the company connected a Telegram bot }
+        botUsername: { type: string, nullable: true, description: 'The company''s bot, without the @' }
+        connected: { type: boolean, description: Whether the caller connected their Telegram account }
+        account: { type: string, nullable: true, description: 'The connected account, as Telegram names it: `@name`, else its first name' }
+        connectedAt: { type: string, format: date-time, nullable: true }
+        problem:
+          type: string
+          nullable: true
+          description: Why nothing arrives there any more (the caller blocked the bot), until they connect it again
+        linkExpiresAt: { type: string, format: date-time, nullable: true, description: 'While a link of the caller''s waits to be opened: when it ends' }
+        linkProblem: { type: string, nullable: true, description: 'While such a link waits: why Tinfirm cannot read the bot''s messages now' }
+    MyEmailNotificationsRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    TelegramLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri, description: 'Opens the bot in Telegram: `https://t.me/<bot>?start=<code>`' }
+        expiresAt: { type: string, format: date-time }
+    NotificationTestRequest:
+      type: object
+      required: [channel]
+      properties:
+        channel: { $ref: '#/components/schemas/NotificationChannel' }
+    NotificationTestResult:
+      type: object
+      required: [delivered]
+      properties:
+        delivered: { type: boolean, description: 'Whether the mail server, the push service or Telegram took it' }
+        problem: { type: string, nullable: true, description: Why not }
     DraftKind:
       type: string
       enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE]
@@ -13143,8 +13534,10 @@ components:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
-             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS]
+             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION]
       description: |
+        `NOTIFICATION` (whom it was sent to; ADR-0133): what an agent told the caller with its tool `notify`, in
+        `notification`, beside its `conversation`, for 30 days; dismissible.
         `DRAFTS` (the person they were proposed to; ADR-0132): the drafts of one AI client, or of one conversation with
         the Setup assistant, that wait to be applied or discarded, in `drafts`, since the oldest; counted in
         `counts.drafts`, not in `counts.notices`; not dismissible.
@@ -13283,7 +13676,7 @@ components:
         conversation:
           allOf: [{ $ref: '#/components/schemas/InboxConversation' }]
           nullable: true
-          description: "The item's conversation: DECISION and APPROVAL_GIVEN (when the caller sees it as its person or one of its trigger's people; never by an OWNER's right to read another person's conversation, which the inbox does not use and records no read for), BINDING, FAILED and WAITING"
+          description: "The item's conversation: NOTIFICATION, DECISION and APPROVAL_GIVEN (when the caller sees it as its person or one of its trigger's people; never by an OWNER's right to read another person's conversation, which the inbox does not use and records no read for), BINDING, FAILED and WAITING"
         decision:
           allOf: [{ $ref: '#/components/schemas/Decision' }]
           nullable: true
@@ -13329,6 +13722,9 @@ components:
         drafts:
           allOf: [{ $ref: '#/components/schemas/InboxDrafts' }]
           nullable: true
+        notification:
+          allOf: [{ $ref: '#/components/schemas/InboxNotification' }]
+          nullable: true
         noticeKey:
           type: string
           nullable: true
@@ -13358,7 +13754,7 @@ components:
         waiting: { type: integer, format: int32 }
         accounts: { type: integer, format: int32 }
         drafts: { type: integer, format: int32, description: 'Drafts proposed to the caller that wait to be applied or discarded' }
-        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED and CHAT_SUBSCRIPTION_SILENT, but those the caller dismissed' }
+        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT and NOTIFICATION, but those the caller dismissed' }
     Inbox:
       type: object
       required: [items, counts]
@@ -15304,6 +15700,14 @@ components:
           items: { type: string }
           description: The titles of the oldest three
         firstDraftId: { type: string, format: uuid, description: 'The oldest, where a review starts' }
+    InboxNotification:
+      type: object
+      description: What an agent told the caller (ADR-0133); its words, in plain text
+      required: [id, message]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        message: { type: string }
     InboxAccessReview:
       type: object
       description: An agent whose access review is due (ADR-0128)

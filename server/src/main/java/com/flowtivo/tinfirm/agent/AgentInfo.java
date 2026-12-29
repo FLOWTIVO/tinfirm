@@ -24,14 +24,24 @@ import com.flowtivo.tinfirm.runner.RuntimeKind;
  *                             the strongest level the hosts that count for a run report
  * @param builtinKey           {@code setup} for the company's Setup assistant (ADR-0127); null for an agent a member
  *                             defined
+ * @param notificationsAllowed whether it may notify the people its conversations belong to (ADR-0133)
  */
 public record AgentInfo(UUID id, UUID companyId, String name, String handle, @Nullable String description,
         String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
         boolean memoryAllowed, AgentStatus status, @Nullable UUID ownerPrincipalId, int version, @Nullable Instant deletedAt,
-        @Nullable IsolationLevel isolationLevel, @Nullable String builtinKey) {
+        @Nullable IsolationLevel isolationLevel, @Nullable String builtinKey, boolean notificationsAllowed) {
 
     public AgentInfo {
         runtimes = List.copyOf(runtimes);
+    }
+
+    /** An agent that notifies nobody. */
+    public AgentInfo(UUID id, UUID companyId, String name, String handle, @Nullable String description,
+            String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
+            boolean memoryAllowed, AgentStatus status, @Nullable UUID ownerPrincipalId, int version,
+            @Nullable Instant deletedAt, @Nullable IsolationLevel isolationLevel, @Nullable String builtinKey) {
+        this(id, companyId, name, handle, description, instructions, runtimes, turnTimeLimitMinutes, memoryAllowed,
+                status, ownerPrincipalId, version, deletedAt, isolationLevel, builtinKey, false);
     }
 
     /** An agent a member defined: no built-in one (ADR-0127). */

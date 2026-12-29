@@ -114,11 +114,16 @@ class WithholdingTest {
                             "failureCause": "Jane's file"}},
                            {"kind": "DECISION", "decision": {"id": "d", "conversationSecurityLevel": "RESTRICTED",
                             "question": "Band for Jane?"}},
+                           {"kind": "NOTIFICATION", "conversation": {"id": "a", "securityLevel": "CONFIDENTIAL",
+                            "title": "Vault"}, "notification": {"id": "n1", "title": "Jane's raise",
+                            "message": "Jane got it"}},
+                           {"kind": "NOTIFICATION", "conversation": {"id": "b", "securityLevel": "STANDARD"},
+                            "notification": {"id": "n2", "message": "All green"}},
                            {"kind": "FAILED", "conversation": {"id": "b", "title": "Shop"},
                             "turn": {"failureCause": "timeout"}}],
                  "counts": {"failed": 2}}"""));
         assertThat(inbox.toString()).doesNotContain("Jane").doesNotContain("Vault").contains("Shop")
-            .contains("timeout").contains("RUNTIME");
+            .contains("timeout").contains("RUNTIME").contains("n1").contains("All green");
     }
 
     @Test

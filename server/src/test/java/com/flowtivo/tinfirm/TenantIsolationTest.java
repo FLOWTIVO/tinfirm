@@ -25,6 +25,7 @@ import org.yaml.snakeyaml.Yaml;
 import com.flowtivo.tinfirm.ee.licence.EnterpriseLicence;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
+import com.flowtivo.tinfirm.support.FakePushService;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.JiraStub;
@@ -50,7 +51,9 @@ class TenantIsolationTest extends IntegrationTest {
     private static final List<String> METHODS = List.of("get", "put", "post", "patch", "delete");
 
     private static final List<String> STRING_CANDIDATES = List.of("ABC", "ISOLATION_TEST", "Isolation test",
-            "isolation-test-value", "https://isolation.test/repo.git");
+            "isolation-test-value", "https://isolation.test/repo.git",
+            // A push subscription's two keys, in base64url.
+            "k".repeat(87), "a".repeat(22));
 
     @Test
     void everyCompanyScopedOperationIsNotFoundForMembersOfAnotherCompany() throws IOException, SQLException {
@@ -224,6 +227,13 @@ class TenantIsolationTest extends IntegrationTest {
             sql.commit();
         }
         pathValues.put("{linkId}", linkOfB.toString());
+        // A browser of its OWNER that takes push notifications (ADR-0133).
+        assertThat(ownerOfB.put(b.path("/notifications/settings"), Map.of("pushEnabled", true)).status())
+            .isEqualTo(200);
+        ApiResponse devices = ownerOfB.put(b.path("/me/notifications/devices"),
+                FakePushService.browser().subscription("B's browser"));
+        assertThat(devices.status()).as("device: %s", devices).isBetween(200, 201);
+        pathValues.put("{deviceId}", devices.json().get("push").get("devices").get(0).get("id").asString());
         ApiClient ownerOfA = loginAs(a.email("OWNER"));
 
         List<String> checked = new ArrayList<>();
@@ -255,6 +265,7 @@ class TenantIsolationTest extends IntegrationTest {
         // Nothing in company B changed.
         assertThat(ownerOfB.get(b.path("/secrets")).json().get("items").get(0).get("version").asInt()).isEqualTo(1);
         assertThat(ownerOfB.get(b.path("/members")).json().get("items")).hasSize(3);
+        assertThat(ownerOfB.get(b.path("/me/notifications")).json().get("push").get("devices")).hasSize(1);
         JsonNode hostOfBNow = ownerOfB.get(b.path("/runner-hosts")).json().get("items").get(0);
         assertThat(hostOfBNow.has("desiredMaxConcurrentRuns")).isFalse();
         assertThat(hostOfBNow.get("configPending").asBoolean()).isFalse();

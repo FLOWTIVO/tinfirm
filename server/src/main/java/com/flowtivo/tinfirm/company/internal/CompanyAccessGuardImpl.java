@@ -38,7 +38,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * {@code 403 PRINCIPAL_SUSPENDED} and a write {@code 409 PRINCIPAL_SUSPENDED}, told apart by the request's method.</li>
  * <li>A bearer call gets no break-glass, and its suspended member is a non-member: 404.</li>
  * <li>A Viewer (ADR-0077) holds no {@code WORK}, and a session's write under a reading permission is
- * {@code 403 VIEWER_READ_ONLY} too, but their inbox's dismissals.</li>
+ * {@code 403 VIEWER_READ_ONLY} too, but their inbox's dismissals and their own notification channels (ADR-0133).</li>
  * </ul>
  */
 @Component
@@ -152,9 +152,9 @@ class CompanyAccessGuardImpl implements CompanyAccessGuard {
 
     /**
      * Whether the session's request writes (ADR-0077, decision 5): a Viewer reads what the company shows its members,
-     * and writes nothing under a reading permission but their own inbox's dismissals and the reading of a chat link,
-     * which changes nothing. A bearer call, whose every tool is a POST, is answered by the tools' own checks, and work
-     * outside a request by its services'.
+     * and writes nothing under a reading permission but their own inbox's dismissals, their own notification channels
+     * (a trigger's team may count them) and the reading of a chat link, which changes nothing. A bearer call, whose
+     * every tool is a POST, is answered by the tools' own checks, and work outside a request by its services'.
      */
     private static boolean writes() {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
@@ -165,7 +165,8 @@ class CompanyAccessGuardImpl implements CompanyAccessGuard {
             return false;
         }
         String path = attributes.getRequest().getRequestURI();
-        return !path.contains("/inbox/dismissals/") && !path.endsWith("/chat-links/read");
+        return !path.contains("/inbox/dismissals/") && !path.contains("/me/notifications/")
+                && !path.endsWith("/chat-links/read");
     }
 
     private static ApiException viewerReadOnly() {

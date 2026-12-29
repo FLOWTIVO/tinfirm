@@ -82,7 +82,7 @@ class ModularityTest {
         assertThat(MODULES.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
             .containsExactlyInAnyOrder("shared", "identity", "company", "audit", "vault", "bootstrap", "runner",
                     "mcp", "principal", "system", "account", "model", "agent", "run", "conversation", "governance",
-                    "trigger", "chat", "skill", "diagnostics", "assistant", "ee");
+                    "trigger", "chat", "skill", "diagnostics", "assistant", "notification", "ee");
     }
 
     /**

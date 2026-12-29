@@ -425,6 +425,23 @@ public enum AuditAction {
      */
     DRAFT_RESTORED("draft.restored"),
     /**
+     * The company's notification channels changed (ADR-0133): {@code changed}, and {@code emailEnabled},
+     * {@code pushEnabled} and the Telegram bot's name ({@code telegramBot}) as saved; never the bot's token.
+     */
+    NOTIFICATION_SETTINGS_CHANGED("notification_settings.changed"),
+    /**
+     * A member connected their Telegram account to the company's bot (ADR-0133), by SYSTEM once the bot got their code:
+     * {@code principalId}, {@code channel}; never the account.
+     */
+    NOTIFICATION_CHANNEL_CONNECTED("notification_channel.connected"),
+    /** A member disconnected their Telegram account (ADR-0133): {@code principalId}, {@code channel}. */
+    NOTIFICATION_CHANNEL_DISCONNECTED("notification_channel.disconnected"),
+    /**
+     * An agent notified people of its conversation (ADR-0133): {@code agentId}, {@code runId}, {@code principalIds} and
+     * the {@code channels} it leaves Tinfirm on, none for the inbox alone; never its title or text.
+     */
+    NOTIFICATION_SENT("notification.sent"),
+    /**
      * A conversation started (the package 3 contract, §8): {@code agentId}, {@code personPrincipalId}, {@code place},
      * {@code origin}, {@code subjectSystemId}, {@code subjectKey}, {@code payerPrincipalId}, {@code modelAccess},
      * {@code runtime}, {@code key}.

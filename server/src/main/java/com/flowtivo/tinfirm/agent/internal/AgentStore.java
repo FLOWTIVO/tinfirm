@@ -43,7 +43,8 @@ class AgentStore {
 
     private static final String COLUMNS = "id, company_id, name, handle, description, instructions, runtimes,"
             + " turn_time_limit_minutes, memory_allowed, owner_principal_id, status, paused_at, paused_by, version,"
-            + " deleted_at, created_at, updated_at, created_by, isolation_level, builtin_key";
+            + " deleted_at, created_at, updated_at, created_by, isolation_level, builtin_key,"
+            + " notifications_allowed";
 
     private final JdbcClient jdbc;
 
@@ -57,16 +58,29 @@ class AgentStore {
      * @param turnTimeLimitMinutes how long one of its turns may run; null for the deployment's
      *                             {@code TINFIRM_RUN_MAX_WALL_CLOCK}
      * @param memoryAllowed        whether its people and triggers may turn its memory on (ADR-0063)
+     * @param notificationsAllowed whether it may notify the people its conversations belong to (ADR-0133)
      */
     record AgentRow(UUID id, UUID companyId, String name, String handle, @Nullable String description,
             String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
             boolean memoryAllowed, @Nullable UUID ownerPrincipalId, AgentStatus status,
             @Nullable Instant pausedAt, @Nullable UUID pausedBy, int version, @Nullable Instant deletedAt,
             Instant createdAt, Instant updatedAt, @Nullable UUID createdBy, @Nullable IsolationLevel isolationLevel,
-            @Nullable String builtinKey) {
+            @Nullable String builtinKey, boolean notificationsAllowed) {
 
         AgentRow {
             runtimes = List.copyOf(runtimes);
+        }
+
+        /** An agent that notifies nobody. */
+        AgentRow(UUID id, UUID companyId, String name, String handle, @Nullable String description,
+                String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
+                boolean memoryAllowed, @Nullable UUID ownerPrincipalId, AgentStatus status, @Nullable Instant pausedAt,
+                @Nullable UUID pausedBy, int version, @Nullable Instant deletedAt, Instant createdAt,
+                Instant updatedAt, @Nullable UUID createdBy, @Nullable IsolationLevel isolationLevel,
+                @Nullable String builtinKey) {
+            this(id, companyId, name, handle, description, instructions, runtimes, turnTimeLimitMinutes,
+                    memoryAllowed, ownerPrincipalId, status, pausedAt, pausedBy, version, deletedAt, createdAt,
+                    updatedAt, createdBy, isolationLevel, builtinKey, false);
         }
 
         /** An agent a member defines. */
@@ -88,7 +102,7 @@ class AgentStore {
         AgentInfo info() {
             return new AgentInfo(id, companyId, name, handle, description, instructions, runtimes,
                     turnTimeLimitMinutes, memoryAllowed, status, ownerPrincipalId, version, deletedAt, isolationLevel,
-                    builtinKey);
+                    builtinKey, notificationsAllowed);
         }
     }
 
@@ -129,15 +143,16 @@ class AgentStore {
         jdbc.sql("""
                 INSERT INTO agent (id, company_id, name, handle, description, instructions, runtimes,
                                    turn_time_limit_minutes, memory_allowed, owner_principal_id, status, version, created_at,
-                                   updated_at, created_by, isolation_level, builtin_key, access_review_from)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                                   updated_at, created_by, isolation_level, builtin_key, access_review_from,
+                                   notifications_allowed)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS varchar(16)[]), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.description(), row.instructions(),
                     names(row.runtimes()), row.turnTimeLimitMinutes(), row.memoryAllowed(), row.ownerPrincipalId(),
                     row.status().name(),
                     row.version(), ts(row.createdAt()), ts(row.updatedAt()), row.createdBy(),
                     row.isolationLevel() != null ? row.isolationLevel().name() : null, row.builtinKey(),
                     // The first access review is due an interval after the creation (ADR-0128).
-                    ts(row.createdAt()))
+                    ts(row.createdAt()), row.notificationsAllowed())
             .update();
     }
 
@@ -263,14 +278,14 @@ class AgentStore {
 
     void update(UUID companyId, UUID id, String name, String handle, @Nullable String description,
             String instructions, List<RuntimeKind> runtimes, @Nullable Integer turnTimeLimitMinutes,
-            boolean memoryAllowed, @Nullable IsolationLevel isolationLevel, Instant at) {
+            boolean memoryAllowed, boolean notificationsAllowed, @Nullable IsolationLevel isolationLevel, Instant at) {
         jdbc.sql("""
                 UPDATE agent SET name = ?, handle = ?, description = ?, instructions = ?,
                                  runtimes = CAST(? AS varchar(16)[]), turn_time_limit_minutes = ?, memory_allowed = ?,
-                                 isolation_level = ?, updated_at = ?
+                                 notifications_allowed = ?, isolation_level = ?, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
             .params(name, handle, description, instructions, names(runtimes), turnTimeLimitMinutes, memoryAllowed,
-                    isolationLevel != null ? isolationLevel.name() : null, ts(at), companyId, id)
+                    notificationsAllowed, isolationLevel != null ? isolationLevel.name() : null, ts(at), companyId, id)
             .update();
     }
 
@@ -705,7 +720,8 @@ class AgentStore {
                 AgentStatus.valueOf(rs.getString("status")), nullableInstant(rs, "paused_at"),
                 rs.getObject("paused_by", UUID.class), rs.getInt("version"), nullableInstant(rs, "deleted_at"),
                 instant(rs, "created_at"), instant(rs, "updated_at"), rs.getObject("created_by", UUID.class),
-                IsolationLevel.ofName(rs.getString("isolation_level")), rs.getString("builtin_key"));
+                IsolationLevel.ofName(rs.getString("isolation_level")), rs.getString("builtin_key"),
+                rs.getBoolean("notifications_allowed"));
     }
 
     private static String[] names(List<RuntimeKind> runtimes) {

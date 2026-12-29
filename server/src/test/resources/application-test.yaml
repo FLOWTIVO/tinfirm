@@ -90,6 +90,12 @@ tinfirm:
     poll-tick: PT1H
     schedule-tick: PT1H
     feed-tick: PT1H
+  notification:
+    # The tests send the due deliveries, read the Telegram bots and sweep on demand; the jobs themselves do not run
+    # during a test run.
+    tick: PT1H
+    link-tick: PT1H
+    sweep-initial-delay: PT1H
   run:
     # An idle event stream gets its keep-alive comment within a test's patience (15 s in production).
     stream-keep-alive: PT1S

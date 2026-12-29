@@ -94,6 +94,8 @@ public enum CompanyPermission {
      * instance admin under break-glass too.
      */
     STOP_RUNS(EnumSet.of(CompanyRole.OWNER, CompanyRole.ADMIN)),
+    /** Choose the channels on which agents' notifications leave Tinfirm, and connect the company's bot (ADR-0133). */
+    MANAGE_NOTIFICATIONS(EnumSet.of(CompanyRole.OWNER, CompanyRole.ADMIN)),
     /**
      * Start or continue work (ADR-0077, decision 5): start, message, retry and bind conversations; create, own and edit
      * agents and skills, and one's own settings of them; author triggers; answer and decide requests. Every role that

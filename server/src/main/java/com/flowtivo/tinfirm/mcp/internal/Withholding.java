@@ -53,6 +53,9 @@ class Withholding {
     /** An inbox item's turn: what stays of it when its conversation is above {@code STANDARD}. */
     private static final Set<String> TURN = Set.of("runId", "status", "failureClass", "retryAt");
 
+    /** An agent's notification: what stays of it when its conversation is above {@code STANDARD} (ADR-0133). */
+    private static final Set<String> NOTIFICATION = Set.of("id");
+
     /** A webhook's or feed's delivery: what stays of it when its system is above {@code STANDARD}. */
     private static final Set<String> DELIVERY = Set.of("id", "deliveryId", "signedAt", "receivedAt", "status",
             "firings", "bodyBytes");
@@ -101,7 +104,7 @@ class Withholding {
         return page;
     }
 
-    /** The inbox: each item's conversation, its turn and its decision. */
+    /** The inbox: each item's conversation, its turn, its notification and its decision. */
     JsonNode inbox(UUID companyId, JsonNode inbox) {
         each(inbox, item -> {
             if (item.get("conversation") instanceof ObjectNode conversation && above(conversation, "securityLevel")) {
@@ -109,6 +112,9 @@ class Withholding {
                 conversation.put("withheld", why(companyId, conversation, "securityLevel", "id"));
                 if (item.get("turn") instanceof ObjectNode turn) {
                     keep(turn, TURN);
+                }
+                if (item.get("notification") instanceof ObjectNode notification) {
+                    keep(notification, NOTIFICATION);
                 }
             }
             if (item.get("decision") != null) {
