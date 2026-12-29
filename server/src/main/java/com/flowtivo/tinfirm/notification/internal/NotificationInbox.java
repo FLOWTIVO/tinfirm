@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
@@ -16,6 +17,8 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.conversation.InboxItems;
 import com.flowtivo.tinfirm.conversation.TriggerAudience;
+import com.flowtivo.tinfirm.shared.access.CompanyAccess;
+import com.flowtivo.tinfirm.shared.access.CompanyRole;
 import com.flowtivo.tinfirm.shared.api.model.InboxConversation;
 import com.flowtivo.tinfirm.shared.api.model.InboxItem;
 import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
@@ -57,13 +60,12 @@ class NotificationInbox implements InboxItems {
         if (caller.principalId() == null) {
             return List.of();
         }
+        // The triggers they act in, an admin too: whom notify tells. The query leaves out the others before its limit.
+        Set<UUID> acting = triggers.seenBy(new CompanyAccess(caller.companyId(), CompanyRole.MEMBER, false),
+                caller.userId())
+            .triggerIds();
         Instant since = time.now().minus(Duration.ofDays(DAYS));
-        // Asked before the limit, so that those out of sight leave no gap.
-        List<UUID> triggerIds = store.triggersOf(caller.companyId(), caller.principalId(), since)
-            .stream()
-            .filter(triggerId -> triggers.acts(caller.companyId(), caller.userId(), triggerId))
-            .toList();
-        return store.to(caller.companyId(), caller.principalId(), since, triggerIds, limit)
+        return store.to(caller.companyId(), caller.principalId(), since, acting, limit)
             .stream()
             .map(row -> item(caller, row))
             .flatMap(Optional::stream)

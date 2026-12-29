@@ -135,16 +135,6 @@ class NotificationStore {
             .optional();
     }
 
-    /** The triggers whose conversations notified the member since. */
-    List<UUID> triggersOf(UUID companyId, UUID principalId, Instant since) {
-        return jdbc.sql("""
-                SELECT DISTINCT trigger_id FROM notification
-                 WHERE company_id = ? AND principal_id = ? AND created_at > ? AND trigger_id IS NOT NULL""")
-            .params(companyId, principalId, ts(since))
-            .query(UUID.class)
-            .list();
-    }
-
     /** The member's notifications since from personal conversations and those of the triggers, the newest first. */
     List<Row> to(UUID companyId, UUID principalId, Instant since, Collection<UUID> triggerIds, int limit) {
         return jdbc.sql("""
