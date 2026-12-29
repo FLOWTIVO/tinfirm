@@ -7,11 +7,12 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
 
 /**
- * The chat platforms' and Google's endpoints ({@link ChatEndpoints}, {@link GmailEndpoints}) are fixed: the server
- * refuses to start with any of them changed outside the profiles of the tests, {@code test} (the server's) and
- * {@code e2e} (the web app's end-to-end harness, which runs the real jar against its Slack stub). Changed, Google's keys
- * or the Bot Framework's OpenID metadata would make Tinfirm trust tokens another party signs, and an API's root would
- * receive people's and bots' tokens. Spring's relaxed binding takes a change from a variable too
+ * The chat platforms', Google's and Telegram's endpoints and the browsers' push services ({@link ChatEndpoints},
+ * {@link GmailEndpoints}, {@link TelegramEndpoints}, {@link PushEndpoints}) are fixed: the server refuses to start with
+ * any of them changed outside the profiles of the tests, {@code test} (the server's) and {@code e2e} (the web app's
+ * end-to-end harness, which runs the real jar against its Slack stub). Changed, Google's keys or the Bot Framework's
+ * OpenID metadata would make Tinfirm trust tokens another party signs, and an API's root would receive people's and
+ * bots' tokens. Spring's relaxed binding takes a change from a variable too
  * ({@code TINFIRM_GMAIL_ENDPOINTS_GOOGLEKEYS}), so the bound values are compared with the defaults, whatever set them.
  */
 public final class FixedEndpoints {
@@ -27,7 +28,8 @@ public final class FixedEndpoints {
      *
      * @throws IllegalStateException naming the settings that differ from their defaults
      */
-    public static void refuseChangesOutsideTests(Environment environment, ChatEndpoints chat, GmailEndpoints gmail) {
+    public static void refuseChangesOutsideTests(Environment environment, ChatEndpoints chat, GmailEndpoints gmail,
+            TelegramEndpoints telegram, PushEndpoints push) {
         if (environment.matchesProfiles(TEST_PROFILES)) {
             return;
         }
@@ -35,6 +37,8 @@ public final class FixedEndpoints {
         Binder none = new Binder();
         ChatEndpoints fixedChat = none.bindOrCreate("tinfirm.chat.endpoints", ChatEndpoints.class);
         GmailEndpoints fixedGmail = none.bindOrCreate("tinfirm.gmail.endpoints", GmailEndpoints.class);
+        TelegramEndpoints fixedTelegram = none.bindOrCreate("tinfirm.telegram.endpoints", TelegramEndpoints.class);
+        PushEndpoints fixedPush = none.bindOrCreate("tinfirm.push.endpoints", PushEndpoints.class);
         List<String> changed = new ArrayList<>();
         changed(changed, "tinfirm.chat.endpoints.slack-api", chat.slackApi(), fixedChat.slackApi());
         changed(changed, "tinfirm.chat.endpoints.slack-files", chat.slackFiles(), fixedChat.slackFiles());
@@ -47,11 +51,14 @@ public final class FixedEndpoints {
         changed(changed, "tinfirm.chat.endpoints.teams-scope", chat.teamsScope(), fixedChat.teamsScope());
         changed(changed, "tinfirm.gmail.endpoints.google-keys", gmail.googleKeys(), fixedGmail.googleKeys());
         changed(changed, "tinfirm.gmail.endpoints.gmail-api", gmail.gmailApi(), fixedGmail.gmailApi());
+        changed(changed, "tinfirm.telegram.endpoints.api", telegram.api(), fixedTelegram.api());
+        changed(changed, "tinfirm.push.endpoints.hosts", push.hosts(), fixedPush.hosts());
         if (!changed.isEmpty()) {
             throw new IllegalStateException(String.join(", ", changed) + " (or a variable such as "
-                    + "TINFIRM_GMAIL_ENDPOINTS_GOOGLEKEYS) is set, but the chat platforms' and Google's endpoints are "
-                    + "fixed: only the tests point them at their stubs. Changed, Tinfirm would trust tokens another "
-                    + "party signs, or send people's tokens to another host: remove it.");
+                    + "TINFIRM_GMAIL_ENDPOINTS_GOOGLEKEYS) is set, but the chat platforms', Google's and "
+                    + "Telegram's endpoints and the browsers' push services are fixed: only the tests point them at "
+                    + "their stubs. Changed, Tinfirm would trust tokens another party signs, or send people's tokens "
+                    + "to another host: remove it.");
         }
     }
 

@@ -38,7 +38,8 @@ public final class StubServers {
     public static void forgetRequests() {
         for (WireMockServer server : new WireMockServer[] { JiraStub.server(), GitHubStub.server(),
                 GitLabStub.server(), McpStub.server(), FakeSlack.server(), FakeBotFramework.server(),
-                SentryStub.server(), FakeGoogle.server() }) {
+                SentryStub.server(), FakeGoogle.server(), FakeTelegram.server(),
+                FakePushService.server() }) {
             server.resetRequests();
         }
     }

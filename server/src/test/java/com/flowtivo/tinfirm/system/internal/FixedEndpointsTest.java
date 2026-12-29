@@ -13,10 +13,10 @@ import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.GmailEndpoints;
 
 /**
- * The chat platforms' and Google's endpoints are fixed, and the server refuses to start with one changed outside the
- * {@code test} and {@code e2e} profiles, also when a variable changes it through Spring's relaxed binding. Otherwise a
- * setting meant for the tests could point Google's keys or the Bot Framework's OpenID metadata at keys another party
- * holds, and Tinfirm would trust the tokens they sign.
+ * The chat platforms', Google's and Telegram's endpoints and the browsers' push services are fixed, and the server
+ * refuses to start with one changed outside the {@code test} and {@code e2e} profiles, also when a variable changes it
+ * through Spring's relaxed binding. Otherwise a setting meant for the tests could point Google's keys or the Bot
+ * Framework's OpenID metadata at keys another party holds, and Tinfirm would trust the tokens they sign.
  */
 class FixedEndpointsTest {
 
@@ -58,13 +58,16 @@ class FixedEndpointsTest {
                         .hasMessageContaining("only the tests point them at their stubs");
                 });
         // Spring's relaxed binding takes one from a variable.
-        for (String variable : new String[] { "TINFIRM_GMAIL_ENDPOINTS_GMAILAPI", "TINFIRM_CHAT_ENDPOINTS_SLACKAPI" }) {
+        for (String variable : new String[] { "TINFIRM_GMAIL_ENDPOINTS_GMAILAPI", "TINFIRM_CHAT_ENDPOINTS_SLACKAPI",
+                "TINFIRM_TELEGRAM_ENDPOINTS_API", "TINFIRM_PUSH_ENDPOINTS_HOSTS" }) {
             withVariable(contexts, variable, "https://api.example").run(context -> {
                 assertThat(context).as(variable).hasFailed();
                 assertThat(context.getStartupFailure()).rootCause()
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(variable.startsWith("TINFIRM_GMAIL") ? "tinfirm.gmail.endpoints.gmail-api"
-                            : "tinfirm.chat.endpoints.slack-api");
+                            : variable.startsWith("TINFIRM_CHAT") ? "tinfirm.chat.endpoints.slack-api"
+                                    : variable.startsWith("TINFIRM_TELEGRAM") ? "tinfirm.telegram.endpoints.api"
+                                            : "tinfirm.push.endpoints.hosts");
             });
         }
         contexts.withPropertyValues("tinfirm.chat.endpoints.slack-socket-hosts=.slack.com,localhost")
