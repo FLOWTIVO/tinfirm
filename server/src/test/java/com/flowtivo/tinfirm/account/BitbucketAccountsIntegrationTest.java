@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -16,6 +17,8 @@ import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeBitbucket;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.OAuthStubs;
+
+import tools.jackson.databind.JsonNode;
 
 /**
  * Accounts on a Bitbucket system (ADR-0141), Cloud and Data Center: its test and its tools, a member's token and one
@@ -93,6 +96,21 @@ class BitbucketAccountsIntegrationTest extends IntegrationTest {
         else {
             assertThat(page.toString()).startsWith(setup.site().url() + "/rest/oauth2/latest/authorize?");
             assertThat(asked).containsEntry("scope", "REPO_WRITE").containsEntry("code_challenge_method", "S256");
+        }
+    }
+
+    @Test
+    void theConnectionTestAsksCloudsApiAlsoWhenTheBaseUrlLeavesItsVersionOut() {
+        TestCompany company = companyWithRoles();
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        for (String version : List.of("", "/2.0")) {
+            FakeBitbucket.Site site = FakeBitbucket.cloud();
+            UUID systemId = createSystem(admin, company, "Bitbucket " + version, "BITBUCKET_CLOUD",
+                    site.url().replace("/2.0", version), false);
+            JsonNode test = admin.post(company.path("/systems/" + systemId + "/test"), Map.of()).json();
+            assertThat(test.get("ok").asBoolean()).as("%s", test).isTrue();
+            assertThat(test.get("credentialRequired").asBoolean()).as("%s", test).isTrue();
+            assertThat(site.calls()).extracting(FakeBitbucket.Call::path).containsOnly("/2.0/user");
         }
     }
 }

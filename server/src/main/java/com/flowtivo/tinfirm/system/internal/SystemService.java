@@ -1341,7 +1341,7 @@ class SystemService {
             case JIRA_CLOUD -> "/rest/api/3/serverInfo";
             case GITHUB -> "/meta";
             case GITLAB -> base.endsWith("/api/v4") ? "/version" : "/api/v4/version";
-            case BITBUCKET_CLOUD -> "/user";
+            case BITBUCKET_CLOUD -> base.endsWith("/2.0") ? "/user" : "/2.0/user";
             case BITBUCKET_DC -> "/rest/api/latest/application-properties";
             default -> "";
         };
