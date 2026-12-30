@@ -489,9 +489,9 @@ class LiteLlm implements GatewayAdapter {
 
     /**
      * Whether LiteLLM can price a name it does not list, by {@code POST /cost/estimate}: a name a wildcard serves
-     * ({@code anthropic/*}) that its price list lacks answers 404 "This model isn't mapped yet". Empty for every other
-     * failure: a name LiteLLM does not serve, which it says itself when a request names it, and a LiteLLM without the
-     * route.
+     * ({@code anthropic/*}) that its price list lacks answers 404 "This model isn't mapped yet". So does a name that
+     * nothing serves, so {@link #serves} tells them apart. Empty for a name LiteLLM does not serve, which it says itself
+     * when a request names it, and for every other failure, one of a LiteLLM without the route among them.
      */
     @Override
     public Optional<Boolean> priced(Gateway gateway, String model) {
@@ -503,11 +503,58 @@ class LiteLlm implements GatewayAdapter {
             return decimal(answer, "cost_per_request") != null ? Optional.of(true) : Optional.empty();
         }
         catch (LiteLlmException ex) {
-            if (ex.notFound() && String.valueOf(ex.getMessage()).contains(NOT_MAPPED)) {
+            if (ex.notFound() && String.valueOf(ex.getMessage()).contains(NOT_MAPPED) && served(gateway, model)) {
                 return Optional.of(false);
             }
             return Optional.empty();
         }
+    }
+
+    /**
+     * Whether the gateway serves a name {@code /model/info} does not list. A list that cannot be read counts as yes: a
+     * model without a price is never let through because of it.
+     */
+    private boolean served(Gateway gateway, String model) {
+        try {
+            return serves(call(gateway, "GET", "/v1/models?return_wildcard_routes=true", null), model);
+        }
+        catch (LiteLlmException ex) {
+            return true;
+        }
+    }
+
+    /**
+     * Whether an answer of {@code GET /v1/models?return_wildcard_routes=true} covers the name: LiteLLM v1.110.4 lists
+     * there the wildcards themselves ({@code openai/*}), which {@code /model/info} only lists expanded. A wildcard is
+     * matched as LiteLLM routes: from the name's start, each {@code *} any text, and for a name without a provider also
+     * behind the wildcard's.
+     */
+    static boolean serves(JsonNode answer, String model) {
+        JsonNode data = answer.get("data");
+        if (data == null || !data.isArray()) {
+            return true;
+        }
+        for (JsonNode listed : data) {
+            String name = text(listed, "id");
+            if (name != null && (name.equals(model) || name.contains("*") && (matches(name, model)
+                    || !model.contains("/") && matches(name.substring(name.indexOf('/') + 1), model)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matches(String wildcard, String model) {
+        int from = 0;
+        String[] parts = wildcard.split("\\*", -1);
+        for (int i = 0; i < parts.length; i++) {
+            int at = i == 0 ? (model.startsWith(parts[0]) ? 0 : -1) : model.indexOf(parts[i], from);
+            if (at < 0) {
+                return false;
+            }
+            from = at + parts[i].length();
+        }
+        return true;
     }
 
     /** The gateway's deployments from {@code GET /model/info} ({@link #deployments(JsonNode)}). */

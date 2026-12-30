@@ -99,6 +99,20 @@ class ModelPricingTest {
     }
 
     @Test
+    void theGatewayIsAskedAboutTwoHundredNamesPerRead() {
+        for (int i = 0; i < 200; i++) {
+            assertThat(of("made-up-" + i)).isEqualTo(Priced.UNKNOWN);
+        }
+        assertThat(of("made-up-200")).isEqualTo(Priced.NO);
+        verify(litellm, never()).priced(GATEWAY, "made-up-200");
+        // What was asked before, and what the gateway lists, is still known.
+        assertThat(of("made-up-0")).isEqualTo(Priced.UNKNOWN);
+        assertThat(of("claude-x")).isEqualTo(Priced.YES);
+        later(Duration.ofMinutes(1));
+        assertThat(of("made-up-200")).isEqualTo(Priced.UNKNOWN);
+    }
+
+    @Test
     void aListThatCannotBeReadRefusesNothingAndIsNotAskedForAtEveryRequest() {
         when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
         assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
@@ -119,6 +133,16 @@ class ModelPricingTest {
         assertThat(of("claude-x")).isEqualTo(Priced.YES);
         // Another gateway's list says nothing of this one's models.
         assertThat(pricing.of(COMPANY, SETTINGS.plusSeconds(1), GATEWAY, "llama-3")).isEqualTo(Priced.UNKNOWN);
+    }
+
+    @Test
+    void aFailedReadDoesNotPutOffTheFirstReadOfAnotherGateway() {
+        Gateway next = new Gateway("http://next.test", "sk-TEST-ONLY-next", false);
+        when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        when(litellm.priced(next)).thenReturn(Map.of("llama-3", false));
+        assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
+        later(Duration.ofSeconds(1));
+        assertThat(pricing.of(COMPANY, SETTINGS.plusSeconds(1), next, "llama-3")).isEqualTo(Priced.NO);
     }
 
     @Test
