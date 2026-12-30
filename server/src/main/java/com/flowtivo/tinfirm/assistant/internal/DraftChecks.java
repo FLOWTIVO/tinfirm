@@ -22,9 +22,11 @@ import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.principal.Principals;
 import com.flowtivo.tinfirm.shared.api.model.Agent;
 import com.flowtivo.tinfirm.shared.api.model.AgentCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentDefinitionRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentHostInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentHostsRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSkillInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemsRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentUpdateRequest;
@@ -81,7 +83,8 @@ class DraftChecks {
     enum Drafter {
 
         ASSISTANT("in this conversation", "find it with inspect on its code host"),
-        CLIENT("among the drafts of the person's AI clients", "find it with list_system_repositories on its code host");
+        CLIENT("among the drafts of the person's AI clients", "find it with list_system_repositories on its code host"),
+        IMPORT("among the person's imports", "name one as its code host does");
 
         private final String where;
 
@@ -167,7 +170,7 @@ class DraftChecks {
             case TRIGGER -> trigger(companyId, drafter, body, depends, draftOf);
             case PERSONAL_SERVER -> personalServer(body);
             case CONNECT_ACCOUNT -> connectAccount(companyId, body);
-            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS -> targetVersion = agentChange(companyId, kind,
+            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, AGENT_DEFINITION -> targetVersion = agentChange(companyId, kind,
                     Objects.requireNonNull(targetId), body);
             case TRIGGER_CHANGE -> triggerChange(companyId, Objects.requireNonNull(targetId), body);
         }
@@ -218,6 +221,17 @@ class DraftChecks {
                     visibleSystem(companyId, system.getSystemId());
                 }
                 definition(companyId, agentId, null, request.getSystems(), null, null);
+            }
+            case AGENT_DEFINITION -> {
+                AgentDefinitionRequest request = parse(body, AgentDefinitionRequest.class, "replaceAgentDefinition");
+                if (request.getSystems() != null) {
+                    for (AgentSystemInput system : request.getSystems()) {
+                        visibleSystem(companyId, system.getSystemId());
+                    }
+                }
+                definition(companyId, agentId, null, request.getSystems(), request.getRepositories(),
+                        request.getHosts());
+                skills(companyId, agentId, request.getSkills());
             }
             default -> definition(companyId, agentId, null, null, null,
                     parse(body, AgentHostsRequest.class, "replaceAgentHosts").getHosts());
@@ -279,6 +293,7 @@ class DraftChecks {
         }
         definition(companyId, null, request.getName(), Objects.requireNonNullElse(request.getSystems(), List.of()),
                 request.getRepositories(), request.getHosts());
+        skills(companyId, null, request.getSkills());
         if (request.getShareGroupIds() != null && !request.getShareGroupIds().isEmpty()) {
             Map<UUID, String> known = groups.groupNames(companyId, request.getShareGroupIds());
             for (UUID groupId : request.getShareGroupIds()) {
@@ -304,6 +319,19 @@ class DraftChecks {
             @Nullable List<AgentHostInput> hosts) {
         try {
             agents.checkDefinition(companyId, agentId, name, systemInputs, repositories, hosts);
+        }
+        catch (ApiException ex) {
+            throw new Refused(ex.getMessage() + ".");
+        }
+    }
+
+    /** Skills the library would not give the agent, refused as its editor would refuse them. */
+    private void skills(UUID companyId, @Nullable UUID agentId, @Nullable List<AgentSkillInput> skills) {
+        if (skills == null) {
+            return;
+        }
+        try {
+            agents.checkSkills(companyId, agentId, skills);
         }
         catch (ApiException ex) {
             throw new Refused(ex.getMessage() + ".");

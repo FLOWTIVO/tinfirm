@@ -3875,6 +3875,131 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/agents/{agentId}/definition:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    put:
+      tags: [Agents]
+      operationId: replaceAgentDefinition
+      summary: Replace several parts of the agent in one request (who edits it)
+      description: |
+        What an imported file changes (ADR-0139), all or nothing: the fields of `updateAgent` but the name and the
+        handle, then the systems, the repositories, the hosts and the skills, each as its own `PUT` takes it and by
+        its rules. An absent part stays as it is. Each part that changes makes its version, its audit event and its
+        announcement, as its own operation does; a request that changes nothing makes none. Problems: those of
+        `updateAgent`, `replaceAgentSystems`, `replaceAgentRepositories`, `replaceAgentHosts` and
+        `replaceAgentSkills`, and then nothing is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentDefinitionRequest' }
+      responses:
+        '200':
+          description: The agent after it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/file:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [Agents]
+      operationId: exportAgent
+      summary: Download the agent as one file (who sees the agent)
+      description: |
+        Its definition as Markdown (ADR-0139): a YAML front matter with its settings, systems, tools, repositories,
+        hosts and skills, each by name, then its instructions. It holds no id, account, secret, share, owner, trigger
+        or test case. Named `{handle}.agent.md`.
+      responses:
+        '200':
+          description: The file
+          content:
+            text/markdown:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/import:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    post:
+      tags: [Drafts]
+      operationId: importAgent
+      summary: Draft an agent, or a change of one, from its file (every member but a VIEWER)
+      description: |
+        Reads a file that `exportAgent` wrote, or a person did (ADR-0139), and stores a draft of the caller's own
+        (`IMPORT`): an AGENT draft, or with `agentId` an AGENT_DEFINITION draft that changes that agent. It makes and
+        changes nothing: the caller reviews the draft and applies it, as any draft (ADR-0132). What the file names is
+        found in this company: a system by its handle, else its name, else as the only one of its kind (never an MCP
+        server or another git host); a repository and a skill by name. What is not found is left out, and the draft's
+        `note` says so, as it says that a taken name was changed. A change keeps the agent's name and handle. The same
+        file imported again while its draft waits answers that draft. Problems: 400 VALIDATION_FAILED (not an agent's
+        file, a key it does not know, a value a setting does not take, a credential in it); 403 AGENT_NOT_EDITABLE;
+        409 TOO_MANY_DRAFTS (100 wait already).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentImportRequest' }
+      responses:
+        '201':
+          description: The draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agent-templates:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Agents]
+      operationId: listAgentTemplates
+      summary: The templates of agents that ship with Tinfirm (every member)
+      responses:
+        '200':
+          description: In the order Tinfirm shows them
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTemplateList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agent-templates/{templateKey}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - name: templateKey
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64 }
+    get:
+      tags: [Agents]
+      operationId: getAgentTemplate
+      summary: A template as an agent of this company (every member)
+      description: |
+        The template's file (ADR-0139) with what it names found in this company, as an import finds it: the body of
+        `createAgent` that the editor of a new agent starts from, and what the person still does. Stores nothing.
+      responses:
+        '200':
+          description: The template
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTemplate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/audit-events:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -11418,6 +11543,99 @@ components:
           description: |
             The members who may use it on their own, by principal (`Member.principalId`): at most 100 entries, one
             named twice counting once
+        skills:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+          description: Its skills, as `replaceAgentSkills` takes them
+    AgentDefinitionRequest:
+      type: object
+      description: The parts of an agent that a file holds (ADR-0139); an absent part stays unchanged
+      properties:
+        description: { type: string, maxLength: 1000, nullable: true, description: 'Blank: none' }
+        instructions: { type: string, maxLength: 100000, nullable: true }
+        runtimes:
+          type: array
+          nullable: true
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentRuntime' }
+        turnTimeLimitMinutes:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 0
+          maximum: 1440
+          description: As `AgentUpdateRequest`'s; 0 for the deployment's default
+        memoryAllowed: { type: boolean, nullable: true }
+        notificationsAllowed: { type: boolean, nullable: true }
+        isolation:
+          allOf: [{ $ref: '#/components/schemas/AgentIsolationSetting' }]
+          nullable: true
+        systems:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentSystemInput' }
+        repositories:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentRepositoryInput' }
+        hosts:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentHostInput' }
+        skills:
+          type: array
+          nullable: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+    AgentImportRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 200000, description: The file's text }
+        fileName:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: The file's name, which the draft shows; absent for a text that was pasted
+        agentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The agent to change; absent to make a new one
+    AgentTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTemplateSummary' }
+    AgentTemplateSummary:
+      type: object
+      description: An agent that ships with Tinfirm to start one's own from (ADR-0139)
+      required: [key, name, description, systems]
+      properties:
+        key: { type: string, example: issue-triager }
+        name: { type: string }
+        description: { type: string }
+        systems:
+          type: array
+          items: { $ref: '#/components/schemas/SystemKind' }
+          description: The kinds of system it works with, any of them; empty for none
+    AgentTemplate:
+      type: object
+      required: [key, agent, notes]
+      properties:
+        key: { type: string }
+        agent: { $ref: '#/components/schemas/AgentCreateRequest' }
+        notes:
+          type: array
+          items: { type: string }
+          description: What was left out in this company and what the person still does, a sentence each
     AgentUpdateRequest:
       type: object
       description: Absent fields stay unchanged
@@ -12849,23 +13067,25 @@ components:
         problem: { type: string, nullable: true, description: Why not }
     DraftKind:
       type: string
-      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE]
+      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE,
+             AGENT_DEFINITION]
       description: |
         AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name an AGENT draft of the
         same conversation, or of the person's AI clients, as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
         `{systemId}`, an account the person connects on the Accounts page. A change of what exists (ADR-0130), of the
         draft's `targetId`: AGENT_CHANGE, `updateAgent`'s body; AGENT_SYSTEMS, `replaceAgentSystems`' body, the
         agent's systems and tools as a whole; AGENT_HOSTS, `replaceAgentHosts`' body, its network hosts as a whole;
-        TRIGGER_CHANGE, `updateTrigger`'s body
+        TRIGGER_CHANGE, `updateTrigger`'s body; AGENT_DEFINITION, `replaceAgentDefinition`'s body, of an imported file
+        (ADR-0139)
     DraftState:
       type: string
       enum: [PROPOSED, APPLIED, DISCARDED]
     DraftSource:
       type: string
-      enum: [ASSISTANT, CLIENT]
+      enum: [ASSISTANT, CLIENT, IMPORT]
       description: |
         Who proposed the draft: ASSISTANT, the Setup assistant in the draft's conversation; CLIENT, an AI client of the
-        person's through the MCP endpoint (ADR-0132)
+        person's through the MCP endpoint (ADR-0132); IMPORT, a file the person imported (ADR-0139)
     Draft:
       type: object
       description: |
@@ -12890,20 +13110,26 @@ components:
           maxLength: 200
           description: |
             The AI client that proposed it, as the person knows it when it did: the connected app's name, or the
-            personal access token's; null for the Setup assistant's
+            personal access token's; null for any other
+        fileName:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: The file an IMPORT draft came from; null for any other
         kind: { $ref: '#/components/schemas/DraftKind' }
         operation:
           type: string
           description: |
             The operation that applies it (`createAgent`, `createTrigger`, `createSystem`, `connectAccount`,
-            `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts`, `updateTrigger`)
+            `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts`, `updateTrigger`, `replaceAgentDefinition`)
         targetId:
           type: string
           format: uuid
           nullable: true
           description: |
-            What a change draft changes (ADR-0130): the agent of AGENT_CHANGE, AGENT_SYSTEMS and AGENT_HOSTS, the
-            trigger of TRIGGER_CHANGE, as the operation's path names it; null for a draft that creates
+            What a change draft changes (ADR-0130): the agent of AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS and
+            AGENT_DEFINITION, the trigger of TRIGGER_CHANGE, as the operation's path names it; null for a draft that
+            creates
         targetVersion:
           type: integer
           format: int32
@@ -12919,7 +13145,9 @@ components:
           type: string
           nullable: true
           maxLength: 2000
-          description: "The assistant's or the AI client's words on why: its own, not a person's"
+          description: |
+            The assistant's or the AI client's words on why: its own, not a person's. For an IMPORT draft, Tinfirm's:
+            what the import left out or changed, and what the file asks the person to do, a line each
         body:
           type: object
           additionalProperties: true

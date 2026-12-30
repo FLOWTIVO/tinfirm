@@ -46,8 +46,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The drafts of the Setup assistant (ADR-0127, ADR-0130), proposed by its tool in a conversation, and of people's AI
- * clients (ADR-0132), proposed over MCP: read, applied, discarded and restored by the person they were proposed to only;
+ * The drafts of the Setup assistant (ADR-0127, ADR-0130), proposed by its tool in a conversation, of people's AI
+ * clients (ADR-0132), proposed over MCP, and of the files people import (ADR-0139): read, applied, discarded and restored by the person they were proposed to only;
  * to every other caller they are {@code 404}. A draft never changes: whoever proposed it withdraws one and proposes
  * another. Applying is the app's: it sends the draft's body through the usual operation, as
  * the person, then records here the object it made, or for a change the object it changed ({@code draft.applied});
@@ -191,7 +191,7 @@ class DraftService {
                 .filter(account -> person.equals(account.principalId())
                         && account.systemId().toString().equals(systemIdOf(row)))
                 .isPresent();
-            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE -> false;
+            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE, AGENT_DEFINITION -> false;
         };
         if (!made) {
             throw ApiException.invalid("objectId names no " + switch (row.kind()) {
@@ -199,7 +199,8 @@ class DraftService {
                 case TRIGGER -> "trigger you author";
                 case PERSONAL_SERVER -> "personal MCP server of yours";
                 case CONNECT_ACCOUNT -> "account of yours on the draft's system";
-                case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE -> "object the draft changes";
+                case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE, AGENT_DEFINITION ->
+                    "object the draft changes";
             } + ": record the object your own request made for this draft", "objectId");
         }
     }
@@ -258,19 +259,35 @@ class DraftService {
      */
     @Transactional
     public Proposed proposeAsClient(UUID companyId, UUID principalId, String clientName, Proposal proposal) {
+        return proposeOwn(companyId, principalId, clientName, null, proposal);
+    }
+
+    /**
+     * Stores what the caller's import of a file proposes (ADR-0139), as {@link #proposeAsClient} does; the most drafts
+     * that may wait are counted together. Audited as {@code draft.created}, with the file's name.
+     *
+     * @throws Full when the person has the most drafts waiting already
+     */
+    @Transactional
+    public Proposed proposeImport(UUID companyId, UUID principalId, String fileName, Proposal proposal) {
+        return proposeOwn(companyId, principalId, null, fileName, proposal);
+    }
+
+    private Proposed proposeOwn(UUID companyId, UUID principalId, @Nullable String clientName,
+            @Nullable String fileName, Proposal proposal) {
         store.lockProposals(principalId);
-        Optional<DraftStore.Row> same = store.sameOfClient(companyId, principalId, proposal.kind(),
+        Optional<DraftStore.Row> same = store.same(companyId, principalId, fileName != null, proposal.kind(),
                 proposal.targetId(), proposal.body(), proposal.dependsOn());
         if (same.isPresent()) {
             return new Proposed(same.get(), false);
         }
-        if (store.proposedByClients(companyId, principalId) >= DraftStore.MAX_PER_PERSON) {
+        if (store.proposedByClientsAndImports(companyId, principalId) >= DraftStore.MAX_PER_PERSON) {
             throw new Full();
         }
         DraftStore.Row row = new DraftStore.Row(Ids.newId(), companyId, null, principalId, null, null,
                 proposal.kind(), proposal.title(), proposal.note(), proposal.body(), proposal.dependsOn(),
                 DraftStore.State.PROPOSED, null, time.now(), null, null, proposal.targetId(),
-                proposal.targetVersion(), clientName);
+                proposal.targetVersion(), clientName, fileName);
         store.insert(row);
         auditLog.record(created(CurrentActor.actor(), row));
         return new Proposed(row, true);
@@ -353,7 +370,7 @@ class DraftService {
         DraftStore.Row row = new DraftStore.Row(Ids.newId(), conversation.companyId(), conversation.id(),
                 conversation.actingPrincipalId(), runId, requestId, proposal.kind(), proposal.title(), proposal.note(),
                 proposal.body(), proposal.dependsOn(), DraftStore.State.PROPOSED, null, time.now(), null, null,
-                proposal.targetId(), proposal.targetVersion(), null);
+                proposal.targetId(), proposal.targetVersion(), null, null);
         if (!store.insert(row)) {
             return new Proposed(store.ofRequest(runId, requestId).orElseThrow(), false);
         }
@@ -463,19 +480,30 @@ class DraftService {
         if (row.clientName() != null) {
             record.detail("clientName", row.clientName());
         }
+        if (row.fileName() != null) {
+            record.detail("fileName", row.fileName());
+        }
         return record;
+    }
+
+    static DraftSource source(DraftStore.Row row) {
+        if (row.imported()) {
+            return DraftSource.IMPORT;
+        }
+        return row.ofClient() ? DraftSource.CLIENT : DraftSource.ASSISTANT;
     }
 
     static Draft view(DraftStore.Row row, @Nullable String conversationTitle) {
         @SuppressWarnings("unchecked")
         Map<String, Object> body = JSON.readValue(row.body(), LinkedHashMap.class);
-        return new Draft(row.id(), row.ofClient() ? DraftSource.CLIENT : DraftSource.ASSISTANT,
+        return new Draft(row.id(), source(row),
                 DraftKind.valueOf(row.kind().name()), row.kind().operation(), row.title(), body,
                 new ArrayList<>(row.dependsOn()), DraftState.valueOf(row.state().name()),
                 row.createdAt().atOffset(ZoneOffset.UTC))
             .conversationId(row.conversationId())
             .conversationTitle(conversationTitle)
             .clientName(row.clientName())
+            .fileName(row.fileName())
             .note(row.note())
             .objectId(row.objectId())
             .targetId(row.targetId())

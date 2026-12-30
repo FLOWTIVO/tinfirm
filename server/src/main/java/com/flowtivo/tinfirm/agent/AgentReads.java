@@ -11,6 +11,7 @@ import com.flowtivo.tinfirm.shared.api.model.AgentHostInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.AgentReadiness;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSkillInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 
 /**
@@ -52,4 +53,11 @@ public interface AgentReads {
     void checkDefinition(UUID companyId, @Nullable UUID agentId, @Nullable String name,
             @Nullable List<AgentSystemInput> systems, @Nullable List<AgentRepositoryInput> repositories,
             @Nullable List<AgentHostInput> hosts);
+
+    /**
+     * Whether the agent, or a new one without {@code agentId}, would take the skills by the rules of
+     * {@code PUT /agents/{agentId}/skills}, storing nothing: each is one the caller sees in the library, at a version
+     * it has. A refusal is the operation's own.
+     */
+    void checkSkills(UUID companyId, @Nullable UUID agentId, List<AgentSkillInput> skills);
 }

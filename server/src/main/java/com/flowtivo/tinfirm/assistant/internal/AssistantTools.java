@@ -622,6 +622,9 @@ class AssistantTools implements ServerTools {
         DraftStore.Kind kind;
         try {
             kind = DraftStore.Kind.valueOf(required(arguments, "kind"));
+            if (kind == DraftStore.Kind.AGENT_DEFINITION) {
+                throw new IllegalArgumentException("Drafted by an import alone");
+            }
         }
         catch (IllegalArgumentException ex) {
             throw new Refusal(INVALID_REQUEST, "kind is AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, "

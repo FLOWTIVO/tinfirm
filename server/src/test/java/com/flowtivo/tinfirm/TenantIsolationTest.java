@@ -117,6 +117,8 @@ class TenantIsolationTest extends IntegrationTest {
         pathValues.put("{conversationId}", conversationOfB.toString());
         // A conversation's key, as a hold's lookup takes it.
         pathValues.put("{key}", "b-only-1");
+        // A template of agents that ships with Tinfirm (ADR-0139): the same in every company.
+        pathValues.put("{templateKey}", "issue-triager");
         // A test case of company B's agent, and a test of it: a conversation of its member's (ADR-0138).
         ApiResponse testCaseOfB = ownerOfB.post(b.path("/agents/" + pathValues.get("{agentId}") + "/test-cases"),
                 Map.of("name", "B only", "request", "B only"));
