@@ -68,22 +68,30 @@ final class TriggerRules {
 
     private static final int GITLAB_MAX_SEGMENTS = 10;
 
+    /** {@code workspace/repo}, or {@code PROJECT/repo} with {@code ~name} for a person's own project. */
+    private static final Pattern BITBUCKET_REPOSITORY = Pattern
+        .compile("^~?[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,127}$");
+
     private TriggerRules() {
     }
 
-    /** Whether a tracker of the kind has the event (ADR-0043): a workflow's statuses, a code host's change requests. */
+    /**
+     * Whether a tracker of the kind has the event (ADR-0043): a workflow's statuses, a code host's change requests;
+     * labels everywhere but on Bitbucket (ADR-0141).
+     */
     static boolean available(TriggerEvent event, SystemKind kind) {
         return switch (event) {
             case STATUS_ENTERED -> kind.workflow();
             case CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED -> kind.codeHost();
             case SCHEDULE -> false;
+            case LABEL_ADDED, LABEL_REMOVED -> !kind.bitbucket();
             default -> true;
         };
     }
 
     /**
      * Whether a tracker of the kind does the action (§3.1): Jira transitions and attaches, Linear transitions and
-     * labels (ADR-0137), code hosts label and close.
+     * labels (ADR-0137), code hosts label and close, Bitbucket only closes (ADR-0141).
      */
     static boolean available(TriggerAction.Kind action, SystemKind kind) {
         return switch (action) {
@@ -160,6 +168,9 @@ final class TriggerRules {
         if (!kind.codeHost() && subject == TriggerSubject.CHANGE_REQUEST) {
             throw invalid("a " + kind + " system has no change requests; its subjects are issues");
         }
+        if (kind.bitbucket() && subject == TriggerSubject.ISSUE) {
+            throw invalid("a " + kind + " system has no issues; its subjects are change requests");
+        }
         if (subject == TriggerSubject.ISSUE) {
             events.stream().filter(spec -> spec.event().changeRequestsOnly()).findFirst().ifPresent(spec -> {
                 throw invalid(spec.event() + " happens to change requests only, which the subject ISSUE leaves out");
@@ -171,7 +182,7 @@ final class TriggerRules {
     /**
      * The groups of conditions, at most five, any of which must hold: each with its names trimmed, deduplicated
      * ignoring case, at most 10 of 255 characters; statuses only where issues have a workflow (Jira, Linear), types not
-     * on Linear, whose issues have none. A single empty group is no condition, like none; an empty group among others
+     * on Linear or Bitbucket, which have none, nor labels on Bitbucket. A single empty group is no condition, like none; an empty group among others
      * would always hold and is refused.
      */
     static List<ConditionGroup> conditions(SystemKind kind, List<ConditionGroup> requested) {
@@ -188,8 +199,12 @@ final class TriggerRules {
             if ((!conditions.statuses().isEmpty() || !conditions.notStatuses().isEmpty()) && !kind.workflow()) {
                 throw invalid("a " + kind + " system has no statuses; conditions on statuses are for Jira and Linear");
             }
-            if ((!conditions.types().isEmpty() || !conditions.notTypes().isEmpty()) && kind == SystemKind.LINEAR) {
-                throw invalid("an issue of a " + kind + " system has no type");
+            if ((!conditions.labels().isEmpty() || !conditions.notLabels().isEmpty()) && kind.bitbucket()) {
+                throw invalid("a change request of a " + kind + " system has no labels");
+            }
+            if ((!conditions.types().isEmpty() || !conditions.notTypes().isEmpty())
+                    && (kind == SystemKind.LINEAR || kind.bitbucket())) {
+                throw invalid("what a " + kind + " system has is of no type");
             }
             if (conditions.empty()) {
                 empty = true;
@@ -246,11 +261,15 @@ final class TriggerRules {
 
     /**
      * The scope as the kind stores it: a Jira project key, a Linear team key, {@code owner/repo}, a GitLab path; null
-     * for the whole.
+     * for the whole, which Bitbucket does not list (ADR-0141).
      */
     static @Nullable String scope(SystemKind kind, @Nullable String requested) {
         String scope = blankToNull(requested);
         if (scope == null) {
+            if (kind.bitbucket()) {
+                throw invalid("a Bitbucket trigger names its repository as the scope: Bitbucket lists the pull "
+                        + "requests of one repository at a time");
+            }
             return null;
         }
         if (scope.length() > MAX_SCOPE) {
@@ -285,6 +304,13 @@ final class TriggerRules {
                 if (!valid) {
                     throw invalid("the scope of a GitLab trigger is a group or project path of up to "
                             + GITLAB_MAX_SEGMENTS + " segments, such as acme/web");
+                }
+            }
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> {
+                if (!BITBUCKET_REPOSITORY.matcher(scope).matches() || scope.endsWith("/.") || scope.endsWith("/..")) {
+                    throw invalid("the scope of a Bitbucket trigger is a repository: "
+                            + (kind == SystemKind.BITBUCKET_CLOUD ? "workspace/repository" : "PROJECT/repository")
+                            + ", such as acme/web");
                 }
             }
             default -> throw invalid("a " + kind + " system has no scopes; leave the scope empty");

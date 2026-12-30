@@ -205,8 +205,8 @@ class McpDraftTools implements McpToolSet {
             description = """
                     Drafts a new trigger for the person: what starts an agent by itself, and what the agent is told \
                     then. """ + NOTHING_CHANGES + """
-                    source is TRACKER (events of a Jira, GitHub or GitLab system), SCHEDULE (a cron), WEBHOOK, FEED \
-                    or CHANNEL (mentions of a chat system's bot). For an agent that exists the trigger is checked as \
+                    source is TRACKER (events of a Jira, GitHub, GitLab, Linear or Bitbucket system), SCHEDULE (a \
+                    cron), WEBHOOK, FEED or CHANNEL (mentions of a chat system's bot). For an agent that exists the trigger is checked as \
                     Tinfirm's editor checks it, and nothing is drafted when its save would be refused: the answer \
                     says why. Its runs act with the person's own accounts and budget; for a service account's, give \
                     runAs. get_trigger_choices lists both, with the accounts, budgets and models each has.""",

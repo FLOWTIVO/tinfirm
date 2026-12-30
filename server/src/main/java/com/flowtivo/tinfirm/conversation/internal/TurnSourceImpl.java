@@ -480,7 +480,8 @@ class TurnSourceImpl implements TurnSource {
             SystemInfo system = prepared.systems().get(repository.systemId());
             workspaces.add(new Workspace(repository.repositoryId(), repository.systemId(), binding.id(),
                     repository.name(), repository.url(), repository.defaultBranch(), readOnly, cause,
-                    new RunnerMessages.GitCredentials(gitUsername(system != null ? system.kind() : SystemKind.GIT),
+                    new RunnerMessages.GitCredentials(gitUsername(system != null ? system.kind() : SystemKind.GIT,
+                            token.credential().credential().oauth() ? null : token.account().externalLogin()),
                             token.credential().credential().token()),
                     authorName, authorEmail, token.binding().version()));
         }
@@ -840,11 +841,22 @@ class TurnSourceImpl implements TurnSource {
         };
     }
 
-    /** The user name that goes with a token for git over HTTPS on each kind of code host. */
     static String gitUsername(SystemKind kind) {
+        return gitUsername(kind, null);
+    }
+
+    /**
+     * The user name that goes with a token for git over HTTPS on each kind of code host. Bitbucket Data Center takes an
+     * HTTP access token in place of its owner's password, so it goes with the owner's own user name.
+     *
+     * @param tokenOwner the login of the account whose own token it is; null for a sign-in's
+     */
+    static String gitUsername(SystemKind kind, @Nullable String tokenOwner) {
         return switch (kind) {
             case GITHUB -> "x-access-token";
             case GITLAB -> "oauth2";
+            case BITBUCKET_CLOUD -> "x-token-auth";
+            case BITBUCKET_DC -> tokenOwner != null ? tokenOwner : "x-token-auth";
             default -> "git";
         };
     }
@@ -855,7 +867,7 @@ class TurnSourceImpl implements TurnSource {
      */
     static PromptRenderer.@Nullable ChangeRequest changeRequest(@Nullable SystemInfo system,
             EffectiveSettings settings) {
-        if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+        if (system == null || !system.kind().codeHost()) {
             return null;
         }
         PromptRenderer.ChangeRequestMode mode = switch (settings.modeOf(system.id(), FixedTools.OPEN_CHANGE_REQUEST,

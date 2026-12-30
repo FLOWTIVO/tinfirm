@@ -3,19 +3,20 @@ package com.flowtivo.tinfirm.system;
 /**
  * What a system is (the package 1 contract, §3.3); what it offers follows from it. Never changes for a system.
  * {@code SLACK} and {@code TEAMS} are registered from package 5 (its contract, §5.1), each with its bot (I9), and
- * {@code WEBHOOK} from package 5b (§5.12), {@code FEED} from ADR-0129, {@code LINEAR} from ADR-0137; {@code BUZZ} is
- * parked ({@link #registrable}).
+ * {@code WEBHOOK} from package 5b (§5.12), {@code FEED} from ADR-0129, {@code LINEAR} from ADR-0137, Bitbucket's two
+ * editions from ADR-0141; {@code BUZZ} is parked ({@link #registrable}).
  */
 public enum SystemKind {
-    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR;
+    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC;
 
     /**
      * Whether systems of this kind are registered: the trackers, the code hosts and MCP servers (package 1), Slack,
-     * Teams and the generic webhook (package 5), feeds (ADR-0129), Linear (ADR-0137). Buzz is parked.
+     * Teams and the generic webhook (package 5), feeds (ADR-0129), Linear (ADR-0137), Bitbucket (ADR-0141). Buzz is parked.
      */
     public boolean registrable() {
         return switch (this) {
-            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED, LINEAR -> true;
+            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED, LINEAR, BITBUCKET_CLOUD,
+                    BITBUCKET_DC -> true;
             case BUZZ -> false;
         };
     }
@@ -30,7 +31,7 @@ public enum SystemKind {
 
     /** Whether it holds git repositories (contract §3.4). */
     public boolean hasRepositories() {
-        return this == GITHUB || this == GITLAB || this == GIT;
+        return codeHost() || this == GIT;
     }
 
     /**
@@ -44,7 +45,7 @@ public enum SystemKind {
     /** Whether it is a tracker or a code host whose fixed tools work on issues: every fixed catalogue but Slack's. */
     public boolean tracker() {
         return switch (this) {
-            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR -> true;
+            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC -> true;
             case GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED -> false;
         };
     }
@@ -54,9 +55,14 @@ public enum SystemKind {
         return this == JIRA_DC || this == JIRA_CLOUD;
     }
 
-    /** Whether it is a code host with an API: change requests and labels, and closing without a workflow. */
+    /** Whether it is a code host with an API: change requests, and closing without a workflow. */
     public boolean codeHost() {
-        return this == GITHUB || this == GITLAB;
+        return this == GITHUB || this == GITLAB || bitbucket();
+    }
+
+    /** Whether it is Bitbucket, of either edition: change requests are its only subjects, and it has no labels. */
+    public boolean bitbucket() {
+        return this == BITBUCKET_CLOUD || this == BITBUCKET_DC;
     }
 
     /**
@@ -129,6 +135,8 @@ public enum SystemKind {
             case WEBHOOK -> "Webhook";
             case FEED -> "Feed";
             case LINEAR -> "Linear";
+            case BITBUCKET_CLOUD -> "Bitbucket Cloud";
+            case BITBUCKET_DC -> "Bitbucket Data Center";
         };
     }
 }

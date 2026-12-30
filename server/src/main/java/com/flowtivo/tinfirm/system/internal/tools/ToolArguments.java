@@ -11,6 +11,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemTools;
 import com.flowtivo.tinfirm.system.ToolCheck;
 import com.flowtivo.tinfirm.system.ToolOutcome;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketTracker;
 import com.flowtivo.tinfirm.system.internal.github.GitHubTracker;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabProject;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabTracker;
@@ -171,6 +172,8 @@ public final class ToolArguments {
             case GITHUB -> "owner/repo#number, e.g. acme/shop#57";
             case GITLAB -> "group/project#iid for an issue or group/project!iid for a merge request";
             case LINEAR -> "the issue's identifier, e.g. ENG-123";
+            case BITBUCKET_CLOUD -> "the pull request's workspace/repository#number, e.g. acme/shop#57";
+            case BITBUCKET_DC -> "the pull request's PROJECT/repository#number, e.g. SHOP/web#57";
             default -> "the issue key, e.g. SHOP-241";
         };
         JsonNode node = arguments.get("key");
@@ -186,6 +189,9 @@ public final class ToolArguments {
             var matcher = GitLabTracker.KEY.matcher(key);
             fits = matcher.matches() && Long.parseLong(matcher.group(3)) >= 1
                     && GitLabProject.parse(matcher.group(1)).isPresent();
+        }
+        if (fits && kind.bitbucket()) {
+            fits = BitbucketTracker.isKey(key);
         }
         if (fits && kind == SystemKind.LINEAR) {
             key = key.toUpperCase(Locale.ROOT);

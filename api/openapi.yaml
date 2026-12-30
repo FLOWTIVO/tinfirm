@@ -109,7 +109,7 @@ tags:
   - name: Systems
     description: |
       Systems (the package 1 contract, §3.3 to §3.5; the package 5 contract for chat systems and webhooks): external
-      services registered once (Jira Data Center or Cloud, GitHub, GitLab, Linear, a git host, an MCP server, Slack,
+      services registered once (Jira Data Center or Cloud, GitHub, GitLab, Linear, Bitbucket Cloud or Data Center, a git host, an MCP server, Slack,
       Microsoft Teams, a webhook), each with one OAuth app, its Sign-in app, and the company's credentials on it (`Credentials`,
       ADR-0072), but no account of its own. Admins register company systems; any member may register personal MCP
       servers, which only they see and only their own conversations use, unless the company switches them off. Code
@@ -1680,7 +1680,7 @@ paths:
         `pollIntervalSeconds` (300 unless set) while a `FEED` trigger on it is active: each new item is a delivery
         that fires its `FEED` triggers. Its URL is kept as given (a query, a trailing slash), without credentials or a
         fragment, and passes the outbound guard; it has no secret, no account, and nothing posted to Tinfirm reaches
-        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR) takes
+        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC) takes
         `pollIntervalSeconds`, how often its triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
         deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
         network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
@@ -2408,7 +2408,7 @@ paths:
       description: |
         An https URL without credentials, a query or a fragment, on the system's host for GITHUB (`owner/repo`) and
         GITLAB (a project path). Audited as `repository.added`. Problems: 400 VALIDATION_FAILED; 400
-        SYSTEM_KIND_INVALID (not GITHUB, GITLAB or GIT); 409 DUPLICATE_REPOSITORY.
+        SYSTEM_KIND_INVALID (not a code host's); 409 DUPLICATE_REPOSITORY.
       requestBody:
         required: true
         content:
@@ -9521,9 +9521,9 @@ components:
 
     SystemKind:
       type: string
-      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR]
+      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC]
       description: |
-        Trackers (`JIRA_DC`, `JIRA_CLOUD`, and `LINEAR` since ADR-0137), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
+        Trackers (`JIRA_DC`, `JIRA_CLOUD`, and `LINEAR` since ADR-0137), code hosts (`GITHUB`, `GITLAB`, `GIT`, and `BITBUCKET_CLOUD` and `BITBUCKET_DC` since ADR-0141), `MCP` servers; chats (`SLACK`,
         `TEAMS`) and the generic `WEBHOOK` from package 5; `FEED`, an RSS, Atom or JSON feed Tinfirm reads (ADR-0129);
         `BUZZ` is parked
     SecurityLevel:
@@ -9620,7 +9620,7 @@ components:
             Read-only: whether agents may call tools on it, and so send it what they pass as the tools' arguments,
             which can include what they read elsewhere in the conversation, through a read tool too (the threat
             model's accepted risk for tools as data sinks). True for every kind with tools: `JIRA_DC`, `JIRA_CLOUD`,
-            `GITHUB`, `GITLAB`, `LINEAR`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and
+            `GITHUB`, `GITLAB`, `LINEAR`, `BITBUCKET_CLOUD`, `BITBUCKET_DC`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and
             `FEED`. A tool call's arguments are at most 64 KiB as JSON in UTF-8 (`INVALID_REQUEST` beyond). Information only:
             nothing asks before a call because of it
         internalHost:
@@ -14898,7 +14898,7 @@ components:
       type: object
       required: [systemId, key]
       properties:
-        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab, Linear)' }
+        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab, Linear, Bitbucket)' }
         key: { type: string, minLength: 1, maxLength: 200 }
         url: { type: string, maxLength: 2000, description: 'http(s), without user info' }
         title: { type: string, maxLength: 500 }
@@ -15470,7 +15470,7 @@ components:
     TriggerSource:
       type: string
       enum: [TRACKER, SCHEDULE, CHANNEL, WEBHOOK, FEED]
-      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB or LINEAR, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
+      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD or BITBUCKET_DC, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
     TriggerEvent:
       type: string
       enum: [CREATED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, MENTIONED, COMMENTED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED, SCHEDULE, DELIVERED]
@@ -15534,7 +15534,7 @@ components:
         kind:
           type: string
           enum: [TRANSITION, ATTACH_DOCUMENTS, LABEL_ADD, LABEL_REMOVE, CLOSE]
-          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; Linear: TRANSITION (the status it moves to), LABEL_ADD, LABEL_REMOVE; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE"
+          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; Linear: TRANSITION (the status it moves to), LABEL_ADD, LABEL_REMOVE; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE; Bitbucket: CLOSE"
         value: { type: string, nullable: true, maxLength: 255 }
     TriggerResults:
       type: object

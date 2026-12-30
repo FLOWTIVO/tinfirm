@@ -122,6 +122,10 @@ class ConversationRulesTest {
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GITHUB)).isEqualTo("x-access-token");
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GITLAB)).isEqualTo("oauth2");
         assertThat(TurnSourceImpl.gitUsername(SystemKind.GIT)).isEqualTo("git");
+        // Cloud takes the same name with every token; Data Center the name of the token's account.
+        assertThat(TurnSourceImpl.gitUsername(SystemKind.BITBUCKET_CLOUD, "Alice Novak")).isEqualTo("x-token-auth");
+        assertThat(TurnSourceImpl.gitUsername(SystemKind.BITBUCKET_DC, "alice")).isEqualTo("alice");
+        assertThat(TurnSourceImpl.gitUsername(SystemKind.BITBUCKET_DC)).isEqualTo("x-token-auth");
     }
 
     @Test

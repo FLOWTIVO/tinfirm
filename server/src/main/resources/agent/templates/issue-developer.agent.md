@@ -9,7 +9,7 @@ memoryAllowed: true
 notificationsAllowed: false
 isolation: AUTOMATIC
 systems:
-  - kind: [GITHUB, GITLAB]
+  - kind: [GITHUB, GITLAB, BITBUCKET_CLOUD, BITBUCKET_DC]
     tools:
       get: ALLOW
       search: ALLOW

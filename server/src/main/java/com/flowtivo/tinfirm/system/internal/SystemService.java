@@ -1341,6 +1341,8 @@ class SystemService {
             case JIRA_CLOUD -> "/rest/api/3/serverInfo";
             case GITHUB -> "/meta";
             case GITLAB -> base.endsWith("/api/v4") ? "/version" : "/api/v4/version";
+            case BITBUCKET_CLOUD -> "/user";
+            case BITBUCKET_DC -> "/rest/api/latest/application-properties";
             default -> "";
         };
         OutboundHttp http = clients.http(system);
@@ -1793,8 +1795,8 @@ class SystemService {
             return null;
         }
         if (!kind.tracker() && kind != SystemKind.FEED) {
-            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab or a "
-                    + "FEED", POLL_INTERVAL);
+            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab, "
+                    + "Linear, Bitbucket or a FEED", POLL_INTERVAL);
         }
         if (seconds < SystemPollsImpl.MIN_INTERVAL.toSeconds() || seconds > SystemPollsImpl.MAX_INTERVAL.toSeconds()) {
             throw ApiException.invalid("pollIntervalSeconds is " + SystemPollsImpl.MIN_INTERVAL.toSeconds() + " to "

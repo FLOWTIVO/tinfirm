@@ -506,7 +506,8 @@ class TriggerEditor {
             .orElseThrow(() -> ApiException.validation("systemId is not a company system"));
         if (!TriggerRules.TRACKERS.contains(system.kind())) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A trigger belongs to a tracker: a "
-                    + "system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB or LINEAR, not " + system.kind());
+                    + "system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD or "
+                    + "BITBUCKET_DC, not " + system.kind());
         }
         List<TriggerEventSpec> events = TriggerRules.events(system.kind(), draft.events());
         TriggerSubject subject = TriggerRules.subject(system.kind(), draft.subject(), events);
@@ -810,8 +811,10 @@ class TriggerEditor {
             case ISSUE -> "issues";
             case CHANGE_REQUEST -> definition.system() != null && definition.system().kind() == SystemKind.GITLAB
                     ? "merge requests" : "pull requests";
-            case ANY -> definition.system() != null && !definition.system().kind().codeHost() ? "issues"
-                    : "issues and change requests";
+            case ANY -> definition.system() == null || definition.system().kind().codeHost()
+                    ? definition.system() != null && definition.system().kind().bitbucket() ? "pull requests"
+                            : "issues and change requests"
+                    : "issues";
         };
         return subjects + " in " + place;
     }

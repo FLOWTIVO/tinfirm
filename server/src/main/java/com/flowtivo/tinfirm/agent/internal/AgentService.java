@@ -121,7 +121,8 @@ class AgentService {
      * (the package 5 contract, open point 13); not Teams, which has no tools, nor the webhook.
      */
     static final Set<SystemKind> KINDS = Set.of(SystemKind.JIRA_DC, SystemKind.JIRA_CLOUD, SystemKind.GITHUB,
-            SystemKind.GITLAB, SystemKind.LINEAR, SystemKind.GIT, SystemKind.MCP, SystemKind.SLACK);
+            SystemKind.GITLAB, SystemKind.LINEAR, SystemKind.BITBUCKET_CLOUD, SystemKind.BITBUCKET_DC, SystemKind.GIT,
+            SystemKind.MCP, SystemKind.SLACK);
 
     private static final UUID NO_AGENT = new UUID(0, 0);
 

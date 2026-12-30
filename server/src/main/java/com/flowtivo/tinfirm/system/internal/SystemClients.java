@@ -21,6 +21,7 @@ import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemCalls;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketAccounts;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.linear.LinearApi;
@@ -238,6 +239,8 @@ class SystemClients {
             case GITHUB -> identity(system, base + "/user", "Bearer " + credential.token(), "id", "login");
             case GITLAB -> gitlab(system, base, credential);
             case LINEAR -> linear(system, base, credential);
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> BitbucketAccounts.of(http(system), system.kind(), base,
+                    credential.token()).map(account -> new SystemCalls.Identity(account.id(), account.login(), null));
             case MCP -> mcpProbe(system, credential);
             case SLACK -> slackUser(system, credential);
             default -> CallResult.failed(CallResult.Kind.INVALID, system.name() + " (" + system.kind().label()

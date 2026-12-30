@@ -137,7 +137,7 @@ final class DraftInputs {
     /** {@code TriggerAction}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Action(
-            @JsonPropertyDescription("Jira: TRANSITION, ATTACH_DOCUMENTS. GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE") ActionKind kind,
+            @JsonPropertyDescription("Jira: TRANSITION, ATTACH_DOCUMENTS. GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE. Linear: TRANSITION, LABEL_ADD, LABEL_REMOVE. Bitbucket: CLOSE") ActionKind kind,
             @JsonProperty(required = false) @JsonPropertyDescription("The transition's status, or the label") @Nullable String value) {
     }
 
