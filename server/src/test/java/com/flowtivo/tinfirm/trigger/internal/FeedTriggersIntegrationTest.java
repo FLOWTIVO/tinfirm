@@ -15,6 +15,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +45,7 @@ import tools.jackson.databind.JsonNode;
  * the system's feed triggers as a posted delivery fires a webhook's; a {@code 304} to the last read's {@code ETag}; a
  * failure said on the deliveries' page; no read without an active trigger; a pause, the company's stop and a new URL
  * that deliver nothing of what they missed, also when no read sees them; a trigger of either source on the other's
- * system refused. TEST FIXTURE
- * ONLY.
+ * system refused; and more feeds than a tick reads, read in turn. TEST FIXTURE ONLY.
  */
 class FeedTriggersIntegrationTest extends ChatTestBench {
 
@@ -314,6 +314,53 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             .isEqualTo("The document is not an RSS, Atom or JSON feed: its root is <html>");
     }
 
+    @Test
+    void moreFeedsThanATickReadsAreReadInTurn() {
+        Bench bench = bench(true);
+        String[] agent = agent(bench.member(), bench, "Many feeds' agent", List.of());
+        List<String> paths = new ArrayList<>();
+        for (int feed = 0; feed <= FeedPolls.BATCH; feed++) {
+            String path = "/" + unique("many") + "/feed.atom";
+            serveAtom(path, "GHSA-1");
+            ApiResponse created = register(bench, "http://localhost:" + FEEDS.port() + path, null);
+            assertThat(created.status()).as("%s", created).isEqualTo(201);
+            assertThat(trigger(bench.member(), bench, "FEED",
+                    UUID.fromString(created.json().get("id").asString()), agent[0], List.of()).status())
+                .isEqualTo(201);
+            paths.add(path);
+        }
+        // The feeds a tick read are not due at the next one, which so gets to the others; the feeds of the tests
+        // before this one may take a few places.
+        for (int tick = 0; tick < 3; tick++) {
+            polls.readDue();
+        }
+        assertThat(paths).allSatisfy(path -> assertThat(requests(path)).as(path).isOne());
+    }
+
+    @Test
+    void aFeedWithoutAnActiveTriggerIsReadOnceMoreToForgetItsSeeding() {
+        Bench bench = bench(true);
+        String path = "/" + unique("idle") + "/feed.atom";
+        serveAtom(path, "GHSA-1");
+        UUID systemId = UUID.fromString(register(bench, "http://localhost:" + FEEDS.port() + path, null).json()
+            .get("id")
+            .asString());
+        String[] agent = agent(bench.member(), bench, "Idle feed's agent", List.of());
+        ApiResponse trigger = trigger(bench.member(), bench, "FEED", systemId, agent[0], List.of());
+        assertThat(trigger.status()).as("%s", trigger).isEqualTo(201);
+        assertThat(read(bench, systemId).status()).isEqualTo("SEEDED");
+        assertThat(bench.member().delete(bench.path("/triggers/" + trigger.json().get("id").asString())).status())
+            .isEqualTo(204);
+
+        due(bench, systemId);
+        polls.readDue();
+        assertThat(seeded(bench, systemId)).as("a tick forgot the seeding").isFalse();
+        // Once is enough: it is not due again without a trigger, whatever its time.
+        due(bench, systemId);
+        assertThat(isDue(bench, systemId)).isFalse();
+        assertThat(requests(path)).isOne();
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------------
 
     private FeedPolls.Outcome read(Bench bench, UUID systemId) {
@@ -321,6 +368,23 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
                 true));
         assertThat(outcome).as("the read ran").isNotNull();
         return outcome;
+    }
+
+    /** As if the time of the feed's next read had come. */
+    private static void due(Bench bench, UUID systemId) {
+        inCompany(bench.id(), "UPDATE feed_poll SET next_read_at = now() - interval '1 minute' WHERE system_id = ?",
+                systemId);
+    }
+
+    /** Whether the feed is among those a tick reads. */
+    private static boolean isDue(Bench bench, UUID systemId) {
+        return !rows(bench.id(), "SELECT system_id FROM feed_poll_due(now(), 500) WHERE system_id = ?", systemId)
+            .isEmpty();
+    }
+
+    private static boolean seeded(Bench bench, UUID systemId) {
+        return !rows(bench.id(), "SELECT system_id FROM feed_poll WHERE system_id = ? AND seeded_at IS NOT NULL",
+                systemId).isEmpty();
     }
 
     private static void serve(String path, String etag, String document) {
