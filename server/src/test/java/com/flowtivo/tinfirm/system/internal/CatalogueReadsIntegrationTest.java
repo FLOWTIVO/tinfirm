@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -117,7 +118,8 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
             .containsExactly("ping:UNKNOWN", "search:UNKNOWN");
         assertThat(first.get("readPending").asBoolean()).isFalse();
         assertThat(first.has("readError")).isFalse();
-        assertThat(Duration.between(at(first, "readAt"), at(first, "nextReadAt"))).isBetween(Duration.ofMinutes(359), Duration.ofMinutes(361));
+        assertThat(Duration.between(at(first, "readAt"), at(first, "nextReadAt")))
+            .isBetween(Duration.ofMinutes(359), Duration.ofMinutes(361));
         assertThat(bench.admin().get(bench.path(systemId)).json().get("status").asString()).isEqualTo("OK");
         JsonNode audited = audit(bench, "system.tools_refreshed").getFirst();
         assertThat(audited.get("actor").get("type").asString()).isEqualTo("SYSTEM");
@@ -218,7 +220,8 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
         assertThat(mcp.requests()).hasSize(sent);
 
         // The admin's own refresh reads with it. A credential that sees less removes nothing by itself ...
-        assertThat(bench.admin().post(bench.path(systemId) + "/tools/refresh", Map.of()).json().get("added")).hasSize(2);
+        assertThat(bench.admin().post(bench.path(systemId) + "/tools/refresh", Map.of()).json().get("added"))
+            .hasSize(2);
         UUID shared = TestCredentials.add(bench.admin(), bench.company().path(""), systemId, "Shared", "test-shared");
         for (int i = 0; i < 2; i++) {
             later(bench, systemId);
@@ -351,7 +354,8 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
         McpStub.Instance mcp = McpStub.newInstance().serves(List.of(McpStub.tool("search", null)));
         UUID systemId = createSystem(bench.admin(), bench.company(), "Docs", "MCP", mcp.url(), false);
         UUID companyId = bench.company().id();
-        Instant now = Instant.now();
+        // As TimeSource tells it: PostgreSQL rounds nanoseconds, up half the time, and the read is then not due yet.
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         CatalogueReadStore.Read claimed = transactions.inCompany(companyId, () -> store.claim(companyId, systemId, now,
                 now.plus(CatalogueReads.LEASE)).orElseThrow());
         assertThat(due(systemId)).isFalse();
