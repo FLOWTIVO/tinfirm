@@ -260,13 +260,7 @@ let nextId = 0;
             >
               <h3 class="text-sm font-bold" [id]="ids.note">What to know first</h3>
               <ul class="list-disc space-y-1 ps-5 text-sm leading-relaxed">
-                @for (
-                  line of d.note.split(
-                    '
-'
-                  );
-                  track $index
-                ) {
+                @for (line of noteLines(d.note); track $index) {
                   <li class="text-pretty break-words">{{ line }}</li>
                 }
               </ul>
@@ -921,6 +915,10 @@ export class DraftReview {
         return 'It is changed as you, as if you saved it in Tinfirm’s editor.';
     }
   });
+
+  protected noteLines(note: string): string[] {
+    return note.split('\n');
+  }
 
   protected unfold(key: string): void {
     this.unfolded.update((keys) => [...keys, key]);

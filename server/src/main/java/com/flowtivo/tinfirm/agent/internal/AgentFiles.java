@@ -304,8 +304,8 @@ class AgentFiles implements AgentImports {
                             : AgentToolInput.ChosenForEffectEnum.WRITE));
             }
             else if (had.containsKey(name) && had.get(name).getMode() == mode) {
-                // A row of a tool that is switched off now stays as the agent has it.
-                inputs.add(new AgentToolInput(name, mode));
+                // A tool that is switched off now keeps its row on the agent, with the approvers the file names.
+                inputs.add(new AgentToolInput(name, mode).twoApprovers(setting == AgentFile.ToolSetting.ASK_TWO));
             }
             else {
                 missing.add(name);
