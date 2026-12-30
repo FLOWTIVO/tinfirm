@@ -23,14 +23,17 @@ import { createSystem } from '../../../api/generated/functions';
 import type { ExternalSystem, SystemCreateRequest } from '../../../api/generated/models';
 import { mapSubmissionError, toProblem } from '../../../api/problem';
 import { firstError } from '../../../shared/forms';
+import { credentialRequiredMessage, NoAccountField } from '../systems/no-account-field';
 
 interface ServerModel {
   name: string;
   baseUrl: string;
   authHeader: string;
+  /** The server checks no credential, so its owner connects no account on it (ADR-0071). */
+  noAccount: boolean;
 }
 
-const EMPTY: ServerModel = { name: '', baseUrl: '', authHeader: '' };
+const EMPTY: ServerModel = { name: '', baseUrl: '', authHeader: '', noAccount: false };
 
 /** An HTTP header's name (RFC 9110's token), for the header a stored token goes in. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -49,14 +52,16 @@ function addressRefusal(error: unknown): string {
  * Registers the reader's own MCP server (`createSystem` with `personal`, CONVENTIONS §15.2): only
  * they see it, and it binds only for their conversations. The server reaches it from Tinfirm, so
  * its address must be public https; the outbound guard refuses anything else
- * (`400 INVALID_BASE_URL`, said under the field). The company may switch personal servers off
- * (`409 PERSONAL_SYSTEMS_OFF`).
+ * (`400 INVALID_BASE_URL`, said under the field). One that needs no account is asked first, and
+ * refused when it wants a credential (`400 CREDENTIAL_REQUIRED`, ADR-0134). The company may switch
+ * personal servers off (`409 PERSONAL_SYSTEMS_OFF`).
  */
 @Component({
   selector: 'app-add-mcp-server-dialog',
   imports: [
     FormField,
     NgIcon,
+    NoAccountField,
     HlmAlertImports,
     HlmButton,
     HlmDialogImports,
@@ -72,8 +77,8 @@ function addressRefusal(error: unknown): string {
         <hlm-dialog-header>
           <h2 hlmDialogTitle>Add your MCP server</h2>
           <p hlmDialogDescription>
-            Only you see it, and only your own conversations use it, with your own account on it.
-            Tinfirm calls it from the server, so its address must be public.
+            Only you see it, and only your own conversations use it. Tinfirm calls it from the
+            server, so its address must be public.
           </p>
         </hlm-dialog-header>
 
@@ -115,23 +120,31 @@ function addressRefusal(error: unknown): string {
             <p hlmFieldDescription>The server’s MCP endpoint (streamable HTTP), over https.</p>
             <hlm-field-error>{{ firstError(serverForm.baseUrl) }}</hlm-field-error>
           </div>
-          <div hlmField>
-            <label hlmFieldLabel for="mcp-server-header">Header for your token (optional)</label>
-            <input
-              hlmInput
-              id="mcp-server-header"
-              class="font-mono"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Authorization"
-              [formField]="serverForm.authHeader"
-            />
-            <p hlmFieldDescription>
-              Empty: your token goes as <code class="font-mono">Authorization: Bearer</code>. Name
-              another header if the server wants the token there.
-            </p>
-            <hlm-field-error>{{ firstError(serverForm.authHeader) }}</hlm-field-error>
-          </div>
+          <app-no-account-field
+            fieldId="mcp-server-no-account"
+            [personal]="true"
+            [noAccount]="model().noAccount"
+            (noAccountChange)="setNoAccount($event)"
+          />
+          @if (!model().noAccount) {
+            <div hlmField>
+              <label hlmFieldLabel for="mcp-server-header">Header for your token (optional)</label>
+              <input
+                hlmInput
+                id="mcp-server-header"
+                class="font-mono"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Authorization"
+                [formField]="serverForm.authHeader"
+              />
+              <p hlmFieldDescription>
+                Empty: your token goes as <code class="font-mono">Authorization: Bearer</code>. Name
+                another header if the server wants the token there.
+              </p>
+              <hlm-field-error>{{ firstError(serverForm.authHeader) }}</hlm-field-error>
+            </div>
+          }
         </form>
 
         <hlm-dialog-footer>
@@ -170,9 +183,13 @@ export class AddMcpServerDialog {
     pattern(path.baseUrl, /^\s*https?:\/\/\S+$/i, {
       message: 'Enter the address with its scheme, e.g. https://mcp.example.com/mcp.',
     });
-    maxLength(path.authHeader, 64, { message: 'At most 64 characters.' });
+    maxLength(path.authHeader, 64, {
+      message: 'At most 64 characters.',
+      when: ({ valueOf }) => !valueOf(path.noAccount),
+    });
     pattern(path.authHeader, HEADER_NAME, {
       message: 'Letters, digits and dashes, e.g. X-Api-Key.',
+      when: ({ valueOf }) => !valueOf(path.noAccount),
     });
   });
   protected readonly formError = signal<string | null>(null);
@@ -188,6 +205,10 @@ export class AddMcpServerDialog {
     });
   }
 
+  protected setNoAccount(noAccount: boolean): void {
+    this.model.update((m) => ({ ...m, noAccount }));
+  }
+
   protected onSubmit(event: Event): void {
     event.preventDefault();
     this.formError.set(null);
@@ -198,7 +219,12 @@ export class AddMcpServerDialog {
         kind: 'MCP',
         personal: true,
         baseUrl: value.baseUrl.trim(),
-        ...(value.authHeader.trim() ? { authHeader: value.authHeader.trim() } : {}),
+        // No account, no token: nothing goes in a header.
+        ...(value.noAccount
+          ? { accountsRequired: false }
+          : value.authHeader.trim()
+            ? { authHeader: value.authHeader.trim() }
+            : {}),
       };
       try {
         const system = await this.api.invoke(createSystem, { companyId: this.companyId(), body });
@@ -213,6 +239,7 @@ export class AddMcpServerDialog {
           },
           overrides: {
             INVALID_BASE_URL: addressRefusal(error),
+            CREDENTIAL_REQUIRED: credentialRequiredMessage(error),
             DUPLICATE_SYSTEM_NAME: 'A system with this name already exists. Choose another name.',
           },
         });

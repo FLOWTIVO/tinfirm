@@ -6,7 +6,7 @@ import {
   aTriggerDraft,
   IDS,
 } from '../../../testing/fixtures';
-import { agentReach, agentRows, triggerRows } from './draft-facts';
+import { agentReach, agentRows, serverRows, triggerRows } from './draft-facts';
 import { type DraftFacts, NO_FACTS } from './draft-reads';
 
 const FACTS: DraftFacts = {
@@ -116,5 +116,13 @@ describe('what a draft says of what it makes', () => {
       Team: 'Analysts',
       'Shadow mode': 'On: its runs write nothing',
     });
+  });
+
+  it('says that a personal server needs no account, where the draft says so (ADR-0134)', () => {
+    const server = { name: 'Docs', baseUrl: 'https://docs.example.com/mcp' };
+    const labels = (body: Record<string, unknown>) => serverRows(body).map((row) => row.label);
+    expect(labels(server)).toEqual(['Name', 'Address']);
+    expect(labels({ ...server, accountsRequired: true })).toEqual(['Name', 'Address']);
+    expect(labels({ ...server, accountsRequired: false })).toEqual(['Name', 'Address', 'Account']);
   });
 });

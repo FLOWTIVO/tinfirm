@@ -391,8 +391,55 @@ describe('AccountsSystems', () => {
     });
     created.flush(aPersonalMcpServer({ id: 'sys-notes', name: 'My notes' }));
     await settle();
-    expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-notes');
-    expect(notify.success).toHaveBeenCalledWith('My notes is registered', expect.any(String));
+    expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-notes?tab=tools');
+    expect(notify.success).toHaveBeenCalledWith(
+      'My notes is registered',
+      'Only you see it. Connect your account on it: Tinfirm then reads its tools by itself.',
+    );
+  });
+
+  it('registers one’s own MCP server that needs no account, once it answers without one (ADR-0134)', async () => {
+    await open(ALICE);
+    el().querySelector<HTMLElement>('[data-testid=add-mcp-server]')!.click();
+    await settle();
+    typeInto(overlay().querySelector('#mcp-server-name'), 'Docs');
+    typeInto(overlay().querySelector('#mcp-server-url'), 'https://docs.example.com/mcp');
+    typeInto(overlay().querySelector('#mcp-server-header'), 'Bad Header');
+    overlay().querySelector<HTMLInputElement>('#mcp-server-no-account')!.click();
+    await settle();
+    // No token, so no header for one: what was typed there blocks nothing and is not sent.
+    expect(overlay().querySelector('#mcp-server-header')).toBeNull();
+    submitForm(overlay().querySelector('#mcp-server-form'));
+    await settle();
+    const body = {
+      name: 'Docs',
+      kind: 'MCP',
+      personal: true,
+      baseUrl: 'https://docs.example.com/mcp',
+      accountsRequired: false,
+    };
+    const refused = http.expectOne({ method: 'POST', url: '/api/companies/c1/systems' });
+    expect(refused.request.body).toEqual(body);
+    refused.flush(problem(400, 'CREDENTIAL_REQUIRED', 'Docs asks for a credential'), {
+      status: 400,
+      statusText: 'Bad Request',
+    });
+    await settle();
+    expect(text(overlay().querySelector('[data-testid=mcp-server-error]'))).toBe(
+      'Docs asks for a credential. Untick “Needs no account” to use accounts with it.',
+    );
+
+    submitForm(overlay().querySelector('#mcp-server-form'));
+    await settle();
+    http
+      .expectOne({ method: 'POST', url: '/api/companies/c1/systems' })
+      .flush(aPersonalMcpServer({ id: 'sys-docs', name: 'Docs', accountsRequired: false }));
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-docs?tab=tools');
+    expect(notify.success).toHaveBeenCalledWith(
+      'Docs is registered',
+      'Only you see it, and it needs no account. Say here what each of its tools does.',
+    );
   });
 
   it('checks the server’s fields before asking', async () => {

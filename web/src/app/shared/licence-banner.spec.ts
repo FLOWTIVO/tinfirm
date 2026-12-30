@@ -51,17 +51,26 @@ describe('LicenceBanner (ADR-0077 decision 7)', () => {
   });
 
   it('says what stopped working and what stays once it ran out', () => {
-    const el = render(
-      aCommunityLicence({
-        state: 'EXPIRED',
-        endsAt: '2026-08-31',
-        graceEndsAt: '2026-09-30',
-        auditExportUntil: '2026-12-29',
-      }),
-    );
-    expect(words(el.querySelector('[data-testid=licence-stopped]'))).toContain('The Outlook add-in');
-    expect(words(el.querySelector('[data-testid=licence-kept]'))).toContain(
-      'The audit’s export, until 29 December 2026',
-    );
+    // Between the end of the grace and the last day of the audit's export.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 20, 9));
+    try {
+      const el = render(
+        aCommunityLicence({
+          state: 'EXPIRED',
+          endsAt: '2026-08-31',
+          graceEndsAt: '2026-09-30',
+          auditExportUntil: '2026-12-29',
+        }),
+      );
+      expect(words(el.querySelector('[data-testid=licence-stopped]'))).toContain(
+        'The Outlook add-in',
+      );
+      expect(words(el.querySelector('[data-testid=licence-kept]'))).toContain(
+        'The audit’s export, until 29 December 2026',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

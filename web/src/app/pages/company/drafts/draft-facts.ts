@@ -228,5 +228,12 @@ export function serverRows(body: Draft['body']): FactRow[] {
   return rows([
     ['name', 'Name', fieldText(body['name'])],
     ['baseUrl', 'Address', fieldText(body['baseUrl'])],
+    [
+      'accountsRequired',
+      'Account',
+      body['accountsRequired'] === false
+        ? 'Needs none. Tinfirm checks that it answers without one first'
+        : null,
+    ],
   ]);
 }

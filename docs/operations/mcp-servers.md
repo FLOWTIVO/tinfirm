@@ -80,17 +80,18 @@ Registering a server, testing it and what to do next are in [Register a company 
 
 - **The endpoint** is https, without a user name, password, query or fragment. The handle is made from the name as for every system ([systems.md, section 1](systems.md#1-kinds)).
 - **The token header** is 1 to 64 letters, digits and `-`, not one Tinfirm or the transport sets (such as `Host`, `Content-Type`, `Accept` or `Mcp-Session-Id`); `Authorization` is the same as empty.
-- Right after the registration Tinfirm runs the sign-in's discovery (section 3.1), but reads no tools: the catalogue is empty until the first **Refresh tools** (section 5).
+- **`accountsRequired`** in the registration (`POST …/systems`, false for an MCP server only) says that the server needs no account (section 2.1): it is then reached first, and registered with the tools it listed.
+- Right after the registration Tinfirm runs the sign-in's discovery (section 3.1), and a worker reads the tools within seconds (section 5).
 - **Remove** works as for every system ([systems.md, section 8](systems.md#8-pause-resume-and-remove)); it revokes no sign-in at the server (section 3.1).
 
 ### 2.1 Needs no account
 
 What the setting does for admins is in [A server that needs no account](../../docs-site/content/admin-guide/mcp-servers.md#a-server-that-needs-no-account); the decision is [ADR-0071](../adr/0071-mcp-servers-without-accounts.md), for servers whose NetworkPolicy is their boundary, such as the log servers of [alerts.md](alerts.md#3-the-logs-as-tools-a-victorialogs-mcp-server-per-agent). Inside:
 
-- Setting it calls `initialize`, then `tools/list`, without a credential. A server that does not answer both is `400 CREDENTIAL_REQUIRED` with its answer (*CRM asks for a credential, so it needs accounts: …*, or *CRM did not answer without a credential: …*), and nothing changes. A paused server is `409 SYSTEM_PAUSED`.
+- Setting it, at the registration or later, calls `initialize`, then `tools/list`, without a credential. A server that does not answer both is `400 CREDENTIAL_REQUIRED` with its answer (*CRM asks for a credential, so it needs accounts: …*, or *CRM did not answer without a credential: …*), and nothing is registered or changes. The tools it listed are stored with the setting. A paused server is `409 SYSTEM_PAUSED`.
 - Conversations then bind no account on the server (`OPEN`), a trigger's conversations too, without a row for it in the trigger's table; the trigger editor and `GET /me/accounts` show it as `NOT_NEEDED`. An account or credential connected before stays and binds nothing new.
 - A server that starts asking for a credential while set this way refuses the calls (`401`), and the agent says so.
-- Audited as `system.changed` with `accountsRequired`; API: `PATCH …/systems/{systemId}` with `accountsRequired` (an MCP server only).
+- Audited as `system.created` or `system.changed` with `accountsRequired`; API: `POST …/systems` and `PATCH …/systems/{systemId}` with `accountsRequired` (an MCP server only).
 
 ### 2.2 A service on the deployment's own network
 
@@ -151,8 +152,12 @@ What a member does and sees is in [Your MCP servers](../../docs-site/content/use
 
 ## 5. The tool catalogue
 
-Refreshing, confirming what each tool does and switching tools off are in [Confirm what each tool does](../../docs-site/content/admin-guide/mcp-servers.md#confirm-what-each-tool-does). Inside:
+What reads the tools, confirming what each does and switching tools off are in [Confirm what each tool does](../../docs-site/content/admin-guide/mcp-servers.md#confirm-what-each-tool-does). Inside:
 
+- **Tinfirm reads the tools by itself** ([ADR-0134](../adr/0134-mcp-servers-read-by-themselves.md), [CONVENTIONS §15.40](../CONVENTIONS.md#1540-mcp-servers-read-by-tinfirm-itself-adr-0134)), on `worker` replicas: within seconds of the registration, of a new endpoint and of a credential added, signed in again or enabled (a personal server: its owner's account), then `TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL` after each read (`PT6H`; `PT0S` switches these reads off). It uses the company's credential that read the server last while it works, else the oldest that works, else none, once: a server that asked for a credential is not asked again until it has one. It never uses a member's account on a company's server.
+- **After a failure** it tries again 5 minutes later, twice as long after each further one, at most the interval, or as late as the server's `Retry-After` asks. A paused server is not read, nor a personal one while the company's switch is off.
+- **It takes less away than a refresh**: no tool when the server lists none, and none from a catalogue that a member's own account read last. Audited as `system.tools_refreshed` by SYSTEM with `automatic`.
+- `GET …/systems/{systemId}/tools` answers `readAt`, `nextReadAt` (null when Tinfirm does not read the server by itself), `readPending` and `readError`, the reason the last read failed.
 - **Refresh tools** reads `tools/list` with the `credentialId` picked, else the caller's own working account, else the server's only enabled working credential, else none. A failed read keeps the catalogue as it was. Audited as `system.tools_refreshed`, with what was added, removed and unconfirmed, when something changed. A paused server is not read (`409 SYSTEM_PAUSED`). API: `POST …/systems/{systemId}/tools/refresh?credentialId=`.
 - A tool the server no longer lists leaves the catalogue; an agent keeps its row for it, not offered, and runs do not list it. A changed description, input schema or hints drops the confirmed effect; a changed title alone keeps it.
 - **For each tool** Tinfirm keeps its name, title, description, input schema, hints, its effect and whether it is offered.
@@ -182,9 +187,10 @@ The limits a server's author meets (tool names, titles and descriptions, argumen
 |---|---|
 | An answer read from the server | 16 MiB, the outbound client's bound ([systems.md, section 9](systems.md#9-the-outbound-guard)) |
 | A sign-in metadata document | 64 KiB; at most 5 authorization servers tried (section 3.2) |
-| One page of `tools/list` | 1 MiB; a larger answer fails the refresh (*The answer is larger than 1 MiB*) |
-| A catalogue | 500 tools, an `inputSchema` of at most 64 KiB, 2 MiB in all (names, titles, descriptions and schemas as JSON); beyond, the refresh fails with the cap as the reason, the stored catalogue stays and the server's status is `ERROR` (`McpClient`, the security review of 2026-10-27, M9) |
+| One page of `tools/list` | 1 MiB; a larger answer fails the read (*The answer is larger than 1 MiB*) |
+| A catalogue | 500 tools, an `inputSchema` of at most 64 KiB, 2 MiB in all (names, titles, descriptions and schemas as JSON); beyond, the read fails with the cap as the reason, the stored catalogue stays and the server's status is `ERROR` (`McpClient`, the security review of 2026-10-27, M9) |
 | Refreshes of one server | One a minute per replica (`tinfirm.system.catalogue-refresh-interval`, `PT1M`); another is `429 RATE_LIMITED` with `Retry-After`, before any credential is revealed or request sent |
+| Tinfirm's own reads | One at a time per server over all replicas, 8 servers at once per replica |
 | One request to the server | `TINFIRM_CONNECTION_TIMEOUT`, 20 s |
 | One call, from the agent's request to its answer | `TINFIRM_RUN_TOOL_TIMEOUT`, 60 s (at most 60 s) |
 
@@ -195,7 +201,7 @@ The public guide's table covers what an admin sees. What the codes add:
 | What you see | Cause | Fix |
 |---|---|---|
 | `400 ACCOUNT_REFUSED` when adding a credential | The server refused the token's `initialize` | A new token; check the **Token header** |
-| `400 CREDENTIAL_REQUIRED` when ticking **Needs no account** | The server asks for a credential, or does not answer `tools/list` without one | Keep it needing accounts |
+| `400 CREDENTIAL_REQUIRED` when ticking **Needs no account** | The server asks for a credential, or does not answer `tools/list` without one | Untick it: the server needs accounts |
 | `409 OAUTH_NOT_AVAILABLE` on **Set up the app** | The server needs no token, its discovery failed (no protected-resource metadata, another `resource`, no `S256`, an address the guard refuses, an endpoint off the issuer's origin), or Tinfirm could not register | The reason is in the message: fix the metadata (section 3.2) and set up the app again, or use tokens; for a split-hosted provider, the operator allows its endpoints' origin (section 3.1) |
 | `409 SYSTEM_APP_ENDPOINTS_CHANGED` on **Set up the app** | The server's metadata names another token or revocation endpoint while OAuth accounts or credentials are on it | Check that the server's metadata is meant to change; then confirm, and the people and the credentials sign in again |
 | `400 VALIDATION_FAILED`, *clientId is required: …* | The authorization server takes neither Tinfirm's client metadata document nor a registration | Register a client there with the callback URL and enter its client ID |

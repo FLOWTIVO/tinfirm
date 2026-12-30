@@ -7,8 +7,11 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -129,6 +132,18 @@ class CatalogueStore {
             .list();
     }
 
+    /** How many tools of each system have no confirmed effect, by system; none for a system without any. */
+    Map<UUID, Integer> toConfirm(UUID companyId, Set<UUID> systemIds) {
+        Map<UUID, Integer> counts = new HashMap<>();
+        jdbc.sql("SELECT system_id, count(*) AS tools FROM system_tool WHERE company_id = :companyId"
+                + " AND system_id IN (:ids) AND confirmed_at IS NULL GROUP BY system_id")
+            .param("companyId", companyId)
+            .param("ids", systemIds)
+            .query((rs, row) -> counts.put(rs.getObject("system_id", UUID.class), rs.getInt("tools")))
+            .list();
+        return counts;
+    }
+
     Optional<ToolRow> findTool(UUID companyId, UUID systemId, String name) {
         return jdbc.sql("SELECT " + TOOL_COLUMNS
                 + " FROM system_tool WHERE company_id = ? AND system_id = ? AND name = ?")
@@ -196,7 +211,7 @@ class CatalogueStore {
     private static ToolRow tool(ResultSet rs, int row) throws SQLException {
         JsonNode schema = Json.parse(rs.getString("input_schema"));
         return new ToolRow(rs.getString("name"), rs.getString("title"), rs.getString("description"),
-                schema != null ? schema : Json.tree(java.util.Map.of("type", "object")),
+                schema != null ? schema : Json.tree(Map.of("type", "object")),
                 ToolEffect.valueOf(rs.getString("effect")), (Boolean) rs.getObject("hint_read_only"),
                 (Boolean) rs.getObject("hint_destructive"), rs.getObject("confirmed_at", OffsetDateTime.class) != null,
                 rs.getBoolean("enabled"));

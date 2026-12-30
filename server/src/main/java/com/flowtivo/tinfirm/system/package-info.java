@@ -22,6 +22,9 @@
  * {@code SystemInfo.paused}), whose effects above the module the port
  * {@link com.flowtivo.tinfirm.system.SystemSwitchDependents} carries (the conversation module; package 4's triggers).
  * <p>
+ * An MCP server's tools are read by Tinfirm itself on {@code worker} replicas (ADR-0134): the account module says
+ * through {@link com.flowtivo.tinfirm.system.SystemCatalogues} that a server can be read with an account.
+ * <p>
  * For people's AI clients (the {@code mcp} module): {@link com.flowtivo.tinfirm.system.SystemReads}, the Systems API's
  * reads and its test, which records a system's last test and changes nothing else.
  */

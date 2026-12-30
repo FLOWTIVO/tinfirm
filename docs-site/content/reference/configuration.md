@@ -184,6 +184,7 @@ No variable lets the model's provider run a tool itself for a run: the model rel
 | `TINFIRM_ATTACHMENT_MAX_CONVERSATION_SIZE` | `250MB` | The most bytes of all files of one conversation | `extraConfig` |
 | `SERVER_TOMCAT_MAXPARTHEADERSIZE` | `16KB` | The largest header of one part of an upload, which carries the file's name | `extraConfig` |
 | `TINFIRM_CHANGE_REQUEST_STATE_INTERVAL` | `PT5M` | How often the state of a change request an agent opened is read again; at least `PT30S` | `extraConfig` |
+| `TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL` | `PT6H` | How often the server reads each MCP server's tools again by itself ([Confirm what each tool does](../admin-guide/mcp-servers.md#confirm-what-each-tool-does)); at least `PT5M`. `PT0S` switches these reads off: then only **Refresh tools** reads them | `extraConfig` |
 | `TINFIRM_TOOL_JOURNAL_RETENTION` | `P7D` | How long a run's tool calls are kept after the run ended | `extraConfig` |
 | `TINFIRM_IDEMPOTENCY_KEY_TTL` | `PT24H` | How long a submission's idempotency key is remembered | `extraConfig` |
 | `TINFIRM_MEMORY_MAX_CHARACTERS` | `20000` | The most characters an agent memory's notes hold in all, 1000 to 100000 | `extraConfig` |

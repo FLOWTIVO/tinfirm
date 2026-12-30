@@ -185,8 +185,8 @@ What **Test** uses, what it says and the status labels are in [Test a system](..
 | `status` | Systems list | System page | Set by |
 |---|---|---|---|
 | `NEW` | **Not tested yet** | **Not tested yet** | Registration; an MCP server's new endpoint |
-| `OK` | **Reachable** | **Ready** | A test that passed; an MCP server's **Refresh tools** that read the catalogue, or that found the server asking for a credential when none was given |
-| `ERROR` | **Unreachable**, the error as its tooltip | **Error** | A test that failed; an MCP server's refresh that could not read the catalogue |
+| `OK` | **Reachable** | **Ready** | A test that passed; an MCP server's **Refresh tools**, or a read of Tinfirm's own, that read the catalogue, or that found the server asking for a credential when none was given |
+| `ERROR` | **Unreachable**, the error as its tooltip | **Error** | A test that failed; an MCP server's refresh, or a read of Tinfirm's own, that could not read the catalogue |
 
 `ERROR` clears at the next test that passes, or an MCP server's next refresh that reads. A paused system shows **Paused** instead. Polls do not change the status: their errors show on the poll (section 6).
 

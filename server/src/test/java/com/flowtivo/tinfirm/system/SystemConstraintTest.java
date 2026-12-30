@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.IntegrationTest;
+import com.flowtivo.tinfirm.support.McpStub;
 import com.flowtivo.tinfirm.support.TenantSql;
 
 /**
@@ -75,6 +76,35 @@ class SystemConstraintTest extends IntegrationTest {
                     "https://jira.office.internal", null, "office")).isEqualTo("external_system_network_ck");
             assertThat(sql.refused(insert, UUID.randomUUID(), company.id(), "Bad", "bad", "MCP",
                     "https://wiki.office.internal/mcp", null, "Office-VPN")).isEqualTo("external_system_network_ck");
+        }
+    }
+
+    /** V107 (ADR-0134): what a catalogue was read with, and its reads' rows of another company are invisible. */
+    @Test
+    void aCataloguesReadNamesWhatItWentWith() throws SQLException {
+        TestCompany a = companyWithRoles();
+        TestCompany b = companyWithRoles();
+        UUID ofA = createSystem(loginAs(a.email("OWNER")), a, "Docs", "MCP", McpStub.newInstance().url(), false);
+        UUID ofB = createSystem(loginAs(b.email("OWNER")), b, "Docs", "MCP", McpStub.newInstance().url(), false);
+        String insert = """
+                INSERT INTO catalogue_read (system_id, company_id, next_read_at, read_at, read_with, credential_id,
+                                            last_error)
+                VALUES (?, ?, now(), CASE WHEN ? THEN now() END, ?, ?, ?)""";
+        try (TenantSql sql = TenantSql.in(a.id())) {
+            assertThat(sql.refused(insert, ofA, a.id(), true, "OTHER", null, null)).isEqualTo("catalogue_read_with_ck");
+            assertThat(sql.refused(insert, ofA, a.id(), false, "NONE", null, null)).isEqualTo("catalogue_read_at_ck");
+            assertThat(sql.refused(insert, ofA, a.id(), true, "CREDENTIAL", null, null))
+                .isEqualTo("catalogue_read_credential_ck");
+            assertThat(sql.refused(insert, ofA, a.id(), true, "OWN", UUID.randomUUID(), null))
+                .isEqualTo("catalogue_read_credential_ck");
+            assertThat(sql.refused(insert, ofA, a.id(), true, "NONE", null, "Down"))
+                .isEqualTo("catalogue_read_error_ck");
+            assertThat(sql.refused(insert, ofB, a.id(), true, "NONE", null, null))
+                .isEqualTo("catalogue_read_system_fk");
+            sql.accepted(insert, ofA, a.id(), true, "CREDENTIAL", UUID.randomUUID(), null);
+            sql.context(b.id());
+            assertThat(sql.count("SELECT count(*) FROM catalogue_read WHERE system_id = ?", ofA)).isZero();
+            assertThat(sql.update("UPDATE catalogue_read SET failures = 9 WHERE system_id = ?", ofA)).isZero();
         }
     }
 

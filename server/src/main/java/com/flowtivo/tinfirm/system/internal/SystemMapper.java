@@ -56,9 +56,10 @@ interface SystemMapper {
 
     /**
      * A webhook's details are set by the caller after the mapping, with its secret only on its creation; a tracker's
-     * poll interval, the last test and an MCP server's network (ADR-0122) too.
+     * poll interval, the last test and an MCP server's network (ADR-0122) and tools to confirm (ADR-0134) too.
      */
     @Mapping(target = "network", ignore = true)
+    @Mapping(target = "toolsToConfirm", ignore = true)
     @Mapping(target = "webhook", ignore = true)
     @Mapping(target = "pollIntervalSeconds", ignore = true)
     @Mapping(target = "lastTest", ignore = true)

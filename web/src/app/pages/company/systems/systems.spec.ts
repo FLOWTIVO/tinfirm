@@ -148,6 +148,20 @@ describe('the register dialog’s bodies', () => {
     ).toEqual({});
   });
 
+  it('registers an MCP server as one that needs no account, without a token header (ADR-0134)', () => {
+    expect(createBody(model({ accountsRequired: false }), 'MCP')).toEqual({
+      name: 'Support Jira',
+      kind: 'MCP',
+      baseUrl: 'https://jira.acme.test',
+      accountsRequired: false,
+    });
+    // It is the default elsewhere, and no other kind's to say.
+    expect(createBody(model(), 'MCP')).not.toHaveProperty('accountsRequired');
+    expect(createBody(model({ accountsRequired: false }), 'JIRA_DC')).not.toHaveProperty(
+      'accountsRequired',
+    );
+  });
+
   it('sends an MCP server’s new endpoint alone, and never another kind’s base URL (ADR-0079)', () => {
     const notes = { name: 'Notes', authHeader: '' };
     expect(
@@ -307,9 +321,15 @@ describe('the register dialog’s steps', () => {
     ['WEBHOOK', 'SECRET_HEADER', ['name'], ['secretHeader', 'maxPerMinute']],
     ['FEED', 'STANDARD', ['name', 'baseUrl'], ['pollIntervalSeconds']],
   ])('Next on a %s (%s) checks %j, then %j', (kind, scheme, details, settings) => {
-    expect(stepFields('kind', { kind, scheme })).toEqual([]);
-    expect(stepFields('details', { kind, scheme })).toEqual(details);
-    expect(stepFields('settings', { kind, scheme })).toEqual(settings);
+    const m = { kind, scheme, accountsRequired: true };
+    expect(stepFields('kind', m)).toEqual([]);
+    expect(stepFields('details', m)).toEqual(details);
+    expect(stepFields('settings', m)).toEqual(settings);
+  });
+
+  it('asks no token header of an MCP server that needs no account (ADR-0134)', () => {
+    const m = { kind: 'MCP' as const, scheme: 'STANDARD' as const, accountsRequired: false };
+    expect(stepFields('settings', m)).toEqual([]);
   });
 });
 
@@ -565,6 +585,81 @@ describe('Systems', () => {
     await pick('MCP');
     await next();
     expect(field('system-base-url')!.value).toBe('');
+  });
+
+  it('registers an MCP server that needs no account, says why one is refused, and opens its tools (ADR-0134)', async () => {
+    await open([]);
+    await startRegistering();
+    await pick('MCP');
+    await next();
+    typeInto(field('system-name'), 'Docs');
+    typeInto(field('system-base-url'), 'https://docs.acme.test/mcp');
+    await next();
+    expect(focused()).toBe('system-no-account');
+    expect(field('system-no-account')!.checked).toBe(false);
+    // A header typed before is not sent, nor does a bad one block what no longer asks for it.
+    typeInto(field('system-auth-header'), 'Bad Header');
+    field('system-no-account')!.click();
+    await settle();
+    expect(field('system-auth-header')).toBeNull();
+    await register();
+    const body = {
+      name: 'Docs',
+      kind: 'MCP',
+      baseUrl: 'https://docs.acme.test/mcp',
+      accountsRequired: false,
+    };
+    const refused = http.expectOne((r) => r.url === SYSTEMS && r.method === 'POST');
+    expect(refused.request.body).toEqual(body);
+    refused.flush(
+      problem(
+        400,
+        'CREDENTIAL_REQUIRED',
+        'Docs asks for a credential, so it needs accounts: The server answered 401 to initialize',
+      ),
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await settle();
+    expect(text(dialog().querySelector('[role=alert]'))).toBe(
+      'Docs asks for a credential, so it needs accounts: The server answered 401 to initialize. Untick “Needs no account” to use accounts with it.',
+    );
+    expect(currentStep()).toContain('Settings');
+
+    await register();
+    const req = http.expectOne((r) => r.url === SYSTEMS && r.method === 'POST');
+    expect(req.request.body).toEqual(body);
+    req.flush(
+      aSystem({ ...NOTES, id: 'sys-docs', name: 'Docs', accountsRequired: false, status: 'OK' }),
+    );
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/c/c1/systems/sys-docs?tab=tools');
+    expect(notify.success).toHaveBeenCalledWith(
+      'Docs is registered',
+      'It needs no account. Say here what each of its tools does.',
+    );
+  });
+
+  it('says on its row how many of an MCP server’s tools wait to be confirmed (ADR-0134)', async () => {
+    await open([
+      aSystem({ ...NOTES, toolsToConfirm: 3 }),
+      aSystem({
+        ...NOTES,
+        id: 'sys-docs',
+        handle: 'docs',
+        accountsRequired: false,
+        toolsToConfirm: 0,
+      }),
+    ]);
+    const chips = (handle: string) =>
+      Array.from(
+        el().querySelectorAll(`[data-testid=system-row-${handle}] [data-testid=system-to-confirm]`),
+      ).map((chip) => text(chip));
+    // Once for a wide screen and once for a phone.
+    expect(chips('notes')).toEqual(['3 to confirm', '3 to confirm']);
+    expect(chips('docs')).toEqual([]);
+    expect(text(el().querySelector('[data-testid=system-row-docs]'))).toContain(
+      'No account needed',
+    );
   });
 
   it('asks a Teams tenant and app on the settings step, and checks them there', async () => {

@@ -23,6 +23,7 @@ import {
   aSystemCredential,
   aSystemCredentialList,
   aSystemRepository,
+  aCatalogue,
   aSystemTool,
   aTriggerSummary,
   aWebhookDelivery,
@@ -261,7 +262,7 @@ describe('SystemPage', () => {
     return {
       [`GET ${at}`]: system,
       [`GET ${at}/repositories`]: { items: [aSystemRepository()] },
-      [`GET ${at}/tools`]: { items: extra.tools ?? [aSystemTool()] },
+      [`GET ${at}/tools`]: aCatalogue(extra.tools ?? [aSystemTool()]),
       [`GET ${at}/polls`]: { items: [] },
       [`GET ${at}/chat/channels`]: { items: [] },
       [`GET ${at}/webhook/deliveries`]: extra.deliveries ?? { items: [aWebhookDelivery()] },

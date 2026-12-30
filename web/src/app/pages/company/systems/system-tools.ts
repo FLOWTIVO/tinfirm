@@ -15,6 +15,7 @@ import {
   untracked,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideChevronDown,
@@ -33,6 +34,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
 import {
+  listMyAccounts,
   listSystemTools,
   refreshSystemTools,
   updateSystemTool,
@@ -41,13 +43,17 @@ import type {
   ExternalSystem,
   SystemCredential,
   SystemTool,
+  SystemToolList,
   SystemToolRefresh,
   ToolEffect,
 } from '../../../api/generated/models';
+import { toProblem } from '../../../api/problem';
 import { sameParams } from '../../../core/paged-resource';
 import { Notify } from '../../../core/notify';
+import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
 import { plural } from '../../../shared/labels';
+import { Time } from '../../../shared/time';
 import { CredentialDialog } from './credential-dialog';
 import { credentialState, holdsCredentials } from './credential-labels';
 import { systemKind } from './system-kinds';
@@ -130,6 +136,45 @@ export function unconfirmedBecause(
   return null;
 }
 
+/** How often the list is read while Tinfirm reads the server's tools, and how many times at most: a minute. */
+const POLL_MS = 3000;
+const POLLS = 20;
+
+/** The age at which whoever manages the server reads the tools with their own account on opening them. */
+const OWN_READ_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Why Tinfirm does not read an MCP server's tools by itself (`nextReadAt` null, ADR-0134), as far as
+ * whoever manages it can tell: it is paused, or it asks for an account. `own`: the company holds no
+ * working credential on it, but the reader has an account of their own, which reads them when the
+ * reader opens them here. Null when it does read them, or when there is no telling (the operator
+ * switched the reads off, or the accounts are not known).
+ */
+export type NotRead = 'paused' | 'credential' | 'account' | 'own' | null;
+
+export function whyNotRead(
+  system: Pick<ExternalSystem, 'paused' | 'personal' | 'accountsRequired'>,
+  list: Pick<SystemToolList, 'nextReadAt'> | null,
+  known: {
+    /** The company's credentials on it; null while unknown. */
+    readonly credentials: readonly Pick<SystemCredential, 'bot' | 'enabled' | 'status'>[] | null;
+    /** Whether the reader's own account on it works; null while unknown. */
+    readonly own: boolean | null;
+  },
+): NotRead {
+  if (!list || list.nextReadAt) return null;
+  if (system.paused) return 'paused';
+  if (!system.accountsRequired || known.own === null) return null;
+  if (system.personal) return known.own ? null : 'account';
+  if (!known.credentials || known.credentials.some(usable)) return null;
+  return known.own ? 'own' : 'credential';
+}
+
+/** A credential Tinfirm can read a server's tools with: not a chat's bot, enabled, and working. */
+function usable(credential: Pick<SystemCredential, 'bot' | 'enabled' | 'status'>): boolean {
+  return !credential.bot && credential.enabled && credential.status === 'OK';
+}
+
 /** How many tools there are, and how many wait to be confirmed: the page's tab says both. */
 export interface ToolsSummary {
   readonly count: number;
@@ -139,23 +184,27 @@ export interface ToolsSummary {
 /**
  * A system's tools (the web plan §5, Systems), one compact row each: its name as a run calls it, its
  * label and whether it reads or writes, its description on expand. A tracker's are Tinfirm's own,
- * fixed, each with its known effect. An MCP server's are its catalogue as the last refresh read it:
- * each tool counts as a write until whoever manages the system says what it does (`UNKNOWN`, the one
- * thing here waiting on a person, so those come first, orange, under "To confirm"), and each can be
- * switched off for every agent. A refresh reads the catalogue again: new tools come unconfirmed, and
- * a tool whose description, schema or hints changed loses its confirmation (security review, row 13).
+ * fixed, each with its known effect. An MCP server's are its catalogue as it was last read: each tool
+ * counts as a write until whoever manages the system says what it does (`UNKNOWN`, the one thing here
+ * waiting on a person, so those come first, orange, under "To confirm"), and each can be switched off
+ * for every agent. Tinfirm reads the catalogue by itself (ADR-0134), and the section follows a read
+ * that is due and says when the next one is, or what it lacks for it; a refresh reads it at once. New
+ * tools come unconfirmed, and a tool whose description, schema or hints changed loses its
+ * confirmation (security review, row 13).
  */
 @Component({
   selector: 'app-system-tools',
   imports: [
     NgTemplateOutlet,
     NgIcon,
+    RouterLink,
     HlmButton,
     HlmNativeSelectImports,
     HlmSpinner,
     HlmSwitch,
     CredentialDialog,
     ErrorState,
+    Time,
   ],
   providers: [
     provideIcons({
@@ -200,9 +249,9 @@ export interface ToolsSummary {
           </h2>
           <p class="text-muted-foreground text-sm text-pretty">
             @if (catalogue()) {
-              What the server lists, as the last refresh read it. An unconfirmed tool counts as a
-              write everywhere, so agents ask before every call to it. The token stays with Tinfirm;
-              agents never see it. In a run they are named
+              What the server lists. An unconfirmed tool counts as a write everywhere, so agents ask
+              before every call to it. The token stays with Tinfirm; agents never see it. In a run
+              they are named
             } @else {
               Tinfirm's own tools for {{ kindLabel() }}, each with what it does. An agent gets the
               ones its definition names; in a run they are named
@@ -211,6 +260,49 @@ export interface ToolsSummary {
               >{{ system().handle }}_…</code
             >.
           </p>
+          @if (catalogue() && list(); as read) {
+            <p
+              class="text-muted-foreground mt-1 flex items-start gap-2 text-[0.8125rem] text-pretty"
+              role="status"
+              data-testid="tools-read"
+            >
+              @if (reading()) {
+                <hlm-spinner class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span>Tinfirm is reading the tools from the server…</span>
+              } @else {
+                <span>
+                  @if (read.readAt) {
+                    Last read <app-time [value]="read.readAt" />.
+                  } @else if (read.readPending || read.nextReadAt || notRead() === 'own') {
+                    Not read yet.
+                  }
+                  @if (read.readPending) {
+                    Tinfirm reads them {{ read.readAt ? 'again' : '' }} shortly.
+                  } @else if (read.nextReadAt) {
+                    Tinfirm reads them {{ read.readAt ? 'again' : '' }} by itself
+                    <app-time [value]="read.nextReadAt" />.
+                  } @else if (read.readAt || notRead() === 'own') {
+                    @switch (notRead()) {
+                      @case ('paused') {
+                        They are read again once it is resumed.
+                      }
+                      @case ('own') {
+                        {{ system().name }} has no working credential to read them with, so your own
+                        account reads them when you open them here, once a day.
+                      }
+                      @case ('credential') {
+                        Tinfirm reads them by itself once {{ system().name }} has a working
+                        credential.
+                      }
+                      @case ('account') {
+                        Tinfirm reads them by itself once your account on it works.
+                      }
+                    }
+                  }
+                </span>
+              }
+            </p>
+          }
         </div>
         @if (catalogue() && canManage()) {
           <div class="flex flex-wrap items-center gap-2">
@@ -252,6 +344,22 @@ export interface ToolsSummary {
       </div>
 
       <div role="status" aria-live="polite" class="empty:hidden">
+        @if (readError(); as reason) {
+          <p
+            class="bg-muted/50 flex items-start gap-2.5 border-t px-4 py-2.5 text-[0.8125rem] text-pretty sm:px-5"
+            data-testid="tools-read-error"
+          >
+            <ng-icon
+              name="lucideCircleAlert"
+              class="text-destructive mt-0.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="min-w-0 break-words"
+              >Tinfirm couldn’t read the tools at its last try, so they stay as they were.
+              {{ reason }}</span
+            >
+          </p>
+        }
         @if (refreshed(); as result) {
           <p
             class="bg-muted/50 flex items-start gap-2.5 border-t px-4 py-2.5 text-[0.8125rem] text-pretty sm:px-5"
@@ -289,7 +397,14 @@ export interface ToolsSummary {
                   </span>
                 } @else if (system().personal) {
                   <span class="text-muted-foreground" data-testid="tools-credential-required"
-                    >Connect your own account on it under Accounts, then refresh again.</span
+                    ><a
+                      class="text-foreground underline underline-offset-4"
+                      [routerLink]="accountsLink()"
+                      [queryParams]="{ tab: 'systems' }"
+                      [fragment]="'system-' + system().id"
+                      >Connect your own account on it</a
+                    >
+                    under Accounts: the tools are then read with it.</span
                   >
                 }
               }
@@ -316,9 +431,57 @@ export interface ToolsSummary {
           data-testid="tools-empty"
         >
           @if (catalogue()) {
-            No tools read yet.
-            @if (canManage()) {
-              Refresh them once the server answers.
+            @if (reading()) {
+              Its tools appear here in a moment.
+            } @else if (list()?.readAt) {
+              The server lists no tools.
+            } @else {
+              No tools read yet.
+              @if (canManage()) {
+                @switch (notRead()) {
+                  @case ('paused') {
+                    Tinfirm reads them once {{ system().name }} is resumed.
+                  }
+                  @case ('credential') {
+                    {{ system().name }} asks for an account. With a credential of the company’s,
+                    Tinfirm reads its tools by itself; with
+                    <a
+                      class="text-foreground underline underline-offset-4"
+                      [routerLink]="accountsLink()"
+                      [queryParams]="{ tab: 'systems' }"
+                      [fragment]="'system-' + system().id"
+                      >your own account</a
+                    >, when you open them here.
+                    @if (!asksForCredential(refreshed())) {
+                      <button
+                        hlmBtn
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        class="mx-auto mt-3 flex w-fit max-sm:h-11"
+                        data-testid="add-credential-for-tools"
+                        (click)="addOpen.set(true)"
+                      >
+                        <ng-icon name="lucidePlus" aria-hidden="true" />
+                        Add a credential
+                      </button>
+                    }
+                  }
+                  @case ('account') {
+                    <a
+                      class="text-foreground underline underline-offset-4"
+                      data-testid="connect-account-for-tools"
+                      [routerLink]="accountsLink()"
+                      [queryParams]="{ tab: 'systems' }"
+                      [fragment]="'system-' + system().id"
+                      >Connect your account on it</a
+                    >, and Tinfirm reads them with it by itself.
+                  }
+                  @default {
+                    Refresh them once the server answers.
+                  }
+                }
+              }
             }
           } @else {
             This kind of system has no tools of its own.
@@ -601,12 +764,16 @@ export class SystemTools {
   readonly system = input.required<ExternalSystem>();
   /** Whoever manages the system: OWNER and ADMIN, or a personal server's owner. */
   readonly canManage = input(false);
-  /** The system's credentials, as its credentials section read them (OWNER, ADMIN). */
-  readonly credentials = input<readonly SystemCredential[]>([]);
+  /** The system's credentials, as its credentials section read them (OWNER, ADMIN); null until then. */
+  readonly credentials = input<readonly SystemCredential[] | null>(null);
+  /** The section is on screen: its page keeps it rendered behind another tab. */
+  readonly shown = input(true);
   /** How many tools, and how many to confirm, once read: the page's tab shows them. */
   readonly summary = output<ToolsSummary>();
   /** A credential added here, when the server asked for one: the page reads them again. */
   readonly credentialAdded = output<SystemCredential>();
+  /** The server's tools were read, by Tinfirm or by a refresh here: its status may have changed. */
+  readonly catalogueRead = output<void>();
 
   protected readonly asksForCredential = asksForCredential;
   protected readonly defaultTitle = 'Your own account, else the only working credential, else none';
@@ -646,9 +813,10 @@ export class SystemTools {
     params: () => this.key(),
     loader: ({ params }) => this.api.invoke(listSystemTools, params),
   });
-  protected readonly tools = linkedSignal<readonly SystemTool[]>(() =>
-    this.toolsRes.hasValue() ? this.toolsRes.value().items : [],
+  protected readonly list = computed<SystemToolList | null>(() =>
+    this.toolsRes.hasValue() ? this.toolsRes.value() : null,
   );
+  protected readonly tools = linkedSignal<readonly SystemTool[]>(() => this.list()?.items ?? []);
   protected readonly toConfirm = computed(
     () => this.tools().filter((tool) => tool.effect === 'UNKNOWN').length,
   );
@@ -677,7 +845,7 @@ export class SystemTools {
   /** The credentials to read the tools with, when there is a choice: not the bot's. */
   protected readonly pickable = computed(() =>
     this.offersCredential()
-      ? this.credentials()
+      ? (this.credentials() ?? [])
           .filter((c) => !c.bot)
           .map((c) => {
             const state = credentialState(c);
@@ -704,11 +872,117 @@ export class SystemTools {
   protected readonly busyTool = signal<string | null>(null);
   private readonly opened = signal<ReadonlySet<string>>(new Set());
 
+  // --- Tinfirm's own reads (ADR-0134) -----------------------------------------------------------
+
+  /** How often the list was read again while a read is due, for this system as it is now. */
+  private readonly polls = linkedSignal<string, number>({
+    source: computed(() => this.readBy()),
+    computation: () => 0,
+  });
+  /** Tinfirm reads the server now, or within seconds: the list is read again until it has. */
+  protected readonly reading = computed(
+    () => !!this.list()?.readPending && this.polls() < POLLS && !this.refreshing(),
+  );
+
+  /**
+   * What decides whether and with what Tinfirm reads the server: its endpoint, a pause, its accounts
+   * and the credentials that work. The list is read again when one changes.
+   */
+  private readonly readBy = computed(() => {
+    const s = this.system();
+    const credentials = this.credentials()?.filter(usable) ?? null;
+    return JSON.stringify([
+      s.id,
+      s.baseUrl,
+      s.network?.key ?? null,
+      !!s.paused,
+      s.accountsRequired,
+      credentials?.map((c) => c.id) ?? null,
+    ]);
+  });
+
+  /** Whether the reader has a working account of their own there: asked only where it tells something. */
+  private readonly ownRes = resource({
+    params: () => {
+      const list = this.list();
+      const s = this.system();
+      return this.catalogue() &&
+        this.canManage() &&
+        !!list &&
+        !list.nextReadAt &&
+        !s.paused &&
+        s.accountsRequired
+        ? this.key()
+        : undefined;
+    },
+    loader: async ({ params }) => {
+      const mine = await this.api.invoke(listMyAccounts, { companyId: params.companyId });
+      return mine.items.some(
+        (item) => item.system.id === params.systemId && item.account?.status === 'OK',
+      );
+    },
+  });
+  protected readonly notRead = computed(() =>
+    this.catalogue() && this.canManage()
+      ? whyNotRead(this.system(), this.list(), {
+          credentials: this.credentials(),
+          own: this.ownRes.hasValue() ? this.ownRes.value() : null,
+        })
+      : null,
+  );
+  /** Why Tinfirm's last read failed, for whoever can help; a refresh here has its own answer. */
+  protected readonly readError = computed(() => {
+    const reason = this.canManage() ? this.list()?.readError : null;
+    return reason && !this.reading() && !this.refreshing() && !this.refreshed()
+      ? reason.replace(/[.!?]?$/, '.')
+      : null;
+  });
+  protected readonly accountsLink = computed(() => ['/c', this.companyId(), 'accounts']);
+
   constructor() {
     effect(() => {
       if (!this.toolsRes.hasValue()) return;
       const summary = { count: this.tools().length, toConfirm: this.toConfirm() };
       untracked(() => this.summary.emit(summary));
+    });
+
+    pollWhileVisible(() => {
+      if (!this.reading() || this.toolsRes.isLoading() || this.busyTool()) return;
+      this.polls.update((polls) => polls + 1);
+      this.toolsRes.reload();
+    }, POLL_MS);
+
+    // A read that was due is over: the page shows the system as it left it.
+    let pending: string | null = null;
+    effect(() => {
+      const list = this.list();
+      const id = this.system().id;
+      if (!list) return;
+      const over = pending === id && !list.readPending;
+      pending = list.readPending ? id : null;
+      if (over) untracked(() => this.catalogueRead.emit());
+    });
+
+    // Changed on this page, the system may be due to be read at once.
+    let before: { id: string; readBy: string } | null = null;
+    effect(() => {
+      const now = { id: this.system().id, readBy: this.readBy() };
+      // Until the credentials are read, there is nothing to compare with.
+      if (this.canManage() && holdsCredentials(this.system()) && !this.credentials()) return;
+      const changed = before?.id === now.id && before.readBy !== now.readBy;
+      before = now;
+      if (changed && untracked(this.catalogue)) untracked(() => this.toolsRes.reload());
+    });
+
+    // With no credential of the company's, the tools are read as their reader, who opened them.
+    let asked: string | null = null;
+    effect(() => {
+      const id = this.system().id;
+      if (!this.shown() || this.notRead() !== 'own' || asked === id) return;
+      const readAt = this.list()?.readAt;
+      if (readAt && Date.now() - Date.parse(readAt) < OWN_READ_AGE_MS) return;
+      asked = id;
+      untracked(() => void this.refresh('', { quiet: true }));
     });
   }
 
@@ -755,10 +1029,32 @@ export class SystemTools {
       `${credential.name} is added to ${this.system().name}`,
       'Its tools are read with it now. Lend it to groups and service accounts under Overview.',
     );
-    void this.refresh(credential.id);
+    void this.readWithAdded(credential.id);
   }
 
-  protected async refresh(credentialId: string = this.credentialId()): Promise<void> {
+  /** Tinfirm reads the tools with a new credential by itself; where it does not, a refresh does. */
+  private async readWithAdded(credentialId: string): Promise<void> {
+    this.refreshed.set(null);
+    try {
+      const list = await this.api.invoke(listSystemTools, this.key());
+      if (list.readPending) {
+        this.toolsRes.set(list);
+        return;
+      }
+    } catch {
+      // The refresh says what is wrong.
+    }
+    await this.refresh(credentialId);
+  }
+
+  /**
+   * Reads the tools now, with the credential named, else as the server chooses. `quiet`: nobody
+   * pressed for it, so one refused, such as within a minute of another, is not reported.
+   */
+  protected async refresh(
+    credentialId: string = this.credentialId(),
+    options: { readonly quiet?: boolean } = {},
+  ): Promise<void> {
     if (this.refreshing()) return;
     this.refreshing.set(true);
     this.refreshed.set(null);
@@ -769,8 +1065,15 @@ export class SystemTools {
       });
       this.refreshed.set(result);
       this.toolsRes.reload();
+      this.catalogueRead.emit();
     } catch (error) {
-      this.notify.error("Couldn't read the tools", error, TOOL_MESSAGES);
+      if (options.quiet) return;
+      const problem = toProblem(error);
+      this.notify.error("Couldn't read the tools", error, {
+        ...TOOL_MESSAGES,
+        // How long to wait is in the answer; "too many attempts" is not what happened.
+        ...(problem.status === 429 && problem.detail ? { RATE_LIMITED: problem.detail } : {}),
+      });
     } finally {
       this.refreshing.set(false);
     }

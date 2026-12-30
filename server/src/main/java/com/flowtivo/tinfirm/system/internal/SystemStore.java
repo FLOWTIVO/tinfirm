@@ -107,11 +107,12 @@ class SystemStore {
     void insert(SystemRow row, @Nullable UUID createdBy) {
         jdbc.sql("""
                 INSERT INTO external_system (id, company_id, name, handle, kind, base_url, owner_principal_id,
-                                             settings, created_at, updated_at, created_by, security_level)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)""")
+                                             settings, created_at, updated_at, created_by, security_level,
+                                             accounts_required)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)""")
             .params(row.id(), row.companyId(), row.name(), row.handle(), row.kind().name(), row.baseUrl(),
                     row.ownerPrincipalId(), Json.write(row.settings()), ts(row.createdAt()), ts(row.updatedAt()),
-                    createdBy, row.securityLevel().name())
+                    createdBy, row.securityLevel().name(), row.accountsRequired())
             .update();
     }
 

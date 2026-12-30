@@ -97,11 +97,22 @@ public interface SystemAccounts {
     Optional<String> credentialName(UUID companyId, UUID systemId, UUID credentialId);
 
     /**
-     * The system's only credential that is enabled and {@code OK}, when it has exactly one, in the caller's
-     * transaction: what an admin's test or refresh reaches the system with when they name none and hold no account
-     * there.
+     * The system's credentials that are enabled and {@code OK}, the oldest first, in the caller's transaction: what
+     * Tinfirm may read an MCP server's catalogue with by itself (ADR-0134). A chat system's bot is none of them.
      */
-    Optional<UUID> onlyUsableCredential(UUID companyId, UUID systemId);
+    List<UUID> usableCredentials(UUID companyId, UUID systemId);
+
+    /**
+     * The system's only usable credential, when it has exactly one, in the caller's transaction: what an admin's test
+     * or refresh reaches the system with when they name none and hold no account there.
+     */
+    default Optional<UUID> onlyUsableCredential(UUID companyId, UUID systemId) {
+        List<UUID> usable = usableCredentials(companyId, systemId);
+        return usable.size() == 1 ? Optional.of(usable.getFirst()) : Optional.empty();
+    }
+
+    /** Whether the member's own account on the system is {@code OK}, in the caller's transaction. */
+    boolean holdsUsable(UUID companyId, UUID systemId, UUID principalId);
 
     /**
      * A system's credential for testing the system or reading its catalogue at an admin's request (ADR-0072), revealed

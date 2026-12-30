@@ -189,13 +189,24 @@ class SystemService {
     /** The operator's networks a company MCP server may be reached through (ADR-0122). */
     private final Networks networks;
 
+    /** What stores the tools an MCP server listed without a credential (ADR-0134). */
+    private final CatalogueWriter catalogues;
+
+    private final CatalogueReadStore catalogueReads;
+
+    private final CatalogueStore catalogue;
+
     SystemService(SystemStore store, SystemAccess access, SystemClients clients, CompanyAccessGuard guard,
             Principals principals, SecretWriter secrets, SystemAccounts accounts, AuditLog auditLog,
             ApplicationEventPublisher events, SystemMapper mapper, PlatformTransactionManager transactionManager,
             TimeSource time, ChatSystemsImpl chatSystems, ChatEndpoints chatEndpoints, TinfirmProperties tinfirm,
             ObjectProvider<ChatSystemTests> chatTests, WebhookSystemsImpl webhookSystems,
             ObjectProvider<WebhookLimits> webhookLimits, OutboundProperties outbound,
-            ObjectProvider<GitHubAppService> gitHubApps, Networks networks) {
+            ObjectProvider<GitHubAppService> gitHubApps, Networks networks, CatalogueWriter catalogues,
+            CatalogueReadStore catalogueReads, CatalogueStore catalogue) {
+        this.catalogue = catalogue;
+        this.catalogues = catalogues;
+        this.catalogueReads = catalogueReads;
         this.gitHubApps = gitHubApps;
         this.networks = networks;
         this.outbound = outbound;
@@ -247,9 +258,9 @@ class SystemService {
                 : store.page(companyId, caller.principalId(), request.key(0, 2), request.uuidKey(1, 2),
                         request.fetchSize());
         Page<SystemStore.SystemRow> page = Page.of(rows, request, row -> List.of(row.name(), row.id().toString()));
-        // The testers' names of the page's systems the caller manages, read at once.
-        Map<UUID, String> testers = testers(caller, page.items());
-        return new ExternalSystemPage(page.items().stream().map(row -> view(caller, row, testers)).toList())
+        // What only their managers see of the page's systems, read at once.
+        Managing managing = managing(caller, page.items());
+        return new ExternalSystemPage(page.items().stream().map(row -> view(caller, row, managing)).toList())
             .nextCursor(page.nextCursor());
     }
 
@@ -260,11 +271,16 @@ class SystemService {
     }
 
     /**
-     * Registers a system. A new MCP server's app is then set up as its discovery finds it ({@link #setUpApp}), after
-     * the transaction that registered the server, so that accounts sign in to it without anyone setting the app first.
+     * Registers a system. An MCP server that needs no account (ADR-0134) is reached first, without a credential and
+     * outside any transaction, between the one that checks the request and the one that registers the server with the
+     * tools it listed; nothing is registered when it does not answer. A new MCP server's app is then set up as its
+     * discovery finds it ({@link #setUpApp}), after the transaction that registered the server, so that accounts sign in
+     * to it without anyone setting the app first.
      */
     public ExternalSystem create(UUID companyId, SystemCreateRequest input) {
-        Created created = inTransaction(() -> register(companyId, input));
+        McpClient.Listed tools = Boolean.FALSE.equals(input.getAccountsRequired())
+                ? toolsWithoutCredential(companyId, input) : null;
+        Created created = inTransaction(() -> register(companyId, input, tools));
         if (created.system().kind() != SystemKind.MCP) {
             return created.view();
         }
@@ -275,7 +291,27 @@ class SystemService {
     private record Created(SystemAccess.Caller caller, SystemStore.SystemRow system, ExternalSystem view) {
     }
 
-    private Created register(UUID companyId, SystemCreateRequest input) {
+    /** The tools the server to register lists without a credential, once the request is checked as it will be. */
+    private McpClient.Listed toolsWithoutCredential(UUID companyId, SystemCreateRequest input) {
+        Registration registration = Objects.requireNonNull(authorisations.execute(status -> {
+            Registration checked = registration(companyId, input);
+            if (store.nameTaken(companyId, checked.name(), null)) {
+                throw duplicateName();
+            }
+            return checked;
+        }));
+        return listedWithoutCredential(registration.name(), Objects.requireNonNull(registration.baseUrl()),
+                clients.mcp(registration.personal(), registration.network()));
+    }
+
+    /** A registration's request, checked: who asks, and what the system will be. */
+    private record Registration(SystemAccess.Caller caller, SystemKind kind, boolean personal, String name,
+            @Nullable String network, @Nullable String baseUrl, ObjectNode settings, @Nullable Integer pollInterval,
+            SecurityLevel securityLevel, boolean accountsRequired) {
+    }
+
+    /** Checks a registration's request and who asks, in the caller's transaction. */
+    private Registration registration(UUID companyId, SystemCreateRequest input) {
         SystemAccess.Caller caller = access.caller(companyId);
         SystemKind kind = SystemKind.valueOf(input.getKind().name());
         boolean personal = Boolean.TRUE.equals(input.getPersonal());
@@ -299,6 +335,7 @@ class SystemService {
                     "A " + kind + " system is parked and cannot be registered");
         }
         refuseHandle(input.getHandle());
+        boolean accountsRequired = accountsRequired(kind, input.getAccountsRequired(), true);
         String name = RequestValidation.requireName(input.getName(), MAX_NAME);
         String network = networks.require(companyId, kind, personal, input.getNetwork());
         String baseUrl = requireBaseUrl(kind, personal, network, input.getBaseUrl());
@@ -316,6 +353,23 @@ class SystemService {
         if (pollInterval != null) {
             settings.put(POLL_INTERVAL, pollInterval);
         }
+        SecurityLevel securityLevel = input.getSecurityLevel() != null
+                ? SecurityLevel.valueOf(input.getSecurityLevel().getValue()) : SecurityLevel.STANDARD;
+        return new Registration(caller, kind, personal, name, network, baseUrl, settings, pollInterval, securityLevel,
+                accountsRequired);
+    }
+
+    /** Registers the system, in its transaction, with the tools an MCP server that needs no account listed before it. */
+    private Created register(UUID companyId, SystemCreateRequest input, McpClient.@Nullable Listed tools) {
+        Registration registration = registration(companyId, input);
+        SystemAccess.Caller caller = registration.caller();
+        SystemKind kind = registration.kind();
+        boolean personal = registration.personal();
+        String name = registration.name();
+        String baseUrl = registration.baseUrl();
+        ObjectNode settings = registration.settings();
+        Integer pollInterval = registration.pollInterval();
+        SecurityLevel securityLevel = registration.securityLevel();
         // Registrations of the company wait for each other from here to the commit, so that two never take one handle.
         store.lockHandles(companyId);
         if (store.nameTaken(companyId, name, null)) {
@@ -323,11 +377,9 @@ class SystemService {
         }
         String handle = freeHandle(companyId, name);
         Instant now = time.now();
-        SecurityLevel securityLevel = input.getSecurityLevel() != null
-                ? SecurityLevel.valueOf(input.getSecurityLevel().getValue()) : SecurityLevel.STANDARD;
         SystemStore.SystemRow row = new SystemStore.SystemRow(Ids.newId(), companyId, name, handle, kind, baseUrl,
                 personal ? caller.principalId() : null, null, null, null, null, settings, "NEW", null, now, now, null,
-                null, true, securityLevel);
+                null, registration.accountsRequired(), securityLevel);
         try {
             store.insert(row, caller.userId());
         }
@@ -362,10 +414,16 @@ class SystemService {
         if (personal) {
             audit.detail("ownerPrincipalId", Objects.requireNonNull(caller.principalId()).toString());
         }
+        if (!registration.accountsRequired()) {
+            audit.detail("accountsRequired", false);
+        }
         auditLog.record(audit.build());
+        if (tools != null) {
+            catalogues.listed(row, tools, CatalogueWriter.Reader.asked(CatalogueReadStore.With.NONE, null));
+        }
         // A webhook's secret, generated now and answered once (the package 5 contract, §5.12).
         String secret = kind == SystemKind.WEBHOOK ? webhookSystems.generate(companyId, row.id(), handle) : null;
-        ExternalSystem created = view(caller, kind == SystemKind.WEBHOOK
+        ExternalSystem created = view(caller, kind == SystemKind.WEBHOOK || tools != null
                 ? store.find(companyId, row.id()).orElseThrow(SystemAccess::notFound) : row);
         if (secret != null && created.getWebhook() != null) {
             created.getWebhook().secret(secret);
@@ -382,10 +440,11 @@ class SystemService {
      * reached again before this one is stored; and that it is not paused, since an admin may have paused it while it
      * was reached. A server moved to a new endpoint then sets its app up again, as a new one does ({@link #setUpApp}).
      * A server reached through another network (ADR-0122), or through none any more, moves as one at a new base URL
-     * does: the endpoint is the base URL and the network together.
+     * does: the endpoint is the base URL and the network together. The tools a server reached without a credential
+     * listed become its catalogue with the change (ADR-0134).
      */
     public ExternalSystem update(UUID companyId, UUID systemId, SystemUpdateRequest input) {
-        @Nullable Address reached = null;
+        @Nullable Reached reached = null;
         boolean mustReach = false;
         while (true) {
             if (reached == null && (Boolean.FALSE.equals(input.getAccountsRequired()) || input.getBaseUrl() != null
@@ -395,16 +454,16 @@ class SystemService {
                 String network = network(system, input.getNetwork());
                 String target = endpoint(system, input.getBaseUrl(), network);
                 if (system.kind() == SystemKind.MCP && target != null
-                        && !accountsRequired(system, input.getAccountsRequired())
+                        && !accountsRequired(system.kind(), input.getAccountsRequired(), system.accountsRequired())
                         && (system.accountsRequired() || !target.equals(system.baseUrl())
                                 || !Objects.equals(network, system.network()) || mustReach)) {
                     // A paused system is called for nothing, its check included (the package 6 contract, §5.4).
                     requireNotPaused(system);
-                    requireAnswersWithoutCredential(system, target, network);
-                    reached = new Address(target, network);
+                    reached = new Reached(target, network, listedWithoutCredential(system.name(), target,
+                            clients.mcp(system, network)));
                 }
             }
-            @Nullable Address checked = reached;
+            @Nullable Reached checked = reached;
             Changed changed;
             try {
                 changed = inTransaction(() -> change(companyId, systemId, input, checked));
@@ -423,8 +482,11 @@ class SystemService {
         }
     }
 
-    /** Where an MCP server is reached: its base URL, and the network it goes through, null for none (ADR-0122). */
-    private record Address(String baseUrl, @Nullable String network) {
+    /**
+     * Where an MCP server was reached without a credential, its base URL and the network it goes through, null for none
+     * (ADR-0122), and the tools it listed there.
+     */
+    private record Reached(String baseUrl, @Nullable String network, McpClient.Listed tools) {
 
         boolean is(@Nullable String otherBaseUrl, @Nullable String otherNetwork) {
             return baseUrl.equals(otherBaseUrl) && Objects.equals(network, otherNetwork);
@@ -483,37 +545,36 @@ class SystemService {
     }
 
     /**
-     * An MCP server answers {@code initialize} and {@code tools/list} at the endpoint without a credential, else
-     * {@code 400 CREDENTIAL_REQUIRED} with its answer. A server that answers {@code initialize} and asks for a token
-     * on {@code tools/list} is refused too: its tools are what runs call.
+     * The tools an MCP server lists at the endpoint without a credential, else {@code 400 CREDENTIAL_REQUIRED} with its
+     * answer. A server that answers {@code initialize} and asks for a token on {@code tools/list} is refused too: its
+     * tools are what runs call.
      */
-    private void requireAnswersWithoutCredential(SystemStore.SystemRow system, String endpoint,
-            @Nullable String network) {
-        CallResult<McpClient.Listed> listed = clients.mcp(system, network)
-            .listTools(new McpClient.Target(endpoint, null, null));
+    private static McpClient.Listed listedWithoutCredential(String name, String endpoint, McpClient client) {
+        CallResult<McpClient.Listed> listed = client.listTools(new McpClient.Target(endpoint, null, null));
         if (listed.failure() == null) {
-            return;
+            return Objects.requireNonNull(listed.value());
         }
         String answer = Objects.requireNonNull(listed.failureMessage());
         throw ApiException.badRequest(ProblemCode.CREDENTIAL_REQUIRED, listed.failure().kind()
                 == CallResult.Kind.UNAUTHORIZED
-                        ? system.name() + " asks for a credential, so it needs accounts: " + answer
-                        : system.name() + " did not answer without a credential: " + answer);
+                        ? name + " asks for a credential, so it needs accounts: " + answer
+                        : name + " did not answer without a credential: " + answer);
     }
 
     /**
      * The change, in its transaction, the system locked. A new endpoint (ADR-0079) takes every account and credential
      * on the server with it, and the app found at the old address; the catalogue, its confirmed effects, the agents'
-     * tools and the triggers stay, and a refresh with a new credential compares the tools there with them.
+     * tools and the triggers stay, and the next read of the tools there compares them.
      *
      * @param reached the endpoint and network the server was reached at without a credential before this
-     *                transaction; null when it was not
+     *                transaction, with its tools; null when it was not
      */
-    private Changed change(UUID companyId, UUID systemId, SystemUpdateRequest input, @Nullable Address reached) {
+    private Changed change(UUID companyId, UUID systemId, SystemUpdateRequest input, @Nullable Reached reached) {
         SystemAccess.Caller caller = access.caller(companyId);
         SystemStore.SystemRow current = access.managed(caller, systemId);
         refuseHandle(input.getHandle());
-        boolean accountsRequired = accountsRequired(current, input.getAccountsRequired());
+        boolean accountsRequired = accountsRequired(current.kind(), input.getAccountsRequired(),
+                current.accountsRequired());
         String network = network(current, input.getNetwork());
         String baseUrl = endpoint(current, input.getBaseUrl(), network);
         boolean relocated = !Objects.equals(baseUrl, current.baseUrl());
@@ -613,6 +674,7 @@ class SystemService {
             accountsRemoved = accounts.systemMoving(companyId, systemId);
             store.move(companyId, systemId, Objects.requireNonNull(baseUrl), now);
             deleteClientSecret(current, current.oauthClientSecretId());
+            catalogueReads.moved(companyId, systemId, now);
         }
         AuditRecord.Builder changedAudit = AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED,
                 CurrentActor.actor())
@@ -662,19 +724,25 @@ class SystemService {
         if (moved) {
             events.publishEvent(new SystemEvents.SystemMoved(companyId, systemId));
         }
+        if (!accountsRequired && reached != null && reached.is(baseUrl, network)) {
+            catalogues.listed(store.find(companyId, systemId).orElseThrow(SystemAccess::notFound), reached.tools(),
+                    CatalogueWriter.Reader.asked(CatalogueReadStore.With.NONE, null));
+        }
         SystemStore.SystemRow after = store.find(companyId, systemId).orElseThrow(SystemAccess::notFound);
         return new Changed(caller, view(caller, after), moved ? after : null);
     }
 
     /**
-     * Whether the system needs accounts after the change: false only for an MCP server (ADR-0071), whose check ran
-     * before this transaction; true for any kind.
+     * Whether the system needs accounts after its registration or a change: false only for an MCP server (ADR-0071),
+     * which is reached without a credential before the transaction that stores it; true for any kind.
+     *
+     * @param otherwise what holds when the request does not say
      */
-    private static boolean accountsRequired(SystemStore.SystemRow current, @Nullable Boolean requested) {
+    private static boolean accountsRequired(SystemKind kind, @Nullable Boolean requested, boolean otherwise) {
         if (requested == null) {
-            return current.accountsRequired();
+            return otherwise;
         }
-        if (!requested && current.kind() != SystemKind.MCP) {
+        if (!requested && kind != SystemKind.MCP) {
             throw ApiException.invalid("accountsRequired is false only for an MCP server", "accountsRequired");
         }
         return requested;
@@ -1531,7 +1599,7 @@ class SystemService {
     // ---- Views -----------------------------------------------------------------------------------------------------
 
     private ExternalSystem view(SystemAccess.Caller caller, SystemStore.SystemRow system) {
-        return view(caller, system, testers(caller, List.of(system)));
+        return view(caller, system, managing(caller, List.of(system)));
     }
 
     /** Whether the caller manages the system: a company system's admins, a personal server's owner. */
@@ -1540,17 +1608,31 @@ class SystemService {
     }
 
     /**
-     * The names of who ran the last tests of the systems the caller manages, by principal: read when shown, never
-     * stored, so a deleted user reads as one ({@link Principals#displayNames}).
+     * What the systems' views say only to whoever manages them.
+     *
+     * @param testers   the names of who ran their last tests, by principal: read when shown, never stored, so a deleted
+     *                  user reads as one ({@link Principals#displayNames})
+     * @param toConfirm how many tools of each MCP server have no confirmed effect; absent for none
      */
-    private Map<UUID, String> testers(SystemAccess.Caller caller, List<SystemStore.SystemRow> systems) {
-        Set<UUID> ids = new java.util.HashSet<>();
+    private record Managing(Map<UUID, String> testers, Map<UUID, Integer> toConfirm) {
+    }
+
+    private Managing managing(SystemAccess.Caller caller, List<SystemStore.SystemRow> systems) {
+        Set<UUID> testers = new java.util.HashSet<>();
+        Set<UUID> catalogued = new java.util.HashSet<>();
         for (SystemStore.SystemRow system : systems) {
-            if (system.lastTest() != null && system.lastTest().byPrincipalId() != null && manages(caller, system)) {
-                ids.add(system.lastTest().byPrincipalId());
+            if (!manages(caller, system)) {
+                continue;
+            }
+            if (system.lastTest() != null && system.lastTest().byPrincipalId() != null) {
+                testers.add(system.lastTest().byPrincipalId());
+            }
+            if (system.kind().hasCatalogue()) {
+                catalogued.add(system.id());
             }
         }
-        return ids.isEmpty() ? Map.of() : principals.displayNames(caller.companyId(), ids);
+        return new Managing(testers.isEmpty() ? Map.of() : principals.displayNames(caller.companyId(), testers),
+                catalogued.isEmpty() ? Map.of() : catalogue.toConfirm(caller.companyId(), catalogued));
     }
 
     /**
@@ -1578,7 +1660,7 @@ class SystemService {
         return view;
     }
 
-    private ExternalSystem view(SystemAccess.Caller caller, SystemStore.SystemRow system, Map<UUID, String> testers) {
+    private ExternalSystem view(SystemAccess.Caller caller, SystemStore.SystemRow system, Managing managing) {
         boolean manages = manages(caller, system);
         SystemMapper.AppDetails app = null;
         boolean oauth = clients.profile(system).isPresent();
@@ -1603,7 +1685,9 @@ class SystemService {
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()
                     ? gitHubApps.getObject().has(system.companyId(), system.id()) : null)
             .pollIntervalSeconds(pollIntervalSeconds(system))
-            .lastTest(lastTest(system, manages, testers));
+            .toolsToConfirm(manages && system.kind().hasCatalogue()
+                    ? managing.toConfirm().getOrDefault(system.id(), 0) : null)
+            .lastTest(lastTest(system, manages, managing.testers()));
     }
 
     /**

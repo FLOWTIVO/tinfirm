@@ -52,6 +52,7 @@ import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { firstError } from '../../../shared/forms';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from '../../../shared/security-levels';
+import { credentialRequiredMessage, NoAccountField } from './no-account-field';
 import { WebhookSecret } from './webhook/webhook-secret';
 import {
   BASE_URL_PATTERN,
@@ -151,7 +152,7 @@ export function hasSettings(kind: SystemKind): boolean {
 /** The fields a step asks for, in their order: Next checks these and no others. */
 export function stepFields(
   step: SystemStep,
-  m: Pick<SystemModel, 'kind' | 'scheme'>,
+  m: Pick<SystemModel, 'kind' | 'scheme' | 'accountsRequired'>,
 ): SystemField[] {
   const kind = m.kind;
   if (!kind || step === 'kind') return [];
@@ -168,7 +169,7 @@ export function stepFields(
     fields.push('maxPerMinute');
   }
   if (readsOnInterval(kind)) fields.push('pollIntervalSeconds');
-  if (info.authHeader) fields.push('authHeader');
+  if (info.authHeader && m.accountsRequired) fields.push('authHeader');
   return fields;
 }
 
@@ -184,7 +185,7 @@ function settingsDescription(kind: SystemKind): string {
     case 'FEED':
       return 'How often Tinfirm reads the feed. Optional.';
     case 'MCP':
-      return 'How an account’s token reaches the server. Optional.';
+      return 'Whether it needs accounts, and how their token reaches it. Optional.';
     default:
       return 'How often Tinfirm checks it for changes. Optional: empty keeps the default.';
   }
@@ -347,6 +348,7 @@ export function networkChoices(
   imports: [
     FormField,
     NgIcon,
+    NoAccountField,
     HlmAlertImports,
     HlmButton,
     HlmDialogImports,
@@ -587,8 +589,12 @@ export function networkChoices(
                         data-testid="system-endpoint-warning"
                       >
                         Saving removes every account and credential on this server, and its app: no
-                        token is sent to the new address. Add a credential for it afterwards, lend
-                        it again, and refresh the tools. Its tools, agents and triggers stay.
+                        token is sent to the new address.
+                        @if (model().accountsRequired) {
+                          Add a credential for it afterwards and lend it again: Tinfirm then reads
+                          its tools from there.
+                        }
+                        Its tools, agents and triggers stay.
                       </p>
                     }
                     <hlm-field-error>{{ firstError(systemForm.baseUrl) }}</hlm-field-error>
@@ -786,6 +792,15 @@ export function networkChoices(
                 }
 
                 @if (i.authHeader) {
+                  <app-no-account-field
+                    fieldId="system-no-account"
+                    [personal]="!!system()?.personal"
+                    [noAccount]="!model().accountsRequired"
+                    (noAccountChange)="setNoAccount($event)"
+                  />
+                }
+
+                @if (asksAuthHeader()) {
                   <div hlmField>
                     <label hlmFieldLabel class="items-baseline" for="system-auth-header"
                       >Token header
@@ -805,27 +820,6 @@ export function networkChoices(
                     </p>
                     <hlm-field-error>{{ firstError(systemForm.authHeader) }}</hlm-field-error>
                   </div>
-                }
-
-                @if (i.authHeader && system()) {
-                  <label class="flex items-start gap-2.5" for="system-no-account">
-                    <input
-                      type="checkbox"
-                      id="system-no-account"
-                      class="accent-primary mt-1 size-4 shrink-0"
-                      data-testid="system-no-account"
-                      [checked]="!model().accountsRequired"
-                      (change)="setNoAccount($event)"
-                    />
-                    <span class="flex flex-col gap-0.5">
-                      <span class="text-sm font-medium">Needs no account</span>
-                      <span class="text-muted-foreground text-xs">
-                        The server checks no credential, as one reachable only from Tinfirm’s
-                        network. Runs call it without one, and nobody connects an account or names
-                        one in a trigger. Tinfirm checks that it answers first.
-                      </span>
-                    </span>
-                  </label>
                 }
               }
             }
@@ -933,6 +927,14 @@ export class SystemDialog {
       ? `Through ${network.name}: its gateway reaches the address on that network and finds its host there.`
       : `Through ${network.name}: its gateway reaches the address on that network and finds its host there. An https address only.`;
   });
+
+  /**
+   * The header a token goes in is asked for where one may be sent: not at the registration of an MCP
+   * server that needs no account. A change keeps it, since such a server may still hold credentials.
+   */
+  protected readonly asksAuthHeader = computed(
+    () => !!this.info()?.authHeader && (!!this.system() || this.model().accountsRequired),
+  );
 
   /** The step of a registration on screen; a change has none. */
   protected readonly step = signal<SystemStep>('kind');
@@ -1055,7 +1057,7 @@ export class SystemDialog {
     });
     pattern(path.authHeader, HEADER_NAME_PATTERN, {
       message: 'A header name: letters, digits and dashes, no colon or spaces.',
-      when: ({ value }) => value().trim() !== '',
+      when: ({ value }) => this.asksAuthHeader() && value().trim() !== '',
     });
   });
 
@@ -1169,8 +1171,7 @@ export class SystemDialog {
     this.model.update((m) => ({ ...m, securityLevel: level }));
   }
 
-  protected setNoAccount(event: Event): void {
-    const noAccount = (event.target as HTMLInputElement).checked;
+  protected setNoAccount(noAccount: boolean): void {
     this.model.update((m) => ({ ...m, accountsRequired: !noAccount }));
   }
 
@@ -1264,7 +1265,10 @@ export class SystemDialog {
             NETWORK_INVALID: 'baseUrl',
             WEBHOOK_LIMIT_TOO_HIGH: 'maxPerMinute',
           },
-          overrides: SYSTEM_FORM_MESSAGES,
+          overrides: {
+            ...SYSTEM_FORM_MESSAGES,
+            CREDENTIAL_REQUIRED: credentialRequiredMessage(error),
+          },
         });
         this.formError.set(failure.message);
         return failure.fieldErrors;
@@ -1297,6 +1301,7 @@ export class SystemDialog {
     if (step === 'kind') return `system-kind-${m.kind || this.groups[0].kinds[0].value}`;
     if (step === 'settings' && m.kind === 'SLACK') return `slack-transport-${m.transport}`;
     if (step === 'settings' && m.kind === 'WEBHOOK') return `webhook-scheme-${m.scheme}`;
+    if (step === 'settings' && m.kind === 'MCP') return 'system-no-account';
     const first = stepFields(step, m)[0];
     return first ? FIELD_IDS[first] : '';
   }
@@ -1318,7 +1323,8 @@ export function createBody(m: SystemModel, kind: SystemKind): SystemCreateReques
   const body: SystemCreateRequest = { name: m.name.trim(), kind };
   if (m.securityLevel !== 'STANDARD') body.securityLevel = m.securityLevel;
   if (info.baseUrl) body.baseUrl = m.baseUrl.trim();
-  if (info.authHeader && m.authHeader.trim()) body.authHeader = m.authHeader.trim();
+  if (info.authHeader && !m.accountsRequired) body.accountsRequired = false;
+  else if (info.authHeader && m.authHeader.trim()) body.authHeader = m.authHeader.trim();
   if (kind === 'MCP' && m.network) body.network = m.network;
   if (kind === 'SLACK') body.slack = { transport: m.transport };
   if (kind === 'TEAMS') body.teams = { tenantId: m.tenantId.trim(), appId: m.appId.trim() };
