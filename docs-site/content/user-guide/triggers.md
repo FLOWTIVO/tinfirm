@@ -106,7 +106,7 @@ An issue without a status or a type counts as none of the names. A rule that cou
 **How Tinfirm reads the tracker.** Tinfirm polls the tracker, about once a minute unless an admin set another interval on the system; it takes no webhooks from trackers. So:
 
 - A firing comes a minute or two after the change: Tinfirm leaves a change of the last 90 seconds for the next pass.
-- Tinfirm's own writes raise no event: a comment, status, label or commit that a trigger's conversation wrote fires nothing. This prevents loops.
+- Tinfirm's own writes raise no event: a comment, status, label or commit that a trigger's conversation wrote fires nothing. This prevents loops. A trigger can hear the agents of others that you name ([below](#let-one-agent-review-and-another-fix)).
 - The first time Tinfirm reads an issue, only its creation (when it was created after Tinfirm began reading the tracker with that account) and new comments fire. A status, label or assignment change to an issue it had not read before fires nothing; its next change does. **Run now** fires it at once.
 - A change older than 24 hours when it is first read fires nothing: the trigger counts it as a change read too late.
 
@@ -162,6 +162,31 @@ An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/publishe
 - Anyone who can publish to the feed drives the trigger. The item's author is as the feed names them.
 - The conversation's first turn gets the whole item, its texts plain, HTML taken out.
 - Owners and Admins see the items of the last 7 days on the feed system's **Deliveries** tab, with how many triggers each started.
+
+## Let one agent review and another fix
+
+One trigger can start an agent that changes code, and a second one an agent that reviews the change.
+
+**The first review.** Give the reviewer a trigger of its own on the repository: on **Change requests**, when **Change request opened**, with **Made by** set to **Tinfirm (a conversation made it)**. Every change request that one of your agents opens then starts a review, up to 3 conversations deep. The review's comments wait for a person: what an agent writes wakes no other agent.
+
+**The loop.** With **Also hear other triggers**, the two wake each other:
+
+1. Save both triggers: "Fix" on issues with a label, "Review" on change requests as above.
+2. Edit **Review**: add the event **Change request got new commits**, and under **Also hear other triggers** tick **Fix**. The commits that the fixing agent pushes then continue the review.
+3. Edit **Fix**: under **Also hear other triggers**, tick **Review**. A comment of the reviewing agent on the change request then continues the conversation that opened it, although "Fix" fires on issues only.
+4. In both, choose under **Ask a person after** how many rounds they may take. New triggers have 3.
+
+Tell each agent in its instruction when to stop. For the review: "When nothing is left to fix, do not comment." For the fix: "Fix what is right. Say in one comment what you leave and why." A review that comments with a tool and also has its result written as a comment is heard twice, so use one of them.
+
+**When the rounds are used up**, the conversation waits, and your inbox and your team's say so. Open the trigger and choose **Let it go on** at the firing that waits: the agent gets what came last, and the count starts again. The count also starts again when a person does something there that fires one of the two, such as a commit of their own.
+
+What to know:
+
+- A trigger hears comments, results and commits of the agents you ticked. It does not hear their labels or status changes, or Tinfirm's own notes, such as a failed turn.
+- Hearing goes one way. For a loop, each of the two hears the other.
+- You can tick up to 5 triggers on a tracker, among those you see.
+- A trigger set to **Once per issue** hears other agents only on a change request that its own conversation opened.
+- What *you* comment on the change request reaches the reviewing agent, whose conversation is there. It does not reach the agent that opened the change request: write to that one on the issue it works on, where its next turn reads it.
 
 ## The agent does
 
@@ -370,6 +395,7 @@ With **Remember across the trigger's conversations** on (and memory allowed on t
 | **Skipped: too many triggered conversations in a chain** | An issue, or a webhook echo, that the agent's own work caused, more than 3 deep. The conversation that caused it says so. |
 | **Skipped: over its firings per hour** | Past **Firings per hour, at most**. You and the team are told once an hour. |
 | **Skipped: the agent is paused** | A schedule while the agent was paused. |
+| **Waits for a person** | Other agents woke it as often as **Ask a person after** allows. **Let it go on** continues it. Later it reads **Waited for a person**. |
 | **Failed** | A schedule's firing that could not start; the schedule moves on. |
 
 A paused or waiting trigger records nothing, nor does an event its rule leaves out. *It has not fired yet. Changes made before it was created or last resumed never fire it.*
@@ -380,7 +406,7 @@ A paused or waiting trigger records nothing, nor does an event its rule leaves o
 | **Assigned** or **mentioned** never fires | They mean the trigger's account, not you | Assign or mention that account's user |
 | Nothing on an issue the account cannot see | Tinfirm reads with the trigger's account | Give that account access, or change the scope |
 | A comment started nothing | Only **Commented on** or a mention fires on a comment; otherwise the next turn reads it | Add **Commented on**, or mention the trigger's account |
-| The agent's own comment or label started nothing | Tinfirm's own writes raise no event | Expected |
+| The agent's own comment or label started nothing | Tinfirm's own writes raise no event | Expected. To let another agent hear it, see [Let one agent review and another fix](#let-one-agent-review-and-another-fix) |
 | A change made a day or more before Tinfirm read it fired nothing, for example after an outage | It was read too late: the page counts it under **Limits** | **Run now** on the issues that need it |
 | **Skipped: over its firings per hour** | More events than its limit | Raise **Firings per hour, at most**, up to the company's maximum |
 | A schedule shows **Skipped: the last one is still busy** | The previous firing's conversation still works or waits | Answer or end that conversation, or choose **Start one anyway** |
@@ -441,3 +467,5 @@ When an author leaves the company, their triggers pause at once, their running t
 | Channels | 1 to 20 |
 | Webhook and feed conditions | 5 |
 | Chain of triggered conversations | 3 deep |
+| Other triggers it hears | 5 |
+| Rounds with them before a person is asked | 1 to 10 |

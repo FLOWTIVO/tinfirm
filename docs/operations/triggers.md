@@ -30,7 +30,7 @@ The trigger reads the tracker with its source account (section 5): it sees what 
 
 **On** is `ANY`, `ISSUE` or `CHANGE_REQUEST`.
 
-**Conditions** (ADR-0043). The label rows are `labels` and `notLabels`; **Made by** is `authors`, `PEOPLE` or `TINFIRM` (a subject a trigger's conversation created). A comment that raises an event is always a person's. **Type is one of** and **Type is none of** are offered for Jira in the editor. The server refuses a rule that could never fire (`400 INVALID_TRIGGER`, with the reason): a status every group excludes or does not allow, a label added that every group excludes, a label removed that every group requires, a comment event when every group wants *Tinfirm*, a name in a row and its negative within one group, and an empty group among others.
+**Conditions** (ADR-0043). The label rows are `labels` and `notLabels`; **Made by** is `authors`, `PEOPLE` or `TINFIRM` (a subject a trigger's conversation created). A comment that raises an event is a person's, or one of an agent whose trigger this one hears, which counts as `TINFIRM`. **Type is one of** and **Type is none of** are offered for Jira in the editor. The server refuses a rule that could never fire (`400 INVALID_TRIGGER`, with the reason): a status every group excludes or does not allow, a label added that every group excludes, a label removed that every group requires, a comment event when every group wants *Tinfirm*, a name in a row and its negative within one group, and an empty group among others.
 
 **How often** is every time, or `ONCE` (*Once per issue*).
 
@@ -39,7 +39,7 @@ The trigger reads the tracker with its source account (section 5): it sees what 
 - One poll per system and account serves every trigger whose source row names that account or credential. A `worker` replica looks for due polls every `TINFIRM_TRIGGER_POLL_TICK` (15 seconds), and each poll is due at its system's `pollIntervalSeconds` (60 seconds unless an admin sets 30 to 3600 on the system). With less than a tenth of the system's rate limit left, the interval doubles until the reset.
 - A subject changed within the last `TINFIRM_TRIGGER_SETTLE` (90 seconds) is left for the next pass. The window reads two minutes back, so a change the system lists late is still read.
 - A change older than `TINFIRM_TRIGGER_CATCH_UP` (24 hours) when first read records the subject and fires nothing. The trigger counts it: "changes read too late".
-- Tinfirm's own writes raise nothing. A comment, a status, a label, a close or a pushed commit that a trigger's conversation wrote is recorded (`system_write`) and is no event. A comment by the trigger's account that Tinfirm did not write is a person's.
+- Tinfirm's own writes raise nothing. A comment, a status, a label, a close or a pushed commit that a trigger's conversation wrote is recorded (`system_write`) and is no event, except for a trigger that hears that one (section 7.2). A comment by the trigger's account that Tinfirm did not write is a person's.
 - The first time a poll reads a subject, only what needs no earlier read fires: the subject's creation (with its labels, a change request's opening, and an assignment it was created with) when it was created after the poll began, and comments written since.
 - A `401` marks the account to sign in again and pauses the triggers that use it (`ACCOUNT_BROKEN`, section 10). A scope that answers `403` or `404` makes its triggers wait `SCOPE_UNREADABLE` while the other scopes are read. A rate limit backs off until its reset, at most an hour. Errors and timeouts back off 1, 2, 4… minutes up to 30, and after an hour of failures the triggers wait `SYSTEM_UNREACHABLE`. The window holds meanwhile.
 
@@ -180,6 +180,10 @@ An agent's own work must not set off the next turn without end.
 - **On a tracker**, Tinfirm's own writes raise no event (section 3.1). A subject that a trigger's conversation created (an issue or a change request) carries that conversation's depth plus one when a poll first reads it. Past a depth of 3, it fires nothing (`SKIPPED_CHAIN`), and a `SYSTEM` message in the conversation that created it says that it started no trigger.
 - **On a webhook**, a delivery about a subject key that a conversation of the trigger wrote to within `tinfirm.trigger.settle` (`TINFIRM_TRIGGER_SETTLE`, 90 seconds) is an echo. It fires one deeper than that conversation's deepest firing, and past 3 it is `SKIPPED_CHAIN`, with a `SYSTEM` message in the writing conversation. Without `subject.key` in the mapping, echoes cannot be recognised, and only the rate and the payer's budget bound such a loop.
 
+**A trigger that hears others** (`hears`, ADR-0140) is the exception to the first point. It names up to 5 other tracker triggers, and a `maxRounds` of 1 to 10 (3 for a new trigger). The comments of their agents (the tool `comment` and a turn's result) and the commits their turns push then count as its own events, where its list has them. A comment on a change request that its own conversation opened continues that conversation, whatever its events are.
+
+Each such firing is a round. They are counted per trigger and subject, since a person's change last fired this trigger or one it hears there. At the limit the next one is `SKIPPED_ROUNDS`, once; the conversation gets a `SYSTEM` message, and the author and the team an inbox item (`ROUNDS_ENDED`) for up to 30 days. `POST /triggers/{id}/firings/{firingId}/go-on` gives the conversation what came last and counts again.
+
 ### 7.3 Continuing a conversation
 
 - **A firing on an open conversation** (`CONTINUED`) starts an `EVENT` turn when no turn runs and no decision is open; else the next turn takes it.
@@ -272,7 +276,7 @@ A removed source system deletes the trigger instead (`trigger.deleted` with `cau
 
 ### 10.3 Firings
 
-`GET /triggers/{id}/firings`, newest first. The outcomes are `STARTED`, `CONTINUED`, `SKIPPED_OPEN`, `SKIPPED_MISSED`, `SKIPPED_CHAIN`, `SKIPPED_RATE`, `SKIPPED_AGENT_PAUSED` and `FAILED`; the public guide gives each one's words in the app. An event that the gate stops, or that the rule leaves out, records no firing.
+`GET /triggers/{id}/firings`, newest first. The outcomes are `STARTED`, `CONTINUED`, `SKIPPED_OPEN`, `SKIPPED_MISSED`, `SKIPPED_CHAIN`, `SKIPPED_RATE`, `SKIPPED_AGENT_PAUSED`, `SKIPPED_ROUNDS` and `FAILED`; the public guide gives each one's words in the app. An event that the gate stops, or that the rule leaves out, records no firing.
 
 ### 10.4 Kill switches
 
@@ -303,6 +307,8 @@ A removed source system deletes the trigger instead (`trigger.deleted` with `cau
 | Schedule | A cron of up to 100 characters, at most one firing every 15 minutes; a zone of up to 64 characters | `400 INVALID_TRIGGER` |
 | Firings per hour | 1 to the company's maximum; the company's default when left empty | `400 TRIGGER_LIMIT_TOO_HIGH` |
 | Chain of triggered conversations | 3 deep | `SKIPPED_CHAIN` |
+| Other triggers it hears | 5, each a live tracker trigger that the caller sees | `400 INVALID_TRIGGER` |
+| Rounds with them on one subject | 1 to 10, 3 for a new trigger | `SKIPPED_ROUNDS` |
 | Write-back | 10 attempts; 7 days waiting for an account | Dropped |
 
 A request beyond the API's own bounds (the lengths and counts `api/openapi.yaml` states for `TriggerCreateRequest`) is `400 VALIDATION_FAILED` before these checks run.
@@ -327,6 +333,7 @@ Under `/api/companies/{companyId}`, tag *Triggers* of [`api/openapi.yaml`](../..
 | `POST /triggers/{triggerId}/pause` | Its audience | `{stopRunning}`; idempotent |
 | `POST /triggers/{triggerId}/resume` | Its author, admins | The gate, then `ACTIVE`; never a trigger paused `TO_ACCEPT` |
 | `POST /triggers/{triggerId}/run` | Its audience | `{subjectKey}` for a tracker, `{}` for a schedule; answers the firing |
+| `POST /triggers/{triggerId}/firings/{firingId}/go-on` | Its audience | Lets rounds that are used up go on; answers the new firing; `409 ROUNDS_NOT_WAITING` |
 | `GET /triggers/{triggerId}/subjects` | Its audience | Up to 20 subjects in a tracker trigger's scope, `query` optional |
 | `POST /triggers/{triggerId}/reassign` | OWNER, ADMIN | `{authorPrincipalId, accounts?, payerPrincipalId?}`, only after the author's loss; paused `TO_ACCEPT` |
 | `GET /triggers/{triggerId}/firings` | Its audience | Its firings, newest first, paged |
@@ -383,6 +390,7 @@ The public guide's "Firings, and why nothing started" and "When a trigger pauses
 | Nothing on an issue the agent's account cannot see | A scope that answers `403` or `404` shows `SCOPE_UNREADABLE` |
 | Nothing, and the issue matches by eye | **Run now** on the issue: `409 TRIGGER_CONDITIONS_FAIL` names the failing clauses in `details.failing` |
 | An issue a conversation created started nothing | `SKIPPED_CHAIN`, 3 deep; a `SYSTEM` message in the creating conversation |
+| A review and its fixes stopped waking each other | `SKIPPED_ROUNDS`: a person lets them go on. Or only one of the two hears the other |
 | A change from yesterday fired nothing after an outage | Older than `TINFIRM_TRIGGER_CATCH_UP` when first read: "changes read too late" |
 | A firing a minute or two after the change | `pollIntervalSeconds` plus `TINFIRM_TRIGGER_SETTLE` |
 | `SYSTEM_UNREACHABLE` | The poll failed for an hour; its error is under "How it is read" (`GET /systems/{id}/polls`) |

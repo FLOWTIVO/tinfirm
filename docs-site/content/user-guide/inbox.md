@@ -135,7 +135,7 @@ Notices inform. The ones every member may get:
 | Notice | Says |
 |---|---|
 | **Budget** | *80 % of your budget used*, with what is spent, when it resets and how many turns wait. Admins set the thresholds, 80 % and 100 % at first. **Your budget** opens it |
-| **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), or has **Memory notes to review** (**Review notes**). **Open trigger** goes to it |
+| **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), has **Memory notes to review** (**Review notes**), or worked with other agents as often as it may and waits for a person (**Open its firings**). **Open trigger** goes to it |
 | **Access review** | *Review what {agent} can reach*: an agent you own is due for its review, every 90 days unless your admins chose otherwise. **Review** opens the agent's page, where you see what it used, remove what it does not need and choose **Mark as reviewed**. It has no **Dismiss**: it leaves once the agent is marked. See [Review what an agent can reach](agents.md#review-what-an-agent-can-reach) |
 | A chat system's name, such as **Slack** | *A Slack account was linked to you*, and *Your account was linked to Slack user … Not you? Unlink it.* If you did not link it yourself, **Unlink** it at once. See [Talk to agents in Slack and Microsoft Teams](chats.md) |
 

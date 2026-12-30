@@ -57,7 +57,7 @@ A client changes no agent, trigger, system or account. It drafts the change, and
 | `draft_agent_systems` | Draft an agent's systems and tools, as a whole list | Read and write |
 | `draft_agent_hosts` | Draft an agent's network hosts, as a whole list | Read and write |
 | `draft_trigger` | Draft a new trigger of any source: a tracker, a schedule, a webhook, a feed or a chat channel. For an agent that exists, it also shows who its runs act as, who pays and when it fires next | Read and write |
-| `draft_trigger_change` | Draft a change of a trigger you may edit: its name, instruction, events, conditions, scope, schedule, channels, team, results or limit | Read and write |
+| `draft_trigger_change` | Draft a change of a trigger you may edit: its name, instruction, events, conditions, the other triggers it hears, scope, schedule, channels, team, results or limit | Read and write |
 | `draft_personal_server` | Draft an MCP server of your own, without its token or sign-in | Read and write |
 | `draft_account_connection` | Ask you to connect your account on a system | Read and write |
 | `discard_draft` | Withdraw a draft of your clients that waits | Read and write |

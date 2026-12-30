@@ -137,6 +137,7 @@ The design as a whole is in [PLATFORM.md](../PLATFORM.md), the redesign of 2026-
 | [0137](0137-linear-as-a-tracker.md) | Linear as a tracker: a system of its own kind, read by polling its issues and its comments, with the fixed tools, statuses and labels in the write-back, and members' keys, sign-ins and the application itself as accounts | Proposed | 2026-12-30 |
 | [0138](0138-test-cases-for-an-agent.md) | Test cases for an agent: how a past conversation began, run again on the agent or on a change that is not saved, with every write held as a proposal, and the new result beside the old one for a person to judge | Proposed | 2026-12-30 |
 | [0139](0139-agents-as-files.md) | Agents as files: an agent exported as one Markdown file without ids or credentials, imported as a draft that a person reviews and applies, copied in the editor, and started from templates that ship with Tinfirm | Proposed | 2026-12-30 |
+| [0140](0140-triggers-that-hear-each-other.md) | Triggers that hear each other: a trigger that names others is woken by their agents' comments and pushes, a comment on a change request goes back to the conversation that opened it, and after a number of rounds a person is asked | Proposed | 2026-12-30 |
 
 ADR numbers 0053 to 0057, 0067, 0068 and 0078 are not used.
 
