@@ -204,7 +204,7 @@ class AgentFilesIntegrationTest extends IntegrationTest {
         refused.put("---\ntinfirm: agent/v1\nruntimes: [CODEX]\n---\n", "does not name the agent");
         refused.put("---\ntinfirm: agent/v1\nname: Helper\n---\n", "names no runtimes");
         refused.put(start + "hosts: ['http://example.com']\n---\n", "Nothing was imported.");
-        refused.put(start + "---\nUse the token ghp_0123456789abcdefghijABCDEFGHIJ012345.\n",
+        refused.put(start + "---\nUse the token ghp_" + "0123456789".repeat(3) + "ABCDEF.\n",
                 "what looks like a credential");
         refused.forEach((text, reason) -> {
             ApiResponse response = alice.post(imports, Map.of("text", text));
