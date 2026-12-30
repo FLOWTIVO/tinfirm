@@ -231,6 +231,7 @@ export function triggerRows(
     ['conditions', 'Only when', text('conditions')],
     ['webhookConditions', 'Only when', text('webhookConditions')],
     ['repeat', 'Repeats', body['repeat'] === 'ONCE' ? text('repeat') : null],
+    ['hears', 'Also hears', text('hears')],
     [
       'results',
       'Afterwards',

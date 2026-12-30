@@ -37,6 +37,7 @@ import {
   type DraftNames,
   eventsText,
   fieldText,
+  hearsText,
   NO_NAMES,
   resultsText,
   scheduleText,
@@ -541,6 +542,7 @@ export function triggerFieldText(
   value: unknown,
   names: DraftNames = NO_NAMES,
 ): string | null {
+  if (key === 'hears') return hearsText(value, names);
   return TRIGGER_TEXTS[key] ? TRIGGER_TEXTS[key](value) : fieldText(value, names);
 }
 
@@ -554,6 +556,7 @@ const TRIGGER_FIELDS: readonly { key: string; label: string }[] = [
   { key: 'scope', label: 'Where' },
   { key: 'subject', label: 'Watches' },
   { key: 'repeat', label: 'Repeats' },
+  { key: 'hears', label: 'Also hears' },
   { key: 'results', label: 'Afterwards' },
   { key: 'maxFiringsPerHour', label: 'Firings an hour, at most' },
 ];
@@ -570,6 +573,12 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
     scope: trigger.scope ?? null,
     subject: trigger.subject,
     repeat: trigger.repeat,
+    hears: trigger.hears
+      ? {
+          triggerIds: trigger.hears.triggers.map((t) => t.triggerId),
+          maxRounds: trigger.hears.maxRounds,
+        }
+      : null,
     results: trigger.results,
     maxFiringsPerHour: trigger.maxFiringsPerHour,
   };

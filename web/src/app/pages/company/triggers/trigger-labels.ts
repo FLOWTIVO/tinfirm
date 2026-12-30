@@ -302,6 +302,7 @@ export const OUTCOME_LABELS: Record<TriggerFiringOutcome, string> = {
   SKIPPED_CHAIN: 'Skipped: too many triggered conversations in a chain',
   SKIPPED_RATE: 'Skipped: over its firings per hour',
   SKIPPED_AGENT_PAUSED: 'Skipped: the agent is paused',
+  SKIPPED_ROUNDS: 'Waits for a person',
   FAILED: 'Failed',
 };
 
@@ -365,6 +366,7 @@ export const INBOX_TRIGGER_LABELS: Record<InboxTrigger['reason'], string> = {
   TO_REASSIGN: 'Its author left: reassign it',
   POLL_WAITING: 'Its system is not read',
   MEMORY_REVIEW: 'Memory notes to review',
+  ROUNDS_ENDED: 'Its work with other agents waits for a person',
   TRIGGER_REASSIGNED_TO_YOU: 'Reassigned to you: accept it',
   CREDENTIAL_EXPOSED_TO_OPEN_SOURCE: 'A credential you lent acts for anyone',
 };
@@ -403,6 +405,8 @@ export function inboxTriggerText(item: InboxTrigger): string {
       return item.count && item.count > 1
         ? `${item.count} notes for its memory wait for your review`
         : 'A note for its memory waits for your review';
+    case 'ROUNDS_ENDED':
+      return `Other agents woke it ${item.count === 1 ? 'once' : `${item.count ?? 'several'} times`}${detail ? ` on ${detail}` : ''}: it waits until a person lets it go on`;
     case 'TRIGGER_REASSIGNED_TO_YOU':
       return (
         detail ||
@@ -422,6 +426,7 @@ export function inboxTriggerNeedsYou(item: InboxTrigger): boolean {
     item.reason === 'TO_REASSIGN' ||
     item.reason === 'TRIGGER_REASSIGNED_TO_YOU' ||
     item.reason === 'MEMORY_REVIEW' ||
+    item.reason === 'ROUNDS_ENDED' ||
     (item.reason === 'PAUSED' && item.detail === 'ACCOUNT_BROKEN') ||
     (item.reason === 'WAITING' && item.detail === 'RECONNECT_YOURS')
   );

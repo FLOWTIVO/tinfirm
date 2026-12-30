@@ -589,6 +589,7 @@ function capitalised(text: string): string {
                             (draftChange)="setDraft($event)"
                             [systems]="systems()"
                             [fixed]="!!triggerId()"
+                            [triggerId]="triggerId() ?? null"
                             [author]="
                               saved() && saved()!.authorPrincipalId !== caller.id()
                                 ? author()

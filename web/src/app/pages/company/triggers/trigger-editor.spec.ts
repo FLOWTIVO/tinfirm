@@ -54,6 +54,7 @@ function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> 
       withoutPriceAllowed: false,
     },
     [`GET ${API}/me/model-access`]: aModelAccess(),
+    [`GET ${API}/triggers`]: { items: [] },
     [`GET ${API}/triggers/choices`]: someTriggerChoices(),
     [`POST ${API}/triggers/preview`]: aTriggerPreview(),
     ...overrides,

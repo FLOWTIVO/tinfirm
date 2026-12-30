@@ -579,7 +579,13 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         link:
           t.reason === 'MEMORY_REVIEW'
             ? { label: 'Review notes', commands: ['triggers', t.triggerId], fragment: 'memory' }
-            : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
+            : t.reason === 'ROUNDS_ENDED'
+              ? {
+                  label: 'Open its firings',
+                  commands: ['triggers', t.triggerId],
+                  fragment: 'firings',
+                }
+              : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
         action: null,
       };
     }

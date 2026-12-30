@@ -321,6 +321,37 @@ describe('the trigger editor’s draft', () => {
       expect(draftOf(aScheduleTrigger(), null).schedule.cron).toBe('0 9 1 * *');
     });
 
+    it('sends the triggers a tracker’s hears, an empty list for none, and nothing for another source', () => {
+      const hears = {
+        triggers: [{ triggerId: 't-review', name: 'Review' }, { triggerId: 't-hidden' }],
+        maxRounds: 5,
+      };
+      const draft = draftOf(aTrigger({ hears }), null);
+      expect(draft.hears).toEqual({
+        triggers: [
+          { id: 't-review', name: 'Review' },
+          { id: 't-hidden', name: null },
+        ],
+        maxRounds: 5,
+      });
+      expect(updateRequest(draft).hears).toEqual({
+        triggerIds: ['t-review', 't-hidden'],
+        maxRounds: 5,
+      });
+      expect(createRequest(aDraft()).hears).toEqual({ triggerIds: [], maxRounds: 3 });
+      expect(createRequest({ ...draft, source: 'SCHEDULE' }).hears).toBeNull();
+      expect(updateRequest({ ...draft, source: 'WEBHOOK' }).hears).toBeNull();
+      // A name read later is no change of the trigger.
+      const named = {
+        ...draft.hears,
+        triggers: draft.hears.triggers.map((t) => ({ ...t, name: 'x' })),
+      };
+      expect(changeOf(draft, { ...draft, hears: named }).definition).toBe(false);
+      expect(
+        changeOf(draft, { ...draft, hears: { ...draft.hears, maxRounds: 1 } }).definition,
+      ).toBe(true);
+    });
+
     it('clears the team when the author alone decides', () => {
       expect(updateRequest(aDraft({ teamGroupId: null }))).toMatchObject({
         teamGroupId: null,

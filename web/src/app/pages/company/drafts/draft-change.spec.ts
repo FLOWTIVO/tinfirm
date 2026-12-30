@@ -387,6 +387,40 @@ describe('changeView', () => {
     });
   });
 
+  it('names the triggers that a change makes a trigger hear, and those it would no longer hear', () => {
+    const change = (hears: Record<string, unknown>) =>
+      aChange({
+        kind: 'TRIGGER_CHANGE',
+        operation: 'updateTrigger',
+        targetId: 't1',
+        targetVersion: null,
+        body: { hears },
+      });
+    const facts = { ...FACTS, names: new Map([['t-review', 'Review changes']]) };
+    const deaf = { trigger: aTrigger({ hears: { triggers: [], maxRounds: 3 } }) };
+    expect(
+      changeView(change({ triggerIds: ['t-review', 't-hidden'], maxRounds: 1 }), deaf, facts)!.rows,
+    ).toEqual([
+      {
+        key: 'hears',
+        label: 'Also hears',
+        before: null,
+        after: 'The agent of Review changes\nThe agent of t-hidden\nAsks a person after 1 round',
+      },
+    ]);
+    const hearing = {
+      trigger: aTrigger({ hears: { triggers: [{ triggerId: 't-review' }], maxRounds: 3 } }),
+    };
+    expect(changeView(change({ triggerIds: [] }), hearing, facts)!.rows).toEqual([
+      {
+        key: 'hears',
+        label: 'Also hears',
+        before: 'The agent of Review changes\nAsks a person after 3 rounds',
+        after: null,
+      },
+    ]);
+  });
+
   it('compares a change of a trigger with it as it is now', () => {
     const draft = aChange({
       kind: 'TRIGGER_CHANGE',

@@ -69,6 +69,22 @@ export interface DraftWebhookCondition {
   readonly values: string;
 }
 
+/** A trigger that another also hears (ADR-0140); without a name for a reader who does not see it. */
+export interface DraftHeard {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The other triggers a tracker trigger also hears, and after how many rounds a person is asked. */
+export interface DraftHears {
+  readonly triggers: readonly DraftHeard[];
+  readonly maxRounds: number;
+}
+
+export const MAX_HEARS = 5;
+export const MAX_ROUNDS = 10;
+export const NO_HEARS: DraftHears = { triggers: [], maxRounds: 3 };
+
 export const MAX_CHANNELS = 20;
 export const MAX_WEBHOOK_CONDITIONS = 5;
 
@@ -89,6 +105,7 @@ export interface TriggerDraft {
   readonly scope: string;
   readonly conditions: readonly DraftConditionGroup[];
   readonly repeat: TriggerRepeat;
+  readonly hears: DraftHears;
   readonly schedule: DraftSchedule;
   /** A channel trigger's channels. */
   readonly channels: readonly DraftChannel[];
@@ -143,6 +160,7 @@ export function emptyDraft(zone = 'UTC'): TriggerDraft {
     scope: '',
     conditions: [],
     repeat: 'EVERY_TIME',
+    hears: NO_HEARS,
     schedule: { cron: '0 9 * * 1', zone, overlap: 'SKIP', catchUp: 'NONE' },
     channels: [],
     webhookEvents: '',
@@ -209,6 +227,12 @@ export function draftOf(trigger: Trigger, settings: AgentSettings | null): Trigg
       authors: g.authors ?? '',
     })),
     repeat: trigger.repeat,
+    hears: trigger.hears
+      ? {
+          triggers: trigger.hears.triggers.map((t) => ({ id: t.triggerId, name: t.name ?? null })),
+          maxRounds: trigger.hears.maxRounds,
+        }
+      : NO_HEARS,
     schedule: trigger.schedule
       ? {
           cron: trigger.schedule.cron,
@@ -360,6 +384,9 @@ export function createRequest(draft: TriggerDraft): TriggerCreateRequest {
     scope: tracker ? draft.scope.trim() || null : null,
     conditions: tracker ? conditionsOf(draft) : [],
     repeat: tracker ? draft.repeat : 'EVERY_TIME',
+    hears: tracker
+      ? { triggerIds: draft.hears.triggers.map((t) => t.id), maxRounds: draft.hears.maxRounds }
+      : null,
     schedule: scheduleOf(draft),
     channels:
       draft.source === 'CHANNEL'
@@ -401,6 +428,7 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
     scope: draft.source === 'TRACKER' ? (body.scope ?? '') : null,
     conditions: draft.source === 'TRACKER' ? body.conditions : null,
     repeat: draft.source === 'TRACKER' ? body.repeat : null,
+    hears: draft.source === 'TRACKER' ? body.hears : null,
     schedule: body.schedule,
     channels: draft.source === 'CHANNEL' ? body.channels : null,
     webhookConditions: delivered(draft.source) ? body.webhookConditions : null,

@@ -55,6 +55,7 @@ import {
   WEBHOOK_OP_LABELS,
   subjectsFor,
 } from './trigger-labels';
+import { TriggerHearsField } from './trigger-hears-field';
 
 /** One way a trigger starts, as the select offers it. */
 export interface SourceOption {
@@ -162,6 +163,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
     HlmNativeSelectImports,
     HlmSheetImports,
     TriggerChannelsField,
+    TriggerHearsField,
   ],
   providers: [
     provideIcons({
@@ -666,6 +668,13 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
             }
           </div>
         </fieldset>
+
+        <app-trigger-hears-field
+          [draft]="d.hears"
+          (draftChange)="patch({ hears: $event })"
+          [triggerId]="triggerId()"
+          [firesOnce]="d.repeat === 'ONCE'"
+        />
       }
     } @else if (d.source === 'SCHEDULE') {
       <div class="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -770,6 +779,8 @@ export class TriggerWhenFields {
   readonly systems = input<readonly ExternalSystem[]>([]);
   /** A change: the source and its system are fixed. */
   readonly fixed = input(false);
+  /** The trigger being changed; null for a new one. */
+  readonly triggerId = input<string | null>(null);
   /** The trigger's author when someone else (an admin) edits it: the channels they see. */
   readonly author = input<string | null>(null);
 

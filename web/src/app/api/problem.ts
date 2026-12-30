@@ -169,6 +169,7 @@ export type ProblemCode =
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
+  | 'ROUNDS_NOT_WAITING'
   // Agent memory (ADR-0063, §15.18)
   | 'MEMORY_FULL'
   // The skills library (ADR-0064, the skills contract §9)
@@ -410,6 +411,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',
+  ROUNDS_NOT_WAITING:
+    'It does not wait for a person any more: it went on meanwhile, or its conversation ended.',
   MEMORY_FULL: 'The memory is full. Delete a note first, then accept this one.',
   SKILL_INVALID: 'The skill is not in the Agent Skills format.',
   SKILL_TOO_LARGE: 'The skill is too large.',

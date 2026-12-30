@@ -235,6 +235,15 @@ function definitionOver(base: TriggerDraft, body: TriggerUpdateRequest): Trigger
     scope: body.scope ?? base.scope,
     conditions: body.conditions ? conditionsOf(body.conditions) : base.conditions,
     repeat: body.repeat ?? base.repeat,
+    hears:
+      body.hears && base.source === 'TRACKER'
+        ? {
+            triggers: (body.hears.triggerIds ?? []).map(
+              (id) => base.hears.triggers.find((t) => t.id === id) ?? { id, name: null },
+            ),
+            maxRounds: body.hears.maxRounds ?? base.hears.maxRounds,
+          }
+        : base.hears,
     schedule: schedule
       ? {
           cron: schedule.cron,

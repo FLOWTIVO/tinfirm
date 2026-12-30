@@ -6,6 +6,7 @@ import {
   listSystemRepositories,
   listSystems,
   listSystemTools,
+  listTriggers,
 } from '../../../api/generated/functions';
 import type {
   Draft,
@@ -46,6 +47,8 @@ export interface FactsWanted {
   readonly repositories: boolean;
   readonly skills: boolean;
   readonly groups: boolean;
+  /** The other triggers that a trigger is to hear. */
+  readonly triggers: boolean;
   /** The agent of a new trigger, once there is one. */
   readonly agentId: string | null;
 }
@@ -74,6 +77,7 @@ export function factsWanted(
     repositories: listed('repositories'),
     skills: listed('skills'),
     groups: listed('shareGroupIds') || typeof body['teamGroupId'] === 'string',
+    triggers: typeof body['hears'] === 'object' && body['hears'] !== null,
     agentId:
       kind === 'TRIGGER' && typeof body['agentId'] === 'string' && !isDrafted(body['agentId'])
         ? body['agentId']
@@ -87,7 +91,7 @@ export function factsWanted(
  */
 export async function readFacts(api: Api, wanted: FactsWanted): Promise<DraftFacts> {
   const { companyId } = wanted;
-  const [systems, groups, agent, library] = await Promise.all([
+  const [systems, groups, agent, library, triggers] = await Promise.all([
     loadAll((cursor) => api.invoke(listSystems, { companyId, limit: 100, cursor })).catch(() => []),
     wanted.groups
       ? loadAll((cursor) => api.invoke(listGroups, { companyId, limit: 100, cursor })).catch(
@@ -102,10 +106,16 @@ export async function readFacts(api: Api, wanted: FactsWanted): Promise<DraftFac
           () => [],
         )
       : [],
+    wanted.triggers
+      ? loadAll((cursor) => api.invoke(listTriggers, { companyId, limit: 100, cursor })).catch(
+          () => [],
+        )
+      : [],
   ]);
   const names = new Map<string, string>([
     ...systems.map((s) => [s.id, s.name] as const),
     ...groups.map((g) => [g.id, g.name] as const),
+    ...triggers.map((t) => [t.id, t.name] as const),
     ...(agent ? [[agent.id, agent.name] as const] : []),
   ]);
   const tools = new Map<string, readonly SystemTool[] | null>(
