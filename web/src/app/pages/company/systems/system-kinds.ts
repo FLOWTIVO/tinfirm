@@ -118,6 +118,25 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     accounts: true,
   },
   {
+    value: 'LINEAR',
+    label: SYSTEM_KIND_LABELS.LINEAR,
+    description: 'Issues of a Linear workspace (linear.app/yourworkspace).',
+    group: 'tracker',
+    baseUrl: {
+      label: 'Workspace URL',
+      placeholder: 'https://linear.app/acme',
+      hint: 'The address of your workspace: linear.app and the workspace’s name, nothing after it.',
+    },
+    repositories: null,
+    tools: 'fixed',
+    app: true,
+    appWhere: 'Linear (Settings › Administration › API)',
+    authHeader: false,
+    tokenHint: 'A personal API key of the Linear user.',
+    registrable: true,
+    accounts: true,
+  },
+  {
     value: 'GITHUB',
     label: SYSTEM_KIND_LABELS.GITHUB,
     description: 'Issues, pull requests and repositories on github.com or GitHub Enterprise.',
@@ -297,6 +316,7 @@ export function systemKindIcon(kind: SystemKind): string {
   switch (kind) {
     case 'JIRA_DC':
     case 'JIRA_CLOUD':
+    case 'LINEAR':
       return 'lucideTicket';
     case 'GITHUB':
     case 'GITLAB':
@@ -379,6 +399,7 @@ const POLLED_KINDS: ReadonlySet<SystemKind> = new Set([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'LINEAR',
 ]);
 
 export function pollsIssues(kind: SystemKind | ''): boolean {

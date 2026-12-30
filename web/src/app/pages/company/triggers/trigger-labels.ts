@@ -21,7 +21,13 @@ import type {
  */
 
 /** Trackers a trigger may belong to (`TriggerSource` `TRACKER`). */
-export const TRACKER_KINDS: readonly SystemKind[] = ['JIRA_DC', 'JIRA_CLOUD', 'GITHUB', 'GITLAB'];
+export const TRACKER_KINDS: readonly SystemKind[] = [
+  'JIRA_DC',
+  'JIRA_CLOUD',
+  'GITHUB',
+  'GITLAB',
+  'LINEAR',
+];
 
 export function isTracker(kind: SystemKind | null | undefined): boolean {
   return !!kind && TRACKER_KINDS.includes(kind);
@@ -58,7 +64,7 @@ export const SOURCE_LABELS: Record<TriggerSource, string> = {
 
 /** What each source covers: under "It starts when", and as each option's second line. */
 export const SOURCE_DETAILS: Record<TriggerSource, string> = {
-  TRACKER: 'In Jira, GitHub or GitLab',
+  TRACKER: 'In Jira, Linear, GitHub or GitLab',
   CHANNEL: 'In Slack or Teams',
   WEBHOOK: 'Any other software calls Tinfirm',
   FEED: 'An RSS, Atom or JSON feed, such as CVEs',
@@ -93,6 +99,11 @@ export const WEBHOOK_OP_LABELS: Record<WebhookCondition['op'], string> = {
 
 export function isJira(kind: SystemKind | null | undefined): boolean {
   return kind === 'JIRA_DC' || kind === 'JIRA_CLOUD';
+}
+
+/** Whether its issues move through the statuses of a workflow: Jira's and Linear's (ADR-0137). */
+export function hasWorkflow(kind: SystemKind | null | undefined): boolean {
+  return isJira(kind) || kind === 'LINEAR';
 }
 
 export const EVENT_LABELS: Record<TriggerEvent, string> = {
@@ -151,9 +162,9 @@ export const OPEN_EVENTS: ReadonlySet<TriggerEvent> = new Set<TriggerEvent>([
   'MENTIONED',
 ]);
 
-/** The events a tracker of a kind raises: Jira has statuses and no change requests. */
+/** The events a tracker of a kind raises: Jira and Linear have statuses and no change requests. */
 export function eventsFor(kind: SystemKind | null | undefined): TriggerEvent[] {
-  if (isJira(kind)) {
+  if (hasWorkflow(kind)) {
     return [
       'ASSIGNED',
       'MENTIONED',
@@ -186,9 +197,9 @@ export const SUBJECT_LABELS: Record<TriggerSubject, string> = {
   CHANGE_REQUEST: 'Change requests',
 };
 
-/** The subjects a tracker of a kind has: Jira has issues only. */
+/** The subjects a tracker of a kind has: Jira and Linear have issues only. */
 export function subjectsFor(kind: SystemKind | null | undefined): TriggerSubject[] {
-  return isJira(kind) ? ['ISSUE'] : ['ANY', 'ISSUE', 'CHANGE_REQUEST'];
+  return hasWorkflow(kind) ? ['ISSUE'] : ['ANY', 'ISSUE', 'CHANGE_REQUEST'];
 }
 
 /** What the scope is called, and an example, per kind. */
@@ -204,6 +215,12 @@ export function scopeHint(kind: SystemKind | null | undefined): {
         label: 'Project',
         placeholder: 'SHOP',
         hint: 'A project key. Empty: every project the trigger’s account sees.',
+      };
+    case 'LINEAR':
+      return {
+        label: 'Team',
+        placeholder: 'ENG',
+        hint: 'A team’s key, which its issues start with. Empty: every team the trigger’s account sees.',
       };
     case 'GITHUB':
       return {
@@ -308,6 +325,7 @@ export const ACTIONS_WITH_VALUE: ReadonlySet<TriggerAction['kind']> = new Set<
 /** The write-back's actions a tracker of a kind has. */
 export function actionsFor(kind: SystemKind | null | undefined): TriggerAction['kind'][] {
   if (isJira(kind)) return ['TRANSITION', 'ATTACH_DOCUMENTS'];
+  if (kind === 'LINEAR') return ['TRANSITION', 'LABEL_ADD', 'LABEL_REMOVE'];
   if (kind === 'GITHUB' || kind === 'GITLAB') return ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE'];
   return [];
 }

@@ -14,6 +14,7 @@ describe('the words of triggers', () => {
   it.each<[SystemKind, boolean, string[], string[]]>([
     ['JIRA_DC', true, ['ISSUE'], ['TRANSITION', 'ATTACH_DOCUMENTS']],
     ['JIRA_CLOUD', true, ['ISSUE'], ['TRANSITION', 'ATTACH_DOCUMENTS']],
+    ['LINEAR', true, ['ISSUE'], ['TRANSITION', 'LABEL_ADD', 'LABEL_REMOVE']],
     ['GITHUB', true, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE']],
     ['GITLAB', true, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE']],
     ['MCP', false, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], []],
@@ -23,7 +24,9 @@ describe('the words of triggers', () => {
     expect(actionsFor(kind)).toEqual(actions);
   });
 
-  it('offers Jira statuses and no change requests, and code hosts the reverse', () => {
+  it('offers the statuses of Jira and Linear and no change requests, and code hosts the reverse', () => {
+    expect(eventsFor('LINEAR')).toContain('STATUS_ENTERED');
+    expect(eventsFor('LINEAR')).not.toContain('CHANGE_REQUEST_OPENED');
     expect(eventsFor('JIRA_DC')).toContain('STATUS_ENTERED');
     expect(eventsFor('JIRA_DC')).not.toContain('CHANGE_REQUEST_OPENED');
     expect(eventsFor('GITHUB')).toContain('CHANGE_REQUEST_UPDATED');

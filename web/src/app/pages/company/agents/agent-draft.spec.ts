@@ -600,7 +600,7 @@ describe('notifications (ADR-0133)', () => {
 describe('the tools of a system', () => {
   it('lists the kinds the server lets an agent list: Slack for its history, never Teams', () => {
     expect([...AGENT_SYSTEM_KINDS].sort()).toEqual(
-      ['GIT', 'GITHUB', 'GITLAB', 'JIRA_CLOUD', 'JIRA_DC', 'MCP', 'SLACK'].sort(),
+      ['GIT', 'GITHUB', 'GITLAB', 'JIRA_CLOUD', 'JIRA_DC', 'LINEAR', 'MCP', 'SLACK'].sort(),
     );
     expect(AGENT_SYSTEM_KINDS.has('TEAMS')).toBe(false);
     expect(AGENT_SYSTEM_KINDS.has('WEBHOOK')).toBe(false);

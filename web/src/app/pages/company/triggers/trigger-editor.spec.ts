@@ -267,14 +267,14 @@ describe('TriggerEditor', () => {
     await open();
     const field = $<HTMLButtonElement>('#trigger-source')!;
     expect(words(field)).toBe('Something happens on an issue');
-    expect(words($('#trigger-source-hint'))).toBe('In Jira, GitHub or GitLab.');
+    expect(words($('#trigger-source-hint'))).toBe('In Jira, Linear, GitHub or GitLab.');
     expect(field.getAttribute('aria-labelledby')).toBe('trigger-source-label trigger-source-value');
 
     field.click();
     await settle();
     const options = [...document.querySelectorAll<HTMLElement>('[role=menuitemradio]')];
     expect(options.map((o) => words(o))).toEqual([
-      'Something happens on an issue In Jira, GitHub or GitLab',
+      'Something happens on an issue In Jira, Linear, GitHub or GitLab',
       'Someone mentions it in a channel In Slack or Teams',
       'A webhook is delivered Any other software calls Tinfirm',
       'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
@@ -564,7 +564,7 @@ describe('TriggerEditor', () => {
       await settle();
       const options = [...document.querySelectorAll<HTMLElement>('[role=radio][data-source]')];
       expect(options.map((o) => words(o))).toEqual([
-        'Something happens on an issue In Jira, GitHub or GitLab',
+        'Something happens on an issue In Jira, Linear, GitHub or GitLab',
         'Someone mentions it in a channel In Slack or Teams',
         'A webhook is delivered Any other software calls Tinfirm',
         'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',

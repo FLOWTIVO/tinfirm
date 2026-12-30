@@ -11,6 +11,7 @@ describe('tokenHint', () => {
     kind            | label
     ${'JIRA_DC'}    | ${'Personal access token'}
     ${'JIRA_CLOUD'} | ${'Email and API token'}
+    ${'LINEAR'}     | ${'API key'}
     ${'GITHUB'}     | ${'GitHub token'}
     ${'GITLAB'}     | ${'GitLab token'}
     ${'GIT'}        | ${'Token for git'}

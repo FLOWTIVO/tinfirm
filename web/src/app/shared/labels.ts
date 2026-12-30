@@ -44,6 +44,7 @@ export const SYSTEM_KIND_LABELS: Record<SystemKind, string> = {
   JIRA_CLOUD: 'Jira Cloud',
   GITHUB: 'GitHub',
   GITLAB: 'GitLab',
+  LINEAR: 'Linear',
   GIT: 'Git',
   MCP: 'MCP server',
   SLACK: 'Slack',

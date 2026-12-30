@@ -7,7 +7,8 @@
  * - GitHub's REST API under `/github` (as GitHub Enterprise Server's `https://<host>/api/v3`): "who am I" (`/user`)
  *   per token, issues, search, comments, labels, closing, and pull requests for the change requests after a push;
  * - an MCP server under `/mcp`, which needs no token (`mcp-stub.ts`);
- * - Slack's Web API under `/slack/api`, for the chat systems (`slack-stub.ts`).
+ * - Slack's Web API under `/slack/api`, for the chat systems (`slack-stub.ts`);
+ * - Linear's GraphQL API at `/graphql` (`linear-stub.ts`).
  *
  * Every request names its token, and the stub records which identity each call acted as (V1: "the stub saw Alice's
  * token on Alice's call"). A token the stub does not know is a 401, as the systems answer. Tokens are added from the
@@ -21,6 +22,7 @@
  */
 import type { Server, ServerResponse } from 'node:http';
 import { bearer, closeServer, match, type Request, sendJson, startServer } from './http-util.ts';
+import { LinearStub } from './linear-stub.ts';
 import { handleMcp, isMcpPath } from './mcp-stub.ts';
 import { SlackStub } from './slack-stub.ts';
 
@@ -128,6 +130,8 @@ export class SystemStubs {
   private server?: Server;
   /** Slack's Web API, for the chat systems (W6). */
   readonly slack = new SlackStub();
+  /** Linear, whose workspaces are the tests' own (W5). */
+  readonly linear = new LinearStub();
   private readonly identities: Record<StubSystem, Map<string, string>> = {
     jira: new Map(),
     github: new Map(),
@@ -232,6 +236,7 @@ export class SystemStubs {
   private handle(request: Request, response: ServerResponse): void {
     if (isMcpPath(request.path)) return handleMcp(request, response);
     if (this.slack.isPath(request.path)) return this.slack.handle(request, response);
+    if (this.linear.isPath(request.path)) return this.linear.handle(request, response);
     const oauth = this.oauthRoute(request.path);
     if (oauth) return this.oauth(request, response, oauth.system, oauth.endpoint);
     const system: StubSystem | null = request.path.startsWith('/jira/')
