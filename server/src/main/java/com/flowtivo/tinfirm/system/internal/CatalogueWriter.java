@@ -21,7 +21,6 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemEvents;
-import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.internal.CatalogueReadStore.With;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
@@ -30,7 +29,8 @@ import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
  * Stores what a read of an MCP server's catalogue found, whoever asked for it: a person's refresh, the check of a
  * server that needs no account at its registration or change, or Tinfirm by itself (ADR-0134). In the caller's
  * transaction, the system locked. No read confirms a tool's effect: a new tool is {@code UNKNOWN}, and one whose
- * description, schema or hints changed goes back to it (the security review of the redesign, row 13).
+ * description, schema or hints changed goes back to it (the security review of the redesign, row 13), which the inbox
+ * of whoever confirms the server's tools tells ({@code TOOLS_CHANGED}).
  */
 @Component
 class CatalogueWriter {
@@ -100,8 +100,8 @@ class CatalogueWriter {
         Set<String> listedNames = new LinkedHashSet<>();
         for (McpClient.ListedTool tool : listed.tools()) {
             listedNames.add(tool.name());
-            CatalogueStore.ToolRow fresh = new CatalogueStore.ToolRow(tool.name(), tool.title(), tool.description(),
-                    tool.inputSchema(), ToolEffect.UNKNOWN, tool.readOnlyHint(), tool.destructiveHint(), false, true);
+            CatalogueStore.ToolRow fresh = CatalogueStore.ToolRow.listed(tool.name(), tool.title(),
+                    tool.description(), tool.inputSchema(), tool.readOnlyHint(), tool.destructiveHint());
             CatalogueStore.ToolRow known = stored.get(tool.name());
             if (known == null) {
                 catalogue.insertTool(companyId, systemId, fresh, now);

@@ -126,6 +126,12 @@ class SystemConstraintTest extends IntegrationTest {
                 .isEqualTo("system_tool_name_ck");
             assertThat(sql.refused(insertTool, a.id(), systemOfB, "search", "UNKNOWN", null))
                 .isEqualTo("system_tool_system_fk");
+            // A confirmed tool did not lose its confirmation (V111).
+            assertThat(sql.refused("""
+                    INSERT INTO system_tool (company_id, system_id, name, input_schema, effect, confirmed_at,
+                                             confirmation_lost_at, created_at, updated_at)
+                    VALUES (?, ?, 'search', '{}'::jsonb, 'READ', now(), now(), now(), now())""", a.id(), systemOfA))
+                .isEqualTo("system_tool_confirmation_lost_ck");
 
             assertThat(sql.count("SELECT count(*) FROM external_system WHERE id = ?", systemOfB)).isZero();
             assertThat(sql.update("UPDATE external_system SET name = 'pwned' WHERE id = ?", systemOfB)).isZero();

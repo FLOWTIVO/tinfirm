@@ -223,6 +223,20 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         message: 'Version 2.4 is out. Two tickets still miss a description.',
       },
     }),
+  TOOLS_CHANGED: () =>
+    anInboxItem({
+      kind: 'TOOLS_CHANGED',
+      ...NO_CARD,
+      noticeKey: 'TOOLS_CHANGED:sys-notes:1791936000000',
+      dismissible: false,
+      toolsChanged: {
+        systemId: 'sys-notes',
+        systemName: 'Notes',
+        personal: false,
+        count: 1,
+        tools: ['search_notes'],
+      },
+    }),
   SCIM_LAST_OWNER: () =>
     anInboxItem({
       kind: 'SCIM_LAST_OWNER',

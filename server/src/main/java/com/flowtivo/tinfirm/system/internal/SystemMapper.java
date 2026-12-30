@@ -48,10 +48,15 @@ interface SystemMapper {
             @Nullable String authorizationEndpoint) {
     }
 
-    /** A tool as the Systems API shows it. */
+    /**
+     * A tool as the Systems API shows it.
+     *
+     * @param confirmationLostAt since when an MCP tool waits to be confirmed again, as it changed on the server
+     */
     record ToolDetails(String name, @Nullable String title, @Nullable String description,
             Map<String, Object> inputSchema, ToolEffect effect, @Nullable ToolEffect suggestedEffect,
-            @Nullable Boolean hintReadOnly, @Nullable Boolean hintDestructive, boolean enabled, boolean fixed) {
+            @Nullable Boolean hintReadOnly, @Nullable Boolean hintDestructive, @Nullable Instant confirmationLostAt,
+            boolean enabled, boolean fixed) {
     }
 
     /**

@@ -191,6 +191,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: `agents/${IDS.agent}`,
     action: null,
   },
+  TOOLS_CHANGED: {
+    label: 'Tools changed',
+    title: 'Notes changed its tool search_notes',
+    tone: 'human',
+    link: 'systems/sys-notes',
+    action: null,
+  },
 };
 const ROW_CASES: RowCase[] = Object.entries(ROWS).map(([kind, c]) => ({
   kind: kind as InboxItemKind,
@@ -219,6 +226,22 @@ describe('inbox words (plan §5)', () => {
     expect(inboxGroupOf('needs')).toBe('needs');
     expect(inboxGroupOf(undefined)).toBeNull();
     expect(inboxGroupOf('nonsense')).toBeNull();
+  });
+
+  it('names the first tools an MCP server changed, and opens the server on its tools', () => {
+    const item = INBOX_ITEMS.TOOLS_CHANGED();
+    const one = inboxRowView(item, OWNER);
+    expect(one.body).toBe('It counts as a write until you confirm it again.');
+    expect(one.link?.queryParams).toEqual({ tab: 'tools' });
+    const changed = (count: number, tools: string[]) =>
+      inboxRowView({ ...item, toolsChanged: { ...item.toolsChanged!, count, tools } }, OWNER);
+    expect(changed(2, ['a', 'b']).title).toBe('Notes changed 2 of its tools');
+    expect(changed(2, ['a', 'b']).body).toBe(
+      'a and b count as writes until you confirm them again.',
+    );
+    expect(changed(5, ['a', 'b', 'c']).body).toBe(
+      'a, b, c and 2 more count as writes until you confirm them again.',
+    );
   });
 
   it('names the conversation of an approval the reader gave when they may not read it, and what taking it back did', () => {

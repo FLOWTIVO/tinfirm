@@ -9965,6 +9965,13 @@ components:
           description: 'An MCP tool''s effect as its hints suggest it: never trusted until confirmed'
         hintReadOnly: { type: boolean, nullable: true }
         hintDestructive: { type: boolean, nullable: true }
+        confirmationLostAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Since when an MCP tool that somebody had confirmed waits to be confirmed again, because its description,
+            schema or hints changed on the server (ADR-0134); null for a confirmed tool, and for one never confirmed
         enabled: { type: boolean }
         fixed: { type: boolean, description: One of Tinfirm's fixed tools of a tracker }
     SystemToolList:
@@ -13660,8 +13667,11 @@ components:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
-             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION]
+             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION, TOOLS_CHANGED]
       description: |
+        `TOOLS_CHANGED` (OWNER and ADMIN; for a personal server its owner; ADR-0134): an MCP server changed tools that
+        somebody had confirmed, in `toolsChanged`, since the first lost its confirmation; each counts as a write until
+        it is confirmed again. It goes once each is confirmed, switched off or gone; not dismissible.
         `NOTIFICATION` (whom it was sent to; ADR-0133): what an agent told the caller with its tool `notify`, in
         `notification`, beside its `conversation`, for 30 days; dismissible.
         `DRAFTS` (the person they were proposed to; ADR-0132): the drafts of one AI client, or of one conversation with
@@ -13851,6 +13861,9 @@ components:
         notification:
           allOf: [{ $ref: '#/components/schemas/InboxNotification' }]
           nullable: true
+        toolsChanged:
+          allOf: [{ $ref: '#/components/schemas/InboxToolsChanged' }]
+          nullable: true
         noticeKey:
           type: string
           nullable: true
@@ -13867,8 +13880,8 @@ components:
           default: false
           description: |
             Whether the caller may dismiss the notice for themselves: true for a notice that only informs them; false
-            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, a `TRIGGER` whose agent's
-            widening waits for acceptance, whose author left, or whose account is broken), for every kind but the
+            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, `TOOLS_CHANGED`, a `TRIGGER`
+            whose agent's widening waits for acceptance, whose author left, or whose account is broken), for every kind but the
             notices, and for a caller without a principal in the company
     InboxCounts:
       type: object
@@ -13880,7 +13893,7 @@ components:
         waiting: { type: integer, format: int32 }
         accounts: { type: integer, format: int32 }
         drafts: { type: integer, format: int32, description: 'Drafts proposed to the caller that wait to be applied or discarded' }
-        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT and NOTIFICATION, but those the caller dismissed' }
+        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, NOTIFICATION and TOOLS_CHANGED, but those the caller dismissed' }
     Inbox:
       type: object
       required: [items, counts]
@@ -15826,6 +15839,22 @@ components:
           items: { type: string }
           description: The titles of the oldest three
         firstDraftId: { type: string, format: uuid, description: 'The oldest, where a review starts' }
+    InboxToolsChanged:
+      type: object
+      description: |
+        ADR-0134: an MCP server's tools that somebody had confirmed and whose description, schema or hints changed on
+        the server since. Agents ask before each call to one, and nothing that may only read calls it, until it is
+        confirmed again (`PATCH /systems/{systemId}/tools/{toolName}`). Tools switched off are left out.
+      required: [systemId, systemName, personal, count, tools]
+      properties:
+        systemId: { type: string, format: uuid }
+        systemName: { type: string }
+        personal: { type: boolean, description: "The caller's own server" }
+        count: { type: integer, format: int32, description: How many tools }
+        tools:
+          type: array
+          items: { type: string }
+          description: The names of the first three
     InboxNotification:
       type: object
       description: What an agent told the caller (ADR-0133); its words, in plain text

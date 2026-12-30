@@ -22,6 +22,7 @@ import {
   lucideUserMinus,
   lucideUserRoundCog,
   lucideWallet,
+  lucideWrench,
   lucideX,
   lucideZap,
 } from '@ng-icons/lucide';
@@ -48,6 +49,7 @@ const ICONS: Partial<Record<InboxItemKind, string>> = {
   SCIM_LAST_OWNER: 'lucideUserRoundCog',
   ACCESS_REVIEW: 'lucideShieldCheck',
   NOTIFICATION: 'lucideMessageSquareText',
+  TOOLS_CHANGED: 'lucideWrench',
 };
 
 /** A notice's action, as a link in its line: 13px green, 44px tall on a phone. */
@@ -86,6 +88,7 @@ export const NOTICE_DONE =
       lucideUserMinus,
       lucideUserRoundCog,
       lucideWallet,
+      lucideWrench,
       lucideX,
       lucideZap,
     }),
