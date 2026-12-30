@@ -526,8 +526,8 @@ class LiteLlm implements GatewayAdapter {
     /**
      * Whether an answer of {@code GET /v1/models?return_wildcard_routes=true} covers the name: LiteLLM v1.110.4 lists
      * there the wildcards themselves ({@code openai/*}), which {@code /model/info} only lists expanded. A wildcard is
-     * matched as LiteLLM routes: from the name's start, each {@code *} any text, and for a name without a provider also
-     * behind the wildcard's.
+     * matched as LiteLLM routes: from the name's start, each {@code *} any text and any text after its end, and for a
+     * name without a provider also behind the wildcard's.
      */
     static boolean serves(JsonNode answer, String model) {
         JsonNode data = answer.get("data");
