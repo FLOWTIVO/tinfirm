@@ -259,6 +259,9 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
         read(bench, systemId);
         assertThat(bench.tools(systemId).get("items")).hasSize(1);
         assertThat(bench.tools(systemId).get("readError").asString()).contains("listed no tools at all");
+        JsonNode empty = bench.admin().get(bench.path(systemId)).json();
+        assertThat(empty.get("status").asString()).isEqualTo("ERROR");
+        assertThat(empty.get("lastError").asString()).contains("listed no tools at all");
 
         // It answers again, and the error goes.
         mcp.serves(List.of(McpStub.tool("search", null)));

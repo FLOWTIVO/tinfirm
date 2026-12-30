@@ -180,6 +180,7 @@ class CatalogueReads implements SystemCatalogues {
             next = pass(claimed, startedAt);
         }
         catch (RuntimeException ex) {
+            // A fault of Tinfirm's, not of the server: the system's status stays.
             log.warn("The read of the catalogue of system {} failed", systemId, ex);
             transactions.runInCompany(companyId, () -> store.failed(companyId, systemId, time.now(),
                     "The read failed (" + ex.getClass().getSimpleName() + ")"));
@@ -216,7 +217,8 @@ class CatalogueReads implements SystemCatalogues {
                     purpose);
         };
         if (reader.with() != With.NONE && revealed.isEmpty()) {
-            // It stopped working, or its grant could not be renewed now.
+            // It stopped working, or its grant could not be renewed now. Nothing was sent, so the system's status
+            // stays, as after a refresh with such a credential.
             transactions.runInCompany(companyId, () -> store.failed(companyId, systemId, startedAt,
                     (reader.with() == With.OWN ? "Your account" : "The credential") + " on " + system.name()
                             + " could not be used: it may have to be signed in again"));
@@ -261,8 +263,10 @@ class CatalogueReads implements SystemCatalogues {
                 writer.listed(system, tools, reader);
                 return writer.next(now);
             }
-            store.failed(companyId, read.id(), now, system.name() + " listed no tools at all, so the ones it had stay. "
-                    + "Refresh the tools to remove them");
+            String reason = system.name() + " listed no tools at all, so the ones it had stay. Refresh the tools to "
+                    + "remove them";
+            systems.updateStatus(companyId, read.id(), "ERROR", reason);
+            store.failed(companyId, read.id(), now, reason);
             return now.plus(backoff(claimed.failures() + 1, properties.catalogueReadInterval(), null));
         }
         CatalogueWriter.Failed failed = writer.failed(system, failure, reader);
