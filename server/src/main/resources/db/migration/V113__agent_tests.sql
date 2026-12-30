@@ -120,7 +120,8 @@ ALTER TABLE conversation ADD CONSTRAINT conversation_ended_reason_ck CHECK (ende
 --   case_id                 NULL once the case was deleted
 --   source_conversation_id  the case's, kept past the case, with source_run_id: the retention and an erasure of that
 --                           conversation take the test's content too
---   request                 a written case's words as this test got them; NULL for a conversation's
+--   request                 a written case's words as this test got them; NULL for a conversation's, and once the
+--                           test's own content was purged or erased (agent_test_source_ck allows neither source)
 --   mark                    the tester's: BETTER, SAME or WORSE than the old result; NULL: not marked
 CREATE TABLE agent_test (
     conversation_id        uuid        PRIMARY KEY,

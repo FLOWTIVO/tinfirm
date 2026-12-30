@@ -779,10 +779,18 @@ class AgentService {
      */
     @Transactional
     public AgentCandidates.Candidate candidate(UUID companyId, UUID agentId, @Nullable AgentTestChange change) {
-        Edit edit = editor(companyId, agentId);
+        Edit edit;
+        AgentDefinition before;
+        AgentContent told;
+        // One version as a whole, and no lock on the agent, which an approval for good takes after its conversation and
+        // a pause before it (CONVENTIONS §10): read again when a save committed in between.
+        do {
+            edit = editor(companyId, agentId);
+            before = store.definition(companyId, agentId);
+            told = versions.content(companyId, agentId);
+        }
+        while (editor(companyId, agentId).row().version() != edit.row().version());
         AgentStore.AgentRow row = edit.row();
-        AgentDefinition before = store.definition(companyId, agentId);
-        AgentContent told = versions.content(companyId, agentId);
         AgentTestChange wanted = change != null ? change : new AgentTestChange();
 
         AgentDefinition after = before;
