@@ -459,7 +459,7 @@ class LiteLlm implements GatewayAdapter {
 
     /**
      * The model names of an answer of {@code GET /model/info} (ADR-0135), each with whether every one of its
-     * deployments has a price: any of {@link #PRICES}, or a table of {@code tiered_pricing}, in the deployment's
+     * deployments has a price: any of {@link #PRICES}, or one in a tier of {@code tiered_pricing}, in the deployment's
      * {@code model_info}, where LiteLLM v1.110.4 shows the prices it charges by (its price list's, a
      * {@code base_model}'s or the operator's), or in its {@code litellm_params}. LiteLLM shows a model it knows no price
      * of with {@code null}, never 0, answers its requests, and adds nothing to the key's spend. The names a wildcard
@@ -482,9 +482,11 @@ class LiteLlm implements GatewayAdapter {
     }
 
     private static boolean hasPrice(JsonNode fields) {
-        JsonNode table = fields.get("tiered_pricing");
-        return table != null && table.isArray() && !table.isEmpty()
-                || PRICES.stream().anyMatch(name -> decimal(fields, name) != null);
+        return namesPrice(fields) || fields.path("tiered_pricing").valueStream().anyMatch(LiteLlm::namesPrice);
+    }
+
+    private static boolean namesPrice(JsonNode fields) {
+        return PRICES.stream().anyMatch(name -> decimal(fields, name) != null);
     }
 
     /**

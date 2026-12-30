@@ -72,9 +72,11 @@ class LiteLlmPricesTest {
                 model("per-second", "{\"input_cost_per_token\": null, \"input_cost_per_second\": 0.001}"),
                 model("table", "{\"input_cost_per_token\": null, \"tiered_pricing\": [{\"range\": [0, 256000], "
                         + "\"input_cost_per_token\": 5e-08, \"output_cost_per_token\": 4e-07}]}"),
-                model("empty-table", "{\"tiered_pricing\": []}"))).containsExactlyInAnyOrderEntriesOf(Map.of(
-                        "claude-haiku-5-5", true, "unknown", false, "bare", false, "free", true, "input-only", true,
-                        "per-second", true, "table", true, "empty-table", false));
+                model("empty-table", "{\"tiered_pricing\": []}"),
+                model("table-without", "{\"tiered_pricing\": [{\"range\": [0, 256000]}]}")))
+            .containsExactlyInAnyOrderEntriesOf(Map.of("claude-haiku-5-5", true, "unknown", false, "bare", false,
+                    "free", true, "input-only", true, "per-second", true, "table", true, "empty-table", false,
+                    "table-without", false));
     }
 
     @Test
