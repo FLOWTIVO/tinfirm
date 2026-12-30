@@ -254,10 +254,12 @@ class WebhookVerifierTest {
     @Test
     void anEnteredSecretMustFitTheScheme() {
         assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, SECRET)).isNull();
-        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, "lin_wh_0123456789abcdef")).isNotNull();
-        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, "whsec_AAAAAAAAAAAA")).isNotNull();
-        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.BODY_SIGNATURE, "lin_wh_0123456789abcdef")).isNull();
-        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.SECRET_HEADER, "lin_wh_0123456789abcdef")).isNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, SECRET.substring(6))).isNotNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, "whsec_" + "A".repeat(12))).isNotNull();
+        String other = "lin_wh_" + "a1".repeat(8);
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, other)).isNotNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.BODY_SIGNATURE, other)).isNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.SECRET_HEADER, other)).isNull();
     }
 
     private static WebhookSystems.WebhookSystem system(@Nullable Instant previousUntil) {

@@ -182,25 +182,29 @@ public interface WebhookSystems {
      */
     String rotate(UUID companyId, UUID systemId, boolean revokePrevious, @Nullable String entered);
 
+    /** What a {@code STANDARD} secret starts with. */
+    String STANDARD_PREFIX = "whsec_";
+
     /** The fewest bytes a {@code STANDARD} secret an admin enters decodes to. */
     int MIN_KEY = 16;
 
     /**
      * Why the scheme cannot use a secret an admin enters, in words for them; null when it can. {@code STANDARD} is keyed
-     * with the bytes of the base64 after {@code whsec_}; the other schemes take the text as it is.
+     * with the bytes of the base64 after {@code whsec_}, which an entered one must have; the other schemes take the text
+     * as it is, whose length and characters the API's contract bounds.
      */
     static @Nullable String refusal(Scheme scheme, String entered) {
         if (scheme != Scheme.STANDARD) {
             return null;
         }
-        byte[] key = key(entered);
+        byte[] key = entered.startsWith(STANDARD_PREFIX) ? key(entered) : null;
         return key != null && key.length >= MIN_KEY ? null : "A Standard Webhooks secret is whsec_ and at least "
                 + MIN_KEY + " bytes in base64";
     }
 
     /** The key of a {@code STANDARD} secret: the bytes of the base64 after {@code whsec_}; null when it is not base64. */
     static byte @Nullable [] key(String secret) {
-        String encoded = secret.startsWith("whsec_") ? secret.substring("whsec_".length()) : secret;
+        String encoded = secret.startsWith(STANDARD_PREFIX) ? secret.substring(STANDARD_PREFIX.length()) : secret;
         try {
             return java.util.Base64.getDecoder().decode(encoded);
         }

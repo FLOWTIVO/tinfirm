@@ -553,7 +553,7 @@ public final class FakeLiteLlm implements AutoCloseable {
             case "POST /key/delete" -> delete(exchange, request.json());
             case "GET /key/info" -> info(exchange, query.get("key"));
             case "GET /key/list" -> list(exchange, query);
-            case "GET /v1/models" -> models(exchange);
+            case "GET /v1/models" -> models(exchange, "true".equals(query.get("return_wildcard_routes")));
             case "GET /spend/logs" -> spendLogsOf(exchange, query);
             case "GET /model/info" -> modelInfo(exchange);
             case "POST /cost/estimate" -> estimate(exchange, request.json().get("model").asString());
@@ -683,11 +683,15 @@ public final class FakeLiteLlm implements AutoCloseable {
         json(exchange, 200, answer);
     }
 
-    private void models(HttpExchange exchange) throws IOException {
+    /** The names of the models, with the one wildcard, {@code anthropic/*}, when it is asked for. */
+    private void models(HttpExchange exchange, boolean wildcards) throws IOException {
         ObjectNode answer = JSON.createObjectNode().put("object", "list");
         ArrayNode data = answer.putArray("data");
         for (String model : List.of("claude-sonnet-4-5", "claude-haiku-4-5", "gpt-5.4")) {
             data.addObject().put("id", model).put("object", "model");
+        }
+        if (wildcards) {
+            data.addObject().put("id", "anthropic/*").put("object", "model");
         }
         json(exchange, 200, answer);
     }
