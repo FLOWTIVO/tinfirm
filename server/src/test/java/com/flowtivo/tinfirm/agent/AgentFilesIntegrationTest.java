@@ -193,6 +193,33 @@ class AgentFilesIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void aToolThatIsSwitchedOffKeepsItsRowWithTheApproversTheFileNames() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID crm = createSystem(owner, company, "CRM", "MCP", McpStub.newInstance()
+            .serves(List.of(McpStub.tool("delete_contact", "Deletes a contact"))).url(), false);
+        String tool = company.path("/systems/" + crm + "/tools/");
+        assertThat(owner.post(tool + "refresh", Map.of()).status()).isEqualTo(200);
+        String id = created(alice.post(company.path("/agents"), Map.of("name", "Sales", "runtimes", List.of("CODEX"),
+                "systems", List.of(Map.of("systemId", crm.toString(), "tools", List.of(Map.of("name",
+                        "delete_contact", "mode", "ASK"))))))).get("id").asString();
+        assertThat(owner.patch(tool + "delete_contact", Map.of("enabled", false)).status()).isEqualTo(200);
+
+        String path = company.path("/agents/" + id);
+        String text = alice.get(path + "/file").body();
+        assertThat(text).contains("delete_contact: ASK\n");
+        JsonNode draft = created(alice.post(company.path("/agents/import"), Map.of("agentId", id, "text",
+                text.replace("delete_contact: ASK\n", "delete_contact: ASK_TWO\n"))));
+        ApiResponse applied = alice.put(path + "/definition", draft.get("body"));
+        assertThat(applied.status()).as("%s", applied).isEqualTo(200);
+        assertThat(applied.json().get("systems").get(0).get("tools")).singleElement().satisfies(kept -> {
+            assertThat(kept.get("name").asString()).isEqualTo("delete_contact");
+            assertThat(kept.get("twoApprovers").asBoolean()).isTrue();
+        });
+    }
+
+    @Test
     void aFileThatCannotBeReadOrHoldsASecretMakesNoDraft() {
         TestCompany company = companyWithRoles();
         ApiClient alice = loginAs(company.email("MEMBER"));

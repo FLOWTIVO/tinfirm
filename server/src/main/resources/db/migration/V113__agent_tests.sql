@@ -36,6 +36,8 @@ CREATE TABLE agent_candidate (
     created_by   uuid          REFERENCES app_user (id) ON DELETE SET NULL,
     created_at   timestamptz   NOT NULL,
     CONSTRAINT agent_candidate_id_company_uq UNIQUE (id, company_id),
+    -- The target of conversation's key: a test runs a candidate of its own agent.
+    CONSTRAINT agent_candidate_agent_uq UNIQUE (id, agent_id, company_id),
     CONSTRAINT agent_candidate_agent_fk FOREIGN KEY (agent_id, company_id) REFERENCES agent (id, company_id),
     CONSTRAINT agent_candidate_base_version_ck CHECK (base_version >= 1),
     CONSTRAINT agent_candidate_definition_ck CHECK (jsonb_typeof(definition) = 'object'),
@@ -81,8 +83,8 @@ CREATE INDEX agent_test_case_conversation_idx ON agent_test_case (source_convers
 -- ---- conversation: a test ------------------------------------------------------------------------------------------
 
 ALTER TABLE conversation ADD COLUMN agent_candidate_id uuid;
-ALTER TABLE conversation ADD CONSTRAINT conversation_agent_candidate_fk FOREIGN KEY (agent_candidate_id, company_id)
-    REFERENCES agent_candidate (id, company_id);
+ALTER TABLE conversation ADD CONSTRAINT conversation_agent_candidate_fk
+    FOREIGN KEY (agent_candidate_id, agent_id, company_id) REFERENCES agent_candidate (id, agent_id, company_id);
 
 -- A test is a person's, and always a shadow conversation; every other shadow conversation is a trigger's (V100).
 ALTER TABLE conversation ADD CONSTRAINT conversation_test_ck CHECK (
