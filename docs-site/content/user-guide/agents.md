@@ -141,6 +141,8 @@ Open an agent from **Agents**. The page shows:
 - **Shared with**: the groups and people who may use it.
 - **Access review**, for whoever may edit it: how much it used each thing it can reach ([below](#review-what-an-agent-can-reach)).
 
+**Test cases**, beside **Edit**, opens what whoever edits it runs a change on before saving it ([below](#try-a-change-on-test-cases)).
+
 If it is not shared with you, **You cannot use this agent** says whom to ask.
 
 Two notices concern where its turns run. **Outside input runs in a container** appears when it has a trigger on a tracker, a chat channel or a webhook, so that people outside the company can start its runs, and those runs go to container hosts: an escape from a container reaches the runner host and its credentials. Choose a stronger level for it, or ask an admin for a runner host that reports vm-jail or machine. **No runner host of its level** appears when the level chosen for it is reported by no runner host any more: new conversations with it are refused until one does, or its editor chooses another level.
@@ -165,6 +167,42 @@ Removing or lowering anything widens nothing, a removed skill included, and nor 
 - People who use the agent see **{agent} has a new version to accept** on its page and in **My settings**, with what it adds and **Accept version N**: *What it no longer has applies already; only this waits.* A change of the instructions shows as the lines removed and added; a skill as the version it moves to and the one it was. Until they accept, their turns keep the instructions and skills of the version they accepted.
 - You accept your own change, when you had accepted the version before it. Approving a repository or a host **for good** also makes a new version, which the person who approved it accepts the same way.
 - A trigger's runs keep the version its author accepted for the trigger, until the author accepts the new one on the trigger's page ([Write a trigger](triggers.md#a-new-version-of-its-agent)).
+
+## Try a change on test cases
+
+A changed instruction shows what it does on the next real conversation, which may be a colleague's. Test cases show it before you save: how past conversations began, run again on your change, beside what the agent did then. Whoever may edit the agent uses them.
+
+### Save a case
+
+Open a conversation with the agent that shows something it should handle, and choose **Save as a test case** in its menu, once its first turn has ended. Give it a name you will recognise. The case is what started the conversation: your first message, or what a trigger's event asked.
+
+The dialog says what this shows to others: **everyone who may edit the agent reads what started the conversation and what its first turn answered and wrote**. You can save your own conversations, and a trigger's conversations you see. Nobody can save yours for you, an Owner included.
+
+**Write a test case** on the **Test cases** page makes one from a request you type. Do not type a password, a token or a key into it. An agent has at most 50 cases.
+
+A case keeps no copy of the conversation. When the conversation's content goes, by the company's [retention](../admin-guide/retention.md) or an erasure, the case goes with it.
+
+### Run them on your change
+
+1. Choose **Edit** on the agent's page and make the change. Do not save it.
+2. Choose **Try on test cases**. The line under the buttons says what the tests run on, such as *Runs on your unsaved change of the instructions, over version 4.*
+3. Tick the cases, or **Pick all**, and choose **Run 3 cases**.
+
+Each case is one turn. It uses your accounts, your settings' runtime and model, and your budget or subscription, so it costs what a conversation of yours would. Your own instructions, tool choices and memory for this agent are left out, because the test is of the agent. A change of the name, the runtimes, the time limit or the sharing is not part of a test.
+
+**A test writes nothing outside Tinfirm.** A comment, a status, a push: each is listed as it would have been sent, as in [shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting). It does read, live, so an issue that changed since then reads as it is now. Files sent with the first message are not part of a test.
+
+To run the agent as it is saved, use the **Test cases** page.
+
+### Compare and judge
+
+**Compare** opens the two results side by side: what the agent answered, wrote and made **Before**, and in **This test**. Before is the conversation's first turn, or for a case you wrote your previous test of it. What an old turn wrote is known for a few days only; after that the page says so.
+
+Tinfirm does not judge. You do: **Better**, **Same** or **Worse**. Everyone who edits the agent sees the mark, who ran the test and on which change. Only you see the result, because it holds what your accounts could read.
+
+A test that asks you something **Waits for you**: **Answer it** opens its conversation. A test takes answers and no other message, ends with its turn, and is not in the **Conversations** list.
+
+When you are satisfied, **Save**.
 
 ## Review what an agent can reach
 

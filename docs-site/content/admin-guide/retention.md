@@ -47,6 +47,10 @@ What stays, whatever the periods:
 - the audit log;
 - what an open legal hold covers.
 
+### Test cases of the agents
+
+A [test case](../user-guide/agents.md#try-a-change-on-test-cases) saved from a conversation keeps no copy of it. When the conversation's content goes, the case is deleted, and the content of its tests goes too, whoever ran them. A legal hold on the conversation keeps both. A request that someone wrote as a test case stays until it, or its agent, is deleted.
+
 ### Open conversations
 
 Retention removes nothing of a conversation until it ends. The page says how many open conversations are older than their period, and the Owner's inbox has an item for them, **… open conversations older than the retention period**. The Owner sees them by key, place and age, never by title: opening one reads it, and the Owner's read is shown to its person. End the ones nobody needs on their page, and retention applies to them.
@@ -86,7 +90,7 @@ Erasure removes someone's content now, as retention would, and says what remains
 
 | Whose | What goes |
 |---|---|
-| A member who left | Their personal conversations, with their transcripts; what they said in triggers' conversations; the files they added; their answers to questions and approvals |
+| A member who left | Their personal conversations, with their transcripts, the agents' test cases saved from them and the tests of those; what they said in triggers' conversations; the files they added; their answers to questions and approvals |
 | A member still in the company | Their ended personal conversations, with their transcripts, and the files in them. Their open ones stay: end them, then erase again |
 | Someone outside Tinfirm | Their words in every conversation, open ones included, replaced by a removal marker; the transcripts of turns that quoted them; their name where it was kept |
 

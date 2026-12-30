@@ -135,6 +135,7 @@ The design as a whole is in [PLATFORM.md](../PLATFORM.md), the redesign of 2026-
 | [0135](0135-no-budget-pays-for-a-model-without-a-price.md) | No budget pays for a model without a price: LiteLLM answers such a model and counts no spend, so the relay and the company's own key refuse it by name (`MODEL_PRICE_MISSING`) unless an admin allows such models for the company; a price of 0 is a price; **Model access** lists the models without one | Proposed | 2026-12-30 |
 | [0136](0136-webhooks-signed-in-the-senders-own-scheme.md) | Webhooks signed in the sender's own scheme: the HMAC-SHA256 of the raw body in a header of the sender's (`BODY_SIGNATURE`), each body taken once, a signed time held to 300 seconds, and the secret the sender made entered at the rotation | Proposed | 2026-12-30 |
 | [0137](0137-linear-as-a-tracker.md) | Linear as a tracker: a system of its own kind, read by polling its issues and its comments, with the fixed tools, statuses and labels in the write-back, and members' keys, sign-ins and the application itself as accounts | Proposed | 2026-12-30 |
+| [0138](0138-test-cases-for-an-agent.md) | Test cases for an agent: how a past conversation began, run again on the agent or on a change that is not saved, with every write held as a proposal, and the new result beside the old one for a person to judge | Proposed | 2026-12-30 |
 
 ADR numbers 0053 to 0057, 0067, 0068 and 0078 are not used.
 

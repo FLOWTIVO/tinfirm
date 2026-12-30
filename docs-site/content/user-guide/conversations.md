@@ -208,6 +208,12 @@ Whoever can read the conversation reads its proposals. The trigger's author and 
 
 A question the agent asks in a shadow conversation was not posted on the issue, so answer it here: a comment on the issue does not answer it. [Shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting) says how to turn it on and off.
 
+## A test of an agent
+
+A conversation marked **Test** repeats how an earlier one began, to try a change of the agent ([Try a change on test cases](agents.md#try-a-change-on-test-cases)). Its page says which test case it runs and on what, shows what started it, and lists what it would have written: nothing was. It runs one turn and takes only answers to the agent's questions. **Compare with the old result** opens the two side by side.
+
+To make a test case of a conversation, choose **Save as a test case** in its menu. You see it when you may edit the agent.
+
 ## Who can read your conversation
 
 Your conversations are yours. Other members, Admins included, do not see them. The company's Owners can read any conversation in full, for support and audit. Each read is recorded in the audit log, and you are shown it.
