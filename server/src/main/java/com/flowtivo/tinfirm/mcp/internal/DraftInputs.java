@@ -113,6 +113,13 @@ final class DraftInputs {
             @JsonProperty(value = "default", required = false) @JsonPropertyDescription("true: the trigger's agent answers there when a mention names no agent") @Nullable Boolean isDefault) {
     }
 
+    /** {@code TriggerHearsInput} (ADR-0140). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Hears(
+            @JsonPropertyDescription("The other triggers' ids (list_triggers), at most 5") List<UUID> triggerIds,
+            @JsonProperty(required = false) @JsonPropertyDescription("How often they wake it on one subject, 1 to 10, until a person acts there or lets it go on; 3 when left out for a new trigger") @Nullable Integer maxRounds) {
+    }
+
     /** {@code TriggerResults}, whole: what a client leaves out is nothing done. */
     record Results(
             @JsonPropertyDescription("Whether results and failures are written to the subject as comments") boolean comment,

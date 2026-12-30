@@ -327,6 +327,8 @@ public enum ProblemCode {
     SUBJECT_NOT_VISIBLE,
     /** 409: the subject is outside the trigger's scope, subject kind or conditions; the detail names the clauses. */
     TRIGGER_CONDITIONS_FAIL,
+    /** A trigger's rounds with the triggers it hears do not wait for a person any more (ADR-0140). */
+    ROUNDS_NOT_WAITING,
     /** 409: a conversation on a tracker issue takes answers only; its place is the issue (§5.8, open point 4). */
     PLACE_IS_EXTERNAL,
     /**

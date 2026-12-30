@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemKind;
 import com.flowtivo.tinfirm.shared.api.model.Trigger;
 import com.flowtivo.tinfirm.shared.api.model.TriggerCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.TriggerHearsInput;
 import com.flowtivo.tinfirm.shared.api.model.TriggerUpdateRequest;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
@@ -266,6 +267,7 @@ class DraftChecks {
                         request.getTeamGroupId())) {
             throw new Refused("The group " + request.getTeamGroupId() + " is not a group of this company.");
         }
+        heard(companyId, request.getHears());
     }
 
     private void agent(UUID companyId, Drafter drafter, ObjectNode body) {
@@ -375,6 +377,19 @@ class DraftChecks {
         }
         if (request.getSystemId() != null) {
             visibleSystem(companyId, request.getSystemId());
+        }
+        heard(companyId, request.getHears());
+    }
+
+    /** The other triggers that a trigger is to hear (ADR-0140): the person sees each. */
+    private void heard(UUID companyId, @Nullable TriggerHearsInput hears) {
+        for (UUID other : hears == null ? List.<UUID>of() : hears.getTriggerIds()) {
+            try {
+                triggers.get(companyId, other);
+            }
+            catch (ApiException ex) {
+                throw new Refused("The person does not see the trigger " + other + ", which it would hear.");
+            }
         }
     }
 

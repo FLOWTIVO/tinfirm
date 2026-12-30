@@ -181,6 +181,13 @@ class TenantIsolationTest extends IntegrationTest {
         UUID triggerOfB = TestTriggers.schedule(b.id(), UUID.fromString(pathValues.get("{agentId}")), memberOfB,
                 memberOfB);
         pathValues.put("{triggerId}", triggerOfB.toString());
+        UUID firingOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.update("INSERT INTO trigger_firing (id, company_id, trigger_id, event, outcome, created_at)"
+                    + " VALUES (?, ?, ?, 'SCHEDULE', 'FAILED', now())", firingOfB, b.id(), triggerOfB);
+            sql.commit();
+        }
+        pathValues.put("{firingId}", firingOfB.toString());
         // A SCIM token of company B (ADR-0087): B serves no SCIM, so it is stored as the store keeps one.
         UUID scimTokenOfB = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(b.id())) {

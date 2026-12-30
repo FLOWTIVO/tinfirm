@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.TriggerAction;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerSubject;
 
 /**
@@ -208,10 +210,10 @@ final class TriggerRules {
     /**
      * Refuses an event that could never fire: a STATUS_ENTERED whose status every group excludes or does not allow; a
      * LABEL_ADDED whose label every group excludes; a LABEL_REMOVED whose label every group requires; a MENTIONED or
-     * COMMENTED, always a person's comment (§5.5), when every group wants authors TINFIRM. Without groups every event
-     * fires.
+     * COMMENTED, a person's comment (§5.5) unless the trigger hears others (ADR-0140), when every group wants authors
+     * TINFIRM. Without groups every event fires.
      */
-    static void requireSatisfiable(List<TriggerEventSpec> events, List<ConditionGroup> groups) {
+    static void requireSatisfiable(List<TriggerEventSpec> events, List<ConditionGroup> groups, boolean hears) {
         if (groups.isEmpty()) {
             return;
         }
@@ -228,7 +230,7 @@ final class TriggerRules {
                 case LABEL_REMOVED -> groups.stream().allMatch(group -> value == null
                         || containsIgnoringCase(group.labels(), value))
                                 ? "every group of conditions requires that label, which was just removed" : null;
-                case MENTIONED, COMMENTED -> groups.stream()
+                case MENTIONED, COMMENTED -> !hears && groups.stream()
                     .allMatch(group -> group.authors() == ConditionGroup.Authors.TINFIRM)
                             ? "a comment that raises an event is always a person's, and every group wants authors "
                                     + "TINFIRM"
@@ -288,6 +290,26 @@ final class TriggerRules {
             default -> throw invalid("a " + kind + " system has no scopes; leave the scope empty");
         }
         return scope;
+    }
+
+    /**
+     * The triggers it hears (ADR-0140): at most five, each once and none of them itself, and 1 to 10 rounds before a
+     * person is asked. That each is a trigger on a tracker, and one the caller sees, is the caller's to check.
+     */
+    static TriggerHears hears(@Nullable UUID self, TriggerHears requested) {
+        if (requested.triggerIds().size() > TriggerHears.MAX) {
+            throw invalid("a trigger hears at most " + TriggerHears.MAX + " others");
+        }
+        if (Set.copyOf(requested.triggerIds()).size() < requested.triggerIds().size()) {
+            throw invalid("each trigger it hears is named once");
+        }
+        if (self != null && requested.triggerIds().contains(self)) {
+            throw invalid("a trigger does not hear itself");
+        }
+        if (requested.maxRounds() < 1 || requested.maxRounds() > TriggerHears.MAX_ROUNDS) {
+            throw invalid("maxRounds is 1 to " + TriggerHears.MAX_ROUNDS);
+        }
+        return requested;
     }
 
     /** At most ten actions the kind can do, each with a value where its kind takes one. */

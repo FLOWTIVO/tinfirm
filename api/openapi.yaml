@@ -8294,6 +8294,30 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/triggers/{triggerId}/firings/{firingId}/go-on:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/TriggerId'
+      - { name: firingId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Triggers]
+      operationId: continueTriggerRounds
+      summary: Let a trigger go on whose rounds with other agents are used up (its audience)
+      description: |
+        A `SKIPPED_ROUNDS` firing that waits for a person (`waitsForPerson`): the conversation that waits takes what came
+        last, as a firing of the caller, and the rounds on the subject are counted again (ADR-0140). 409
+        ROUNDS_NOT_WAITING when it went on since or the conversation ended; 409 TRIGGER_PAUSED when the
+        gate, the agent or the rate stops it. Audited as `trigger.run`. Answers the new firing.
+      responses:
+        '200':
+          description: The firing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriggerFiring' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/triggers/{triggerId}/subjects:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -15536,7 +15560,43 @@ components:
       description: "BOT_MISSING, BOT_RECONNECT, BOT_SUSPENDED: a channel trigger waits on its chat system's bot and goes on by itself once it can be used (package 5, open point 21); CHANNEL_UNAVAILABLE: every channel of the trigger is unavailable"
     TriggerFiringOutcome:
       type: string
-      enum: [STARTED, CONTINUED, SKIPPED_OPEN, SKIPPED_MISSED, SKIPPED_CHAIN, SKIPPED_RATE, SKIPPED_AGENT_PAUSED, FAILED]
+      enum: [STARTED, CONTINUED, SKIPPED_OPEN, SKIPPED_MISSED, SKIPPED_CHAIN, SKIPPED_RATE, SKIPPED_ROUNDS, SKIPPED_AGENT_PAUSED, FAILED]
+      description: "SKIPPED_ROUNDS: other triggers' agents woke it on the subject as often as it lets them (hears.maxRounds), so it waits for a person"
+    TriggerHeardRef:
+      type: object
+      required: [triggerId]
+      properties:
+        triggerId: { type: string, format: uuid }
+        name: { type: string, nullable: true, description: 'Null for a caller who does not see that trigger' }
+    TriggerHears:
+      type: object
+      required: [triggers, maxRounds]
+      description: |
+        The other triggers a TRACKER trigger also hears (ADR-0140): the comments of their agents and the commits they
+        push, which raise no event otherwise. They count as its own events (COMMENTED, MENTIONED, CHANGE_REQUEST_UPDATED)
+        where its event list has them; and a comment on a change request that a conversation of this trigger opened
+        continues that conversation whatever its events are.
+      properties:
+        triggers:
+          type: array
+          items: { $ref: '#/components/schemas/TriggerHeardRef' }
+        maxRounds: { type: integer, format: int32 }
+    TriggerHearsInput:
+      type: object
+      required: [triggerIds]
+      properties:
+        triggerIds:
+          type: array
+          maxItems: 5
+          items: { type: string, format: uuid }
+          description: "Live TRACKER triggers of the company that the caller sees, never the trigger itself; none: it hears no other"
+        maxRounds:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 1
+          maximum: 10
+          description: "How often they wake it on one subject until what a person does there fires it or one of them, or a person lets it go on (`continueTriggerRounds`); absent: it stays, 3 for a new trigger"
     TriggerAccountInput:
       type: object
       required: [systemId, accountId]
@@ -15711,6 +15771,10 @@ components:
           type: array
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which hold; none for another source"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHears' }]
+          nullable: true
+          description: "A TRACKER trigger's; null for another source"
         unavailableSystems:
           type: array
           items: { $ref: '#/components/schemas/TriggerSystemRef' }
@@ -15795,6 +15859,10 @@ components:
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which must hold"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHearsInput' }]
+          nullable: true
+          description: "A TRACKER trigger's other triggers it also hears (ADR-0140)"
         events:
           type: array
           maxItems: 5
@@ -15867,6 +15935,10 @@ components:
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions, replaced as a whole; absent: they stay"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHearsInput' }]
+          nullable: true
+          description: "A TRACKER trigger's other triggers it also hears, replaced as a whole; absent: they stay"
         results:
           allOf: [{ $ref: '#/components/schemas/TriggerResults' }]
           nullable: true
@@ -16043,6 +16115,9 @@ components:
         chainDepth: { type: integer, format: int32 }
         conversationId: { type: string, format: uuid, nullable: true }
         runId: { type: string, format: uuid, nullable: true }
+        heardTriggerId: { type: string, format: uuid, nullable: true, description: "The other trigger whose agent's comment or push it is about (ADR-0140); null for a person's change" }
+        heardTriggerName: { type: string, nullable: true, description: 'Null too for a caller who does not see that trigger' }
+        waitsForPerson: { type: boolean, default: false, description: 'A SKIPPED_ROUNDS firing that waits for a person now: continueTriggerRounds lets it go on' }
         createdAt: { type: string, format: date-time }
     TriggerFiringPage:
       type: object
@@ -16149,7 +16224,7 @@ components:
         reason:
           type: string
           enum: [PAUSED, WAITING, WIDENING, WRITE_BACK_DROPPED, FIRINGS_SKIPPED, CHANGED_BY_ADMIN, TO_REASSIGN, POLL_WAITING,
-                 MEMORY_REVIEW, TRIGGER_REASSIGNED_TO_YOU, CREDENTIAL_EXPOSED_TO_OPEN_SOURCE]
+                 MEMORY_REVIEW, TRIGGER_REASSIGNED_TO_YOU, CREDENTIAL_EXPOSED_TO_OPEN_SOURCE, ROUNDS_ENDED]
           description: |
             PAUSED and WAITING with `detail` the reason; WIDENING: the agent's widening to accept; WRITE_BACK_DROPPED: a
             write-back dropped in the last 7 days; FIRINGS_SKIPPED: firings skipped by the chain or the rate in the last
@@ -16164,6 +16239,8 @@ components:
             ADMIN): the first time the trigger, on a source anyone may write to, acts with a credential lent to a
             service account, for 30 days, `detail` naming the credential, the service account and the source;
             dismissible (D2)
+            ROUNDS_ENDED (its author and team): the agents of the triggers it hears woke it `count` times on the subject
+            `detail` and it waits for a person (`continueTriggerRounds`), for 30 days; dismissible (ADR-0140)
         detail: { type: string, nullable: true }
         count: { type: integer, format: int32, nullable: true }
     KillSwitchKind:

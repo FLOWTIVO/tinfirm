@@ -5,14 +5,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
+import com.flowtivo.tinfirm.trigger.TriggerInfo;
 
 /**
  * The event detector (the package 4 contract, §5.5), pure: which events happened to a subject between the poll's
@@ -32,6 +35,9 @@ import com.flowtivo.tinfirm.trigger.TriggerEvent;
  * {@code CLOSED} for a subject that was open; a closed subject fires nothing else.</li>
  * <li><b>New comments of people</b>, above the snapshot's last comment, or written at or after the bound without one:
  * {@code MENTIONED} when it mentions the account, else {@code COMMENTED}.</li>
+ * <li><b>What other triggers' agents did</b> (ADR-0140): a new comment and a pushed head commit that Tinfirm recorded as
+ * a trigger's are no events of the subject, and are answered apart ({@link Detection#heard}), for the triggers that hear
+ * that one.</li>
  * </ul>
  */
 final class EventDetector {
@@ -56,9 +62,15 @@ final class EventDetector {
         }
     }
 
-    /** What Tinfirm wrote to the subject, as {@code system_write} records it. */
+    /**
+     * What Tinfirm wrote to the subject, as {@code system_write} records it.
+     *
+     * @param voices the comments that a trigger's agent wrote, each with that trigger (ADR-0140)
+     * @param pusher the trigger whose agent pushed the head commit; null when no trigger's did
+     */
     record OwnWrites(Set<String> commentIds, Set<String> statuses, boolean statusUnknown, Set<String> labelsAdded,
-            Set<String> labelsRemoved, boolean closed, Set<String> pushedShas) {
+            Set<String> labelsRemoved, boolean closed, Set<String> pushedShas, Map<String, UUID> voices,
+            @Nullable UUID pusher) {
 
         static final OwnWrites NONE = new OwnWrites(Set.of(), Set.of(), false, Set.of(), Set.of(), false, Set.of());
 
@@ -68,6 +80,13 @@ final class EventDetector {
             labelsAdded = lower(labelsAdded);
             labelsRemoved = lower(labelsRemoved);
             pushedShas = Set.copyOf(pushedShas);
+            voices = Map.copyOf(voices);
+        }
+
+        /** Writes of persons' conversations, which no trigger hears. */
+        OwnWrites(Set<String> commentIds, Set<String> statuses, boolean statusUnknown, Set<String> labelsAdded,
+                Set<String> labelsRemoved, boolean closed, Set<String> pushedShas) {
+            this(commentIds, statuses, statusUnknown, labelsAdded, labelsRemoved, closed, pushedShas, Map.of(), null);
         }
 
         private static Set<String> lower(Set<String> names) {
@@ -84,9 +103,16 @@ final class EventDetector {
      * @param changedAt when it happened at the system: the comment's time, else the subject's last change
      * @param actor     who did it, where the read says: a comment's author, a creation's author
      * @param comment   the comment of {@code COMMENTED} and {@code MENTIONED}
+     * @param heard     the trigger whose agent did it (ADR-0140); null for a person's
      */
     record Event(TriggerEvent event, @Nullable String value, Instant changedAt, SystemPolls.@Nullable User actor,
-            SystemPolls.@Nullable Comment comment) {
+            SystemPolls.@Nullable Comment comment, @Nullable UUID heard) {
+
+        /** A person's. */
+        Event(TriggerEvent event, @Nullable String value, Instant changedAt, SystemPolls.@Nullable User actor,
+                SystemPolls.@Nullable Comment comment) {
+            this(event, value, changedAt, actor, comment, null);
+        }
     }
 
     /**
@@ -96,12 +122,21 @@ final class EventDetector {
      * @param newComments the new comments of people, oldest first: they fire, and they are stored in the trigger
      *                    conversations open on the subject
      * @param firstRead   whether the poll had no snapshot of the subject
+     * @param heard       what other triggers' agents did to it, the push first, then their new comments, oldest first
      */
-    record Detection(List<Event> events, List<SystemPolls.Comment> newComments, boolean firstRead) {
+    record Detection(List<Event> events, List<SystemPolls.Comment> newComments, boolean firstRead, List<Event> heard) {
 
         Detection {
             events = List.copyOf(events);
             newComments = List.copyOf(newComments);
+            heard = List.copyOf(heard);
+        }
+
+        /** What the trigger hears of it. */
+        List<Event> heardBy(TriggerInfo trigger) {
+            return !trigger.hears().any() ? List.of() : heard.stream()
+                .filter(event -> trigger.hears().triggerIds().contains(Objects.requireNonNull(event.heard())))
+                .toList();
         }
     }
 
@@ -113,8 +148,9 @@ final class EventDetector {
             if (snapshot != null && snapshot.open() && !own.closed()) {
                 events.add(new Event(TriggerEvent.CLOSED, null, subject.updated(), null, null));
             }
-            return new Detection(events, comments, snapshot == null);
+            return new Detection(events, comments, snapshot == null, List.of());
         }
+        List<Event> heard = new ArrayList<>();
         if (snapshot == null) {
             if (!subject.created().isBefore(bound)) {
                 events.add(new Event(TriggerEvent.CREATED, null, subject.created(), subject.author(), null));
@@ -156,31 +192,50 @@ final class EventDetector {
                 events.add(new Event(TriggerEvent.ASSIGNED, null, at, null, null));
             }
             if (subject.headSha() != null && snapshot.headSha() != null
-                    && !subject.headSha().equals(snapshot.headSha())
-                    && !own.pushedShas().contains(subject.headSha())) {
-                events.add(new Event(TriggerEvent.CHANGE_REQUEST_UPDATED, null, at, null, null));
+                    && !subject.headSha().equals(snapshot.headSha())) {
+                if (!own.pushedShas().contains(subject.headSha())) {
+                    events.add(new Event(TriggerEvent.CHANGE_REQUEST_UPDATED, null, at, null, null));
+                }
+                else if (own.pusher() != null) {
+                    heard.add(new Event(TriggerEvent.CHANGE_REQUEST_UPDATED, null, at, null, null, own.pusher()));
+                }
             }
         }
         for (SystemPolls.Comment comment : comments) {
-            TriggerEvent event = comment.mentions(identity.externalId(), identity.externalLogin())
-                    ? TriggerEvent.MENTIONED : TriggerEvent.COMMENTED;
-            events.add(new Event(event, null, comment.created(), comment.author(), comment));
+            events.add(comment(comment, identity, null));
         }
-        return new Detection(events, comments, snapshot == null);
+        for (SystemPolls.Comment comment : fresh(subject, snapshot, bound)) {
+            UUID voice = own.voices().get(comment.id());
+            if (voice != null) {
+                heard.add(comment(comment, identity, voice));
+            }
+        }
+        return new Detection(events, comments, snapshot == null, heard);
+    }
+
+    private static Event comment(SystemPolls.Comment comment, Identity identity, @Nullable UUID voice) {
+        TriggerEvent event = comment.mentions(identity.externalId(), identity.externalLogin())
+                ? TriggerEvent.MENTIONED : TriggerEvent.COMMENTED;
+        return new Event(event, null, comment.created(), comment.author(), comment, voice);
+    }
+
+    /** The new comments of people, oldest first: those not written by Tinfirm. */
+    static List<SystemPolls.Comment> newComments(SystemPolls.Subject subject, @Nullable SubjectSnapshot snapshot,
+            Instant bound, OwnWrites own) {
+        return fresh(subject, snapshot, bound).stream()
+            .filter(comment -> !own.commentIds().contains(comment.id()))
+            .toList();
     }
 
     /**
-     * The new comments of people, oldest first: not written by Tinfirm, and above the snapshot's last comment, or,
-     * without a snapshot, written at or after the bound (the earlier ones are history).
+     * The new comments, whoever wrote them, oldest first: above the snapshot's last comment, or, without a snapshot,
+     * written at or after the bound (the earlier ones are history).
      */
-    static List<SystemPolls.Comment> newComments(SystemPolls.Subject subject, @Nullable SubjectSnapshot snapshot,
-            Instant bound, OwnWrites own) {
+    private static List<SystemPolls.Comment> fresh(SystemPolls.Subject subject, @Nullable SubjectSnapshot snapshot,
+            Instant bound) {
         List<SystemPolls.Comment> comments = new ArrayList<>();
         Long last = snapshot != null ? snapshot.lastCommentOrder() : null;
         for (SystemPolls.Comment comment : subject.comments()) {
-            if (own.commentIds().contains(comment.id())) {
-                continue;
-            }
             boolean fresh = snapshot != null
                     ? last != null ? comment.order() > last : !comment.created().isBefore(snapshot.commentsFrom())
                     : !comment.created().isBefore(bound);

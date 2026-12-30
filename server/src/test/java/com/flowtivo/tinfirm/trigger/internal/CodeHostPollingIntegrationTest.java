@@ -46,34 +46,6 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
     @Autowired
     SystemWriteRecorder writes;
 
-    record GitHub(GitHubStub.Issues stub, UUID systemId, UUID aliceAccount, String token) {
-    }
-
-    GitHub github(Bench bench) {
-        GitHubStub.Issues stub = GitHubStub.newIssues();
-        UUID system = createSystem(bench.owner(), bench.company(), unique("GitHub"), "GITHUB", stub.baseUrl(), false);
-        String token = unique("gh-alice");
-        stub.user(token, "alice");
-        ApiResponse connected = bench.alice().put(bench.path("/me/accounts/" + system + "/token"), Map.of("token",
-                token));
-        assertThat(connected.status()).as("%s", connected).isEqualTo(200);
-        return new GitHub(stub, system, UUID.fromString(connected.json().get("id").asString()), token);
-    }
-
-    static Map<String, Object> pull(long id, int number, String repository, Duration createdAgo, Duration updatedAgo) {
-        Map<String, Object> pull = new LinkedHashMap<>(GitHubStub.issue(id, number, repository, "Change " + number,
-                "Body", List.of(), List.of(), isoAgo(createdAgo), isoAgo(updatedAgo), 0));
-        pull.put("html_url", "https://github.com/" + repository + "/pull/" + number);
-        pull.put("pull_request", Map.of("url", "https://api.github.com/repos/" + repository + "/pulls/" + number));
-        pull.put("user", Map.of("login", "dana", "id", 77));
-        return pull;
-    }
-
-    static void head(GitHub github, String repository, int number, String sha) {
-        GitHubStub.server().stubFor(get(urlEqualTo(github.stub().url("/repos/" + repository + "/pulls/" + number)))
-            .willReturn(GitHubStub.json(200, Map.of("number", number, "head", Map.of("sha", sha)))));
-    }
-
     @Test
     void gitHubListsConditionallyAndAScopeItCannotReadWaits() throws Exception {
         Bench bench = bench();
@@ -357,7 +329,7 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
 
         // Tinfirm pushed bbb222 (recorded at the turn's end): no edge.
         transactions.runInCompany(bench.id(), () -> writes.record(bench.id(), github.systemId(),
-                "acme/shop@agent/x-1", "PUSH", "bbb222", null, List.of(), List.of(), null, null));
+                "acme/shop@agent/x-1", "PUSH", "bbb222", null, List.of(), List.of(), null, null, null));
         github.stub().issues("acme/shop", List.of(pull(900, 20, "acme/shop", Duration.ofHours(3),
                 Duration.ofMinutes(20))));
         head(github, "acme/shop", 20, "bbb222");
@@ -396,7 +368,7 @@ class CodeHostPollingIntegrationTest extends PollingTestSupport {
             int depth = ((Number) creator.get("chain_depth")).intValue();
             String key = "acme/shop#" + number;
             transactions.runInCompany(bench.id(), () -> writes.record(bench.id(), github.systemId(), key,
-                    "CHANGE_REQUEST", Integer.toString(10), null, List.of(), List.of(), creatorId, depth));
+                    "CHANGE_REQUEST", Integer.toString(10), null, List.of(), List.of(), creatorId, depth, null));
             listed.add(pull(1000 + number, number, "acme/shop", Duration.ofMinutes(50 - number),
                     Duration.ofMinutes(50 - number)));
             github.stub().issues("acme/shop", listed);

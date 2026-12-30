@@ -115,7 +115,7 @@ class McpTriggerTools implements McpToolSet {
                     A trigger's firings, newest first, to see whether and how it fires: each with when, its event \
                     and value, its subject, and its outcome: STARTED (a new conversation), CONTINUED (a turn of an \
                     open one), or why it gave no turn (SKIPPED_OPEN, SKIPPED_MISSED, SKIPPED_CHAIN, SKIPPED_RATE, \
-                    SKIPPED_AGENT_PAUSED, FAILED, with the reason), with the conversation and run it gave. For \
+                    SKIPPED_ROUNDS, SKIPPED_AGENT_PAUSED, FAILED, with the reason), with the conversation and run it gave. For \
                     whoever sees the trigger. Page with cursor and nextCursor.""",
             annotations = @McpAnnotations(title = "List firings", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))

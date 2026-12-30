@@ -132,6 +132,15 @@ class OutboxStore {
         return inserted == 1 ? Optional.of(id) : Optional.empty();
     }
 
+    /** Why a row was queued; null for a row that is gone. */
+    @Nullable OutboxCause cause(UUID companyId, UUID id) {
+        return jdbc.sql("SELECT cause FROM outbox WHERE company_id = ? AND id = ?")
+            .params(companyId, id)
+            .query((rs, n) -> OutboxCause.valueOf(rs.getString("cause")))
+            .optional()
+            .orElse(null);
+    }
+
     /** Whether the conversation queued this cause before. */
     boolean queued(UUID companyId, UUID conversationId, String causeKey) {
         return jdbc.sql("SELECT count(*) FROM outbox WHERE company_id = ? AND conversation_id = ? AND cause_key = ?")

@@ -168,6 +168,14 @@ final class SetupRenderings {
                 text.line("  " + number++ + ". " + group(group));
             }
         }
+        JsonNode hears = trigger.path("hears");
+        List<JsonNode> heard = items(hears.get("triggers"));
+        if (!heard.isEmpty()) {
+            text.line("Also hears the comments and pushes of these triggers' agents, at most " + s(hears, "maxRounds")
+                    + " times on a subject until a person acts: " + String.join(" | ", heard.stream()
+                        .map(other -> s(other, "id") + optional(" ", s(other, "name")))
+                        .toList()));
+        }
         List<JsonNode> webhook = items(trigger.get("webhookConditions"));
         if (!webhook.isEmpty()) {
             text.line("Conditions on the delivery's body (all hold):");
@@ -236,11 +244,14 @@ final class SetupRenderings {
         List<JsonNode> items = items(page.get("items"));
         text.line(items.isEmpty() ? "The trigger has not fired yet."
                 : plural(items.size(), "firing") + ", newest first. STARTED and CONTINUED gave a conversation a turn; "
-                        + "SKIPPED_* and FAILED did not, and say why.");
+                        + "SKIPPED_* and FAILED did not, and say why; SKIPPED_ROUNDS waits for a person, who lets it go "
+                        + "on in Tinfirm.");
         for (JsonNode firing : items) {
             text.line("- " + s(firing, "createdAt") + " " + s(firing, "event") + " → " + s(firing, "outcome")
                     + optional(", conversation ", s(firing, "conversationId")) + optional(", run ", s(firing, "runId"))
                     + (s(firing, "manualBy") != null ? ", run now by user " + s(firing, "manualBy") : "")
+                    + optional(", heard from trigger ", s(firing, "heardTriggerId"))
+                    + (firing.path("waitsForPerson").asBoolean(false) ? ", waits for a person" : "")
                     + (firing.path("chainDepth").asInt(0) > 0 ? ", chain depth " + s(firing, "chainDepth") : "")
                     + " (firing " + s(firing, "id") + ")");
         }

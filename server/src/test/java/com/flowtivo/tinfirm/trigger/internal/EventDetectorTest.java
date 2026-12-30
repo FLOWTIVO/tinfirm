@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.PausedReason;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
 import com.flowtivo.tinfirm.trigger.TriggerRepeat;
 import com.flowtivo.tinfirm.trigger.TriggerResults;
@@ -34,6 +37,8 @@ class EventDetectorTest {
     static final Instant BOUND = Instant.parse("2026-10-12T09:00:00Z");
 
     static final Instant NOW = Instant.parse("2026-10-12T12:00:00Z");
+
+    static final Function<TriggerInfo, List<EventDetector.Event>> NOTHING_HEARD = trigger -> List.of();
 
     static final EventDetector.Identity ALICE = new EventDetector.Identity("key-alice", "alice");
 
@@ -204,22 +209,74 @@ class EventDetectorTest {
                 TriggerRepeat.EVERY_TIME, BOUND);
 
         TriggerEvaluator.Outcome outcome = TriggerEvaluator.evaluate(List.of(assigned, labelled, otherScope,
-                changeRequests, armedLater, tinfirmOnly), subject, detected, facts, Set.of(), NOW,
+                changeRequests, armedLater, tinfirmOnly), subject, detected, NOTHING_HEARD, facts, Set.of(), NOW,
                 Duration.ofHours(24));
         assertThat(outcome.fires()).extracting(match -> match.trigger().name() + ":" + match.event().event())
             .containsExactly("a assigned:ASSIGNED", "b label:LABEL_ADDED");
         // ONCE fired before: no second firing on the subject (T10).
-        assertThat(TriggerEvaluator.evaluate(List.of(labelled), subject, detected, facts, Set.of(labelled.id()), NOW,
-                Duration.ofHours(24)).fires()).isEmpty();
+        assertThat(TriggerEvaluator.evaluate(List.of(labelled), subject, detected, NOTHING_HEARD, facts,
+                Set.of(labelled.id()), NOW, Duration.ofHours(24)).fires()).isEmpty();
         // A subject Tinfirm created: authors TINFIRM holds for its events, never for a comment's.
-        assertThat(TriggerEvaluator.evaluate(List.of(tinfirmOnly), subject, detected,
+        assertThat(TriggerEvaluator.evaluate(List.of(tinfirmOnly), subject, detected, NOTHING_HEARD,
                 TriggerEvaluator.Facts.of(subject, true), Set.of(), NOW, Duration.ofHours(24)).fires()).hasSize(1);
         // Read later than the catch-up: missed, not fired.
-        TriggerEvaluator.Outcome late = TriggerEvaluator.evaluate(List.of(assigned), subject, detected, facts,
-                Set.of(), created.plus(Duration.ofHours(25)), Duration.ofHours(24));
+        TriggerEvaluator.Outcome late = TriggerEvaluator.evaluate(List.of(assigned), subject, detected, NOTHING_HEARD,
+                facts, Set.of(), created.plus(Duration.ofHours(25)), Duration.ofHours(24));
         assertThat(late.fires()).isEmpty();
         assertThat(late.missed()).containsExactly(assigned);
-        assertThat(TriggerEvaluator.conditionsHold(List.of(group(List.of(), List.of(), ConditionGroup.Authors
-                .TINFIRM)), TriggerEvent.COMMENTED, TriggerEvaluator.Facts.of(subject, true))).isFalse();
+        EventDetector.Event persons = new EventDetector.Event(TriggerEvent.COMMENTED, null, created, null, null);
+        EventDetector.Event agents = new EventDetector.Event(TriggerEvent.COMMENTED, null, created, null, null,
+                UUID.randomUUID());
+        assertThat(TriggerEvaluator.byTinfirm(persons, TriggerEvaluator.Facts.of(subject, true))).isFalse();
+        assertThat(TriggerEvaluator.byTinfirm(agents, TriggerEvaluator.Facts.of(subject, false))).isTrue();
+    }
+
+    /**
+     * ADR-0140: what a trigger's agent wrote or pushed is no event of the subject, and is told apart for the triggers
+     * that hear that one; what Tinfirm itself noted there, and what a person's conversation wrote, is heard by nobody.
+     */
+    @Test
+    void whatATriggersAgentDidIsHeardApartFromWhatPeopleDid() {
+        UUID reviewer = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        Instant at = BOUND.plusSeconds(600);
+        SystemPolls.Subject before = change("a1", List.of(), BOUND.plusSeconds(60));
+        SystemPolls.Subject after = change("b2", List.of(comment(11, ALICE_USER, "Please rename it.", at),
+                comment(12, ALICE_USER, "The turn failed.", at.plusSeconds(1)),
+                comment(13, BOB_USER, "@alice agreed", at.plusSeconds(2), "alice"),
+                comment(14, ALICE_USER, "Fine now, @alice.", at.plusSeconds(3), "alice")), at.plusSeconds(3));
+        EventDetector.OwnWrites own = new EventDetector.OwnWrites(Set.of("11", "12", "14"), Set.of(), false, Set.of(),
+                Set.of(), false, Set.of("b2"), Map.of("11", reviewer, "14", other), reviewer);
+
+        EventDetector.Detection detected = EventDetector.detect(after, snapshot(before, 10L), BOUND, ALICE, own);
+
+        assertThat(events(detected)).containsExactly(TriggerEvent.MENTIONED);
+        assertThat(detected.newComments()).extracting(SystemPolls.Comment::id).containsExactly("13");
+        TriggerInfo hears = hearing(reviewer);
+        assertThat(detected.heardBy(hears)).extracting(event -> event.event() + ":" + event.heard())
+            .containsExactly("CHANGE_REQUEST_UPDATED:" + reviewer, "COMMENTED:" + reviewer);
+        assertThat(detected.heardBy(hearing(other))).extracting(EventDetector.Event::event)
+            .containsExactly(TriggerEvent.MENTIONED);
+        assertThat(detected.heardBy(hearing())).isEmpty();
+        // A person's event is what fires when there is one; else what it hears, under its own conditions.
+        TriggerEvaluator.Facts facts = TriggerEvaluator.Facts.of(after, true);
+        assertThat(TriggerEvaluator.evaluate(List.of(hears), after, detected.events(), detected::heardBy, facts,
+                Set.of(), NOW, Duration.ofHours(24)).fires()).extracting(match -> match.event().heard())
+            .containsExactly(reviewer);
+        assertThat(TriggerEvaluator.evaluate(List.of(hearing()), after, detected.events(), detected::heardBy, facts,
+                Set.of(), NOW, Duration.ofHours(24)).fires()).isEmpty();
+    }
+
+    private static SystemPolls.Subject change(String head, List<SystemPolls.Comment> comments, Instant updated) {
+        return new SystemPolls.Subject("900", "acme/shop#9", SystemPolls.SubjectKind.CHANGE_REQUEST, "acme/shop", null,
+                "Checkout", "It fails.", null, null, true, List.of(), List.of(), BOUND.minusSeconds(60), updated,
+                comments, comments.size(), ALICE_USER, head);
+    }
+
+    private static TriggerInfo hearing(UUID... others) {
+        return trigger("hears", List.of(new TriggerEventSpec(TriggerEvent.COMMENTED, null)),
+                TriggerSubject.CHANGE_REQUEST, null, List.of(group(List.of(), List.of(),
+                        ConditionGroup.Authors.TINFIRM)), TriggerRepeat.EVERY_TIME, BOUND)
+            .withHears(new TriggerHears(List.of(others), 3));
     }
 }
