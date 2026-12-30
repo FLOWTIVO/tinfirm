@@ -416,6 +416,22 @@ public final class FakeLiteLlm implements AutoCloseable {
         json(exchange, 200, answer);
     }
 
+    /**
+     * LiteLLM v1.110.4's answers of {@code POST /cost/estimate}: a cost for a model {@code /model/info} prices, and its
+     * 404s for a name whose provider it knows but not its price ({@code anthropic/…}) and for any other name.
+     */
+    private void estimate(HttpExchange exchange, String model) throws IOException {
+        if (prices.containsKey(model)) {
+            json(exchange, 200, JSON.createObjectNode().put("model", model).put("cost_per_request", 0.001));
+            return;
+        }
+        String why = model.contains("/") ? "This model isn't mapped yet. model=" + model
+                : "litellm.BadRequestError: LLM Provider NOT provided. You passed model=" + model;
+        ObjectNode answer = JSON.createObjectNode();
+        answer.putObject("detail").put("error", "Could not calculate cost for model '" + model + "': " + why);
+        json(exchange, 404, answer);
+    }
+
     @Override
     public void close() {
         server.stop(0);
@@ -540,6 +556,7 @@ public final class FakeLiteLlm implements AutoCloseable {
             case "GET /v1/models" -> models(exchange);
             case "GET /spend/logs" -> spendLogsOf(exchange, query);
             case "GET /model/info" -> modelInfo(exchange);
+            case "POST /cost/estimate" -> estimate(exchange, request.json().get("model").asString());
             default -> error(exchange, 404, "not_found", "No route " + request.method() + " " + path);
         }
     }

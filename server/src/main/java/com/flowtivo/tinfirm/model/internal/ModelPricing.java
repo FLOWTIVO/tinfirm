@@ -1,0 +1,175 @@
+package com.flowtivo.tinfirm.model.internal;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+import com.flowtivo.tinfirm.shared.time.TimeSource;
+import com.flowtivo.tinfirm.shared.tx.NoTransaction;
+
+/**
+ * Whether the company's gateway has a price for a model (ADR-0135). LiteLLM answers a request for a model it knows no
+ * price of, and counts no spend for it: no budget limits such a model, so the relay refuses it ({@link
+ * ModelRelayService}), and so does a request on the company's own key ({@link PlatformModelService}).
+ * <p>
+ * Each replica keeps what the gateway lists per company, for the settings it was read under. A price it lists counts
+ * for {@link #KEEP}; anything else is read again after {@link #RECHECK}, so that a price an operator adds counts within
+ * a minute. Only what the gateway says plainly is {@link Priced#NO}: a list that cannot be read, a gateway that shows
+ * no prices (one whose keys its team provides, ADR-0094) and a name the gateway does not know are {@link
+ * Priced#UNKNOWN}, which nobody refuses. Every call is made outside a transaction, one read of a company at a time.
+ */
+@Component
+class ModelPricing {
+
+    private static final Logger log = LoggerFactory.getLogger(ModelPricing.class);
+
+    /** How long a price the gateway listed counts without asking again. */
+    static final Duration KEEP = Duration.ofHours(1);
+
+    /** How long a missing price, or a read that failed, counts without asking again. */
+    static final Duration RECHECK = Duration.ofMinutes(1);
+
+    /** How many names the gateway did not list are kept with its answer for each, per read of its list. */
+    private static final int MAX_ASKED = 200;
+
+    /** Whether a model has a price: a price of 0 is one. */
+    enum Priced {
+        YES, NO, UNKNOWN
+    }
+
+    /**
+     * What the gateway listed under the settings of {@code updatedAt}, and what it answered for names it does not list.
+     */
+    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models, Map<String, Priced> asked) {
+
+        /** What the list says of the model; null when the gateway was not asked about it yet. */
+        @Nullable Priced of(String model) {
+            Boolean priced = models.get(model);
+            return priced != null ? priced ? Priced.YES : Priced.NO : asked.get(model);
+        }
+    }
+
+    private final GatewayAdapter adapter;
+
+    private final TimeSource time;
+
+    private final Map<UUID, Listed> lists = new ConcurrentHashMap<>();
+
+    /** When a read of a company's list last failed. */
+    private final Map<UUID, Instant> failed = new ConcurrentHashMap<>();
+
+    private final Map<UUID, ReentrantLock> reads = new ConcurrentHashMap<>();
+
+    ModelPricing(GatewayAdapter adapter, TimeSource time) {
+        this.adapter = adapter;
+        this.time = time;
+    }
+
+    /**
+     * Whether the gateway has a price for the model.
+     *
+     * @param settingsAt the identity of the settings that name the gateway ({@code model_settings.updated_at}): a list
+     *                   read under others is not used
+     */
+    Priced of(UUID companyId, Instant settingsAt, Gateway gateway, String model) {
+        NoTransaction.require("Reading the gateway's model prices");
+        if (!gateway.managed()) {
+            return Priced.UNKNOWN;
+        }
+        Instant now = time.now();
+        Listed kept = kept(companyId, settingsAt);
+        Priced known = kept != null ? kept.of(model) : null;
+        if (known != null && now.isBefore(kept.readAt().plus(known == Priced.YES ? KEEP : RECHECK))) {
+            return known;
+        }
+        Listed list = list(companyId, settingsAt, gateway, now);
+        if (list == null) {
+            return Priced.UNKNOWN;
+        }
+        Priced priced = list.of(model);
+        if (priced == null) {
+            // A name that only a wildcard of the gateway serves (`anthropic/*`), or that it does not serve at all.
+            priced = ask(gateway, model);
+            if (list.asked().size() < MAX_ASKED) {
+                list.asked().put(model, priced);
+            }
+        }
+        return priced;
+    }
+
+    /** The models the gateway lists without a price, sorted; none when its list cannot be read. */
+    List<String> withoutPrice(UUID companyId, Instant settingsAt, Gateway gateway) {
+        NoTransaction.require("Reading the gateway's model prices");
+        if (!gateway.managed()) {
+            return List.of();
+        }
+        Listed list = list(companyId, settingsAt, gateway, time.now());
+        return list == null ? List.of()
+                : list.models().entrySet().stream().filter(model -> !model.getValue()).map(Map.Entry::getKey)
+                    .sorted().toList();
+    }
+
+    /** The list kept for the settings, however old; null without one. */
+    private @Nullable Listed kept(UUID companyId, Instant settingsAt) {
+        Listed kept = lists.get(companyId);
+        return kept != null && kept.updatedAt().equals(settingsAt) ? kept : null;
+    }
+
+    /**
+     * The gateway's list as of at most {@link #RECHECK} ago, read now when the one kept is older; the one kept when it
+     * cannot be read, and null when none is.
+     */
+    private @Nullable Listed list(UUID companyId, Instant settingsAt, Gateway gateway, Instant now) {
+        ReentrantLock lock = reads.computeIfAbsent(companyId, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            Listed kept = kept(companyId, settingsAt);
+            Instant failure = failed.get(companyId);
+            if (kept != null && now.isBefore(kept.readAt().plus(RECHECK))
+                    || failure != null && now.isBefore(failure.plus(RECHECK))) {
+                return kept;
+            }
+            try {
+                Listed read = new Listed(settingsAt, now, Map.copyOf(adapter.priced(gateway)),
+                        new ConcurrentHashMap<>());
+                lists.put(companyId, read);
+                failed.remove(companyId);
+                return read;
+            }
+            catch (LiteLlmException ex) {
+                log.info("Which models of company {} have a price could not be read: {}", companyId, ex.getMessage());
+                failed.put(companyId, now);
+                return kept;
+            }
+        }
+        finally {
+            lock.unlock();
+        }
+    }
+
+    private Priced ask(Gateway gateway, String model) {
+        try {
+            return adapter.priced(gateway, model).map(priced -> priced ? Priced.YES : Priced.NO)
+                .orElse(Priced.UNKNOWN);
+        }
+        catch (LiteLlmException ex) {
+            return Priced.UNKNOWN;
+        }
+    }
+
+    /** Why a budget does not pay for the model, for people and runtimes, without a final stop. */
+    static String refusal(String model) {
+        return "The model " + model + " has no price in the company's model gateway, so no budget can limit it: choose "
+                + "another model, or ask an admin to add its price to the gateway (0 for a model that costs nothing) or to "
+                + "allow models without a price under Model access";
+    }
+}

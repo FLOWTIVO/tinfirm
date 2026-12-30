@@ -102,6 +102,18 @@ interface GatewayAdapter {
     Map<String, SpendLogs.Price> prices(Gateway gateway);
 
     /**
+     * The gateway's model names, each with whether every deployment of it has a price (ADR-0135), one of 0 included:
+     * the gateway spreads a name's requests over its deployments, and counts no spend for one without a price. A name
+     * only a wildcard serves may be missing; {@link #priced(Gateway, String)} asks about it.
+     */
+    Map<String, Boolean> priced(Gateway gateway);
+
+    /**
+     * Whether the gateway can price a model it does not list; empty when it does not say, or does not know the name.
+     */
+    Optional<Boolean> priced(Gateway gateway, String model);
+
+    /**
      * A deployment of one of the gateway's model names (ADR-0131), as far as the gateway shows it: its provider (the
      * prefix of LiteLLM's {@code litellm_params.model}, or its {@code custom_llm_provider}), the host of its endpoint
      * ({@code api_base}; null without one), and the hosting its operator declared ({@code model_info.tinfirm_hosting},

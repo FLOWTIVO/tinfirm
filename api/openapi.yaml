@@ -12487,7 +12487,7 @@ components:
         reach LiteLLM: they reach the server's model relay, `relayBaseUrl`, which refuses `400` every request that asks
         the model's provider to run a tool itself (web search or fetch, code execution, an MCP server; ADR-0108):
         agents search the web and call MCP servers through Tinfirm.
-      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, keyRotationInterval, keyRotationGrace]
+      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, allowModelsWithoutPrice, keyRotationInterval, keyRotationGrace]
       properties:
         configured:
           type: boolean
@@ -12534,6 +12534,11 @@ components:
           type: array
           items: { type: string }
           description: The models a key may use without an override; empty allows every model the gateway serves
+        allowModelsWithoutPrice:
+          type: boolean
+          description: |
+            ADR-0135: whether the relay takes requests for a model the gateway has no price for. The gateway counts no
+            spend for them, so no budget limits them. False at first: they are refused (`MODEL_PRICE_MISSING`)
         budgetAlertThresholds:
           type: array
           items: { type: integer, format: int32 }
@@ -12591,6 +12596,9 @@ components:
           type: array
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 200 }
+        allowModelsWithoutPrice:
+          type: boolean
+          description: Takes requests for models without a price, which no budget limits (ADR-0135); absent keeps it
         budgetAlertThresholds:
           type: array
           minItems: 1
@@ -12610,7 +12618,7 @@ components:
           description: The model names the gateway serves
     GatewayModelList:
       type: object
-      required: [models, hosting]
+      required: [models, hosting, withoutPrice, withoutPriceAllowed]
       properties:
         models:
           type: array
@@ -12622,6 +12630,16 @@ components:
             ending in `*`), for a model named otherwise; a model none matches is `CLOUD`. The row of the name itself
             wins, else the longest prefix that matches
           items: { $ref: '#/components/schemas/ModelHostingOf' }
+        withoutPrice:
+          type: array
+          description: |
+            ADR-0135: the models listed that the gateway has no price for, sorted. The gateway counts no spend for them,
+            so no budget limits them and the model relay refuses them (`MODEL_PRICE_MISSING`) unless the company allows
+            them; a price of 0 is a price. Empty while the gateway's prices cannot be read, and for a gateway whose keys its team provides (ADR-0094)
+          items: { type: string }
+        withoutPriceAllowed:
+          type: boolean
+          description: Whether the company allows models without a price (`ModelSettings.allowModelsWithoutPrice`)
     ModelHostingOf:
       type: object
       required: [model, hosting, confirmed]
@@ -13187,7 +13205,7 @@ components:
         (CONNECTED), a retry of a failed or cancelled turn (RETRY).
     RunFailureClass:
       type: string
-      enum: [USAGE_LIMIT, SERVER_LIMITED, CONTEXT_OVERFLOW, LOGIN_EXPIRED, VENDOR_BLOCKED, CREDENTIAL_LEAK, PROTOCOL_ERROR, GUARD_STOPPED, TIME_LIMIT, GIT_ERROR, INFRA, RUNNER_UNAVAILABLE, MODEL_REFUSED, LOST, RUNTIME_REMOVED, MODEL_NOT_ALLOWED, MODEL_REQUIRED, MODEL_NOT_SERVED, MODEL_HOSTING_REQUIRED]
+      enum: [USAGE_LIMIT, SERVER_LIMITED, CONTEXT_OVERFLOW, LOGIN_EXPIRED, VENDOR_BLOCKED, CREDENTIAL_LEAK, PROTOCOL_ERROR, GUARD_STOPPED, TIME_LIMIT, GIT_ERROR, INFRA, RUNNER_UNAVAILABLE, MODEL_REFUSED, LOST, RUNTIME_REMOVED, MODEL_NOT_ALLOWED, MODEL_REQUIRED, MODEL_NOT_SERVED, MODEL_HOSTING_REQUIRED, MODEL_PRICE_MISSING]
       description: |
         Why a run failed: the runner's failure classes (runner protocol `$defs/FailureClass`), LOST when the server
         lost the run (its runner host stopped reporting), RUNTIME_REMOVED when the agent no longer lists the
@@ -13195,7 +13213,8 @@ components:
         MODEL_REQUIRED when a budget's settings name no model (the company's gateway serves only the models it lists),
         MODEL_NOT_SERVED when the gateway answered that it does not serve the model the run asked for (the runner
         classed it PROTOCOL_ERROR), MODEL_HOSTING_REQUIRED when the settings' model (or subscription) does not meet the
-        conversation's security level (ADR-0131). TIME_LIMIT is a run the runner host stopped at the agent's time limit
+        conversation's security level (ADR-0131), MODEL_PRICE_MISSING when the relay refused a model the company's
+        gateway has no price for (ADR-0135). TIME_LIMIT is a run the runner host stopped at the agent's time limit
         (`Agent.turnTimeLimitMinutes`): its session and its work so far are kept, so a retry goes on where it stopped.
         GUARD_STOPPED is one of the runner host's other guards (too many tool calls, the same call repeated, no message
         from the agent).

@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.model.internal;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -53,8 +54,11 @@ class PlatformModelService implements PlatformModel {
 
     private final SystemTransactions transactions;
 
+    private final ModelPricing pricing;
+
     PlatformModelService(ModelSettingsStore settings, ModelKeyStore keys, Gateways gateways, GatewayAdapter adapter,
-            VaultService vault, KeyWork work, SystemTransactions transactions) {
+            VaultService vault, KeyWork work, SystemTransactions transactions, ModelPricing pricing) {
+        this.pricing = pricing;
         this.settings = settings;
         this.keys = keys;
         this.gateways = gateways;
@@ -77,7 +81,7 @@ class PlatformModelService implements PlatformModel {
     }
 
     /** What a request needs, read in one short transaction. */
-    private record Plan(Gateway gateway, UUID secretId) {
+    private record Plan(Gateway gateway, Instant settingsAt, boolean allowWithoutPrice, UUID secretId) {
     }
 
     @Override
@@ -92,6 +96,11 @@ class PlatformModelService implements PlatformModel {
             return unavailable;
         }
         Plan plan = (Plan) planned;
+        if (!plan.allowWithoutPrice()
+                && pricing.of(companyId, plan.settingsAt(), plan.gateway(), model) == ModelPricing.Priced.NO) {
+            // ADR-0135: the company's own key has a budget too.
+            return unavailable("MODEL_PRICE_MISSING", ModelPricing.refusal(model));
+        }
         ObjectNode body = JSON.createObjectNode()
             .put("model", model)
             .put("max_tokens", maxTokens)
@@ -135,7 +144,7 @@ class PlatformModelService implements PlatformModel {
         if (gateway == null) {
             return unavailable("GATEWAY_NOT_CONFIGURED", "The company's model gateway is not reachable");
         }
-        return new Plan(gateway, Objects.requireNonNull(key.secretId()));
+        return new Plan(gateway, row.updatedAt(), row.allowWithoutPrice(), Objects.requireNonNull(key.secretId()));
     }
 
     private static Completion.Unavailable unavailable(String reason, @Nullable String detail) {

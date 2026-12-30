@@ -154,6 +154,18 @@ class GenericGateway implements GatewayAdapter {
         return Map.of();
     }
 
+    /** None known: its team keeps the budgets, and the prices they count by (ADR-0135). */
+    @Override
+    public Map<String, Boolean> priced(Gateway gateway) {
+        return Map.of();
+    }
+
+    /** Not known. */
+    @Override
+    public Optional<Boolean> priced(Gateway gateway, String model) {
+        return Optional.empty();
+    }
+
     /** None: the gateway's deployments are its team's (ADR-0131: no suggestion, an admin's word alone). */
     @Override
     public List<Deployment> deployments(Gateway gateway) {

@@ -112,6 +112,16 @@ class GatewayAdapters implements GatewayAdapter {
     }
 
     @Override
+    public Map<String, Boolean> priced(Gateway gateway) {
+        return of(gateway).priced(gateway);
+    }
+
+    @Override
+    public Optional<Boolean> priced(Gateway gateway, String model) {
+        return of(gateway).priced(gateway, model);
+    }
+
+    @Override
     public List<Deployment> deployments(Gateway gateway) {
         return of(gateway).deployments(gateway);
     }

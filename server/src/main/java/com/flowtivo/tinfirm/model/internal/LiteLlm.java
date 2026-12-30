@@ -98,6 +98,17 @@ class LiteLlm implements GatewayAdapter {
      */
     static final int MAX_ADMIN_ANSWER_BYTES = 64 * 1024 * 1024;
 
+    /**
+     * The prices LiteLLM can charge a text answer by, as {@code model_info} names them: per token, second or
+     * character.
+     */
+    private static final List<String> PRICES = List.of("input_cost_per_token", "output_cost_per_token",
+            "input_cost_per_second", "output_cost_per_second", "input_cost_per_character",
+            "output_cost_per_character");
+
+    /** LiteLLM's words for a model its price list lacks ({@code POST /cost/estimate}, a 404). */
+    private static final String NOT_MAPPED = "isn't mapped";
+
     /** LiteLLM's words, in either format, for a model it does not serve (a 400), in lower case. */
     private static final String NOT_SERVED = "invalid model name passed in model=";
 
@@ -438,6 +449,65 @@ class LiteLlm implements GatewayAdapter {
             }
         }
         return prices;
+    }
+
+    /** Which model names have a price, from {@code GET /model/info} ({@link #priced(JsonNode)}). */
+    @Override
+    public Map<String, Boolean> priced(Gateway gateway) {
+        return priced(call(gateway, "GET", "/model/info", null));
+    }
+
+    /**
+     * The model names of an answer of {@code GET /model/info} (ADR-0135), each with whether every one of its
+     * deployments has a price: any of {@link #PRICES}, or a table of {@code tiered_pricing}, in the deployment's
+     * {@code model_info}, where LiteLLM v1.110.4 shows the prices it charges by (its price list's, a
+     * {@code base_model}'s or the operator's), or in its {@code litellm_params}. LiteLLM shows a model it knows no price
+     * of with {@code null}, never 0, answers its requests, and adds nothing to the key's spend. The names a wildcard
+     * serves are listed as far as LiteLLM's price list has them.
+     */
+    static Map<String, Boolean> priced(JsonNode answer) {
+        JsonNode data = answer.get("data");
+        Map<String, Boolean> priced = new HashMap<>();
+        if (data == null || !data.isArray()) {
+            return priced;
+        }
+        for (JsonNode model : data) {
+            String name = text(model, "model_name");
+            if (name != null && !name.isBlank()) {
+                priced.merge(name, hasPrice(model.path("model_info")) || hasPrice(model.path("litellm_params")),
+                        Boolean::logicalAnd);
+            }
+        }
+        return priced;
+    }
+
+    private static boolean hasPrice(JsonNode fields) {
+        JsonNode table = fields.get("tiered_pricing");
+        return table != null && table.isArray() && !table.isEmpty()
+                || PRICES.stream().anyMatch(name -> decimal(fields, name) != null);
+    }
+
+    /**
+     * Whether LiteLLM can price a name it does not list, by {@code POST /cost/estimate}: a name a wildcard serves
+     * ({@code anthropic/*}) that its price list lacks answers 404 "This model isn't mapped yet". Empty for every other
+     * failure: a name LiteLLM does not serve, which it says itself when a request names it, and a LiteLLM without the
+     * route.
+     */
+    @Override
+    public Optional<Boolean> priced(Gateway gateway, String model) {
+        try {
+            JsonNode answer = call(gateway, "POST", "/cost/estimate", JSON.createObjectNode()
+                .put("model", model)
+                .put("input_tokens", 1)
+                .put("output_tokens", 1));
+            return decimal(answer, "cost_per_request") != null ? Optional.of(true) : Optional.empty();
+        }
+        catch (LiteLlmException ex) {
+            if (ex.notFound() && String.valueOf(ex.getMessage()).contains(NOT_MAPPED)) {
+                return Optional.of(false);
+            }
+            return Optional.empty();
+        }
     }
 
     /** The gateway's deployments from {@code GET /model/info} ({@link #deployments(JsonNode)}). */

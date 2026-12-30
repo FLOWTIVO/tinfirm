@@ -151,6 +151,12 @@ class ModelRelayImpl implements ModelRelay, KeyReconciliation.CompanyCleanup {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<String> modelWithoutPrice(UUID companyId, UUID runId, long epoch) {
+        return tokens.modelWithoutPrice(companyId, runId, epoch);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void raiseSecurityLevel(UUID companyId, UUID runId, SecurityLevel level) {
         tokens.raiseSecurityLevel(companyId, runId, level);

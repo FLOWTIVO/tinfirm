@@ -17,7 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
  * cost calculator applies them: flat prices, a write to the 1-hour cache, the tiers above any threshold
  * ({@code _above_100k_tokens}, {@code _above_128_tokens}) with each price a tier does not name taken from the one below
  * it, several thresholds of one model, the service tiers' and batches' prices left out, xAI's inclusive thresholds,
- * and {@code max_input_tokens}.
+ * and {@code max_input_tokens}. And which models have a price at all (ADR-0135), from its answers for models of every
+ * kind: {@code null} is none, 0 is one, and a name has one when every deployment of it does.
  */
 class LiteLlmPricesTest {
 
@@ -47,6 +48,46 @@ class LiteLlmPricesTest {
 
     private static BigDecimal usd(String value) {
         return new BigDecimal(value);
+    }
+
+    private static Map<String, Boolean> priced(String... models) {
+        return LiteLlm.priced(JSON.readTree("{\"data\": [" + String.join(",", models) + "]}"));
+    }
+
+    private static String model(String name, String info) {
+        return "{\"model_name\": \"" + name + "\", \"litellm_params\": {\"model\": \"openai/acme-7b\"}, \"model_info\": "
+                + info + "}";
+    }
+
+    @Test
+    void aModelHasAPriceWhenLiteLlmShowsOneOfAnyKindAndZeroIsOne() {
+        String none = "{\"input_cost_per_token\": null, \"output_cost_per_token\": null, "
+                + "\"input_cost_per_second\": null, \"tiered_pricing\": null}";
+        assertThat(priced(HAIKU,
+                model("unknown", none),
+                model("bare", "{}"),
+                model("free", "{\"input_cost_per_token\": 0.0, \"output_cost_per_token\": 0.0}"),
+                model("input-only", "{\"input_cost_per_token\": 1e-06, \"output_cost_per_token\": 0}"),
+                model("per-second", "{\"input_cost_per_token\": null, \"input_cost_per_second\": 0.001}"),
+                model("table", "{\"input_cost_per_token\": null, \"tiered_pricing\": [{\"range\": [0, 256000], "
+                        + "\"input_cost_per_token\": 5e-08, \"output_cost_per_token\": 4e-07}]}"),
+                model("empty-table", "{\"tiered_pricing\": []}"))).containsExactlyInAnyOrderEntriesOf(Map.of(
+                        "claude-haiku-5-5", true, "unknown", false, "bare", false, "free", true, "input-only", true,
+                        "per-second", true, "table", true, "empty-table", false));
+    }
+
+    @Test
+    void aNameHasAPriceWhenEveryDeploymentOfItHasOne() {
+        // LiteLLM spreads the requests over both, and counts no spend for the second's.
+        String priced = model("mixed", "{\"input_cost_per_token\": 1e-06, \"output_cost_per_token\": 2e-06}");
+        String unpriced = model("mixed", "{\"input_cost_per_token\": null, \"output_cost_per_token\": null}");
+        assertThat(priced(priced, unpriced)).containsEntry("mixed", false);
+        assertThat(priced(unpriced, priced)).containsEntry("mixed", false);
+        assertThat(priced(priced, priced)).containsEntry("mixed", true);
+        // Prices only in the deployment's own parameters count too.
+        assertThat(priced("{\"model_name\": \"own\", \"litellm_params\": {\"model\": \"openai/acme-7b\", "
+                + "\"input_cost_per_token\": 1e-06}, \"model_info\": {}}")).containsEntry("own", true);
+        assertThat(LiteLlm.priced(JSON.readTree("{}"))).isEmpty();
     }
 
     @Test
