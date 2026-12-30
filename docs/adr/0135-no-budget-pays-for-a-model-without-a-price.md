@@ -48,7 +48,7 @@ LiteLLM says which models have none. `GET /model/info` lists every name with the
 
 - Unless the company switched it off, a budget limits what it pays for. A company that uses an unpriced model today sees its turns fail after the update, until someone adds the price or an admin allows such models; the upgrade notes say so. A new model behind a wildcard waits until LiteLLM's price list has it or the operator gives it a price.
 - A runtime's small background model needs a price too: when it has none, those requests are refused and the turn may fail, naming that model.
-- Tinfirm reads `/model/info` once an hour per company and replica, once a minute while a requested model has no price, and asks `/cost/estimate` once a minute at most for each name that only a wildcard serves and that a run asks for. The first request after an hour waits for the read.
+- Tinfirm reads `/model/info` once an hour per company and replica, once a minute while a requested model has no price, and asks `/cost/estimate` once a minute at most for each name that only a wildcard serves and that a run asks for, and for at most 200 such names per read of the list. A name beyond them is refused until the list is read again, within a minute. The first request after an hour waits for the read.
 - The price itself is not checked. An operator who gives a paid model the price 0 has a budget that does not count it (threat model R75).
 
 ## Not decided here

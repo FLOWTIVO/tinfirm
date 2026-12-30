@@ -99,6 +99,20 @@ class ModelPricingTest {
     }
 
     @Test
+    void theGatewayIsAskedAboutTwoHundredNamesPerRead() {
+        for (int i = 0; i < 200; i++) {
+            assertThat(of("made-up-" + i)).isEqualTo(Priced.UNKNOWN);
+        }
+        assertThat(of("made-up-200")).isEqualTo(Priced.NO);
+        verify(litellm, never()).priced(GATEWAY, "made-up-200");
+        // What was asked before, and what the gateway lists, is still known.
+        assertThat(of("made-up-0")).isEqualTo(Priced.UNKNOWN);
+        assertThat(of("claude-x")).isEqualTo(Priced.YES);
+        later(Duration.ofMinutes(1));
+        assertThat(of("made-up-200")).isEqualTo(Priced.UNKNOWN);
+    }
+
+    @Test
     void aListThatCannotBeReadRefusesNothingAndIsNotAskedForAtEveryRequest() {
         when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
         assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);

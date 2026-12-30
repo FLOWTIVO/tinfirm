@@ -38,7 +38,7 @@ class ModelPricing {
     /** How long a missing price, or a read that failed, counts without asking again. */
     static final Duration RECHECK = Duration.ofMinutes(1);
 
-    /** How many names the gateway did not list are kept with its answer for each, per read of its list. */
+    /** How many names the gateway did not list it is asked about, per read of its list. */
     private static final int MAX_ASKED = 200;
 
     /** Whether a model has a price: a price of 0 is one. */
@@ -101,11 +101,15 @@ class ModelPricing {
         }
         Priced priced = list.of(model);
         if (priced == null) {
+            // Only a run that makes names up asks for so many. Another one is refused until the list is read again,
+            // within a minute: to let it through would let a model without a price through, and to ask would let one
+            // run send the gateway a request of Tinfirm's for each of its own.
+            if (list.asked().size() >= MAX_ASKED) {
+                return Priced.NO;
+            }
             // A name that only a wildcard of the gateway serves (`anthropic/*`), or that it does not serve at all.
             priced = ask(gateway, model);
-            if (list.asked().size() < MAX_ASKED) {
-                list.asked().put(model, priced);
-            }
+            list.asked().put(model, priced);
         }
         return priced;
     }
