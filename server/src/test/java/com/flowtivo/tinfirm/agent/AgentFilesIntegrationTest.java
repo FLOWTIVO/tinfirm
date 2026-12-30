@@ -190,17 +190,33 @@ class AgentFilesIntegrationTest extends IntegrationTest {
         assertThat(alice.get(path).json().get("version").asInt()).isEqualTo(version);
         assertThat(bob.client().put(path + "/definition", Map.of("instructions", "Mine")).problemCode())
             .isEqualTo("AGENT_NOT_EDITABLE");
+    }
 
-        // A tool that is switched off keeps its row, with the approvers the file names.
-        assertThat(owner.patch(company.path("/systems/" + github + "/tools/comment"), Map.of("enabled", false))
-            .status()).isEqualTo(200);
-        String two = alice.get(path + "/file").body().replace("comment: ASK", "comment: ASK_TWO");
-        assertThat(two).contains("comment: ASK_TWO");
-        JsonNode kept = created(alice.post(imports, Map.of("text", two, "agentId", id)));
-        assertThat(alice.put(path + "/definition", kept.get("body")).json().get("systems").get(0).get("tools"))
-            .filteredOn(tool -> tool.get("name").asString().equals("comment"))
-            .singleElement()
-            .satisfies(tool -> assertThat(tool.get("twoApprovers").asBoolean()).isTrue());
+    @Test
+    void aToolThatIsSwitchedOffKeepsItsRowWithTheApproversTheFileNames() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient alice = loginAs(company.email("MEMBER"));
+        UUID crm = createSystem(owner, company, "CRM", "MCP", McpStub.newInstance()
+            .serves(List.of(McpStub.tool("delete_contact", "Deletes a contact"))).url(), false);
+        String tool = company.path("/systems/" + crm + "/tools/");
+        assertThat(owner.post(tool + "refresh", Map.of()).status()).isEqualTo(200);
+        String id = created(alice.post(company.path("/agents"), Map.of("name", "Sales", "runtimes", List.of("CODEX"),
+                "systems", List.of(Map.of("systemId", crm.toString(), "tools", List.of(Map.of("name",
+                        "delete_contact", "mode", "ASK"))))))).get("id").asString();
+        assertThat(owner.patch(tool + "delete_contact", Map.of("enabled", false)).status()).isEqualTo(200);
+
+        String path = company.path("/agents/" + id);
+        String text = alice.get(path + "/file").body();
+        assertThat(text).contains("delete_contact: ASK\n");
+        JsonNode draft = created(alice.post(company.path("/agents/import"), Map.of("agentId", id, "text",
+                text.replace("delete_contact: ASK\n", "delete_contact: ASK_TWO\n"))));
+        ApiResponse applied = alice.put(path + "/definition", draft.get("body"));
+        assertThat(applied.status()).as("%s", applied).isEqualTo(200);
+        assertThat(applied.json().get("systems").get(0).get("tools")).singleElement().satisfies(kept -> {
+            assertThat(kept.get("name").asString()).isEqualTo("delete_contact");
+            assertThat(kept.get("twoApprovers").asBoolean()).isTrue();
+        });
     }
 
     @Test
