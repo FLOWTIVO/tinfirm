@@ -18,7 +18,7 @@ web/e2e/
   fixtures.ts    `test` and `expect` for the specs, plus the axe, phone and screenshot helpers
   smoke/         the harness's own specs, which need no page of the app
   scenarios/     V1, V5, V6 and V7
-  slices/        W0 to W10, a spec per slice
+  slices/        W0 to W11, a spec per slice
   login.spec.ts, secrets.spec.ts   the login page and the company's secrets (`@app`)
   .state/        git-ignored: logs, the seed's ids, the people's sessions
 ```
@@ -41,7 +41,7 @@ E2E_WEB=none npm run e2e         # without the web app: the specs tagged @app ar
 npx playwright test smoke        # one folder; the seed project runs first anyway
 ```
 
-The slices W0 to W10 have their specs in `slices/`, tagged `@app` like the scenarios: they need the app. When the app does not build, `ng serve` serves nothing: the stack stops with "The web app does not build" and points at `e2e/.state/web.log`. `E2E_WEB=none` still runs the specs that need no page.
+The slices W0 to W11 have their specs in `slices/`, tagged `@app` like the scenarios: they need the app. When the app does not build, `ng serve` serves nothing: the stack stops with "The web app does not build" and points at `e2e/.state/web.log`. `E2E_WEB=none` still runs the specs that need no page.
 
 ### Keep a stack up while you write specs
 

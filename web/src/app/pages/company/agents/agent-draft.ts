@@ -409,6 +409,7 @@ export function createRequest(draft: AgentDraft): AgentCreateRequest {
     systems: systemInputs(draft),
     repositories: repositoryInputs(draft),
     hosts: hostInputs(draft),
+    ...(draft.skills.length > 0 ? { skills: skillInputs(draft) } : {}),
     shareGroupIds: [...draft.shareGroupIds],
     sharePrincipalIds: [...draft.sharePrincipalIds],
   };

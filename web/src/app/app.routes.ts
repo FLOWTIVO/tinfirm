@@ -82,6 +82,14 @@ export const companyRoutes: Routes = [
     canActivate: [companyWorkerGuard],
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
+  // The agents that ship with Tinfirm to start one's own from (ADR-0139).
+  {
+    path: 'agents/templates',
+    title: 'Agent templates',
+    canActivate: [companyWorkerGuard],
+    loadComponent: () =>
+      import('./pages/company/agents/agent-templates').then((m) => m.AgentTemplates),
+  },
   {
     path: 'agents/:agentId',
     title: 'Agent',

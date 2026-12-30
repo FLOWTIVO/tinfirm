@@ -3,6 +3,7 @@ import {
   aDraft,
   aJiraSystem,
   anAgentSettings,
+  aSkillSummary,
   aSystem,
   aSystemRepository,
   aSystemTool,
@@ -28,6 +29,7 @@ const FACTS: DraftFacts = {
     ],
   ]),
   repositories: new Map([[IDS.shopRepo, aSystemRepository()]]),
+  skills: new Map([[IDS.skill, aSkillSummary()]]),
   names: new Map(),
 };
 
@@ -52,6 +54,7 @@ describe('the editors filled from a draft', () => {
       ],
       repositories: [{ repositoryId: IDS.shopRepo, access: 'WRITE' }],
       hosts: [{ host: 'registry.npmjs.org', reason: 'Its packages' }],
+      skills: [{ skillId: IDS.skill, version: 2 }],
       shareGroupIds: [IDS.analysts],
     };
     const filled = agentPrefill(body, FACTS);

@@ -23,6 +23,7 @@ import {
   lucideCircleAlert,
   lucideCircleCheck,
   lucideCircleX,
+  lucideFileInput,
   lucideMonitorSmartphone,
   lucidePencil,
   lucidePlug,
@@ -44,6 +45,7 @@ import type {
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { isRetryable } from '../../../core/submission-key';
 import { askOnEveryWrite, settingsRequest } from '../../../shared/agent-settings-model';
+import { DRAFT_SOURCE_ICONS } from '../../../shared/labels';
 import { Time } from '../../../shared/time';
 import { previewRequest } from '../triggers/trigger-draft';
 import { triggerFailure } from '../triggers/trigger-errors';
@@ -81,8 +83,8 @@ const SHOWN_TOOLS = 6;
 let nextId = 0;
 
 /**
- * One draft for the person it was proposed to (ADR-0127, ADR-0130, ADR-0132), on the drafts page and
- * in a sheet beside a conversation: what it makes or changes and who proposed it, the drafter's
+ * One draft for the person it was proposed to (ADR-0127, ADR-0130, ADR-0132, ADR-0139), on the
+ * drafts page and in a sheet beside a conversation: what it makes or changes and who proposed it, the drafter's
  * words as theirs, what an agent could reach and which of its calls ask first, its instructions in
  * full, when a trigger fires with who acts and who pays as its save would bind them now, and a
  * change against the agent or trigger as it is. The actions stay at its foot: **Apply**, which waits
@@ -110,6 +112,7 @@ let nextId = 0;
       lucideCircleAlert,
       lucideCircleCheck,
       lucideCircleX,
+      lucideFileInput,
       lucideMonitorSmartphone,
       lucidePencil,
       lucidePlug,
@@ -151,12 +154,12 @@ let nextId = 0;
             class="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
             data-testid="draft-from"
           >
-            <ng-icon
-              size="13"
-              aria-hidden="true"
-              [name]="d.source === 'CLIENT' ? 'lucideMonitorSmartphone' : 'lucideWandSparkles'"
-            />
+            <ng-icon size="13" aria-hidden="true" [name]="sourceIcons[d.source]" />
             <span class="min-w-0 break-words">{{ by() }}</span>
+            @if (d.fileName) {
+              <span class="text-faint" aria-hidden="true">·</span>
+              <span class="min-w-0 break-all" data-testid="draft-file">{{ d.fileName }}</span>
+            }
             <span class="text-faint" aria-hidden="true">·</span>
             <app-time [value]="d.createdAt" />
             @if (showConversation() && d.conversationId) {
@@ -248,7 +251,28 @@ let nextId = 0;
           </section>
         }
 
-        @if (d.note) {
+        @if (d.source === 'IMPORT') {
+          @if (d.note) {
+            <section
+              class="flex flex-col gap-1.5"
+              data-testid="draft-note"
+              [attr.aria-labelledby]="ids.note"
+            >
+              <h3 class="text-sm font-bold" [id]="ids.note">What to know first</h3>
+              <ul class="list-disc space-y-1 ps-5 text-sm leading-relaxed">
+                @for (
+                  line of d.note.split(
+                    '
+'
+                  );
+                  track $index
+                ) {
+                  <li class="text-pretty break-words">{{ line }}</li>
+                }
+              </ul>
+            </section>
+          }
+        } @else if (d.note) {
           <figure class="flex flex-col gap-1" data-testid="draft-note">
             <figcaption class="text-muted-foreground text-xs font-semibold">
               Why, in {{ possessive() }} words
@@ -553,12 +577,14 @@ export class DraftReview {
   readonly opened = output<Draft>();
 
   protected readonly shownTools = SHOWN_TOOLS;
+  protected readonly sourceIcons = DRAFT_SOURCE_ICONS;
   protected readonly ids = (() => {
     const n = nextId++;
     const id = (part: string) => `draft-review-${n}-${part}`;
     return {
       title: id('title'),
       outcome: id('outcome'),
+      note: id('note'),
       reach: id('reach'),
       change: id('change'),
       text: id('text'),
@@ -746,7 +772,7 @@ export class DraftReview {
     const facts = this.facts();
     switch (d.kind) {
       case 'AGENT':
-        return agentRows(d.body, facts.names);
+        return agentRows(d.body, facts);
       case 'TRIGGER':
         return triggerRows(d.body, facts, this.agentName());
       case 'PERSONAL_SERVER':

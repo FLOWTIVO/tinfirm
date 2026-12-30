@@ -117,13 +117,13 @@ import {
   effectOfPick,
   hostProblem,
   normalizeHost,
-  skillInputs,
   TURN_TIME_LIMIT_MAX,
   TURN_TIME_LIMIT_MIN,
   turnTimeLimitProblem,
   toolsForNewSystem,
   wideningOf,
 } from './agent-draft';
+import { AgentStart, AgentStartNote } from './agent-start';
 import { AgentTestCases } from './agent-test-cases';
 import { testChangeOf } from './agent-test-view';
 import { AGENT_SKILLS_MAX } from '../skills/skill-labels';
@@ -240,6 +240,11 @@ const FIELD_INPUTS: Partial<Record<EditorField, string>> = {
   description: 'agent-description',
   turnTimeLimitMinutes: 'agent-turn-time-limit',
 };
+
+/** The runtimes with `first` as the default, when it is one of them. */
+function withFirst(runtimes: readonly AgentRuntime[], first: AgentRuntime): AgentRuntime[] {
+  return runtimes.includes(first) ? [first, ...runtimes.filter((r) => r !== first)] : [...runtimes];
+}
 
 /** "1 tool", "3 tools". */
 function count(n: number, one: string, many: string): string {
@@ -431,6 +436,7 @@ interface Loaded<T> {
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
+    AgentStartNote,
     AgentTestCases,
     EditedDraftNote,
     ErrorState,
@@ -440,6 +446,7 @@ interface Loaded<T> {
     Segmented,
   ],
   providers: [
+    AgentStart,
     EditedDraft,
     provideIcons({
       lucideArrowLeft,
@@ -485,7 +492,9 @@ interface Loaded<T> {
           {{ saved()?.name ?? 'Agents' }}
         </a>
 
-        @if ((editing() && agentRes.isLoading() && !saved()) || fromDraft.loading()) {
+        @if (
+          (editing() && agentRes.isLoading() && !saved()) || fromDraft.loading() || start.loading()
+        ) {
           <ng-container [ngTemplateOutlet]="heading" />
           <app-list-skeleton [rows]="4" />
         } @else if (editing() && agentRes.error() && !saved()) {
@@ -611,6 +620,8 @@ interface Loaded<T> {
 
             @if (draftId()) {
               <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
+            } @else if (!editing()) {
+              <app-agent-start-note [class.max-lg:hidden]="phoneOnSection()" />
             }
 
             @if (widening().length > 0) {
@@ -2361,6 +2372,10 @@ export class AgentEditor {
   /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
   readonly draftId = input<string | undefined>(undefined);
   protected readonly fromDraft = inject(EditedDraft);
+  /** `?from=`: the agent a new one copies; `?template=`: the template it starts from (ADR-0139). */
+  readonly from = input<string | undefined>(undefined);
+  readonly template = input<string | undefined>(undefined);
+  protected readonly start = inject(AgentStart);
 
   protected readonly sections = computed<AgentSection[]>(() => {
     const saved = this.saved();
@@ -2704,12 +2719,17 @@ export class AgentEditor {
   });
 
   constructor() {
-    // A new agent starts on the suggested runtime, until the person picks.
+    // A new agent starts on the suggested runtime, until the person picks: the first of a template's.
     effect(() => {
       const s = this.suggestion();
+      const template = this.start.started();
       if (!s) return;
       untracked(() => {
-        if (!this.runtimesPicked()) this.draft.update((d) => ({ ...d, runtimes: [s.runtime] }));
+        if (this.runtimesPicked()) return;
+        this.draft.update((d) => ({
+          ...d,
+          runtimes: template ? withFirst(d.runtimes, s.runtime) : [s.runtime],
+        }));
       });
     });
     // The agent as read becomes the baseline and the draft, once.
@@ -2727,6 +2747,14 @@ export class AgentEditor {
     effect(() => {
       if (!this.current.id() || !this.draftId() || this.agentId()) return;
       untracked(() => void this.fillFromDraft(null));
+    });
+    // A new agent that copies another, or starts from a template: likewise.
+    effect(() => {
+      const companyId = this.current.id();
+      const from = this.from();
+      const template = this.template();
+      if (!companyId || this.agentId() || this.draftId() || !(from || template)) return;
+      untracked(() => void this.fillFromStart(companyId, from, template));
     });
     // Each system on the draft: its tools; each code host: its repositories.
     effect(() => {
@@ -2750,7 +2778,7 @@ export class AgentEditor {
     const opened = await this.fromDraft.open(
       companyId,
       draftId,
-      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS'] : ['AGENT'],
+      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS', 'AGENT_DEFINITION'] : ['AGENT'],
       agent?.id ?? null,
     );
     if (!opened) return;
@@ -2761,6 +2789,20 @@ export class AgentEditor {
     if (Array.isArray(body['runtimes'])) this.runtimesPicked.set(true);
     if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS') this.section.set('reach');
     else if (agent && 'instructions' in body) this.section.set('instructions');
+  }
+
+  private async fillFromStart(
+    companyId: string,
+    from: string | undefined,
+    template: string | undefined,
+  ): Promise<void> {
+    const started = from
+      ? await this.start.copy(companyId, from)
+      : await this.start.template(companyId, template!);
+    if (!started) return;
+    // A copy runs on what the agent runs on, whatever the company would suggest.
+    if (started.kind === 'copy') this.runtimesPicked.set(true);
+    this.draft.set(started.draft);
   }
 
   /** Where a save leads: the draft it applied, with what waits next, else the agent. */
@@ -3341,23 +3383,6 @@ export class AgentEditor {
         companyId,
         body: createRequest(this.draft()),
       });
-      // A new agent takes its skills in a call of their own; it exists already if that fails.
-      if (this.draft().skills.length > 0) {
-        try {
-          await this.api.invoke(replaceAgentSkills, {
-            companyId,
-            agentId: agent.id,
-            body: { skills: skillInputs(this.draft()) },
-          });
-        } catch (error) {
-          this.notify.error(`${agent.name} created without its skills`, error);
-          await this.fromDraft.saved(agent.id);
-          void this.router.navigate(['/c', companyId, 'agents', agent.id, 'edit'], {
-            queryParams: { tab: 'skills' },
-          });
-          return;
-        }
-      }
       this.notify.success(
         `${agent.name} created`,
         agent.shares.length > 0 || agent.memberShares.length > 0

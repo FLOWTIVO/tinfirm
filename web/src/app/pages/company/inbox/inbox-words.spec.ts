@@ -312,6 +312,13 @@ describe('inbox words (plan §5)', () => {
       title: 'The Setup assistant drafted “Release notes”',
       body: 'Nothing changes until you apply it',
     });
+    const file = { ...one.drafts, source: 'IMPORT' as const, conversationId: null };
+    expect(inboxRowView({ ...item, drafts: file }, MEMBER).title).toBe(
+      'You imported “Release notes”',
+    );
+    expect(inboxRowView({ ...item, drafts: { ...file, count: 2 } }, MEMBER).title).toBe(
+      'You imported 2 agents',
+    );
     // One row for each client and for each conversation.
     expect(inboxItemKey(item)).toBe('DRAFTS:Claude Code');
     expect(inboxItemKey(one)).toBe(`DRAFTS:${IDS.conversation}`);

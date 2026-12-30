@@ -1,9 +1,15 @@
-import type { AgentToolInput, Draft, ExternalSystem } from '../../../api/generated/models';
+import type {
+  AgentIsolationSetting,
+  AgentSkillInput,
+  AgentToolInput,
+  Draft,
+  ExternalSystem,
+} from '../../../api/generated/models';
 import { RUNTIME_LABELS, SYSTEM_KIND_LABELS } from '../../../shared/labels';
 import { type DraftTool, toolsForNewSystem } from '../agents/agent-draft';
 import { SOURCE_LABELS } from '../triggers/trigger-labels';
-import { triggerFieldText } from './draft-change';
-import { draftedTool } from './draft-prefill';
+import { ISOLATION_WORDS, triggerFieldText } from './draft-change';
+import { draftedSkill, draftedTool } from './draft-prefill';
 import type { DraftFacts } from './draft-reads';
 import { type DraftNames, fieldText, named } from './draft-text';
 
@@ -156,14 +162,33 @@ export function sharedText(body: Draft['body'], names: DraftNames): string {
   return shared.length > 0 ? `You and ${shared.join(', ')}` : 'Only you, until you share it';
 }
 
-/** The rest of an AGENT draft: whom it is shared with, how it runs. */
-export function agentRows(body: Draft['body'], names: DraftNames): FactRow[] {
+/** "deep-research, version 3": the skills an AGENT draft gives it, one a line. */
+function skillsText(value: unknown, facts: DraftFacts): string | null {
+  const lines = records(value).map((input) => {
+    const skill = draftedSkill(input as unknown as AgentSkillInput, facts);
+    return skill
+      ? `${skill.name}, version ${skill.version}`
+      : `A skill you do not see (${String(input['skillId'])})`;
+  });
+  return lines.join('\n') || null;
+}
+
+/** The rest of an AGENT draft: whom it is shared with, what it knows, how it runs. */
+export function agentRows(body: Draft['body'], facts: DraftFacts): FactRow[] {
+  const { names } = facts;
   const limit = body['turnTimeLimitMinutes'];
+  const isolation = body['isolation'] as AgentIsolationSetting | undefined;
   return rows([
     ['shares', 'Who can use it', sharedText(body, names)],
     ['handle', 'Handle', body['handle'] ? `@${String(body['handle'])}` : null],
     ['description', 'Description', fieldText(body['description'])],
+    ['skills', 'Skills', skillsText(body['skills'], facts)],
     ['runtimes', 'Runtime', runtimesText(body['runtimes'])],
+    [
+      'isolation',
+      'Where its turns run',
+      isolation && isolation !== 'AUTOMATIC' ? ISOLATION_WORDS[isolation] : null,
+    ],
     [
       'turnTimeLimitMinutes',
       'Time limit of a turn',

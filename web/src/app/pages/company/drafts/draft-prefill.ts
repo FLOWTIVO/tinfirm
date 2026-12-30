@@ -2,6 +2,7 @@ import type {
   AgentCreateRequest,
   AgentSettings,
   AgentSettingsRequest,
+  AgentSkillInput,
   AgentSystemInput,
   AgentToolInput,
   Draft,
@@ -15,6 +16,8 @@ import type {
 } from '../../../api/generated/models';
 import {
   type AgentDraft,
+  type DraftRepository,
+  type DraftSkill,
   type DraftSystem,
   type DraftTool,
   EMPTY_DRAFT,
@@ -85,6 +88,35 @@ export function draftedSystem(input: AgentSystemInput, facts: DraftFacts): Draft
   };
 }
 
+/** A repository the body gives an agent; null when the person does not see it. */
+export function draftedRepository(
+  input: { repositoryId: string; access?: string },
+  facts: DraftFacts,
+): DraftRepository | null {
+  const repository = facts.repositories.get(input.repositoryId);
+  if (!repository) return null;
+  return {
+    repositoryId: repository.id,
+    systemId: repository.systemId,
+    name: repository.name,
+    access: input.access === 'WRITE' ? 'WRITE' : 'READ',
+  };
+}
+
+/** A skill the body gives an agent, at its version or the latest; null when they do not see it. */
+export function draftedSkill(input: AgentSkillInput, facts: DraftFacts): DraftSkill | null {
+  const skill = facts.skills.get(input.skillId);
+  if (!skill) return null;
+  return {
+    skillId: skill.id,
+    name: skill.name,
+    description: skill.description,
+    version: input.version ?? skill.latestVersion,
+    latestVersion: skill.latestVersion,
+    deleted: false,
+  };
+}
+
 /** The new agent an AGENT draft describes, in the agent editor's form, over its `base`. */
 export function agentPrefill(
   body: Draft['body'],
@@ -108,24 +140,16 @@ export function agentPrefill(
     systems: records<AgentSystemInput>(request.systems).flatMap(
       (input) => draftedSystem(input, facts) ?? [],
     ),
-    repositories: records<{ repositoryId: string; access: 'READ' | 'WRITE' }>(
-      request.repositories,
-    ).flatMap((input) => {
-      const repository = facts.repositories.get(input.repositoryId);
-      if (!repository) return [];
-      return [
-        {
-          repositoryId: repository.id,
-          systemId: repository.systemId,
-          name: repository.name,
-          access: input.access === 'WRITE' ? ('WRITE' as const) : ('READ' as const),
-        },
-      ];
-    }),
+    repositories: records<{ repositoryId: string; access: string }>(request.repositories).flatMap(
+      (input) => draftedRepository(input, facts) ?? [],
+    ),
     hosts: records<{ host: string; reason?: string | null }>(request.hosts).map((h) => ({
       host: String(h.host),
       reason: h.reason ?? null,
     })),
+    skills: records<AgentSkillInput>(request.skills).flatMap(
+      (input) => draftedSkill(input, facts) ?? [],
+    ),
     shareGroupIds: texts(request.shareGroupIds),
     sharePrincipalIds: texts(request.sharePrincipalIds),
   };

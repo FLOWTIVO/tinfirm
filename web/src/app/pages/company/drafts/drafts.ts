@@ -2,8 +2,8 @@ import type { Draft, DraftKind } from '../../../api/generated/models';
 import { isChange } from './draft-change';
 
 /**
- * The rules of drafts that every place showing them shares (ADR-0127, ADR-0130, ADR-0132): what a
- * kind makes, which drafts belong together, in which order they apply, what one sends, and what an
+ * The rules of drafts that every place showing them shares (ADR-0127, ADR-0130, ADR-0132,
+ * ADR-0139): what a kind makes, which drafts belong together, in which order they apply, what one sends, and what an
  * Apply made whose record failed.
  */
 
@@ -16,6 +16,7 @@ export const DRAFT_KIND_LABELS: Record<DraftKind, string> = {
   AGENT_CHANGE: 'Change an agent',
   AGENT_SYSTEMS: 'Change an agent’s systems and tools',
   AGENT_HOSTS: 'Change an agent’s network hosts',
+  AGENT_DEFINITION: 'Change an agent, from a file',
   TRIGGER_CHANGE: 'Change a trigger',
 };
 
@@ -28,23 +29,31 @@ export const DRAFT_KIND_ICONS: Record<DraftKind, string> = {
   AGENT_CHANGE: 'lucideBot',
   AGENT_SYSTEMS: 'lucideBot',
   AGENT_HOSTS: 'lucideBot',
+  AGENT_DEFINITION: 'lucideBot',
   TRIGGER_CHANGE: 'lucideZap',
 };
 
-/** Who proposed it, as the person knows them: an AI client's name, or the Setup assistant. */
+/** Who proposed it, as the person knows them: an AI client's name, the Setup assistant, a file. */
 export function draftedBy(draft: Pick<Draft, 'source' | 'clientName'>): string {
-  return draft.source === 'CLIENT' ? (draft.clientName ?? 'An AI client') : 'Setup assistant';
+  switch (draft.source) {
+    case 'CLIENT':
+      return draft.clientName ?? 'An AI client';
+    case 'IMPORT':
+      return 'Your import';
+    default:
+      return 'Setup assistant';
+  }
 }
 
 // --- What belongs together -----------------------------------------------------------------------
 
-/** The drafts of one AI client, or of one conversation with the Setup assistant. */
+/** The drafts of one AI client, of one conversation with the Setup assistant, or of the imports. */
 export interface DraftGroup {
   readonly key: string;
   readonly source: Draft['source'];
-  /** The AI client's name, or "Setup assistant". */
+  /** The AI client's name, "Setup assistant" or "Your imports". */
   readonly name: string;
-  /** The assistant's conversation; null for an AI client's. */
+  /** The assistant's conversation; null for the others. */
   readonly conversation: { readonly id: string; readonly title: string } | null;
   /** The ones that wait for the person, oldest first: a draft comes after what it needs. */
   readonly waiting: readonly Draft[];
@@ -52,8 +61,9 @@ export interface DraftGroup {
   readonly done: readonly Draft[];
 }
 
-/** The key of a draft's group: its AI client, or its conversation. */
+/** The key of a draft's group: its AI client, its conversation, or the person's imports. */
 export function groupKey(draft: Draft): string {
+  if (draft.source === 'IMPORT') return 'import';
   return draft.source === 'CLIENT'
     ? `client:${draft.clientName ?? ''}`
     : `conversation:${draft.conversationId ?? ''}`;
@@ -75,7 +85,7 @@ export function draftGroups(drafts: readonly Draft[]): DraftGroup[] {
     return {
       key,
       source: first.source,
-      name: draftedBy(first),
+      name: first.source === 'IMPORT' ? 'Your imports' : draftedBy(first),
       conversation: first.conversationId
         ? { id: first.conversationId, title: first.conversationTitle ?? 'Its conversation' }
         : null,
@@ -252,6 +262,7 @@ export function draftEditor(companyId: string, draft: Draft): readonly string[] 
     case 'AGENT_CHANGE':
     case 'AGENT_SYSTEMS':
     case 'AGENT_HOSTS':
+    case 'AGENT_DEFINITION':
       return draft.targetId ? ['/c', companyId, 'agents', draft.targetId, 'edit'] : null;
     case 'TRIGGER_CHANGE':
       return draft.targetId ? ['/c', companyId, 'triggers', draft.targetId, 'edit'] : null;

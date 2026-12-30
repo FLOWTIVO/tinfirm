@@ -12,6 +12,10 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideCircleAlert,
+  lucideCopy,
+  lucideDownload,
+  lucideEllipsis,
+  lucideFileInput,
   lucideFlaskConical,
   lucideInfo,
   lucideMessageSquare,
@@ -26,10 +30,12 @@ import {
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   deleteAgent,
+  exportAgent,
   getAgent,
   getAgentReadiness,
   listMyAccounts,
@@ -43,6 +49,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { canEditAgent, canUseAgent, isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
+import { saveFile } from '../../../shared/files/save-file';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Markdown } from '../../../shared/markdown';
@@ -56,6 +63,7 @@ import {
 } from '../../../shared/runner-hosts/isolation-view';
 import { AccessReviewPanel } from './access-review-panel';
 import { AgentDefinition } from './agent-definition';
+import { AgentImportDialog } from './agent-import-dialog';
 import { AgentSkills } from './agent-skills';
 import { notUsableText, runtimesText, sharingText } from './agent-labels';
 import { WideningCard } from './widening-card';
@@ -70,7 +78,9 @@ const NOT_EDITABLE = {
  * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
  * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
  * new version to accept (the widening card); and, for whoever may edit it, the access review
- * (ADR-0128), Edit, its test cases (ADR-0138), Pause (with stopping the turns that run) or Resume, and Delete.
+ * (ADR-0128), Edit, its test cases (ADR-0138), Pause (with stopping the turns that run) or Resume,
+ * and Delete. Its menu copies it into a new agent, exports it as a file, and for an editor imports a
+ * change of it (ADR-0139).
  */
 @Component({
   selector: 'app-agent-page',
@@ -80,9 +90,11 @@ const NOT_EDITABLE = {
     HlmAlertImports,
     HlmAlertDialogImports,
     HlmButton,
+    HlmDropdownMenuImports,
     HlmSpinner,
     AccessReviewPanel,
     AgentDefinition,
+    AgentImportDialog,
     AgentSkills,
     ErrorState,
     ListSkeleton,
@@ -97,6 +109,10 @@ const NOT_EDITABLE = {
     provideIcons({
       lucideArrowLeft,
       lucideCircleAlert,
+      lucideCopy,
+      lucideDownload,
+      lucideEllipsis,
+      lucideFileInput,
       lucideFlaskConical,
       lucideInfo,
       lucideMessageSquare,
@@ -253,8 +269,85 @@ const NOT_EDITABLE = {
                   Delete
                 </button>
               }
+              @if (!a.builtIn) {
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="icon-sm"
+                  type="button"
+                  data-testid="agent-menu"
+                  [attr.aria-label]="'More actions for ' + a.name"
+                  [hlmDropdownMenuTrigger]="menu"
+                  align="end"
+                >
+                  <ng-icon name="lucideEllipsis" aria-hidden="true" />
+                </button>
+              }
             </div>
           </header>
+
+          <ng-template #menu>
+            <hlm-dropdown-menu class="w-76">
+              @if (member()) {
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  class="items-start gap-2.5 px-2.5 py-2 text-start"
+                  data-testid="duplicate-agent"
+                  (triggered)="duplicate()"
+                >
+                  <ng-icon name="lucideCopy" class="mt-0.5" aria-hidden="true" />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="font-semibold">Duplicate</span>
+                    <span class="text-muted-foreground text-xs"
+                      >A new agent of your own, filled in like this one</span
+                    >
+                  </span>
+                </button>
+              }
+              <button
+                hlmDropdownMenuItem
+                type="button"
+                class="items-start gap-2.5 px-2.5 py-2 text-start"
+                data-testid="export-agent"
+                (triggered)="export()"
+              >
+                <ng-icon name="lucideDownload" class="mt-0.5" aria-hidden="true" />
+                <span class="flex min-w-0 flex-col">
+                  <span class="font-semibold">Export as a file</span>
+                  <span class="text-muted-foreground text-xs"
+                    >Its settings and instructions, without accounts or secrets</span
+                  >
+                </span>
+              </button>
+              @if (editable()) {
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  class="items-start gap-2.5 px-2.5 py-2 text-start"
+                  data-testid="import-change"
+                  (triggered)="importing.set(true)"
+                >
+                  <ng-icon name="lucideFileInput" class="mt-0.5" aria-hidden="true" />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="font-semibold">Import a change…</span>
+                    <span class="text-muted-foreground text-xs"
+                      >From its file: you review the change before it applies</span
+                    >
+                  </span>
+                </button>
+              }
+            </hlm-dropdown-menu>
+          </ng-template>
+
+          @if (companyId) {
+            <app-agent-import-dialog
+              [companyId]="companyId"
+              [open]="importing()"
+              [target]="a"
+              (closed)="importing.set(false)"
+            />
+          }
 
           @if (a.status === 'PAUSED') {
             <div
@@ -640,6 +733,28 @@ export class AgentPage {
   protected onAccepted(): void {
     this.agentRes.reload();
     this.notify.success('Version accepted', 'Your conversations use it from their next turn.');
+  }
+
+  // --- Copy, export, import (ADR-0139) --------------------------------------------------------
+
+  protected readonly importing = signal(false);
+
+  protected duplicate(): void {
+    void this.router.navigate(['/c', this.current.id(), 'agents', 'new'], {
+      queryParams: { from: this.agentId() },
+    });
+  }
+
+  protected async export(): Promise<void> {
+    const companyId = this.current.id();
+    const a = this.agent();
+    if (!companyId || !a) return;
+    try {
+      const file = await this.api.invoke(exportAgent, { companyId, agentId: a.id });
+      saveFile(file, `${a.handle}.agent.md`);
+    } catch (error) {
+      this.notify.error(`Couldn't export ${a.name}`, error);
+    }
   }
 
   // --- Pause, resume, delete ------------------------------------------------------------------

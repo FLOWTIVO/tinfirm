@@ -19,6 +19,7 @@ import {
   lucideCirclePlay,
   lucideKeyRound,
   lucideLogIn,
+  lucideFileInput,
   lucideMonitorSmartphone,
   lucideShieldAlert,
   lucideWandSparkles,
@@ -45,6 +46,7 @@ import { BindingCard } from '../../../shared/binding-card';
 import { DecisionCard, decisionActions } from '../../../shared/decision-card';
 import { formatAbsolute } from '../../../shared/time';
 import { initials } from '../../../shared/forms';
+import { DRAFT_SOURCE_ICONS } from '../../../shared/labels';
 import { signInReturnTo } from '../../../shared/sign-in-result';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { accountProblemMessage } from '../../../shared/token-hints';
@@ -121,6 +123,7 @@ let nextId = 0;
       lucideCirclePlay,
       lucideKeyRound,
       lucideLogIn,
+      lucideFileInput,
       lucideMonitorSmartphone,
       lucideShieldAlert,
       lucideWandSparkles,
@@ -462,8 +465,7 @@ export class InboxNeed {
   protected readonly initials = computed(() => initials(this.agent()));
   protected readonly tileIcon = computed(() => {
     const { kind, drafts } = this.item();
-    if (drafts)
-      return drafts.source === 'CLIENT' ? 'lucideMonitorSmartphone' : 'lucideWandSparkles';
+    if (drafts) return DRAFT_SOURCE_ICONS[drafts.source];
     return kind === 'AUDIT_CHECK' ? 'lucideShieldAlert' : 'lucideKeyRound';
   });
   protected readonly tileClass = computed(
