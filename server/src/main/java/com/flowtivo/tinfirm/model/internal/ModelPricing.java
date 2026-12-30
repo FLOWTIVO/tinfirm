@@ -5,7 +5,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.jspecify.annotations.Nullable;
@@ -48,13 +50,21 @@ class ModelPricing {
 
     /**
      * What the gateway listed under the settings of {@code updatedAt}, and what it answered for names it does not list.
+     *
+     * @param asked its answer for each such name, not there yet while it is being asked
+     * @param asks  how many more names it is asked about
      */
-    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models, Map<String, Priced> asked) {
+    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models,
+            Map<String, CompletableFuture<Priced>> asked, Semaphore asks) {
 
         /** What the list says of the model; null when the gateway was not asked about it yet. */
         @Nullable Priced of(String model) {
             Boolean priced = models.get(model);
-            return priced != null ? priced ? Priced.YES : Priced.NO : asked.get(model);
+            if (priced != null) {
+                return priced ? Priced.YES : Priced.NO;
+            }
+            CompletableFuture<Priced> answer = asked.get(model);
+            return answer != null ? answer.getNow(null) : null;
         }
     }
 
@@ -100,16 +110,33 @@ class ModelPricing {
             return Priced.UNKNOWN;
         }
         Priced priced = list.of(model);
-        if (priced == null) {
-            // Only a run that makes names up asks for so many. Another one is refused until the list is read again,
-            // within a minute: to let it through would let a model without a price through, and to ask would let one
-            // run send the gateway a request of Tinfirm's for each of its own.
-            if (list.asked().size() >= MAX_ASKED) {
-                return Priced.NO;
-            }
-            // A name that only a wildcard of the gateway serves (`anthropic/*`), or that it does not serve at all.
+        return priced != null ? priced : asked(list, gateway, model);
+    }
+
+    /**
+     * What the gateway says of a name it does not list, one that only a wildcard of it serves ({@code anthropic/*}) or
+     * that it does not serve at all: asked once per read of the list, also when several requests name it at once.
+     */
+    private Priced asked(Listed list, Gateway gateway, String model) {
+        CompletableFuture<Priced> answer = new CompletableFuture<>();
+        CompletableFuture<Priced> first = list.asked().putIfAbsent(model, answer);
+        if (first != null) {
+            return first.join();
+        }
+        // Only a run that makes names up asks for so many. Another one is refused until the list is read again, within
+        // a minute: to let it through would let a model without a price through, and to ask would let one run send the
+        // gateway a request of Tinfirm's for each of its own.
+        if (!list.asks().tryAcquire()) {
+            list.asked().remove(model);
+            answer.complete(Priced.NO);
+            return Priced.NO;
+        }
+        Priced priced = Priced.UNKNOWN;
+        try {
             priced = ask(gateway, model);
-            list.asked().put(model, priced);
+        }
+        finally {
+            answer.complete(priced);
         }
         return priced;
     }
@@ -150,7 +177,7 @@ class ModelPricing {
             }
             try {
                 Listed read = new Listed(settingsAt, now, Map.copyOf(adapter.priced(gateway)),
-                        new ConcurrentHashMap<>());
+                        new ConcurrentHashMap<>(), new Semaphore(MAX_ASKED));
                 lists.put(companyId, read);
                 failed.remove(companyId);
                 return read;
