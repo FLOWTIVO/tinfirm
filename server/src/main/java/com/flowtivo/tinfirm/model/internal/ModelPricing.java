@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.jspecify.annotations.Nullable;
@@ -48,8 +49,11 @@ class ModelPricing {
 
     /**
      * What the gateway listed under the settings of {@code updatedAt}, and what it answered for names it does not list.
+     *
+     * @param asks how many more such names it is asked about, those it is being asked about now taken off
      */
-    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models, Map<String, Priced> asked) {
+    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models, Map<String, Priced> asked,
+            Semaphore asks) {
 
         /** What the list says of the model; null when the gateway was not asked about it yet. */
         @Nullable Priced of(String model) {
@@ -104,12 +108,15 @@ class ModelPricing {
             // Only a run that makes names up asks for so many. Another one is refused until the list is read again,
             // within a minute: to let it through would let a model without a price through, and to ask would let one
             // run send the gateway a request of Tinfirm's for each of its own.
-            if (list.asked().size() >= MAX_ASKED) {
+            if (!list.asks().tryAcquire()) {
                 return Priced.NO;
             }
             // A name that only a wildcard of the gateway serves (`anthropic/*`), or that it does not serve at all.
             priced = ask(gateway, model);
-            list.asked().put(model, priced);
+            if (list.asked().put(model, priced) != null) {
+                // Two requests asked about the same name at once: it counts once.
+                list.asks().release();
+            }
         }
         return priced;
     }
@@ -150,7 +157,7 @@ class ModelPricing {
             }
             try {
                 Listed read = new Listed(settingsAt, now, Map.copyOf(adapter.priced(gateway)),
-                        new ConcurrentHashMap<>());
+                        new ConcurrentHashMap<>(), new Semaphore(MAX_ASKED));
                 lists.put(companyId, read);
                 failed.remove(companyId);
                 return read;

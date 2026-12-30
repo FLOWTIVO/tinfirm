@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.model.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -12,9 +13,16 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -110,6 +118,29 @@ class ModelPricingTest {
         assertThat(of("claude-x")).isEqualTo(Priced.YES);
         later(Duration.ofMinutes(1));
         assertThat(of("made-up-200")).isEqualTo(Priced.UNKNOWN);
+    }
+
+    @Test
+    void requestsAtTheSameTimeAskAboutNoMoreNames() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        CountDownLatch answers = new CountDownLatch(1);
+        when(litellm.priced(any(), anyString())).thenAnswer(call -> {
+            asked.incrementAndGet();
+            answers.await();
+            return Optional.empty();
+        });
+        List<Future<Priced>> requests = new ArrayList<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 230; i++) {
+                String model = "made-up-" + i;
+                requests.add(threads.submit(() -> of(model)));
+            }
+            // The 30 over the limit are refused while the gateway still owes every answer.
+            await().atMost(Duration.ofSeconds(10)).until(() -> requests.stream().filter(Future::isDone).count() == 30);
+            answers.countDown();
+        }
+        assertThat(asked).hasValue(200);
+        assertThat(requests.stream().map(Future::resultNow).filter(Priced.NO::equals)).hasSize(30);
     }
 
     @Test
