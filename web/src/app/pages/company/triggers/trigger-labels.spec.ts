@@ -3,10 +3,13 @@ import { anInboxTrigger } from '../../../testing/fixtures';
 import {
   actionsFor,
   actionText,
+  EVENT_LABELS,
+  eventLabel,
   eventsFor,
   inboxTriggerNeedsYou,
   inboxTriggerText,
   isTracker,
+  scopeHint,
   subjectsFor,
 } from './trigger-labels';
 
@@ -17,11 +20,21 @@ describe('the words of triggers', () => {
     ['LINEAR', true, ['ISSUE'], ['TRANSITION', 'LABEL_ADD', 'LABEL_REMOVE']],
     ['GITHUB', true, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE']],
     ['GITLAB', true, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE']],
+    ['BITBUCKET_CLOUD', true, ['CHANGE_REQUEST'], ['CLOSE']],
+    ['BITBUCKET_DC', true, ['CHANGE_REQUEST'], ['CLOSE']],
     ['MCP', false, ['ANY', 'ISSUE', 'CHANGE_REQUEST'], []],
   ])('%s: a tracker %s, its subjects and its write-back', (kind, tracker, subjects, actions) => {
     expect(isTracker(kind)).toBe(tracker);
     expect(subjectsFor(kind)).toEqual(subjects);
     expect(actionsFor(kind)).toEqual(actions);
+  });
+
+  it('offers Bitbucket its pull requests, without labels, and says who is asked to review', () => {
+    expect(eventsFor('BITBUCKET_CLOUD')).toContain('CHANGE_REQUEST_OPENED');
+    expect(eventsFor('BITBUCKET_DC')).not.toContain('LABEL_ADDED');
+    expect(eventLabel('ASSIGNED', 'BITBUCKET_DC')).toBe('The trigger’s account asked to review');
+    expect(eventLabel('ASSIGNED', 'GITHUB')).toBe(EVENT_LABELS.ASSIGNED);
+    expect(scopeHint('BITBUCKET_CLOUD').hint).toContain('this is needed');
   });
 
   it('offers the statuses of Jira and Linear and no change requests, and code hosts the reverse', () => {

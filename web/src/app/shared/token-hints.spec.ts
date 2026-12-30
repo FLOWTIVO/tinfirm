@@ -8,16 +8,18 @@ function failure(status: number, code?: string, detail?: string): HttpErrorRespo
 
 describe('tokenHint', () => {
   it.each`
-    kind            | label
-    ${'JIRA_DC'}    | ${'Personal access token'}
-    ${'JIRA_CLOUD'} | ${'Email and API token'}
-    ${'LINEAR'}     | ${'API key'}
-    ${'GITHUB'}     | ${'GitHub token'}
-    ${'GITLAB'}     | ${'GitLab token'}
-    ${'GIT'}        | ${'Token for git'}
-    ${'MCP'}        | ${'Token'}
-    ${'SLACK'}      | ${'Token'}
-    ${null}         | ${'Token'}
+    kind                 | label
+    ${'JIRA_DC'}         | ${'Personal access token'}
+    ${'JIRA_CLOUD'}      | ${'Email and API token'}
+    ${'LINEAR'}          | ${'API key'}
+    ${'BITBUCKET_CLOUD'} | ${'Bitbucket API token'}
+    ${'BITBUCKET_DC'}    | ${'HTTP access token'}
+    ${'GITHUB'}          | ${'GitHub token'}
+    ${'GITLAB'}          | ${'GitLab token'}
+    ${'GIT'}             | ${'Token for git'}
+    ${'MCP'}             | ${'Token'}
+    ${'SLACK'}           | ${'Token'}
+    ${null}              | ${'Token'}
   `('asks for the token $kind takes', ({ kind, label }) => {
     expect(tokenHint(kind).label).toBe(label);
   });

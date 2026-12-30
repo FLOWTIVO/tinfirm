@@ -77,6 +77,8 @@ const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'GITHUB',
   'GITLAB',
   'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ]);
 
 /** Whose settings these are: a person's own, or a trigger's (package 4). */
@@ -1126,6 +1128,7 @@ export class AgentSettingsForm {
   /** Keys as the kind has them: a tracker's projects or teams, a code host's repositories. */
   protected projectsExample(kind: SystemKind): string {
     if (kind === 'LINEAR') return 'ENG, OPS';
+    if (kind === 'BITBUCKET_DC') return 'SHOP/web';
     return kind === 'JIRA_DC' || kind === 'JIRA_CLOUD' ? 'SHOP, OPS' : 'acme/shop';
   }
 

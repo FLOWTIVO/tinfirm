@@ -24,7 +24,7 @@ import {
   settingsDraftOf,
   settingsRequest,
 } from '../../../shared/agent-settings-model';
-import { EVENTS_WITH_VALUE, subjectsFor } from './trigger-labels';
+import { EVENTS_WITH_VALUE, isBitbucket, subjectsFor } from './trigger-labels';
 
 /**
  * The trigger editor's draft (plan §4.5; the package 4 contract, §5.2 and §6) and what it sends:
@@ -597,9 +597,10 @@ export type DraftErrors = Partial<Record<TriggerSection | 'name', string>>;
 /**
  * What keeps a draft from being previewed or saved, said before the server: a name, an agent and
  * an instruction; a tracker's system and events with their values; a schedule's cron, its floor
- * and its zone; a row on the source system (SOURCE_ACCOUNT_REQUIRED); a payer.
+ * and its zone; a row on the source system (SOURCE_ACCOUNT_REQUIRED); a payer. With the kind of the
+ * tracker's system, also the repository a Bitbucket trigger needs.
  */
-export function draftErrors(draft: TriggerDraft): DraftErrors {
+export function draftErrors(draft: TriggerDraft, kind?: SystemKind | null): DraftErrors {
   const errors: DraftErrors = {};
   if (!draft.name.trim()) errors.name = 'Name the trigger.';
   else if (draft.name.trim().length > MAX_NAME) errors.name = `At most ${MAX_NAME} characters.`;
@@ -609,6 +610,8 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
     else {
       const missing = draft.events.find((e) => EVENTS_WITH_VALUE.has(e.event) && !e.value.trim());
       if (missing) errors.when = 'Name the status or the label of each event that takes one.';
+      else if (isBitbucket(kind) && !draft.scope.trim())
+        errors.when = 'Name the repository the trigger watches.';
     }
   } else if (draft.source === 'CHANNEL') {
     if (!draft.systemId) errors.when = 'Pick the chat whose channels it listens in.';
@@ -662,8 +665,8 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
 }
 
 /** Whether a draft can be previewed: everything but the payer may still be missing for the panel. */
-export function previewable(draft: TriggerDraft): boolean {
-  const errors = draftErrors(draft);
+export function previewable(draft: TriggerDraft, kind?: SystemKind | null): boolean {
+  const errors = draftErrors(draft, kind);
   return !errors.name && !errors.when && !errors.agent && !errors.payer;
 }
 

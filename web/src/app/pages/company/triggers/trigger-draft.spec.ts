@@ -217,6 +217,16 @@ describe('the trigger editor’s draft', () => {
       else expect(when).toContain(says);
     });
 
+    it('asks for the repository of a Bitbucket trigger, which is read one at a time', () => {
+      const draft = aDraft({ scope: ' ' });
+      expect(draftErrors(draft, 'GITHUB')).toEqual({});
+      expect(draftErrors(draft, 'BITBUCKET_CLOUD')).toEqual({
+        when: 'Name the repository the trigger watches.',
+      });
+      expect(previewable(draft, 'BITBUCKET_DC')).toBe(false);
+      expect(previewable(aDraft({ scope: 'SHOP/web' }), 'BITBUCKET_DC')).toBe(true);
+    });
+
     it('previews once name, rule, agent and payer are there; the source’s row may still be missing', () => {
       expect(previewable(aDraft())).toBe(true);
       expect(previewable(aDraft({ accounts: [] }))).toBe(true);

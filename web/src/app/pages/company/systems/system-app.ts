@@ -213,8 +213,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
           <app-setting-row rowId="app-scopes" label="Scopes" data-testid="app-scopes">
             <span class="text-sm">
               @if (slack()) {
-                <code class="font-mono break-all">{{ slackScopes }}</code
-                >, as the manifest asks
+                <code class="font-mono break-all">{{ slackScopes }}</code>, as the manifest asks
               } @else if (app.scopes) {
                 <code class="font-mono break-all">{{ app.scopes }}</code>
               } @else {
@@ -245,7 +244,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
         <code class="font-mono">history</code> tool.
       } @else {
         Register an OAuth app at {{ appWhere() }} with this callback URL, then set its client ID and
-        secret here.
+        secret here. {{ appNote() }}
       }
     </ng-template>
 
@@ -259,8 +258,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
           <p hlmDialogDescription>
             @if (callbackUrl(); as callback) {
               The callback URL to register at {{ appWhere() }} is
-              <code class="font-mono break-all">{{ callback }}</code
-              >.
+              <code class="font-mono break-all">{{ callback }}</code>.
             } @else {
               The client Tinfirm has at {{ appWhere() }}.
             }
@@ -398,6 +396,7 @@ export class SystemApp {
   /** Whoever manages it sees the app; anyone else sees whether there is one. */
   protected readonly hasApp = computed(() => !!this.system().app || this.system().oauthAvailable);
   protected readonly appWhere = computed(() => systemKind(this.system().kind).appWhere);
+  protected readonly appNote = computed(() => systemKind(this.system().kind).appNote ?? '');
   /** Slack's app: a client ID and a secret, its scopes fixed by the manifest. */
   protected readonly slack = computed(() => this.system().kind === 'SLACK');
   protected readonly slackScopes = SLACK_HISTORY_SCOPES;

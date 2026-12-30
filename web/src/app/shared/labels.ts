@@ -53,6 +53,8 @@ export const SYSTEM_KIND_LABELS: Record<SystemKind, string> = {
   GITHUB: 'GitHub',
   GITLAB: 'GitLab',
   LINEAR: 'Linear',
+  BITBUCKET_CLOUD: 'Bitbucket Cloud',
+  BITBUCKET_DC: 'Bitbucket Data Center',
   GIT: 'Git',
   MCP: 'MCP server',
   SLACK: 'Slack',

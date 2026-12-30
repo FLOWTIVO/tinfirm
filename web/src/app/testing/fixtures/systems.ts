@@ -19,6 +19,8 @@ const RECEIVES_DATA: readonly SystemKind[] = [
   'MCP',
   'SLACK',
   'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ];
 
 export function aSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem {

@@ -40,11 +40,12 @@ import {
   type TriggerDraft,
 } from './trigger-draft';
 import {
-  EVENT_LABELS,
+  eventLabel,
   EVENT_VALUE_LABELS,
   EVENTS_WITH_VALUE,
   eventsFor,
   hasWorkflow,
+  isBitbucket,
   isJira,
   REPEAT_CHOICES,
   scopeHint,
@@ -87,7 +88,7 @@ const MENU_SCREEN = '(min-width: 40rem)';
 
 const NO_SYSTEM: Record<string, string> = {
   TRACKER:
-    'No Jira, Linear, GitHub or GitLab system is set up in this company yet. An admin adds one under Systems.',
+    'No Jira, Linear, GitHub, GitLab or Bitbucket system is set up in this company yet. An admin adds one under Systems.',
   CHANNEL:
     'No Slack or Teams system is set up in this company yet. An admin adds one under Systems.',
   WEBHOOK: 'No webhook is set up in this company yet. An admin registers one under Systems.',
@@ -125,12 +126,12 @@ type ConditionField = keyof Omit<DraftConditionGroup, 'authors'>;
 const CONDITION_ROWS: readonly {
   field: ConditionField;
   label: string;
-  only?: 'workflow' | 'jira';
+  only?: 'workflow' | 'jira' | 'labels';
 }[] = [
   { field: 'statuses', label: 'Status is one of', only: 'workflow' },
   { field: 'notStatuses', label: 'Status is none of', only: 'workflow' },
-  { field: 'labels', label: 'Has a label of' },
-  { field: 'notLabels', label: 'Has no label of' },
+  { field: 'labels', label: 'Has a label of', only: 'labels' },
+  { field: 'notLabels', label: 'Has no label of', only: 'labels' },
   { field: 'types', label: 'Type is one of', only: 'jira' },
   { field: 'notTypes', label: 'Type is none of', only: 'jira' },
 ];
@@ -482,7 +483,9 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
                 (valueChange)="setEvent(i, $any($event))"
               >
                 @for (option of events(); track option) {
-                  <option hlmNativeSelectOption [value]="option">{{ eventLabels[option] }}</option>
+                  <option hlmNativeSelectOption [value]="option">
+                    {{ eventLabel(option, system()?.kind) }}
+                  </option>
                 }
               </hlm-native-select>
               @if (withValue.has(e.event)) {
@@ -792,7 +795,7 @@ export class TriggerWhenFields {
   protected readonly fieldClass =
     'border-input bg-card hover:bg-accent/40 focus-visible:border-ring focus-visible:ring-ring/50 aria-expanded:border-ring flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border ps-3 pe-2.5 text-start text-base outline-none focus-visible:ring-3 sm:h-9 sm:max-w-sm sm:text-sm';
   protected readonly kindLabels = SYSTEM_KIND_LABELS;
-  protected readonly eventLabels = EVENT_LABELS;
+  protected readonly eventLabel = eventLabel;
   protected readonly valueLabels = EVENT_VALUE_LABELS;
   protected readonly withValue = EVENTS_WITH_VALUE;
   protected readonly subjectLabels = SUBJECT_LABELS;
@@ -822,6 +825,7 @@ export class TriggerWhenFields {
   protected readonly conditionRows = computed(() =>
     CONDITION_ROWS.filter((r) => {
       const kind = this.system()?.kind;
+      if (r.only === 'labels') return !isBitbucket(kind);
       return !r.only || (r.only === 'jira' ? isJira(kind) : hasWorkflow(kind));
     }),
   );
