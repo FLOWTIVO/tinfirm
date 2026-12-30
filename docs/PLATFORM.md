@@ -33,7 +33,7 @@ Company (tenant)
 ├── Service account ──────────────────────┴─ Principal: whom work acts for, and who pays
 │    └── Model access: a LiteLLM key and budget (or a member's subscription on their own host)
 ├── Group (members; may use service accounts; receives grants; forms trigger teams; shares agents and skills)
-├── System (Jira, GitHub, GitLab, git, MCP, Slack, Teams, webhook; one Sign-in app; personal MCP servers)
+├── System (Jira, Linear, GitHub, GitLab, git, MCP, Slack, Teams, webhook; one Sign-in app; personal MCP servers)
 │    ├── Account (a member's own credential and identity on the system; one per member)
 │    ├── Credential (the company's, named; any number; never on a personal server)
 │    │    ├── Grant (lent to a group, READ | WRITE)
@@ -92,6 +92,7 @@ Company (tenant)
 | Kind | Events | Tools | Repositories | Chat |
 |---|---|---|---|---|
 | `JIRA_DC`, `JIRA_CLOUD` | Issues, polled | Fixed catalogue | | |
+| `LINEAR` ([ADR-0137](adr/0137-linear-as-a-tracker.md)) | Issues, polled | Fixed catalogue | | |
 | `GITHUB`, `GITLAB` | Issues and change requests, polled | Fixed catalogue | Yes | |
 | `GIT` | | | Yes | |
 | `MCP` | | The server's catalogue | | |
@@ -100,7 +101,7 @@ Company (tenant)
 | `WEBHOOK` | Deliveries | | | |
 | `BUZZ` | Parked: not a kind that can be registered (§14) | | | |
 
-Admins register company systems. A member may register a **personal MCP server**, used only by runs that act as that member, unless the company switches personal servers off. A system's **Sign-in app** is one OAuth client, so a member connects their own account, and an admin signs a credential in, with one click wherever the system offers sign-in (Jira, GitHub, GitLab, MCP servers, and Slack for `history`); for an MCP server it is found by the MCP specification's discovery. Slack's `history` reads a channel with the conversation's account or credential on Slack, never the bot's token. A chat system also has a bot (§7.3).
+Admins register company systems. A member may register a **personal MCP server**, used only by runs that act as that member, unless the company switches personal servers off. A system's **Sign-in app** is one OAuth client, so a member connects their own account, and an admin signs a credential in, with one click wherever the system offers sign-in (Jira, GitHub, GitLab, Linear, MCP servers, and Slack for `history`); for an MCP server it is found by the MCP specification's discovery. Slack's `history` reads a channel with the conversation's account or credential on Slack, never the bot's token. A chat system also has a bot (§7.3).
 
 ### 5.2 Accounts, credentials and lending
 
@@ -141,7 +142,7 @@ The binding is kept for the conversation and checked at every use (the acting pr
 
 ### 7.1 Triggers
 
-A trigger reads as one sentence: *when any of `events` happens to a subject in `scope`, and `conditions` hold, `agent` does `instruction`*. Its source is a tracker system (`TRACKER`: Jira Data Center or Cloud, GitHub, GitLab), a schedule (`SCHEDULE`, which belongs to no system), a chat system's channels (`CHANNEL`, §7.3) or a webhook system (`WEBHOOK`). It holds:
+A trigger reads as one sentence: *when any of `events` happens to a subject in `scope`, and `conditions` hold, `agent` does `instruction`*. Its source is a tracker system (`TRACKER`: Jira Data Center or Cloud, GitHub, GitLab, Linear), a schedule (`SCHEDULE`, which belongs to no system), a chat system's channels (`CHANNEL`, §7.3) or a webhook system (`WEBHOOK`). It holds:
 
 | Field | Meaning |
 |---|---|
