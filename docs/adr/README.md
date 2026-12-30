@@ -132,6 +132,7 @@ The design as a whole is in [PLATFORM.md](../PLATFORM.md), the redesign of 2026-
 | [0132](0132-ai-clients-draft-changes.md) | People's AI clients draft changes, and drafts get a page of their own: over the MCP endpoint a client proposes an agent, a trigger, a change of one, a personal MCP server or an account to connect (`draft_*`, `tinfirm:write`), as a draft of its person's alone that no tool applies; the person reviews every draft, the Setup assistant's too, on one page, adjusts it in the editor, applies it as themselves, discards it or takes a discard back; an agent's draft is held to the rules of its Save when it is proposed; amends ADR-0045, ADR-0127 and ADR-0130 | Proposed | 2026-12-29 |
 | [0133](0133-agents-notify-people.md) | Agents notify the people they work for, by email, push and chat | Proposed | 2026-12-29 |
 | [0134](0134-mcp-servers-read-by-themselves.md) | An MCP server is added in one step: "needs no account" at its registration, and Tinfirm reads its tools by itself | Proposed | 2026-12-30 |
+| [0135](0135-no-budget-pays-for-a-model-without-a-price.md) | No budget pays for a model without a price: LiteLLM answers such a model and counts no spend, so the relay and the company's own key refuse it by name (`MODEL_PRICE_MISSING`) unless an admin allows such models for the company; a price of 0 is a price; **Model access** lists the models without one | Proposed | 2026-12-30 |
 
 ADR numbers 0053 to 0057, 0067, 0068 and 0078 are not used.
 

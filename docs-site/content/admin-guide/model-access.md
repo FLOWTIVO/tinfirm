@@ -28,6 +28,16 @@ A new company can pay for nothing until its gateway passes a test. Until then, t
 
 Once the gateway is **Ready**, the card lists under **Serves** the models people can pick. The **Relay** row shows the address through which runner hosts reach the models; they never see a key.
 
+### Models without a price
+
+A budget is an amount in USD, and the gateway counts what each answer costs. For a model it has no price for, it counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**.
+
+When the gateway serves such models, the **Gateway** section lists them under **models have no price**, and wherever people choose a model it is marked **no price, so no budget pays for it**. Ask the operator to [give them a price](../operator-guide/model-gateway.md#prices-and-provider-keys): 0 is a price, for a model you host yourself. The notice goes away within two minutes. A subscription may use any model.
+
+If you cannot wait for the prices, switch on **Models without a price** under **Default budget**. Agents can then use such models, and **no budget limits them**: the provider bills what they use, and **Spend** shows no cost for it. The model pickers then say **no price, so no budget limits it**. The switch is for the whole company, so a new model without a price works too, without a notice to anyone but the list on this page.
+
+At a [gateway whose team makes the keys](#a-gateway-whose-team-makes-the-keys), Tinfirm does not see the prices, and the gateway's own budgets decide.
+
 A change of the gateway, its URL or its key needs a new test, and the card says **Test the gateway again**: until it passes, nothing is paid by a budget. A change of the gateway or its URL also deletes every key of the company at the former gateway; the new gateway's test makes them again, with the same budgets and models.
 
 The operator decides which addresses your own LiteLLM may have: by default an `https` address on the internet, not inside your network. Ask them when the test refuses the address.
