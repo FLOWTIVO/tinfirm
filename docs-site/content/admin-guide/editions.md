@@ -10,7 +10,7 @@ Everything is recorded in the audit log in every edition. Proving it to an audit
 
 | | Community | Pro | Enterprise |
 |---|---|---|---|
-| Agents, runtimes, skills, memory, conversations, steering, inbox, questions, approvals, outputs, retries | :lucide-check: | :lucide-check: | :lucide-check: |
+| Agents, [as files too](../user-guide/agents.md#keep-an-agent-as-a-file), runtimes, skills, memory, conversations, steering, inbox, questions, approvals, outputs, retries | :lucide-check: | :lucide-check: | :lucide-check: |
 | Every system and trigger: Jira Data Center and Cloud, GitHub, GitLab, git hosts, MCP servers, Slack, Teams, webhooks, schedules | :lucide-check: | :lucide-check: | :lucide-check: |
 | The MCP endpoint for people's AI clients, personal access tokens | :lucide-check: | :lucide-check: | :lucide-check: |
 | The Outlook add-in and the Gmail add-on | – | :lucide-check: | :lucide-check: |

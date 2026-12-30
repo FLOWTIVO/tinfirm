@@ -26,6 +26,14 @@ Each row shows the agent's name, `@handle`, description, runtimes, version and o
 
 Any member can make an agent, and owns the agents they make.
 
+You need not start from an empty form:
+
+- **Templates**, on **Agents**, has agents that ship with Tinfirm: one that triages issues, one that writes the code for an issue, one that reviews change requests, and more. Choose one and the form is filled in with it, on your company's own systems. Each asks before it writes. What your company does not have is left out, and the form names it with what is left to do, such as adding a repository.
+- **Duplicate**, in an agent's menu, fills the form in with an agent you see, named *Copy of …*. The copy is yours, and private until you share it.
+- **Import**, on **Agents**, reads an agent [from a file](#keep-an-agent-as-a-file).
+
+With the first two, nothing is saved until you choose **Create agent**.
+
 ### Who it is
 
 | Field | What it takes |
@@ -143,6 +151,8 @@ Open an agent from **Agents**. The page shows:
 
 **Test cases**, beside **Edit**, opens what whoever edits it runs a change on before saving it ([below](#try-a-change-on-test-cases)).
 
+The menu beside the buttons has **Duplicate**, **Export as a file** and, for whoever may edit it, **Import a change…** ([below](#keep-an-agent-as-a-file)).
+
 If it is not shared with you, **You cannot use this agent** says whom to ask.
 
 Two notices concern where its turns run. **Outside input runs in a container** appears when it has a trigger on a tracker, a chat channel or a webhook, so that people outside the company can start its runs, and those runs go to container hosts: an escape from a container reaches the runner host and its credentials. Choose a stronger level for it, or ask an admin for a runner host that reports vm-jail or machine. **No runner host of its level** appears when the level chosen for it is reported by no runner host any more: new conversations with it are refused until one does, or its editor chooses another level.
@@ -203,6 +213,80 @@ Tinfirm does not judge. You do: **Better**, **Same** or **Worse**. Everyone who 
 A test that asks you something **Waits for you**: **Answer it** opens its conversation. A test takes answers and no other message, ends with its turn, and is not in the **Conversations** list.
 
 When you are satisfied, **Save**.
+
+## Keep an agent as a file
+
+An agent can be a file: to keep it in a git repository and review its changes there, or to take it to another company or installation.
+
+### Export
+
+Open the agent's menu and choose **Export as a file**. Whoever sees the agent can. You get one Markdown file, such as `triager.agent.md`: its settings at the top, its instructions below.
+
+```markdown
+---
+tinfirm: agent/v1
+name: Issue triager
+handle: triager
+description: Reads a new issue, finds duplicates and comments a short assessment.
+runtimes: [CLAUDE_CODE]
+turnTimeLimitMinutes: default
+memoryAllowed: true
+notificationsAllowed: false
+isolation: AUTOMATIC
+systems:
+  - handle: jira
+    kind: JIRA_CLOUD
+    name: Jira
+    tools:
+      get: ALLOW
+      search: ALLOW
+      comment: ASK
+repositories:
+  - system: github
+    name: acme/shop
+    access: READ
+hosts: []
+skills:
+  - name: how-we-triage
+    version: 3
+---
+
+You triage issues. …
+```
+
+The file names things as your company does. It holds no password, token or account, and it does not say who owns the agent, whom it is shared with or which triggers start it. Its test cases stay behind too, because they come from people's conversations.
+
+| Setting | What it takes |
+|---|---|
+| `tinfirm` | `agent/v1`, always |
+| `name`, `handle`, `description` | As in **Who it is** |
+| `runtimes` | One or more of `CLAUDE_CODE`, `CODEX`, `PI`, `OPENCODE` |
+| `turnTimeLimitMinutes` | `default`, or 5 to 1440 |
+| `memoryAllowed`, `notificationsAllowed` | `true` or `false` |
+| `isolation` | Where its turns run: `AUTOMATIC`, which leaves it to Tinfirm, `CONTAINER`, `VM_JAIL` or `MACHINE` |
+| `systems` | Each with its `handle`, `kind` and `name`, and `tools`: `ALLOW`, `ASK` (needs your approval) or `ASK_TWO` (two approvers) for each tool. A tool that is not there is one the agent does not have |
+| `repositories` | Each with its `system`, `name` and `access`: `READ` or `WRITE` |
+| `hosts` | Each `host`, with a `reason` if you like |
+| `skills` | Each `name`, with its `version` |
+| `nextSteps` | Sentences for whoever imports the file, such as *Add a trigger for new issues.* An export never writes them |
+
+### Import
+
+- **A new agent:** choose **Import** on **Agents**, then the file, or paste its text.
+- **A change of an agent you may edit:** choose **Import a change…** in the agent's menu.
+
+**An import changes nothing.** It makes a [draft](drafts.md), which opens at once. You see what the agent may do, or for a change what is different from the agent as it is now and what it widens. Then apply it, edit it first, or discard it. Read it as you would read a stranger's code: a file can ask for a tool that writes without asking, and its instructions tell the agent what to do.
+
+Tinfirm looks for what the file names in your company. A system is found by its handle or its name. If neither is there and your company has only one of its kind, such as one Jira, that one is used. **What to know first**, at the top of the draft, says that, and it names everything that was left out: a system you do not have, a tool it does not offer, a repository, a skill. An MCP server or another git host is never guessed.
+
+For a change:
+
+- A setting that the file does not mention stays as it is, and so do the instructions when the file ends after its settings. A list that is there replaces the whole list.
+- The agent keeps its name and handle.
+- Everything is applied together or not at all.
+- People who use the agent keep the version they accepted when the change widens it, as for [any other change](#change-an-agent-versions-widening-and-narrowing).
+
+A file with a setting that Tinfirm does not know, or with something that looks like a password or token in it, is refused, and the message says where.
 
 ## Review what an agent can reach
 

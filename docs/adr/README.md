@@ -136,6 +136,7 @@ The design as a whole is in [PLATFORM.md](../PLATFORM.md), the redesign of 2026-
 | [0136](0136-webhooks-signed-in-the-senders-own-scheme.md) | Webhooks signed in the sender's own scheme: the HMAC-SHA256 of the raw body in a header of the sender's (`BODY_SIGNATURE`), each body taken once, a signed time held to 300 seconds, and the secret the sender made entered at the rotation | Proposed | 2026-12-30 |
 | [0137](0137-linear-as-a-tracker.md) | Linear as a tracker: a system of its own kind, read by polling its issues and its comments, with the fixed tools, statuses and labels in the write-back, and members' keys, sign-ins and the application itself as accounts | Proposed | 2026-12-30 |
 | [0138](0138-test-cases-for-an-agent.md) | Test cases for an agent: how a past conversation began, run again on the agent or on a change that is not saved, with every write held as a proposal, and the new result beside the old one for a person to judge | Proposed | 2026-12-30 |
+| [0139](0139-agents-as-files.md) | Agents as files: an agent exported as one Markdown file without ids or credentials, imported as a draft that a person reviews and applies, copied in the editor, and started from templates that ship with Tinfirm | Proposed | 2026-12-30 |
 
 ADR numbers 0053 to 0057, 0067, 0068 and 0078 are not used.
 
