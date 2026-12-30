@@ -887,6 +887,158 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     }
   });
 
+  for (const edition of [
+    // Cloud names an account by its display name, Data Center by its user name.
+    {
+      kind: 'Cloud',
+      url: 'API URL',
+      path: '/2.0',
+      repository: 'acme/shop',
+      login: 'Tinfirm',
+    },
+    {
+      kind: 'Data Center',
+      url: 'Base URL',
+      path: '',
+      repository: 'SHOP/web',
+      login: 'tinfirm',
+    },
+  ]) {
+    test(`Bitbucket ${edition.kind}: a system registered in the browser fires on a review asked of its account (ADR-0141)`, async ({
+      adminPage,
+      alicePage,
+      api,
+      apiPath,
+      appPath,
+      runner,
+      stubs,
+      seed,
+    }, testInfo) => {
+      test.setTimeout(240_000);
+      const slug = edition.kind.toLowerCase().replace(' ', '-');
+      const tag = `${slug[0]}${testInfo.project.name[0]}${Date.now().toString(36).slice(-5)}`;
+      const site = `e2e-${tag}`;
+      const name = `Bitbucket ${tag}`;
+      const agentName = `Bitbucket reviewer ${tag}`;
+      const { repository } = edition;
+      const admin = await api('admin');
+      const alice = await api('alice');
+      let page = adminPage;
+      let systemId: string | null = null;
+      try {
+        // An admin registers the site and stores a token on it, which the service account may use.
+        await page.goto(appPath('/systems'));
+        await page.getByTestId('register-system').click();
+        const register = page.getByRole('dialog', { name: 'Register a system' });
+        await register.getByRole('radio', { name: `Bitbucket ${edition.kind}` }).check();
+        await register.getByTestId('system-next').click();
+        await register.getByLabel('Name').fill(name);
+        await register
+          .getByLabel(edition.url)
+          .fill(`${urls.stubs}/bitbucket/${site}${edition.path}`);
+        await axeWhenStill(page, testInfo);
+        await shoot(page, testInfo, 'w5', `bitbucket-${slug}-register`, { fullPage: false });
+        await register.getByTestId('system-next').click();
+        await register.getByLabel('Check for changes every').fill('30');
+        await register.getByRole('button', { name: 'Register' }).click();
+        await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+        systemId = page.url().split('/').pop()!.split('?')[0];
+        const credential: Body = await admin.post(apiPath(`/systems/${systemId}/credentials`), {
+          name: 'Tinfirm bot',
+          token: `bitbucket-e2e_${tag}_tinfirm`,
+        });
+        expect(credential.login).toBe(edition.login);
+        await admin.put(
+          apiPath(
+            `/systems/${systemId}/credentials/${credential.id}/service-accounts/${seed.serviceIdentity.id}`,
+          ),
+          { access: 'WRITE' },
+        );
+        await page.reload();
+        await axeWhenStill(page, testInfo);
+        await capture(page, testInfo, `bitbucket-${slug}-system`);
+
+        const agent: Body = await admin.post(apiPath('/agents'), {
+          name: agentName,
+          description: 'Reviews pull requests.',
+          instructions: 'Review the pull request.',
+          runtimes: ['CLAUDE_CODE'],
+          systems: [{ systemId, tools: [{ name: 'get', mode: 'ALLOW' }] }],
+          repositories: [],
+          shareGroupIds: [seed.groups['Everyone']],
+        });
+
+        // Alice, who may use the service account, says which repository, which Bitbucket needs.
+        page = alicePage;
+        await page.goto(appPath(`/triggers/new?agentId=${agent.id}`));
+        await openSection(page, 'When');
+        await page.getByLabel('Name', { exact: true }).fill(name);
+        await page.locator('#trigger-system').selectOption(systemId);
+        await page
+          .locator('#trigger-event-0')
+          .selectOption({ label: 'The trigger’s account asked to review' });
+        await page.locator('#trigger-scope').fill(repository);
+        await axeWhenStill(page, testInfo);
+        await capture(page, testInfo, `bitbucket-${slug}-trigger-when`);
+        await fillInstruction(page, 'Review the pull request and say what you found.');
+        await choose(page, seed.serviceIdentity.id);
+        await chooseModel(page);
+        await expect(page.getByTestId('save-trigger')).toBeEnabled();
+        await page.getByTestId('save-trigger').click();
+        await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
+        const triggerId = page.url().split('/').pop()!;
+
+        // Dana opens a pull request and, once a poll has read it, asks the account to review it: that fires.
+        const { number } = await stubs.putBitbucketPull(site, {
+          repository,
+          title: 'Round the total once',
+          author: 'dana',
+        });
+        const key = `${repository}#${number}`;
+        await eventually(
+          `the poll of ${key}`,
+          async () => (await stubs.bitbucketPull(site, repository, number)).polled,
+          90_000,
+        );
+        await stubs.putBitbucketPull(site, { repository, number, reviewers: ['tinfirm'] });
+        const firing: Body = await eventually(
+          `the firing on ${key}`,
+          async () =>
+            ((await alice.get(apiPath(`/triggers/${triggerId}/firings`))).items as Body[]).find(
+              (f) => f.subjectKey === key,
+            ),
+          90_000,
+        );
+        expect(firing).toMatchObject({ event: 'ASSIGNED', outcome: 'STARTED' });
+
+        // Its run reads the pull request through Tinfirm, and its result is a comment of the account.
+        const run = await runner.awaitRun({ conversationId: firing.conversationId });
+        const handle: string = (await admin.get<Body>(apiPath(`/systems/${systemId}`))).handle;
+        const read = await runner.tool(run.runId, {
+          tool: `${handle.replaceAll('-', '_')}_get`,
+          arguments: { key },
+        });
+        expect(JSON.stringify(read.payload)).toContain('Round the total once');
+        await runner.finish(run.runId, { summary: 'The total is rounded once now.' });
+        const written = await eventually('the write-back', async () =>
+          (await stubs.bitbucketPull(site, repository, number)).comments.find((c) =>
+            c.text.includes('The total is rounded once now.'),
+          ),
+        );
+        expect(written.author).toBe('tinfirm');
+        expect(written.text).toContain(`${agentName} (Tinfirm agent):`);
+        await page.reload();
+        await expect(page.locator(`[data-firing="${firing.id}"]`)).toContainText(key);
+        await axeWhenStill(page, testInfo);
+        await capture(page, testInfo, `bitbucket-${slug}-trigger-page`);
+      } finally {
+        await deleteTriggers(admin, apiPath, [name]);
+        await deleteAgents(admin, apiPath, [agentName]);
+        if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
+      }
+    });
+  }
+
   test('V4: Alice’s own trigger fires on what is assigned to her, with her account, and not on Bob’s @serial', async ({
     alicePage,
     bobPage,
