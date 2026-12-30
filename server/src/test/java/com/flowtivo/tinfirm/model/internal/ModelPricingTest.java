@@ -122,6 +122,16 @@ class ModelPricingTest {
     }
 
     @Test
+    void aFailedReadDoesNotPutOffTheFirstReadOfAnotherGateway() {
+        Gateway next = new Gateway("http://next.test", "sk-TEST-ONLY-next", false);
+        when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        when(litellm.priced(next)).thenReturn(Map.of("llama-3", false));
+        assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
+        later(Duration.ofSeconds(1));
+        assertThat(pricing.of(COMPANY, SETTINGS.plusSeconds(1), next, "llama-3")).isEqualTo(Priced.NO);
+    }
+
+    @Test
     void theModelsWithoutAPriceAreListedSorted() {
         when(litellm.priced(GATEWAY)).thenReturn(Map.of("z", false, "claude-x", true, "a", false));
         assertThat(pricing.withoutPrice(COMPANY, SETTINGS, GATEWAY)).containsExactly("a", "z");
