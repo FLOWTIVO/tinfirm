@@ -52,7 +52,7 @@ Members can then make agents, connect their own accounts and start conversations
 
 ### Systems
 
-- [Register systems and lend their credentials](systems.md): Jira, GitHub, GitLab and git hosts; the company's credentials and whom they are lent to.
+- [Register systems and lend their credentials](systems.md): Jira, Linear, GitHub, GitLab, Bitbucket and git hosts; the company's credentials and whom they are lent to.
 - [Give agents the tools of an MCP server](mcp-servers.md): connect MCP servers and confirm what each of their tools does.
 - [Set up Slack and Microsoft Teams](chat-systems.md): the Tinfirm bot in your workspace or tenant.
 - [Receive webhooks](webhooks.md): let any software start agents.

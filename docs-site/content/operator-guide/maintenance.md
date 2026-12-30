@@ -154,7 +154,7 @@ An installation that still runs on the development key of `deploy/compose/.env.e
 | What | What changes | What to do |
 |---|---|---|
 | Identity providers | The redirect URI, `<public URL>/login/oauth2/code/<id>` | Register the new one at each provider before you switch |
-| Systems' **Sign-in app** | The **Callback URL**, `<public URL>/api/oauth/callback`, where a system sends people back after they sign in to it | Register the new **Callback URL** in each system's app at its provider (GitHub, Jira Cloud, GitLab, Slack). Until then, signing in to that system fails. |
+| Systems' **Sign-in app** | The **Callback URL**, `<public URL>/api/oauth/callback`, where a system sends people back after they sign in to it | Register the new **Callback URL** in each system's app at its provider (GitHub, Jira Cloud, GitLab, Bitbucket, Linear, Slack). Until then, signing in to that system fails. |
 | MCP servers that identify Tinfirm by its metadata document | Tinfirm's client id there, `<public URL>/oauth/client-metadata.json` | Nothing to register, but such a server sees a new client: people connect their accounts on it again |
 | AI clients | The issuer of Tinfirm's authorization server and the address of each company's MCP endpoint | Every AI client is signed out: people add Tinfirm to their clients again with the new address |
 | Runner hosts | The server they connect to | Point each host at the new address with `tinfirm-runner-host login --server <new address>`, then restart it ([Install and run runner hosts](runner-hosts.md)) |

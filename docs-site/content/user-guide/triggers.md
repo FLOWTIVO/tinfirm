@@ -21,7 +21,7 @@ The five sources, as **It starts when** offers them:
 
 | It starts when | System | Fires on | Its conversation lives |
 |---|---|---|---|
-| **Something happens on an issue** | A company Jira Data Center, Jira Cloud, Linear, GitHub or GitLab system | Events Tinfirm reads on issues and change requests | On the issue |
+| **Something happens on an issue** | A company Jira Data Center, Jira Cloud, Linear, GitHub, GitLab or Bitbucket system | Events Tinfirm reads on issues and change requests | On the issue |
 | **On a schedule** | None | A time on a schedule, in a time zone | In Tinfirm, one per firing |
 | **Someone mentions it in a channel** | A company Slack or Microsoft Teams system | A mention in one of its channels | In the chat thread |
 | **A webhook is delivered** | A company webhook system | A delivery that matches its events and conditions | In Tinfirm |
@@ -63,24 +63,24 @@ Pick the tracker under **System**. Tinfirm reads it with the trigger's account o
 
 **Events (any of them fires it).** Up to five, each once. A change to an issue fires the trigger once, with the first of its events that happened:
 
-| Event | Jira, Linear | GitHub, GitLab |
-|---|---|---|
-| **Assigned to the trigger's account** | Yes | Yes |
-| **The trigger's account mentioned in a comment** | Yes | Yes |
-| **Commented on** | Yes | Yes |
-| **Created** | Yes | Yes |
-| **Title, description or type changed** | Yes | Yes |
-| **Moved to a status**, with the **Status** | Yes | |
-| **Label added**, **Label removed**, with the **Label** | Yes | Yes |
-| **Change request opened** | | Yes |
-| **Change request got new commits** | | Yes |
-| **Closed** | Yes | Yes |
+| Event | Jira, Linear | GitHub, GitLab | Bitbucket |
+|---|---|---|---|
+| **Assigned to the trigger's account** | Yes | Yes | **The trigger's account asked to review** |
+| **The trigger's account mentioned in a comment** | Yes | Yes | Yes |
+| **Commented on** | Yes | Yes | Yes |
+| **Created** | Yes | Yes | |
+| **Title, description or type changed** | Yes | Yes | Yes |
+| **Moved to a status**, with the **Status** | Yes | | |
+| **Label added**, **Label removed**, with the **Label** | Yes | Yes | |
+| **Change request opened** | | Yes | Yes |
+| **Change request got new commits** | | Yes | Yes |
+| **Closed** | Yes | Yes | Yes |
 
-"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account's credential, they mean that credential's user. A comment that mentions the account raises the mention, any other comment **Commented on**. On Linear, an issue delegated to the account counts as assigned to it, and **Closed** is a status of the type completed, canceled or duplicate: moving an issue there raises **Closed**, not **Moved to a status**.
+"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account's credential, they mean that credential's user. A comment that mentions the account raises the mention, any other comment **Commented on**. On Linear, an issue delegated to the account counts as assigned to it, and **Closed** is a status of the type completed, canceled or duplicate: moving an issue there raises **Closed**, not **Moved to a status**. On Bitbucket, **Closed** is a pull request that was merged or declined. On Bitbucket Data Center, a comment on a pull request that is closed already starts nothing.
 
-**On.** On GitHub and GitLab, a change request is a pull request or a merge request. Pick **Issues and change requests**, **Issues** or **Change requests**. Jira and Linear have issues only. **Issues** takes no change request event, since those happen to change requests only.
+**On.** On GitHub, GitLab and Bitbucket, a change request is a pull request or a merge request. Pick **Issues and change requests**, **Issues** or **Change requests**. Jira and Linear have issues only, and Bitbucket has pull requests only. **Issues** takes no change request event, since those happen to change requests only.
 
-**Scope.** Where it listens; empty means everything the trigger's account sees:
+**Scope.** Where it listens; empty means everything the trigger's account sees. A trigger on Bitbucket needs one, since Bitbucket is read one repository at a time:
 
 | System | Field | Example |
 |---|---|---|
@@ -88,14 +88,16 @@ Pick the tracker under **System**. Tinfirm reads it with the trigger's account o
 | Linear | **Team**: a team's key, which its issues start with | `ENG` |
 | GitHub | **Repository** | `acme/shop` |
 | GitLab | **Project or group**: a project's or a group's path, up to 10 segments | `acme/shop` |
+| Bitbucket Cloud | **Repository**: the workspace, then the repository; needed | `acme/shop` |
+| Bitbucket Data Center | **Repository**: the project's key, then the repository; needed | `SHOP/web` |
 
 **Only when (optional).** Without conditions, every event in the scope fires it. **Add conditions** adds a group of rows, and **Or when** another, up to five. The trigger fires when any group holds, and a group holds when every row in it does. Each row takes up to 10 names, comma-separated, compared ignoring case:
 
 | Row | Holds when |
 |---|---|
 | **Status is one of**, **Status is none of** (Jira, Linear) | The issue's status is one of the names, or none of them |
-| **Has a label of** | Every label named is on it |
-| **Has no label of** | None of the labels named is on it |
+| **Has a label of** (not Bitbucket) | Every label named is on it |
+| **Has no label of** (not Bitbucket) | None of the labels named is on it |
 | **Type is one of**, **Type is none of** (Jira) | Its issue type is one of the names, or none of them |
 | **Made by** | **Anyone**, **People**, or **Tinfirm (a conversation made it)** |
 
@@ -292,7 +294,7 @@ Then come the actions of **When it succeeds** and **When it fails**, up to 10 ea
 | **Move to status**, with the status | Jira, Linear |
 | **Attach the documents**: each document the turn made | Jira |
 | **Add a label**, **Remove a label**, with the label | GitHub, GitLab; on Linear, a label its team or the workspace has |
-| **Close it** | GitHub, GitLab |
+| **Close it** | GitHub, GitLab, Bitbucket, where it declines the pull request |
 
 A write that fails for a passing reason, such as a timeout, is tried again for up to an hour, and never written twice. One that still fails is dropped, the conversation says why, and your inbox shows **Results could not be written back**.
 

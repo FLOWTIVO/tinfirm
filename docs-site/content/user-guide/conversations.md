@@ -36,7 +36,7 @@ When the agent uses a system on which you have no account yet, or yours needs si
 
 ### About an issue
 
-Choose **About an issue** to say what the conversation is about: an issue or a change request on one of the company's Jira, GitHub or GitLab systems. Pick the **System**, give the **Key** people know it by (`SHOP-241`, `acme/shop#57`), and optionally its **Link** (`https://…`) and **Title**. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Choosing **About an issue** writes nothing to the issue.
+Choose **About an issue** to say what the conversation is about: an issue or a change request on one of the company's Jira, Linear, GitHub, GitLab or Bitbucket systems. Pick the **System**, give the **Key** people know it by (`SHOP-241`, `acme/shop#57`), and optionally its **Link** (`https://…`) and **Title**. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Choosing **About an issue** writes nothing to the issue.
 
 ### Repositories
 

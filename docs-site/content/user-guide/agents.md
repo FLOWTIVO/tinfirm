@@ -61,11 +61,11 @@ Skills are know-how from the company's library, each pinned to a version. The ag
 
 What the agent may call besides its own workspace. With nothing here, it works only in its workspace.
 
-**Systems and tools.** Choose **Add a system** and pick one of the company's systems: **Issue trackers** (Jira Data Center, Jira Cloud), **Code hosts** (GitHub, GitLab, Git), **MCP servers**, and **Chat** (Slack, whose one tool reads a channel's messages). Your own MCP servers are not offered here: each person adds theirs in their own settings.
+**Systems and tools.** Choose **Add a system** and pick one of the company's systems: **Issue trackers** (Jira Data Center, Jira Cloud, Linear), **Code hosts** (GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Git), **MCP servers**, and **Chat** (Slack, whose one tool reads a channel's messages). Your own MCP servers are not offered here: each person adds theirs in their own settings.
 
 Adding a system lists every tool it serves and has switched on. Each tool row shows its effect and its mode:
 
-- The effect is **Reads**, **Writes** or **Unconfirmed: counts as a write**. Tinfirm knows the effects of its own tools for Jira, GitHub, GitLab and Slack; an MCP server's tools are confirmed by an admin, and until then each counts as a write.
+- The effect is **Reads**, **Writes** or **Unconfirmed: counts as a write**. Tinfirm knows the effects of its own tools for Jira, Linear, GitHub, GitLab, Bitbucket and Slack; an MCP server's tools are confirmed by an admin, and until then each counts as a write.
 - The mode is **Allowed** (the call runs without asking) or **Needs approval** (each call waits for an approval). Reads start as **Allowed**, writes and unconfirmed tools as **Needs approval**. Change any of them, or remove a tool.
 - **It also serves:** lists the system's tools the agent does not list, to add back. A tool the agent does not list is not available to it at all.
 - A tool its system no longer serves reads **No longer offered: its system does not serve it**. Remove it.
@@ -90,7 +90,7 @@ For a tool where one mistake is expensive, such as a payment, a production deplo
 
 Turning **Two approvers** on narrows the agent and applies to everyone at once. Turning it off widens the agent: everyone who uses it keeps two approvers until they accept the new version ([below](#change-an-agent-versions-widening-and-narrowing)). **Open a pull request** and **Open a merge request** take one approver.
 
-On GitHub and GitLab, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
+On GitHub, GitLab and Bitbucket, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
 
 An agent lists at most 100 systems and 200 tools per system.
 

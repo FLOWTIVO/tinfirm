@@ -20,7 +20,7 @@ Who acts where, and the words account, credential, lending and service account, 
 What a member sees and does on **Accounts** is in [Connect your accounts](../../docs-site/content/user-guide/accounts.md). Inside:
 
 - **The page** is every member's; an instance admin who is not a member of the company has none. A webhook system holds no one's account and is not listed. `GET /me/accounts` answers each system with how a new conversation would bind there (`OWN`, `GRANTED`, `CHOOSE`, `CONNECT`, … and `NOT_NEEDED` on a server that needs no account).
-- **A token** is checked before it is kept, with the "who am I" of [systems.md, section 2](systems.md#2-base-urls-and-tokens): Jira's `myself`, GitHub's and GitLab's `user`, Linear's `viewer`, an MCP server's `initialize`; a git host's is taken as it is. A refusal is `400 ACCOUNT_REFUSED`, audited as `account.refused`, with the system's answer and never the token. A token is at most 4000 characters. Pasting a token again replaces the account (`account.reconnected`).
+- **A token** is checked before it is kept, with the "who am I" of [systems.md, section 2](systems.md#2-base-urls-and-tokens): Jira's `myself`, GitHub's, GitLab's and Bitbucket Cloud's `user`, the headers of Bitbucket Data Center's answer, Linear's `viewer`, an MCP server's `initialize`; a git host's is taken as it is. A refusal is `400 ACCOUNT_REFUSED`, audited as `account.refused`, with the system's answer and never the token. A token is at most 4000 characters. Pasting a token again replaces the account (`account.reconnected`).
 - **A sign-in** belongs to the browser session and expires after 10 minutes. Tinfirm keeps the access token and the refresh token, and refreshes the access token before it expires. The default scopes are in [systems.md, section 3](systems.md#3-the-sign-in-app).
 - **Signing in again or a new token** keeps the conversations bound to the account going: Tinfirm finds the account again by its holder and checks it is the same user at the system.
 - **Disconnect** deletes the credential and revokes a sign-in where the system offers revocation: GitLab, Slack, and MCP servers whose authorization server publishes a revocation endpoint. The audit records whether the revocation was confirmed (`revoked`).
@@ -46,7 +46,7 @@ Adding, lending, storing again, disabling and removing credentials are in the pu
   (`POST …/credentials/{credentialId}/app`). Tinfirm mints its tokens itself: for its own calls
   with the installation's permissions less `workflows`, and for each run one of its own, limited to
   the run's repositories and to `contents` and `pull_requests`, valid an hour. Members' own accounts
-  on GitHub and GitLab keep their tokens: revocation of a run's token reaches them too
+  on GitHub, GitLab and Bitbucket keep their tokens: revocation of a run's token reaches them too
   ([runner-protocol-v2.md](runner-protocol-v2.md)), a shorter life does not.
 
 ## 4. Service accounts
@@ -99,7 +99,7 @@ A user at a system belongs either to members' own accounts or to the company's c
 - A credential whose user is a member's own account is refused (`details.holder` `MEMBER`): add it with a user of the company's own.
 - Two credentials of one system may share a user, such as two tokens of one bot user with different scopes.
 
-The rule applies where the system says who the account is: Jira Data Center, Jira Cloud, GitHub, GitLab and Linear (and Slack, [chats.md](chats.md)). A git host's token and an MCP server's token carry no identity Tinfirm reads.
+The rule applies where the system says who the account is: Jira Data Center, Jira Cloud, GitHub, GitLab, Bitbucket and Linear (and Slack, [chats.md](chats.md)). A git host's token and an MCP server's token carry no identity Tinfirm reads.
 
 ## 8. When a sign-in comes back
 
