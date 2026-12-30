@@ -118,21 +118,18 @@ class ModelPricing {
      * that it does not serve at all: asked once per read of the list, also when several requests name it at once.
      */
     private Priced asked(Listed list, Gateway gateway, String model) {
-        CompletableFuture<Priced> known = list.asked().get(model);
-        if (known != null) {
-            return known.join();
+        CompletableFuture<Priced> answer = new CompletableFuture<>();
+        CompletableFuture<Priced> first = list.asked().putIfAbsent(model, answer);
+        if (first != null) {
+            return first.join();
         }
         // Only a run that makes names up asks for so many. Another one is refused until the list is read again, within
         // a minute: to let it through would let a model without a price through, and to ask would let one run send the
         // gateway a request of Tinfirm's for each of its own.
         if (!list.asks().tryAcquire()) {
+            list.asked().remove(model);
+            answer.complete(Priced.NO);
             return Priced.NO;
-        }
-        CompletableFuture<Priced> answer = new CompletableFuture<>();
-        CompletableFuture<Priced> first = list.asked().putIfAbsent(model, answer);
-        if (first != null) {
-            list.asks().release();
-            return first.join();
         }
         Priced priced = Priced.UNKNOWN;
         try {
