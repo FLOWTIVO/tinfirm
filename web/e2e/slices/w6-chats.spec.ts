@@ -290,6 +290,65 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await admin.delete(apiPath(`/service-identities/${identity.id}`)).catch(() => undefined);
     }
   });
+  test('an admin registers a sender that signs its own way, and enters the secret it made', async ({
+    adminPage: page,
+    api,
+    apiPath,
+    appPath,
+  }, testInfo) => {
+    const name = `Linear ${unique(testInfo)}`;
+    const admin = await api('admin');
+    // The secret the sender made. TEST FIXTURE ONLY.
+    const secret = 'senders-own-test-secret';
+    let systemId: string | undefined;
+    try {
+      await page.goto(appPath('/systems'));
+      await page.getByTestId('register-system').click();
+      const dialog = page.getByRole('dialog', { name: 'Register a system' });
+      await dialog.getByRole('radio', { name: /^Webhook/ }).check();
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByRole('radio', { name: /^Signed the sender’s own way/ }).check();
+      await dialog.getByRole('button', { name: 'Linear', exact: true }).click();
+      await expect(dialog.getByLabel('Signature header')).toHaveValue('Linear-Signature');
+      await expect(dialog.getByLabel('Time it was sent, in the body')).toHaveValue(
+        '/webhookTimestamp',
+      );
+      await check(page, testInfo, 'register-webhook-own-signature', true);
+      await dialog.getByRole('button', { name: 'Register' }).click();
+      const shown = page.getByRole('dialog', { name: `${name} is registered` });
+      await expect(shown.getByTestId('webhook-own-secret-hint')).toBeVisible();
+      await shown.getByRole('button', { name: 'I have copied the secret' }).click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      systemId = page.url().split('/').pop()!;
+
+      // The sender's own secret, in place of Tinfirm's.
+      await page.getByTestId('rotate-secret').click();
+      const rotate = page.getByRole('alertdialog', { name: `Rotate the secret of ${name}?` });
+      await rotate.getByLabel(/^Enter the secret the sender made/).check();
+      await rotate.getByLabel('The sender’s secret').fill(secret);
+      await check(page, testInfo, 'webhook-own-secret', true);
+      await rotate.getByRole('button', { name: 'Use this secret' }).click();
+      await expect(rotate).toBeHidden();
+      await expect(page.getByTestId('webhook-scheme-shown')).toContainText('Linear-Signature');
+      await page.getByTestId('webhook-setup').scrollIntoViewIfNeeded();
+      await check(page, testInfo, 'webhook-own-signature');
+
+      const body = { type: 'Issue', action: 'create', webhookTimestamp: Date.now() };
+      const deliver = (payload: Record<string, unknown>, delivery: string, key = secret) =>
+        deliverWebhook(urls.server, systemId!, key, payload, { linear: { delivery } });
+      expect((await deliver(body, 'd-1')).status).toBe(202);
+      // The same body under another id, one sent ten minutes ago, and one signed with another secret.
+      expect(await deliver(body, 'd-2')).toEqual({ status: 200, body: { duplicate: true } });
+      expect(
+        (await deliver({ ...body, webhookTimestamp: Date.now() - 600_000 }, 'd-3')).status,
+      ).toBe(401);
+      expect((await deliver({ ...body, n: 2 }, 'd-4', 'another-test-secret')).status).toBe(401);
+    } finally {
+      if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
+    }
+  });
   test('an admin registers a webhook, maps it against a sample, sees a delivery and rotates its secret', async ({
     adminPage: page,
     api,
@@ -308,7 +367,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await dialog.getByTestId('system-next').click();
       await dialog.getByLabel('Name').fill(name);
       await dialog.getByTestId('system-next').click();
-      await expect(dialog.getByRole('radio', { name: /^Signed/ })).toBeChecked();
+      await expect(dialog.getByRole('radio', { name: 'Signed (Standard Webhooks)' })).toBeChecked();
       await check(page, testInfo, 'register-webhook', true);
       await dialog.getByRole('button', { name: 'Register' }).click();
 

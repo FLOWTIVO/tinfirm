@@ -32,6 +32,20 @@ const SIGNED = aWebhookSystem({
   },
 });
 
+/** A sender that signs its own way, as Linear does (ADR-0136). */
+const LINEAR = aWebhookSystem({
+  webhook: {
+    ...SIGNED.webhook!,
+    scheme: 'BODY_SIGNATURE',
+    signature: {
+      header: 'Linear-Signature',
+      encoding: 'HEX',
+      deliveryIdHeader: 'Linear-Delivery',
+      timestamp: '/webhookTimestamp',
+    },
+  },
+});
+
 describe('the webhook’s words', () => {
   it.each`
     week                                          | line
@@ -96,7 +110,19 @@ describe('the webhook’s words', () => {
     ${'SECRET_HEADER'} | ${null}          | ${'the X-Tinfirm-Secret header'}
     ${'SECRET_HEADER'} | ${'X-Ops-Token'} | ${'the X-Ops-Token header'}
   `('tells the sender how to prove a $scheme delivery', ({ scheme, header, says }) => {
-    expect(senderInstructions(scheme, header)).toContain(says);
+    expect(senderInstructions({ scheme, secretHeader: header })).toContain(says);
+  });
+
+  it('says how a sender’s own signature is written, and where', () => {
+    expect(senderInstructions(LINEAR.webhook!)).toContain(
+      'the signature, in hexadecimal, in the Linear-Signature header',
+    );
+    expect(
+      senderInstructions({
+        scheme: 'BODY_SIGNATURE',
+        signature: { header: 'X-Signature', encoding: 'BASE64', prefix: 'v1=' },
+      }),
+    ).toContain('the signature, in base64 after v1=, in the X-Signature header');
   });
 
   it.each`
@@ -158,6 +184,68 @@ describe('the webhook’s page', () => {
       expect(!!by('webhook-weaker')).toBe(weaker);
       expect(text(by('webhook-scheme-shown'))).toBe(`Proof ${proof}`);
       expect(text(by('webhook-rate'))).toBe(`Deliveries a minute ${rate}`);
+    });
+
+    it('shows where a sender’s own signature, its id and its time are', async () => {
+      const { by } = await create(WebhookSetup, LINEAR);
+      expect(by('webhook-weaker')).toBeNull();
+      const proof = text(by('webhook-scheme-shown'))!;
+      expect(proof).toContain('Signed body, in the Linear-Signature header');
+      expect(proof).toContain('Delivery id in the Linear-Delivery header');
+      expect(proof).toContain('Sent at /webhookTimestamp: refused more than 5 minutes from now');
+    });
+
+    it('says what a sender without a time in its body leaves open', async () => {
+      const { by } = await create(
+        WebhookSetup,
+        aWebhookSystem({
+          webhook: { ...LINEAR.webhook!, signature: { header: 'X-Signature', encoding: 'HEX' } },
+        }),
+      );
+      const proof = text(by('webhook-scheme-shown'))!;
+      expect(proof).toContain('No header with a delivery id');
+      expect(proof).toContain('a delivery of more than 7 days ago can be sent again');
+    });
+
+    it('takes the secret the sender made, and shows it nowhere', async () => {
+      const { fixture, by } = await create(WebhookSetup, LINEAR);
+      const secret = 'lin_wh_test-value-0001'; // gitleaks:allow (test fixture)
+      by('rotate-secret')!.click();
+      await settle();
+      fixture.detectChanges();
+      const at = <T extends HTMLElement>(id: string) =>
+        overlay().querySelector<T>(`[data-testid=${id}]`)!;
+      at<HTMLInputElement>('own-secret').click();
+      await settle();
+      fixture.detectChanges();
+      const confirm = at<HTMLButtonElement>('confirm-rotate-secret');
+      const typed = async (value: string) => {
+        const input = at<HTMLInputElement>('own-secret-value');
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        await settle();
+        fixture.detectChanges();
+      };
+      expect(at<HTMLInputElement>('own-secret-value').type).toBe('password');
+      await typed('too short');
+      expect(confirm.disabled).toBe(true);
+      await typed(` ${secret} `);
+      expect(confirm.disabled).toBe(false);
+      confirm.click();
+      await settle();
+      const req = http.expectOne({ method: 'POST', url: `${API}/webhook/rotate` });
+      expect(req.request.body).toEqual({ secret });
+      req.flush({ secret: null, previousUntil: '2026-10-13T08:00:00Z' });
+      await settle();
+      fixture.detectChanges();
+      expect(notify.success).toHaveBeenCalledWith('The sender’s secret is in use');
+      expect(overlay().querySelector('[data-testid=webhook-secret]')).toBeNull();
+      // The next rotation starts empty.
+      by('rotate-secret')!.click();
+      await settle();
+      fixture.detectChanges();
+      expect(at<HTMLInputElement>('own-secret').checked).toBe(false);
+      expect(overlay().innerHTML).not.toContain(secret);
     });
 
     it('says a secret older than 90 days is due for a rotation', async () => {
