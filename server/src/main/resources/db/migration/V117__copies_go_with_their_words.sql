@@ -30,7 +30,7 @@ ALTER TABLE outbox ADD CONSTRAINT outbox_shape_ck CHECK (
     OR kind = 'CHAT_FILE'
     OR (kind = 'CHAT_REACTION' AND value IS NOT NULL AND length(btrim(value)) >= 1));
 
--- As V029's, but that a text may be removed once, with its time.
+-- As V029's, but that a text may be removed once, with its time; the value and the link are fixed as well.
 CREATE OR REPLACE FUNCTION outbox_final_ck() RETURNS trigger
     LANGUAGE plpgsql
 AS $$
@@ -44,6 +44,8 @@ BEGIN
        OR NEW.seq IS DISTINCT FROM OLD.seq OR NEW.kind IS DISTINCT FROM OLD.kind
        OR NEW.cause_key IS DISTINCT FROM OLD.cause_key
        OR (NEW.body IS DISTINCT FROM OLD.body AND (NEW.body IS NOT NULL OR NEW.body_purged_at IS NULL))
+       OR (NEW.value IS DISTINCT FROM OLD.value AND (NEW.value IS NOT NULL OR NEW.body_purged_at IS NULL))
+       OR NEW.url IS DISTINCT FROM OLD.url
        OR (OLD.body_purged_at IS NOT NULL AND NEW.body_purged_at IS DISTINCT FROM OLD.body_purged_at)
        OR NEW.writer IS DISTINCT FROM OLD.writer OR NEW.target_outbox_id IS DISTINCT FROM OLD.target_outbox_id
        OR NEW.company_id IS DISTINCT FROM OLD.company_id THEN
@@ -92,14 +94,24 @@ SELECT c.id
         AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.purged_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.purged_at IS NULL));
 
+CREATE TEMPORARY TABLE outbox_without_words ON COMMIT DROP AS
+SELECT o.id
+  FROM outbox o
+ WHERE o.conversation_id IN (SELECT w.id FROM conversation_without_words w)
+    OR EXISTS (SELECT 1 FROM message m WHERE m.id = o.message_id AND m.purged_at IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM decision d WHERE d.id = o.decision_id AND d.purged_at IS NOT NULL);
+
+-- One that still waits to be written is dropped first, as TriggerCopies does it.
+UPDATE outbox o
+   SET status = 'DROPPED', dropped_reason = 'its text was removed from Tinfirm', claimed_until = NULL,
+       updated_at = now()
+ WHERE o.status IN ('PENDING', 'HELD') AND o.id IN (SELECT w.id FROM outbox_without_words w);
+
 UPDATE outbox o
    SET body = NULL, body_purged_at = now(),
        value = CASE WHEN o.kind IN ('ATTACHMENT', 'REMOTE_LINK', 'CHAT_FILE') THEN NULL ELSE o.value END
- WHERE o.status IN ('DELIVERED', 'DROPPED')
-   AND (o.body IS NOT NULL OR o.kind IN ('ATTACHMENT', 'REMOTE_LINK', 'CHAT_FILE') AND o.value IS NOT NULL)
-   AND (o.conversation_id IN (SELECT w.id FROM conversation_without_words w)
-        OR EXISTS (SELECT 1 FROM message m WHERE m.id = o.message_id AND m.purged_at IS NOT NULL)
-        OR EXISTS (SELECT 1 FROM decision d WHERE d.id = o.decision_id AND d.purged_at IS NOT NULL));
+ WHERE (o.body IS NOT NULL OR o.kind IN ('ATTACHMENT', 'REMOTE_LINK', 'CHAT_FILE') AND o.value IS NOT NULL)
+   AND o.id IN (SELECT w.id FROM outbox_without_words w);
 
 UPDATE trigger_firing f SET request = NULL, subject_summary = NULL, actor = NULL
  WHERE (f.request IS NOT NULL OR f.subject_summary IS NOT NULL OR f.actor IS NOT NULL)

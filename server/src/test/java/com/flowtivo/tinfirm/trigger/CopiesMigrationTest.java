@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.trigger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -64,6 +65,8 @@ class CopiesMigrationTest {
             written(sql, webhook, 2, "ATTACHMENT", null, "Words.md", null);
             written(sql, webhook, 3, "LABEL_ADD", null, "done", null);
             written(sql, chat, 1, "CHAT_POST", "Words", null, null);
+            held(sql, written(sql, chat, 2, "CHAT_POST", "Words", null, null));
+            held(sql, written(sql, kept, 2, "COMMENT", "Words", null, null));
             written(sql, open, 1, "COMMENT", "Words", null, erased);
             written(sql, open, 2, "COMMENT", "Words", null, said);
             written(sql, kept, 1, "COMMENT", "Words", null, null);
@@ -74,15 +77,23 @@ class CopiesMigrationTest {
 
         try (Connection sql = TestDatabase.connectAsSuperuser(url)) {
             assertThat(rows(sql, """
-                    SELECT conversation_id, seq, body, value, body_purged_at IS NOT NULL FROM outbox"""))
+                    SELECT conversation_id, seq, status, body, value, body_purged_at IS NOT NULL FROM outbox"""))
                 .containsExactlyInAnyOrder(
-                        Arrays.asList(webhook, 1, null, null, true),
-                        Arrays.asList(webhook, 2, null, null, true),
-                        Arrays.asList(webhook, 3, null, "done", false),
-                        Arrays.asList(chat, 1, null, null, true),
-                        Arrays.asList(open, 1, null, null, true),
-                        Arrays.asList(open, 2, "Words", null, false),
-                        Arrays.asList(kept, 1, "Words", null, false));
+                        Arrays.asList(webhook, 1, "DELIVERED", null, null, true),
+                        Arrays.asList(webhook, 2, "DELIVERED", null, null, true),
+                        Arrays.asList(webhook, 3, "DELIVERED", null, "done", false),
+                        Arrays.asList(chat, 1, "DELIVERED", null, null, true),
+                        Arrays.asList(chat, 2, "DROPPED", null, null, true),
+                        Arrays.asList(open, 1, "DELIVERED", null, null, true),
+                        Arrays.asList(open, 2, "DELIVERED", "Words", null, false),
+                        Arrays.asList(kept, 1, "DELIVERED", "Words", null, false),
+                        Arrays.asList(kept, 2, "HELD", "Words", null, false));
+            // A row keeps what it wrote and where: only its removal, with its time, may change that.
+            for (String change : List.of("body = 'Other'", "body = NULL", "value = 'other'", "url = 'https://a.test/'")) {
+                assertThatThrownBy(() -> update(sql, "UPDATE outbox SET " + change + " WHERE conversation_id = ?", kept))
+                    .as(change)
+                    .hasMessageContaining("is fixed");
+            }
             assertThat(rows(sql, """
                     SELECT conversation_id, request, subject_summary, actor ->> 'name', subject_key
                       FROM trigger_firing"""))
@@ -134,16 +145,22 @@ class CopiesMigrationTest {
                 conversation == null ? "SKIPPED_OPEN" : "CONTINUED", conversation);
     }
 
-    private void written(Connection sql, UUID conversation, int seq, String kind, @Nullable String body,
+    private static void held(Connection sql, UUID id) throws SQLException {
+        update(sql, "UPDATE outbox SET status = 'HELD', delivered_at = NULL WHERE id = ?", id);
+    }
+
+    private UUID written(Connection sql, UUID conversation, int seq, String kind, @Nullable String body,
             @Nullable String value, @Nullable UUID message) throws SQLException {
+        UUID id = UUID.randomUUID();
         boolean chat = kind.startsWith("CHAT_");
         update(sql, """
                 INSERT INTO outbox (id, company_id, conversation_id, system_id, writer, binding_id, subject_key, seq,
                                     kind, cause, cause_key, message_id, body, value, status, delivered_at, created_at,
                                     updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'SHOP-1', ?, ?, 'RESULT', ?, ?, ?, ?, 'DELIVERED', now(), now(), now())""",
-                UUID.randomUUID(), company, conversation, UUID.randomUUID(), chat ? "BOT" : "BINDING",
+                id, company, conversation, UUID.randomUUID(), chat ? "BOT" : "BINDING",
                 chat ? null : UUID.randomUUID(), seq, kind, "RESULT:" + seq, message, body, value);
+        return id;
     }
 
     private static void migrate(String url, String target) {
