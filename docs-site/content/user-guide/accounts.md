@@ -95,9 +95,12 @@ When the company allows it, you can add MCP servers of your own under **Your MCP
 
 1. Choose **Add your MCP server**.
 2. Give it a **Name** and its **Address**: the server's MCP endpoint (streamable HTTP), such as `https://mcp.example.com/mcp`. Tinfirm calls it from its own server, so the address must be public; Tinfirm refuses addresses it may not call, and says why.
-3. Optionally, name the **Header for your token**. Empty, your token goes as `Authorization: Bearer`.
-4. Choose **Add server**. The server's page opens: confirm there what each of its tools does, whether it reads or writes. A tool nobody confirmed counts as one that writes.
-5. Back on **Accounts**, connect your account on it, by signing in or with a token, unless it needs none.
+3. If the server asks for no credential, tick **Needs no account**. Tinfirm checks that first, and says so if the server does ask for one. Otherwise you may name the **Header for your token**; empty, your token goes as `Authorization: Bearer`.
+4. Choose **Add server**. The server's page opens on its **Tools**.
+5. If it needs an account, choose **Connect your account**, and sign in or paste a token.
+6. Confirm what each tool does, whether it reads or writes. A tool nobody confirmed counts as one that writes.
+
+Tinfirm reads the server's tools by itself: right after you add the server or connect your account, and then every few hours. A tool that changed on the server needs to be confirmed again.
 
 **Settings and tools** on the server's row opens its page again. To let an agent use it, add it in your [My settings](my-settings.md) for the agent. When the company switches personal MCP servers off, your servers stay, marked **Switched off**, and agents use them again only once an Admin switches them back on. [MCP servers](../admin-guide/mcp-servers.md) says more about servers and tool effects.
 
