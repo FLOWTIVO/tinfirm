@@ -9,17 +9,17 @@ import com.flowtivo.tinfirm.system.ChangeRequests;
 
 /**
  * One tracker behind its base URL, called with one credential for one tool call: what the fixed tools of
- * {@link com.flowtivo.tinfirm.system.FixedTools} do on Jira Data Center, Jira Cloud, GitHub and GitLab, over the
- * outbound client and only at the system's origin. Every call returns a {@link CallResult}: failures are returned,
- * never thrown, and never contain the credential. A {@code 401} is {@code UNAUTHORIZED}, a {@code 403} that is not a
- * rate limit {@code FORBIDDEN}. What the kind does not do fails {@code INVALID}.
+ * {@link com.flowtivo.tinfirm.system.FixedTools} do on Jira Data Center, Jira Cloud, GitHub, GitLab and
+ * Linear, over the outbound client and only at the system's origin. Every call returns a {@link CallResult}: failures
+ * are returned, never thrown, and never contain the credential. A {@code 401} is {@code UNAUTHORIZED}, a {@code 403}
+ * that is not a rate limit {@code FORBIDDEN}. What the kind does not do fails {@code INVALID}.
  */
 public interface Tracker {
 
     /** Comments a {@code get} reads with a subject, at most: the newest. */
     int COMMENTS = 20;
 
-    /** The system's name, as answers name it: {@code Jira}, {@code Jira Cloud}, {@code GitHub}, {@code GitLab}. */
+    /** The system's name, as answers name it: {@code Jira}, {@code Jira Cloud}, {@code GitHub}, {@code Linear}. */
     String name();
 
     /** The subject by its key, with its newest comments (at most {@code comments}), oldest first. */
@@ -31,22 +31,22 @@ public interface Tracker {
     /** Adds a comment: Markdown converted to the system's markup, with the bold label in front when there is one. */
     CallResult<Subject.Posted> comment(String key, String markdown, @Nullable String label);
 
-    /** The transitions the issue's status offers (Jira). */
+    /** The transitions the issue's status offers (Jira), or the statuses of its team (Linear). */
     default CallResult<List<Subject.Transition>> transitions(String key) {
         return unsupported("transitions");
     }
 
-    /** Applies the transition (Jira). */
+    /** Applies the transition (Jira, Linear). */
     default CallResult<Boolean> transition(String key, String transitionId) {
         return unsupported("transitions");
     }
 
-    /** Adds labels; the system creates unknown ones where it can (GitHub, GitLab). */
+    /** Adds labels; GitHub and GitLab create those they do not know, Linear refuses them. */
     default CallResult<Boolean> addLabels(String key, List<String> labels) {
         return unsupported("labels");
     }
 
-    /** Removes a label; false when the subject did not have it (GitHub, GitLab). */
+    /** Removes a label; false when the subject did not have it (GitHub, GitLab, Linear). */
     default CallResult<Boolean> removeLabel(String key, String label) {
         return unsupported("labels");
     }
@@ -66,7 +66,7 @@ public interface Tracker {
         return unsupported("attachments");
     }
 
-    /** Links a URL to the subject, idempotent by the URL; answers the link's id (Jira). */
+    /** Links a URL to the subject, idempotent by the URL; answers the link's id (Jira, Linear). */
     default CallResult<String> remoteLink(String key, String url, String title) {
         return unsupported("remote links");
     }

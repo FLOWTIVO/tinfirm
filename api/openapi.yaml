@@ -109,8 +109,8 @@ tags:
   - name: Systems
     description: |
       Systems (the package 1 contract, §3.3 to §3.5; the package 5 contract for chat systems and webhooks): external
-      services registered once (Jira Data Center or Cloud, GitHub, GitLab, a git host, an MCP server, Slack, Microsoft
-      Teams, a webhook), each with one OAuth app, its Sign-in app, and the company's credentials on it (`Credentials`,
+      services registered once (Jira Data Center or Cloud, GitHub, GitLab, Linear, a git host, an MCP server, Slack,
+      Microsoft Teams, a webhook), each with one OAuth app, its Sign-in app, and the company's credentials on it (`Credentials`,
       ADR-0072), but no account of its own. Admins register company systems; any member may register personal MCP
       servers, which only they see and only their own conversations use, unless the company switches them off. Code
       hosts hold repositories; trackers serve Tinfirm's fixed tools, and Slack its `history`; an MCP server's
@@ -1674,7 +1674,7 @@ paths:
         `pollIntervalSeconds` (300 unless set) while a `FEED` trigger on it is active: each new item is a delivery
         that fires its `FEED` triggers. Its URL is kept as given (a query, a trailing slash), without credentials or a
         fragment, and passes the outbound guard; it has no secret, no account, and nothing posted to Tinfirm reaches
-        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB) takes
+        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR) takes
         `pollIntervalSeconds`, how often its triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
         deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
         network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
@@ -2791,16 +2791,18 @@ paths:
     post:
       tags: [Credentials]
       operationId: addSystemCredentialClient
-      summary: Add an OAuth client's own credentials as a credential of a Jira Cloud system (OWNER, ADMIN)
+      summary: Add an OAuth client's own credentials as a credential of a Jira Cloud or Linear system (OWNER, ADMIN)
       description: |
         An Atlassian service account's OAuth 2.0 credential (`client_credentials`), kind `CLIENT`. Tinfirm mints an
         access token with it at Atlassian's token endpoint, reads the site's cloud id from its `/_edge/tenant_info` and
         asks `myself` through Atlassian's gateway (`https://api.atlassian.com/ex/jira/{cloudId}`); a refusal of either
         is 400 ACCOUNT_REFUSED. It then calls Jira through the gateway, and mints the next token itself when one expires:
-        no sign-in, no refresh token, no system's app. Kept in a managed company secret (`SYSTEM_CREDENTIAL`) with the
+        no sign-in, no refresh token, no system's app. On a LINEAR system (ADR-0137), an OAuth application of the
+        workspace that has client credentials switched on: Tinfirm mints the token at Linear's token endpoint with the
+        scopes `read,write` and asks `viewer` who it is, the application itself. Kept in a managed company secret (`SYSTEM_CREDENTIAL`) with the
         token it minted last. Lent to nobody yet. Audited as `account.connected` with the credential's name, a refusal
         as `account.refused`; never with the secret. Problems as for `addSystemCredential` (409 SYSTEM_MOVED among
-        them); 400 SYSTEM_KIND_INVALID for a system of another kind than `JIRA_CLOUD`.
+        them); 400 SYSTEM_KIND_INVALID for a system of another kind than `JIRA_CLOUD` and `LINEAR`.
       requestBody:
         required: true
         content:
@@ -2900,7 +2902,7 @@ paths:
     put:
       tags: [Credentials]
       operationId: storeSystemCredentialClient
-      summary: Store new client credentials for a credential of a Jira Cloud system (OWNER, ADMIN)
+      summary: Store new client credentials for a credential of a Jira Cloud or Linear system (OWNER, ADMIN)
       description: |
         Checked as `addSystemCredentialClient` checks them; the credential becomes `CLIENT`, keeps its name, grants and
         lendings and is `OK` again. Audited as `account.reconnected`. Problems as for `addSystemCredentialClient`, and
@@ -9157,9 +9159,9 @@ components:
 
     SystemKind:
       type: string
-      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED]
+      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR]
       description: |
-        Trackers (`JIRA_DC`, `JIRA_CLOUD`), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
+        Trackers (`JIRA_DC`, `JIRA_CLOUD`, and `LINEAR` since ADR-0137), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
         `TEAMS`) and the generic `WEBHOOK` from package 5; `FEED`, an RSS, Atom or JSON feed Tinfirm reads (ADR-0129);
         `BUZZ` is parked
     SecurityLevel:
@@ -9256,8 +9258,8 @@ components:
             Read-only: whether agents may call tools on it, and so send it what they pass as the tools' arguments,
             which can include what they read elsewhere in the conversation, through a read tool too (the threat
             model's accepted risk for tools as data sinks). True for every kind with tools: `JIRA_DC`, `JIRA_CLOUD`,
-            `GITHUB`, `GITLAB`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and `FEED`. A tool
-            call's arguments are at most 64 KiB as JSON in UTF-8 (`INVALID_REQUEST` beyond). Information only:
+            `GITHUB`, `GITLAB`, `LINEAR`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and
+            `FEED`. A tool call's arguments are at most 64 KiB as JSON in UTF-8 (`INVALID_REQUEST` beyond). Information only:
             nothing asks before a call because of it
         internalHost:
           type: boolean
@@ -9788,7 +9790,8 @@ components:
           description: |
             The API root: Jira's root, a Jira Cloud site (`https://acme.atlassian.net`), GitHub's API
             (`https://api.github.com`, `https://<host>/api/v3`), a GitLab instance, an MCP server's endpoint, a FEED's
-            feed (ADR-0129: `https://example.com/feed.xml`, kept as given); none for GIT and WEBHOOK
+            feed (ADR-0129: `https://example.com/feed.xml`, kept as given), a workspace of Linear
+            (`https://linear.app/acme`); none for GIT and WEBHOOK
         personal:
           type: boolean
           default: false
@@ -13543,8 +13546,8 @@ components:
       enum: [COMMENT, TRANSITION, LABEL_ADD, LABEL_REMOVE, CLOSE, ATTACHMENT, REMOTE_LINK, CHAT_POST, CHAT_FILE]
       description: |
         What a result's write writes, as the write-back's outbox row names it: a comment on the issue or change request,
-        a Jira transition, a label added or removed, a close, a document attached, the issue's link to the conversation
-        in Tinfirm (Jira), a post in the chat thread, a document uploaded to the thread
+        a Jira transition or a Linear status, a label added or removed, a close, a document attached, the issue's link to
+        the conversation in Tinfirm (Jira, Linear), a post in the chat thread, a document uploaded to the thread
     DecisionWrite:
       type: object
       description: One write a result's review shows, exactly as it would be written
@@ -14198,7 +14201,7 @@ components:
       type: object
       required: [systemId, key]
       properties:
-        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab)' }
+        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab, Linear)' }
         key: { type: string, minLength: 1, maxLength: 200 }
         url: { type: string, maxLength: 2000, description: 'http(s), without user info' }
         title: { type: string, maxLength: 500 }
@@ -14766,7 +14769,7 @@ components:
     TriggerSource:
       type: string
       enum: [TRACKER, SCHEDULE, CHANNEL, WEBHOOK, FEED]
-      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB or GITLAB, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
+      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB or LINEAR, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
     TriggerEvent:
       type: string
       enum: [CREATED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, MENTIONED, COMMENTED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED, SCHEDULE, DELIVERED]
@@ -14830,7 +14833,7 @@ components:
         kind:
           type: string
           enum: [TRANSITION, ATTACH_DOCUMENTS, LABEL_ADD, LABEL_REMOVE, CLOSE]
-          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE"
+          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; Linear: TRANSITION (the status it moves to), LABEL_ADD, LABEL_REMOVE; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE"
         value: { type: string, nullable: true, maxLength: 255 }
     TriggerResults:
       type: object

@@ -5,6 +5,7 @@ import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -146,7 +147,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
                 Map.of("body", body)), (response, headers) -> {
                     Long id = Json.longValue(response, "id");
                     String url = Json.text(response, "html_url");
-                    return id != null ? CallResult.ok(new Subject.Posted(id, httpsUrl(url)))
+                    return id != null ? CallResult.ok(new Subject.Posted(Long.toString(id), httpsUrl(url)))
                             : CallResult.failed(CallResult.Kind.INVALID, "GitHub returned no comment id");
                 });
     }
@@ -309,7 +310,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
 
     /** The newest {@code max} comments of an issue, oldest first ({@link #newest}). */
     private CallResult<List<Subject.Comment>> newestComments(Ref ref, int max) {
-        return newest(page -> comments(ref, page), Subject.Comment::id, max);
+        return newest(page -> comments(ref, page), Subject.Comment::number, max);
     }
 
     /** The most pages {@link #newest} follows by their {@code next} links alone, when GitHub names no last page. */
@@ -532,10 +533,11 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
             }
             String login = Json.text(item.get("user"), "login");
             String body = Json.text(item, "body");
-            comments.add(new Subject.Comment(id.longValue(), login != null && !login.isBlank()
-                    ? new Subject.User(login, null) : null, body != null ? body : "", created));
+            comments.add(new Subject.Comment(Long.toString(id.longValue()),
+                    login != null && !login.isBlank() ? new Subject.User(login, null) : null,
+                    body != null ? body : "", created));
         }
-        comments.sort((a, b) -> Long.compare(a.id(), b.id()));
+        comments.sort(Comparator.comparingLong(Subject.Comment::number));
         return comments;
     }
 

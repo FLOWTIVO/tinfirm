@@ -83,6 +83,7 @@ import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
+import com.flowtivo.tinfirm.system.internal.linear.LinearApi;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthDiscovery;
@@ -1332,7 +1333,10 @@ class SystemService {
             }
             return new SystemTestResult(false, false, false, Objects.requireNonNull(probe.failureMessage()));
         }
+        // Linear's API is at a host of its own, and answers a GET without a query with an error: it is reached.
+        String origin = system.kind() == SystemKind.LINEAR ? LinearApi.apiBase(base) : base;
         String path = switch (system.kind()) {
+            case LINEAR -> "/graphql";
             case JIRA_DC -> "/rest/api/2/serverInfo";
             case JIRA_CLOUD -> "/rest/api/3/serverInfo";
             case GITHUB -> "/meta";
@@ -1340,8 +1344,8 @@ class SystemService {
             default -> "";
         };
         OutboundHttp http = clients.http(system);
-        HttpRequest request = http.request(base + path).header("Accept", "application/json").GET().build();
-        CallResult<OutboundHttp.Response> sent = http.send(base, request);
+        HttpRequest request = http.request(origin + path).header("Accept", "application/json").GET().build();
+        CallResult<OutboundHttp.Response> sent = http.send(origin, request);
         if (sent.failure() != null) {
             return new SystemTestResult(false, false, false, Objects.requireNonNull(sent.failureMessage()));
         }
@@ -1475,6 +1479,10 @@ class SystemService {
                 && !URI.create(url).getRawPath().isEmpty()) {
             throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "A Jira Cloud base URL is the site, e.g. "
                     + "https://acme.atlassian.net");
+        }
+        if (kind == SystemKind.LINEAR && !LinearApi.workspaceUrl(url)) {
+            throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "A Linear base URL is the workspace, e.g. "
+                    + "https://linear.app/acme");
         }
         return url;
     }

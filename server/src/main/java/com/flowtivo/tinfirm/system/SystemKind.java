@@ -3,18 +3,19 @@ package com.flowtivo.tinfirm.system;
 /**
  * What a system is (the package 1 contract, §3.3); what it offers follows from it. Never changes for a system.
  * {@code SLACK} and {@code TEAMS} are registered from package 5 (its contract, §5.1), each with its bot (I9), and
- * {@code WEBHOOK} from package 5b (§5.12), {@code FEED} from ADR-0129; {@code BUZZ} is parked ({@link #registrable}).
+ * {@code WEBHOOK} from package 5b (§5.12), {@code FEED} from ADR-0129, {@code LINEAR} from ADR-0137; {@code BUZZ} is
+ * parked ({@link #registrable}).
  */
 public enum SystemKind {
-    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED;
+    JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR;
 
     /**
      * Whether systems of this kind are registered: the trackers, the code hosts and MCP servers (package 1), Slack,
-     * Teams and the generic webhook (package 5), feeds (ADR-0129). Buzz is parked.
+     * Teams and the generic webhook (package 5), feeds (ADR-0129), Linear (ADR-0137). Buzz is parked.
      */
     public boolean registrable() {
         return switch (this) {
-            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED -> true;
+            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED, LINEAR -> true;
             case BUZZ -> false;
         };
     }
@@ -37,12 +38,33 @@ public enum SystemKind {
      * (the package 5 contract, open point 13). Teams and the webhook have none.
      */
     public boolean hasFixedTools() {
-        return this == JIRA_DC || this == JIRA_CLOUD || this == GITHUB || this == GITLAB || this == SLACK;
+        return tracker() || this == SLACK;
     }
 
     /** Whether it is a tracker or a code host whose fixed tools work on issues: every fixed catalogue but Slack's. */
     public boolean tracker() {
-        return this == JIRA_DC || this == JIRA_CLOUD || this == GITHUB || this == GITLAB;
+        return switch (this) {
+            case JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR -> true;
+            case GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED -> false;
+        };
+    }
+
+    /** Whether it is a Jira site, of either edition. */
+    public boolean jira() {
+        return this == JIRA_DC || this == JIRA_CLOUD;
+    }
+
+    /** Whether it is a code host with an API: change requests and labels, and closing without a workflow. */
+    public boolean codeHost() {
+        return this == GITHUB || this == GITLAB;
+    }
+
+    /**
+     * Whether its issues have a status of a workflow that Tinfirm reads and changes: Jira's by its transitions,
+     * Linear's by its team's states (ADR-0137).
+     */
+    public boolean workflow() {
+        return jira() || this == LINEAR;
     }
 
     /**
@@ -67,16 +89,16 @@ public enum SystemKind {
      * {@code history}'s accounts (the package 5 contract, open point 13).
      */
     public boolean oauth() {
-        return this == JIRA_DC || this == JIRA_CLOUD || this == GITHUB || this == GITLAB || this == MCP
-                || this == SLACK;
+        return tracker() || this == MCP || this == SLACK;
     }
 
     /**
      * Whether its credentials may be an OAuth client's own ({@code client_credentials}, {@link ClientCredentials}):
-     * Jira Cloud, for an Atlassian service account's OAuth 2.0 credential.
+     * Jira Cloud, for an Atlassian service account's OAuth 2.0 credential, and Linear, for an OAuth application that
+     * acts as itself (ADR-0137).
      */
     public boolean clientCredentials() {
-        return this == JIRA_CLOUD;
+        return this == JIRA_CLOUD || this == LINEAR;
     }
 
     /**
@@ -106,6 +128,7 @@ public enum SystemKind {
             case BUZZ -> "Buzz";
             case WEBHOOK -> "Webhook";
             case FEED -> "Feed";
+            case LINEAR -> "Linear";
         };
     }
 }

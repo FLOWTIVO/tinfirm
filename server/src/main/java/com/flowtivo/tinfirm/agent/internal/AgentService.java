@@ -116,7 +116,7 @@ class AgentService {
      * (the package 5 contract, open point 13); not Teams, which has no tools, nor the webhook.
      */
     static final Set<SystemKind> KINDS = Set.of(SystemKind.JIRA_DC, SystemKind.JIRA_CLOUD, SystemKind.GITHUB,
-            SystemKind.GITLAB, SystemKind.GIT, SystemKind.MCP, SystemKind.SLACK);
+            SystemKind.GITLAB, SystemKind.LINEAR, SystemKind.GIT, SystemKind.MCP, SystemKind.SLACK);
 
     private static final String NAME_INDEX = "agent_name_uq";
 

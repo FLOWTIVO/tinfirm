@@ -605,7 +605,6 @@ class ConversationViews {
 
     /** Whether the system's kind has issues or change requests a conversation may be about. */
     static boolean subjectKind(SystemKind kind) {
-        return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD || kind == SystemKind.GITHUB
-                || kind == SystemKind.GITLAB;
+        return kind.tracker();
     }
 }

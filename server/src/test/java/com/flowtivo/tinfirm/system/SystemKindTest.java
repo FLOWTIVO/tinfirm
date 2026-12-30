@@ -16,7 +16,7 @@ class SystemKindTest {
     void everyKindWithToolsReceivesDataAndNoOtherDoes() {
         assertThat(Arrays.stream(SystemKind.values()).filter(SystemKind::receivesData))
             .containsExactlyInAnyOrder(SystemKind.JIRA_DC, SystemKind.JIRA_CLOUD, SystemKind.GITHUB,
-                    SystemKind.GITLAB, SystemKind.MCP, SystemKind.SLACK);
+                    SystemKind.GITLAB, SystemKind.LINEAR, SystemKind.MCP, SystemKind.SLACK);
         for (SystemKind kind : SystemKind.values()) {
             assertThat(kind.receivesData()).as("%s", kind)
                 .isEqualTo(!FixedTools.tools(kind).isEmpty() || kind.hasCatalogue());

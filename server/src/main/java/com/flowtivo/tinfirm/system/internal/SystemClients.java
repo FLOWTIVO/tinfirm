@@ -23,6 +23,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
+import com.flowtivo.tinfirm.system.internal.linear.LinearApi;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthDiscovery;
@@ -236,6 +237,7 @@ class SystemClients {
                             "displayName");
             case GITHUB -> identity(system, base + "/user", "Bearer " + credential.token(), "id", "login");
             case GITLAB -> gitlab(system, base, credential);
+            case LINEAR -> linear(system, base, credential);
             case MCP -> mcpProbe(system, credential);
             case SLACK -> slackUser(system, credential);
             default -> CallResult.failed(CallResult.Kind.INVALID, system.name() + " (" + system.kind().label()
@@ -254,6 +256,26 @@ class SystemClients {
             request.header("PRIVATE-TOKEN", credential.token());
         }
         return read(system, base, request.GET().build(), "id", "username", null);
+    }
+
+    /**
+     * The user of a Linear API key or access token, an application's own user included. The API is one for all
+     * workspaces, so a credential of another workspace than the system's is refused here.
+     */
+    private CallResult<SystemCalls.Identity> linear(SystemStore.SystemRow system, String base,
+            SystemCalls.Credential credential) {
+        CallResult<LinearApi.Viewer> read = LinearApi.of(http(system), base, credential.token(), credential.oauth())
+            .viewer();
+        if (read.failure() != null) {
+            return read.failedAs();
+        }
+        LinearApi.Viewer viewer = Objects.requireNonNull(read.value());
+        String workspace = LinearApi.workspace(base);
+        if (workspace == null || !workspace.equalsIgnoreCase(viewer.workspace())) {
+            return CallResult.failed(CallResult.Kind.INVALID, "The credential is of the Linear workspace "
+                    + viewer.workspace() + ", and " + system.name() + " is the workspace " + workspace);
+        }
+        return CallResult.ok(new SystemCalls.Identity(viewer.id(), viewer.displayName(), null));
     }
 
     private CallResult<SystemCalls.Identity> identity(SystemStore.SystemRow system, String url, String authorization,
@@ -364,10 +386,14 @@ class SystemClients {
 
     /**
      * A client's access token on Jira Cloud ({@link SystemCalls#clientIdentity}): the site's cloud id from its public
-     * {@code /_edge/tenant_info}, then {@code myself} through Atlassian's gateway for that cloud id.
+     * {@code /_edge/tenant_info}, then {@code myself} through Atlassian's gateway for that cloud id. On Linear, the
+     * application's own user.
      */
     CallResult<SystemCalls.Identity> clientIdentity(SystemStore.SystemRow system, String accessToken) {
         String site = system.baseUrl();
+        if (system.kind() == SystemKind.LINEAR) {
+            return whoAmI(system, new SystemCalls.Credential(accessToken, true));
+        }
         if (system.kind() != SystemKind.JIRA_CLOUD || site == null) {
             return CallResult.failed(CallResult.Kind.INVALID, system.name() + " (" + system.kind().label()
                     + ") takes no client credentials");
