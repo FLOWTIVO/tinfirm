@@ -6,6 +6,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -1189,6 +1191,58 @@ class TriggerStore {
             .query(String.class)
             .optional()
             .orElse(null);
+    }
+
+    // ---- the firings' words, for retention and erasure (V117) ---------------------------------------------------------
+
+    private static final String WORDS_KEPT = "(request IS NOT NULL OR subject_summary IS NOT NULL OR actor IS NOT NULL)";
+
+    private static final String FORGET = "UPDATE trigger_firing SET request = NULL, subject_summary = NULL,"
+            + " actor = NULL WHERE " + WORDS_KEPT + " AND ";
+
+    /** A member's: a mention of theirs in a channel, a run they started by hand; parameters: the member, their user. */
+    private static final String ASKED_BY = "(actor_principal_id = ? OR manual_by = ?)";
+
+    /** The conversation's firings lose their words. */
+    void forgetFiringsOf(UUID conversationId) {
+        jdbc.sql(FORGET + "conversation_id = ?").params(conversationId).update();
+    }
+
+    /** These firings lose their words. */
+    void forgetFirings(Collection<UUID> firingIds) {
+        jdbc.sql(FORGET + "id = ANY (CAST(? AS uuid[]))")
+            .params((Object) firingIds.stream().map(UUID::toString).toArray(String[]::new))
+            .update();
+    }
+
+    /** The firings a member asked for lose their words. */
+    void forgetFiringsAskedBy(UUID principalId, @Nullable UUID userId) {
+        jdbc.sql(FORGET + ASKED_BY).params(principalId, new SqlParameterValue(Types.OTHER, userId)).update();
+    }
+
+    /** The conversations of the firings {@link #forgetFiringsAskedBy} would change. */
+    Set<UUID> conversationsAskedBy(UUID principalId, @Nullable UUID userId) {
+        return jdbc.sql("SELECT DISTINCT conversation_id FROM trigger_firing WHERE conversation_id IS NOT NULL AND "
+                + WORDS_KEPT + " AND " + ASKED_BY)
+            .params(principalId, new SqlParameterValue(Types.OTHER, userId))
+            .query(UUID.class)
+            .set();
+    }
+
+    /** A firing someone outside Tinfirm caused, whose words are kept. */
+    record CausedFiring(UUID id, @Nullable UUID conversationId, Instant createdAt) {
+    }
+
+    /** The firings that the identity caused at the system of their trigger, live or deleted. */
+    List<CausedFiring> firingsCausedBy(UUID companyId, UUID systemId, String externalId) {
+        return jdbc.sql("""
+                SELECT f.id, f.conversation_id, f.created_at
+                  FROM trigger_firing f JOIN trigger t ON t.id = f.trigger_id AND t.company_id = f.company_id
+                 WHERE f.company_id = ? AND t.system_id = ? AND f.actor ->> 'id' = ?""")
+            .params(companyId, systemId, externalId)
+            .query((rs, n) -> new CausedFiring(rs.getObject("id", UUID.class),
+                    rs.getObject("conversation_id", UUID.class), instant(rs, "created_at")))
+            .list();
     }
 
     private static Set<UUID> loop(TriggerInfo trigger) {

@@ -168,8 +168,9 @@ public interface ConversationPurge {
     long countDismissals(UUID principalId);
 
     /**
-     * The conversations that are not the person's where they said, added or decided something that is kept, a
-     * trigger's conversations (which have no person) among them.
+     * The conversations that are not the person's where they said, added or decided something that is kept, or that a
+     * mention or a run by hand of theirs started or continued ({@link ConversationCopies#askedIn}); a trigger's
+     * conversations (which have no person) among them.
      */
     Set<UUID> authoredIn(UUID principalId, @Nullable UUID userId);
 

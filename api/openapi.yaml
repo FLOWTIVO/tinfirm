@@ -4662,8 +4662,9 @@ paths:
       description: |
         `MANAGE_RETENTION` (the package 6 contract, §5.9; open point 17): in every conversation, open ones included,
         the bodies and author names of that identity's messages (replaced by the removal marker), the events of the
-        runs whose prompts quoted them, who decided outside Tinfirm where the identity answered, its firings' actor
-        names and its chat user. The content modules of the chats and the triggers (packages 4 and 5) do the purge;
+        runs whose prompts quoted them, who decided outside Tinfirm where the identity answered, what the triggers'
+        firings it caused say of it (`other.firings`) and its chat user. The content modules of the chats and the
+        triggers (packages 4 and 5) do the purge;
         refused while an open hold covers a conversation it reaches (`409 ON_HOLD`). The answer counts what went and
         says what remains. Audited as `identity.erased` with the system, the identity's id and the counts.
       responses:

@@ -471,8 +471,10 @@ class PollStore {
 
     /** Inserts the firing; false when a {@code ONCE} firing of the trigger on the subject was there first (T10). */
     boolean insertFiring(Firing firing) {
+        // A skipped firing that no conversation takes has no reader for its words: it keeps none (V117).
+        boolean taken = firing.outcome() == FiringOutcome.STARTED || firing.conversationId() != null;
         String actor = null;
-        if (firing.actor() != null) {
+        if (taken && firing.actor() != null) {
             ObjectNode node = JSON.createObjectNode();
             firing.actor().forEach((key, value) -> {
                 if (value != null) {
@@ -492,8 +494,8 @@ class PollStore {
                     cutCharacters(firing.subjectKey(), 255), firing.event().name(), cutCharacters(firing.value(), 255),
                     actor, cutCharacters(firing.commentExternalId(), 255), ts(firing.changedAt()), ts(firing.dueAt()),
                     firing.manualBy(), firing.once(), firing.outcome().name(), cutCharacters(firing.reason(), 2000),
-                    firing.chainDepth(), cutCharacters(firing.request(), 20_000),
-                    cutCharacters(firing.subjectSummary(), 16_384), firing.conversationId(), ts(firing.at()),
+                    firing.chainDepth(), taken ? cutCharacters(firing.request(), 20_000) : null,
+                    taken ? cutCharacters(firing.subjectSummary(), 16_384) : null, firing.conversationId(), ts(firing.at()),
                     firing.actorPrincipalId(), firing.heardTriggerId())
             .update() == 1;
     }

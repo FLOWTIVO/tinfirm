@@ -44,6 +44,19 @@ class OutboxStore {
             + " o.ambiguous, o.last_error, o.external_id, o.created_at,"
             + " (SELECT t.external_id FROM outbox t WHERE t.id = o.target_outbox_id) AS target_external_id";
 
+    /** The rows whose value is a title, a document's or a link's: words, unlike a status or a label. */
+    private static final String TITLED = "o.kind IN ('ATTACHMENT', 'REMOTE_LINK', 'CHAT_FILE')";
+
+    /** Removes the texts of delivered and dropped rows that still have one; parameter: when. */
+    private static final String PURGE = "UPDATE outbox o SET body = NULL, body_purged_at = ?,"
+            + " value = CASE WHEN " + TITLED + " THEN NULL ELSE o.value END"
+            + " WHERE o.status IN ('DELIVERED', 'DROPPED')"
+            + " AND (o.body IS NOT NULL OR " + TITLED + " AND o.value IS NOT NULL)";
+
+    /** The rows that carry these messages or decisions; parameters: the messages, the decisions. */
+    private static final String CARRY = "(o.message_id = ANY (CAST(? AS uuid[]))"
+            + " OR o.decision_id = ANY (CAST(? AS uuid[])))";
+
     private final JdbcClient jdbc;
 
     OutboxStore(JdbcClient jdbc) {
@@ -211,15 +224,6 @@ class OutboxStore {
             .optional();
     }
 
-    /** The conversation's rows, in their order. */
-    List<Stored> ofConversation(UUID companyId, UUID conversationId) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM outbox o WHERE o.company_id = ? AND o.conversation_id = ?"
-                + " ORDER BY o.seq")
-            .params(companyId, conversationId)
-            .query(OutboxStore::stored)
-            .list();
-    }
-
     /** Written: its external id; a row held meanwhile was written all the same. */
     boolean delivered(UUID companyId, UUID id, @Nullable String externalId, int attempts, Instant now) {
         return jdbc.sql("""
@@ -282,6 +286,41 @@ class OutboxStore {
                  WHERE company_id = ? AND id = ? AND status IN ('PENDING', 'HELD')""")
             .params(Texts.ellipsis(reason, 2000), Math.min(attempts, 10), ts(now), companyId, id)
             .update() == 1;
+    }
+
+    /**
+     * Removes the texts of the conversation's delivered and dropped rows (V117), with their time; the caller dropped the
+     * ones that waited.
+     */
+    void purgeTexts(UUID conversationId, Instant at) {
+        jdbc.sql(PURGE + " AND o.conversation_id = ?").params(ts(at), conversationId).update();
+    }
+
+    /** As {@link #purgeTexts}, of the rows that carry these messages or decisions. */
+    void purgeTextsOf(Collection<UUID> messageIds, Collection<UUID> decisionIds, Instant at) {
+        jdbc.sql(PURGE + " AND " + CARRY).params(ts(at), ids(messageIds), ids(decisionIds)).update();
+    }
+
+    /** The conversation's rows not delivered yet, locked, in their order. */
+    List<Stored> waiting(UUID conversationId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM outbox o WHERE o.conversation_id = ?"
+                + " AND o.status IN ('PENDING', 'HELD') ORDER BY o.seq FOR UPDATE OF o")
+            .params(conversationId)
+            .query(OutboxStore::stored)
+            .list();
+    }
+
+    /** Those of them, in any conversation, that carry these messages or decisions. */
+    List<Stored> waitingOf(Collection<UUID> messageIds, Collection<UUID> decisionIds) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM outbox o WHERE o.status IN ('PENDING', 'HELD') AND " + CARRY
+                + " ORDER BY o.conversation_id, o.seq FOR UPDATE OF o")
+            .params(ids(messageIds), ids(decisionIds))
+            .query(OutboxStore::stored)
+            .list();
+    }
+
+    private static String[] ids(Collection<UUID> ids) {
+        return ids.stream().map(UUID::toString).toArray(String[]::new);
     }
 
     /** The binding's pending rows are due now: it is bound again. */
