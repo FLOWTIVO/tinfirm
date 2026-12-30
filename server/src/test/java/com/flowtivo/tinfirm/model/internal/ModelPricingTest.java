@@ -144,6 +144,29 @@ class ModelPricingTest {
     }
 
     @Test
+    void requestsForOneNameAtTheSameTimeAskOnce() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        CountDownLatch answers = new CountDownLatch(1);
+        when(litellm.priced(GATEWAY, "anthropic/claude-new")).thenAnswer(call -> {
+            asked.incrementAndGet();
+            answers.await();
+            return Optional.of(true);
+        });
+        List<Future<Priced>> requests = new ArrayList<>();
+        try (ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 230; i++) {
+                requests.add(threads.submit(() -> of("anthropic/claude-new")));
+            }
+            await().atMost(Duration.ofSeconds(10)).until(() -> asked.get() == 1);
+            // They leave the other names their places.
+            assertThat(of("not-served")).isEqualTo(Priced.UNKNOWN);
+            answers.countDown();
+        }
+        assertThat(asked).hasValue(1);
+        assertThat(requests.stream().map(Future::resultNow)).containsOnly(Priced.YES);
+    }
+
+    @Test
     void aListThatCannotBeReadRefusesNothingAndIsNotAskedForAtEveryRequest() {
         when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
         assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
