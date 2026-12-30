@@ -2156,8 +2156,11 @@ paths:
         The package 5 contract, §5.12: a new secret (`whsec_` and 32 random bytes in base64), answered once; the
         previous one is accepted for 24 hours while the sender is updated, the one before it goes. With
         `revokePrevious` (a leaked secret) the previous one goes at once too, and `previousUntil` is null: every
-        replica refuses it from its next delivery. Audited as `system.webhook_secret_rotated` (with `revokedPrevious`).
-        Problems: 400 SYSTEM_KIND_INVALID (not a webhook system).
+        replica refuses it from its next delivery. With `secret`, the secret the sender made takes the new one's place
+        (ADR-0136), for a sender that does not take ours, and is not answered. Audited as
+        `system.webhook_secret_rotated` (with `revokedPrevious` and `entered`).
+        Problems: 400 SYSTEM_KIND_INVALID (not a webhook system); 400 VALIDATION (`STANDARD`: a secret that is not
+        `whsec_` and at least 16 bytes in base64).
       requestBody:
         required: false
         content:
@@ -9295,7 +9298,7 @@ components:
       type: object
       required: [secret]
       properties:
-        secret: { type: string, description: 'Shown once' }
+        secret: { type: string, nullable: true, description: 'Shown once; null when the request entered the sender''s' }
         previousUntil: { type: string, format: date-time, nullable: true }
     WebhookMapped:
       type: object
@@ -9451,11 +9454,25 @@ components:
       properties:
         scheme:
           type: string
-          enum: [STANDARD, SECRET_HEADER]
-          description: "STANDARD: Standard Webhooks' signature (webhook-id, webhook-timestamp, webhook-signature); SECRET_HEADER: the secret itself in a header, for a sender that cannot sign, weaker: whoever captures one delivery can forge any until the secret is rotated, and nothing bounds a replay's age"
+          enum: [STANDARD, SECRET_HEADER, BODY_SIGNATURE]
+          description: "STANDARD: Standard Webhooks' signature (webhook-id, webhook-timestamp, webhook-signature); BODY_SIGNATURE: the HMAC-SHA256 of the raw body, keyed with the secret's text, in the sender's own header (`signature`); SECRET_HEADER: the secret itself in a header, for a sender that cannot sign, weaker: whoever captures one delivery can forge any until the secret is rotated, and nothing bounds a replay's age"
         secretHeader: { type: string, maxLength: 64, nullable: true, description: 'SECRET_HEADER only: the header; absent: X-Tinfirm-Secret' }
+        signature:
+          allOf: [{ $ref: '#/components/schemas/WebhookSignatureSettings' }]
+          nullable: true
+          description: BODY_SIGNATURE only, which needs it; it replaces the whole of what the system had
         mapping: { $ref: '#/components/schemas/WebhookMapping' }
         maxPerMinute: { type: integer, format: int32, minimum: 1, maximum: 6000, nullable: true, description: "Deliveries a minute, within the company's maximum (400 WEBHOOK_LIMIT_TOO_HIGH); absent: the company's default" }
+    WebhookSignatureSettings:
+      type: object
+      required: [header]
+      description: "Where a BODY_SIGNATURE sender puts its proof (ADR-0136), such as Linear's: `Linear-Signature`, HEX, the delivery id in `Linear-Delivery`, the time at `/webhookTimestamp`"
+      properties:
+        header: { type: string, minLength: 1, maxLength: 64, description: "The header with the signature; several signatures may be listed with commas or spaces between them" }
+        encoding: { type: string, enum: [HEX, BASE64], default: HEX, description: "How the signature's 32 bytes are written" }
+        prefix: { type: string, maxLength: 32, nullable: true, description: 'What stands before each signature, such as `sha256=`' }
+        deliveryIdHeader: { type: string, maxLength: 64, nullable: true, description: "The header with the delivery's id; absent: `webhook-id`, else the mapping's, else the SHA-256 of the body. The signature does not cover it, so a body that came before is a duplicate under any id" }
+        timestamp: { type: string, maxLength: 500, nullable: true, description: 'A JSON Pointer (RFC 6901) to the time the sender sent the delivery, in its body: Unix seconds or milliseconds, or ISO 8601 with an offset. A delivery sent more than 300 seconds from now, or without a time there, is refused. Absent: only the deliveries remembered for 7 days stop a replay' }
     WebhookMapping:
       type: object
       description: "JSON Pointers (RFC 6901) into a delivery's body, no expressions. A string, number or boolean is read as text and cut to its limit (key 200, title 500, URL 2000 and http(s) only, actor 200, text 20000); anything else, or nothing, is null"
@@ -9467,13 +9484,17 @@ components:
         actorId: { type: string, maxLength: 500, nullable: true }
         actorName: { type: string, maxLength: 500, nullable: true }
         text: { type: string, maxLength: 500, nullable: true }
-        deliveryId: { type: string, maxLength: 500, nullable: true, description: 'SECRET_HEADER without webhook-id: the delivery id; else the SHA-256 of the body' }
+        deliveryId: { type: string, maxLength: 500, nullable: true, description: 'A delivery whose headers name no id: the delivery id; else the SHA-256 of the body' }
     WebhookSystemDetails:
       type: object
       required: [scheme, mapping, perMinute, url]
       properties:
-        scheme: { type: string, enum: [STANDARD, SECRET_HEADER] }
+        scheme: { type: string, enum: [STANDARD, SECRET_HEADER, BODY_SIGNATURE] }
         secretHeader: { type: string, nullable: true }
+        signature:
+          allOf: [{ $ref: '#/components/schemas/WebhookSignatureSettings' }]
+          nullable: true
+          description: BODY_SIGNATURE only
         mapping: { $ref: '#/components/schemas/WebhookMapping' }
         maxPerMinute: { type: integer, format: int32, nullable: true, description: "Its own; null: the company's default" }
         perMinute: { type: integer, format: int32, description: 'Its deliveries a minute now' }
@@ -15610,6 +15631,15 @@ components:
           type: boolean
           default: false
           description: Drop the secret in use now at once instead of accepting it for 24 hours (a leaked secret)
+        secret:
+          type: string
+          format: password
+          writeOnly: true
+          nullable: true
+          minLength: 16
+          maxLength: 500
+          pattern: '^[\x21-\x7e]+$'
+          description: The secret the sender made, printable characters without a space; absent, Tinfirm generates one
     ServiceIdentitySuspendRequest:
       type: object
       properties:

@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The webhook's verification and mapping (the package 5 contract, §5.12, §9's {@code WebhookVerifierTest}): a
  * {@code STANDARD} signature keyed with the decoded secret, Standard Webhooks' own vector, the previous secret, the
- * window of 300 seconds either way, the secret header; the mapping's pointers and limits, a trigger's events and
+ * window of 300 seconds either way, the secret header, the sender's own signature of the body (ADR-0136); the mapping's pointers and limits, a trigger's events and
  * conditions.
  */
 class WebhookVerifierTest {
@@ -176,6 +178,86 @@ class WebhookVerifierTest {
         assertThat(WebhookInbox.unexpired(kept, system(until), until))
             .isEqualTo(new WebhookSystems.Secrets("whsec_new", null));
         assertThat(WebhookInbox.unexpired(kept, system(null), until.minusSeconds(1)).previous()).isNull();
+    }
+
+    // ---- BODY_SIGNATURE (ADR-0136) -----------------------------------------------------------------------------------
+
+    /** The HMAC-SHA256 of RFC 4231, test case 2: a key and a body that are text. */
+    private static final byte[] RFC_BODY = "what do ya want for nothing?".getBytes(StandardCharsets.UTF_8);
+
+    private static final String RFC_KEY = "Jefe";
+
+    private static final String RFC_HEX = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+
+    private static WebhookSystems.Signature signature(WebhookSystems.Encoding encoding, @Nullable String prefix) {
+        return new WebhookSystems.Signature("X-Signature", encoding, prefix, null, null);
+    }
+
+    private static boolean verified(WebhookSystems.Secrets secrets, WebhookSystems.Signature signature,
+            @Nullable String header, byte[] body) {
+        return WebhookVerifier.bodySignature(secrets, signature, header, body) instanceof
+                WebhookVerifier.Outcome.Verified;
+    }
+
+    @Test
+    void aBodySignatureIsKeyedWithTheSecretsTextInHexOrBase64() {
+        WebhookSystems.Secrets secrets = new WebhookSystems.Secrets(RFC_KEY, null);
+        WebhookSystems.Signature hex = signature(WebhookSystems.Encoding.HEX, null);
+        assertThat(verified(secrets, hex, RFC_HEX, RFC_BODY)).isTrue();
+        assertThat(verified(secrets, hex, RFC_HEX.toUpperCase(Locale.ROOT), RFC_BODY)).isTrue();
+        String base64 = Base64.getEncoder().encodeToString(HexFormat.of().parseHex(RFC_HEX));
+        assertThat(verified(secrets, signature(WebhookSystems.Encoding.BASE64, null), base64, RFC_BODY)).isTrue();
+
+        // Another encoding, a changed body, another key, a cut signature, nothing, and text that is neither.
+        assertThat(verified(secrets, hex, base64, RFC_BODY)).isFalse();
+        assertThat(verified(secrets, hex, RFC_HEX, "what do ya want for something?".getBytes())).isFalse();
+        assertThat(verified(new WebhookSystems.Secrets("Jeff", null), hex, RFC_HEX, RFC_BODY)).isFalse();
+        assertThat(verified(secrets, hex, RFC_HEX.substring(0, 32), RFC_BODY)).isFalse();
+        assertThat(verified(secrets, hex, null, RFC_BODY)).isFalse();
+        assertThat(verified(secrets, hex, " , ", RFC_BODY)).isFalse();
+        assertThat(verified(secrets, hex, "not hex", RFC_BODY)).isFalse();
+    }
+
+    @Test
+    void aBodySignatureNeedsItsPrefixAndMayBeListedWithOthers() {
+        WebhookSystems.Secrets secrets = new WebhookSystems.Secrets(RFC_KEY, null);
+        WebhookSystems.Signature prefixed = signature(WebhookSystems.Encoding.HEX, "v1=");
+        assertThat(verified(secrets, prefixed, "v1=" + RFC_HEX, RFC_BODY)).isTrue();
+        assertThat(verified(secrets, prefixed, "v1=" + "0".repeat(64) + ",v1=" + RFC_HEX, RFC_BODY)).isTrue();
+        assertThat(verified(secrets, prefixed, "v0=" + RFC_HEX + ", v1=" + RFC_HEX, RFC_BODY)).isTrue();
+        assertThat(verified(secrets, prefixed, RFC_HEX, RFC_BODY)).isFalse();
+        assertThat(verified(secrets, prefixed, "v0=" + RFC_HEX, RFC_BODY)).isFalse();
+        // At most ten are compared, so that a header does not buy more work than that.
+        assertThat(verified(secrets, prefixed, ("v1=" + "0".repeat(64) + ",").repeat(10) + "v1=" + RFC_HEX, RFC_BODY))
+            .isFalse();
+        // The previous secret counts while it is kept.
+        assertThat(verified(new WebhookSystems.Secrets("the new one", RFC_KEY), prefixed, "v1=" + RFC_HEX, RFC_BODY))
+            .isTrue();
+    }
+
+    @Test
+    void theTimeInASignedBodyIsReadFromSecondsMillisecondsOrIso() {
+        JsonNode body = JSON.readTree("{\"s\":1614265330,\"ms\":1614265330000,\"f\":1614265330.5,\"text\":\"1614265330\","
+                + "\"iso\":\"2021-02-25T16:02:10+01:00\",\"bare\":\"2021-02-25T15:02:10\",\"no\":true,\"zero\":0,"
+                + "\"huge\":1e999,\"long\":123456789012345678901234567890,\"at\":{\"sent\":1614265330}}");
+        for (String pointer : List.of("/s", "/ms", "/text", "/iso", "/at/sent")) {
+            assertThat(WebhookVerifier.time(body, pointer)).as(pointer).isEqualTo(AT);
+        }
+        assertThat(WebhookVerifier.time(body, "/f")).isEqualTo(AT.plusMillis(500));
+        for (String pointer : List.of("/bare", "/no", "/zero", "/huge", "/long", "/at", "/none")) {
+            assertThat(WebhookVerifier.time(body, pointer)).as(pointer).isNull();
+        }
+        assertThat(WebhookVerifier.within(AT, AT.plusSeconds(300))).isTrue();
+        assertThat(WebhookVerifier.within(AT, AT.minusSeconds(301))).isFalse();
+    }
+
+    @Test
+    void anEnteredSecretMustFitTheScheme() {
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, SECRET)).isNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, "lin_wh_0123456789abcdef")).isNotNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.STANDARD, "whsec_AAAAAAAAAAAA")).isNotNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.BODY_SIGNATURE, "lin_wh_0123456789abcdef")).isNull();
+        assertThat(WebhookSystems.refusal(WebhookSystems.Scheme.SECRET_HEADER, "lin_wh_0123456789abcdef")).isNull();
     }
 
     private static WebhookSystems.WebhookSystem system(@Nullable Instant previousUntil) {
