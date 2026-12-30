@@ -265,6 +265,77 @@
                 }
               </section>
 
+              <!-- Models no budget pays for (ADR-0135): the gateway would count no spend for them -->
+              @if (st.state === 'READY' && withoutPrice().length > 0) {
+                <section
+                  hlmAlert
+                  class="border-warning/50"
+                  aria-labelledby="without-price-title"
+                  data-testid="without-price"
+                >
+                  <ng-icon name="lucideCircleAlert" class="text-warning" aria-hidden="true" />
+                  <h2 hlmAlertTitle id="without-price-title">
+                    {{
+                      withoutPrice().length === 1
+                        ? 'One model has no price'
+                        : withoutPrice().length + ' models have no price'
+                    }}
+                  </h2>
+                  <div hlmAlertDescription class="flex flex-col gap-2.5">
+                    <p class="m-0 text-pretty">
+                      The gateway counts no spend for a model without a price, so no budget can
+                      limit it:
+                      {{
+                        s.allowModelsWithoutPrice
+                          ? 'this company allows it, and what agents spend on it has no limit.'
+                          : 'Tinfirm refuses it on every budget.'
+                      }}
+                      Give it a price in LiteLLM, or a price of 0 if you host it yourself. Tinfirm
+                      takes a new price up within two minutes.
+                    </p>
+                    <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
+                      @for (model of withoutPriceShown(); track model) {
+                        <li
+                          class="bg-code text-foreground inline-flex min-h-6.5 items-center rounded-lg border px-2 font-mono text-xs break-all"
+                        >
+                          {{ model }}
+                        </li>
+                      }
+                    </ul>
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      @if (withoutPriceMore() > 0) {
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="text-foreground max-md:h-11"
+                          data-testid="without-price-more"
+                          (click)="showAllWithoutPrice()"
+                        >
+                          Show {{ withoutPriceMore() }} more
+                        </button>
+                      }
+                      <a
+                        class="text-primary font-semibold underline underline-offset-4"
+                        href="https://docs.tinfirm.com/operator-guide/model-gateway/#prices-and-provider-keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >How to add a price</a
+                      >
+                      <a
+                        class="text-primary font-semibold underline underline-offset-4"
+                        [routerLink]="[]"
+                        [queryParams]="{ tab: 'defaults' }"
+                        queryParamsHandling="merge"
+                        data-testid="without-price-switch-link"
+                        >Change this under Default budget</a
+                      >
+                    </div>
+                  </div>
+                </section>
+              }
+
               <section
                 class="bg-card rounded-xl border"
                 aria-labelledby="gateway-title"
@@ -641,6 +712,41 @@
                     </p>
                   }
                 </app-setting-row>
+
+                <!-- A gateway whose team makes the keys counts its budgets itself -->
+                @if (f.gateway !== 'PROVIDED') {
+                  <app-setting-row
+                    rowId="allow-without-price"
+                    label="Models without a price"
+                    kind="switch"
+                  >
+                    <span help>
+                      The gateway counts no spend for them, so no budget can limit them. Off,
+                      Tinfirm refuses them on every budget.
+                      @if (f.allowWithoutPrice) {
+                        <span
+                          class="text-warning mt-1 block font-medium"
+                          data-testid="allow-without-price-note"
+                          >Allowed: no budget limits what agents spend on them.</span
+                        >
+                      }
+                    </span>
+                    <div class="flex items-center gap-2.5">
+                      <hlm-switch
+                        inputId="allow-without-price-switch"
+                        aria-label="Allow models without a price"
+                        aria-describedby="allow-without-price-help"
+                        [checked]="f.allowWithoutPrice"
+                        (checkedChange)="patch({ allowWithoutPrice: $event })"
+                      />
+                      @if (was().allowWithoutPrice; as w) {
+                        <span class="text-muted-foreground text-xs" data-testid="was"
+                          >was {{ w }}</span
+                        >
+                      }
+                    </div>
+                  </app-setting-row>
+                }
 
                 <!-- How many keys a change reaches, from the principals as read -->
                 <div

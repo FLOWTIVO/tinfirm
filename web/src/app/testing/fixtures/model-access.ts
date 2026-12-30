@@ -56,6 +56,7 @@ export function aModelSettings(overrides: Partial<ModelSettings> = {}): ModelSet
     defaultBudgetUsd: 50,
     budgetPeriod: '30d',
     defaultModels: [],
+    allowModelsWithoutPrice: false,
     keyRotationInterval: 'P30D',
     keyRotationGrace: 'PT10M',
     testedAt: AT.earlier,

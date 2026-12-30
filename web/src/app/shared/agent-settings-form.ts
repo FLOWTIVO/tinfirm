@@ -19,6 +19,7 @@ import type {
 } from '../api/generated/models';
 import { SettingRow } from '../pages/company/settings/setting-row';
 import {
+  ALL_PRICED,
   askOnEveryWrite,
   modelChoices,
   effectOfPick,
@@ -47,6 +48,7 @@ import {
   TOOL_CHOICES,
   TRIGGER_TOOL_CHOICES,
   withPayer,
+  type WithoutPrice,
   withToolChoice,
 } from './agent-settings-model';
 import {
@@ -911,6 +913,8 @@ export class AgentSettingsForm {
   readonly gatewayModels = input<readonly string[]>([]);
   /** Where each model runs, as an admin confirmed it (`GatewayModelList.hosting`, ADR-0131). */
   readonly modelHosting = input<Readonly<Record<string, ModelHosting>>>({});
+  /** The models without a price, which no budget limits (`GatewayModelList.withoutPrice`, ADR-0135). */
+  readonly modelsWithoutPrice = input<WithoutPrice>(ALL_PRICED);
   /** The models the reader's key allows; empty allows every one. */
   readonly allowedModels = input<readonly string[]>([]);
   /** Why no model can be picked (the gateway is not configured), which disables the field. */
@@ -1013,6 +1017,7 @@ export class AgentSettingsForm {
       this.draft().model,
       this.modelHosting(),
       this.agent().securityLevel ?? 'STANDARD',
+      this.modelsWithoutPrice(),
     ),
   );
   /** What the agent's systems' level asks of the model (ADR-0131); null for Standard. */

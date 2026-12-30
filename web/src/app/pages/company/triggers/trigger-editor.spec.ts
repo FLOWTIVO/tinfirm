@@ -47,7 +47,12 @@ function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> 
       triggerSubscriptions: true,
       version: 1,
     },
-    [`GET ${API}/model-settings/models`]: { models: ['claude-sonnet'] },
+    [`GET ${API}/model-settings/models`]: {
+      models: ['claude-sonnet'],
+      hosting: [],
+      withoutPrice: [],
+      withoutPriceAllowed: false,
+    },
     [`GET ${API}/me/model-access`]: aModelAccess(),
     [`GET ${API}/triggers/choices`]: someTriggerChoices(),
     [`POST ${API}/triggers/preview`]: aTriggerPreview(),

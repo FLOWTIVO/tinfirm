@@ -25,6 +25,7 @@ import {
   settingsChanges,
   settingsRequest,
   settingsSystemRows,
+  withoutPriceOf,
   subscriptionGone,
   systemSummary,
   toolChoice,
@@ -283,6 +284,32 @@ describe('models and who pays', () => {
     expect(
       modelChoices(['claude-sonnet', 'gpt-azure'], [], '', hosting, 'CONFIDENTIAL')[1].label,
     ).toBe('gpt-azure · Private cloud');
+  });
+
+  it('marks a model without a price, which no budget pays for or limits (ADR-0135)', () => {
+    const choices = (allowed: boolean) =>
+      modelChoices(['claude-sonnet', 'llama'], [], '', { llama: 'SELF_HOSTED' }, 'STANDARD', {
+        models: ['llama'],
+        allowed,
+      });
+    expect(choices(false)).toEqual([
+      { value: 'claude-sonnet', label: 'claude-sonnet' },
+      { value: 'llama', label: 'llama · Self-hosted (no price, so no budget pays for it)' },
+    ]);
+    // The company allows them (its switch in Model access): the run starts, and nothing limits it.
+    expect(choices(true)[1].label).toBe('llama · Self-hosted (no price, so no budget limits it)');
+  });
+
+  it('reads the models without a price from the gateway’s list, once it was read', () => {
+    expect(withoutPriceOf(null)).toEqual({ models: [], allowed: false });
+    expect(
+      withoutPriceOf({
+        models: ['claude-sonnet', 'llama'],
+        hosting: [],
+        withoutPrice: ['llama'],
+        withoutPriceAllowed: true,
+      }),
+    ).toEqual({ models: ['llama'], allowed: true });
   });
 
   it('offers the subscriptions that serve the runtime, and says when the saved one is gone', () => {

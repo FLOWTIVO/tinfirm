@@ -70,6 +70,7 @@ import {
   settingsRequest,
   settingsSystemRows,
   toolChoice,
+  withoutPriceOf,
 } from '../../../shared/agent-settings-model';
 import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
@@ -748,6 +749,7 @@ function capitalised(text: string): string {
                               [allowedModels]="payerModels()"
                               [gatewayModels]="gatewayModels()"
                               [modelHosting]="modelHosting()"
+                              [modelsWithoutPrice]="modelsWithoutPrice()"
                               [modelsUnavailable]="modelsUnavailable()"
                               [ownServers]="ownServers()"
                               [ownServersAllowed]="ownAllowed()"
@@ -1162,6 +1164,10 @@ export class TriggerEditor {
   /** Where each model runs (ADR-0131), for the model picker's marks. */
   protected readonly modelHosting = computed(() =>
     modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
+  );
+  /** The models without a price (ADR-0135), for the same picker. */
+  protected readonly modelsWithoutPrice = computed(() =>
+    withoutPriceOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
   );
   protected readonly modelsUnavailable = computed(() =>
     this.modelsRes.error()
