@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.account.Accounts;
 import com.flowtivo.tinfirm.account.GrantInfo;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
+import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -110,6 +112,8 @@ class TurnSourceImpl implements TurnSource {
 
     private final ConversationLevels levels;
 
+    private final TestRequests tests;
+
     TurnSourceImpl(ConversationStore store, WorkspaceService workspace, ConversationBindings bindings,
             BindingTexts texts, Principals principals, Systems systems, RunReads runs,
             SystemTransactions transactions, ObjectProvider<TurnTools> tools,
@@ -117,7 +121,9 @@ class TurnSourceImpl implements TurnSource {
             ObjectProvider<PromptSection.Files> files, ObjectProvider<PromptSection.Outputs> outputs,
             DecisionStore decisions, TriggerPorts triggers,
             ObjectProvider<com.flowtivo.tinfirm.conversation.PlacePrompts> places, MemoryPrompt memory,
-            ConversationHolds holds, Accounts accounts, BindingStore bindingStore, ConversationLevels levels) {
+            ConversationHolds holds, Accounts accounts, BindingStore bindingStore, ConversationLevels levels,
+            TestRequests tests) {
+        this.tests = tests;
         this.levels = levels;
         this.bindingStore = bindingStore;
         this.accounts = accounts;
@@ -142,6 +148,14 @@ class TurnSourceImpl implements TurnSource {
     }
 
     // ---- plan ------------------------------------------------------------------------------------------------------
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SettingsOwner settingsOwner(TurnRef turn) {
+        return store.find(turn.companyId(), turn.conversationId())
+            .map(row -> row.info().settingsOwner())
+            .orElseGet(() -> new SettingsOwner.Person(turn.actingPrincipalId()));
+    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -628,12 +642,25 @@ class TurnSourceImpl implements TurnSource {
             projects.add((system != null ? system.name() + " " : "") + project.key());
         }
 
-        List<PromptRenderer.Message> requestMessages = request.stream()
-            .map(message -> new PromptRenderer.Message(personName, message.createdAt(), message.body()))
+        // What a test repeats is read where it is kept (ADR-0138): the request of its first turn, and what was said
+        // before in a later one, which tells it the tester's answer.
+        TestRequests.Words tested = tests.ofTest(conversation).orElse(null);
+        List<PromptRenderer.Message> testedMessages = tested == null ? List.of() : tested.messages()
+            .stream()
+            .map(body -> new PromptRenderer.Message(personName, conversation.createdAt(), body))
             .toList();
-        List<PromptRenderer.Message> recentMessages = recent.stream()
-            .map(message -> new PromptRenderer.Message(author(conversation, message, names, agent.name()),
-                    message.createdAt(), message.body()))
+        boolean startsTest = tested != null
+                && (turn.reason() == TurnReason.FIRST || turn.reason() == TurnReason.RETRY);
+        List<PromptRenderer.Message> requestMessages = Stream.concat(
+                startsTest ? testedMessages.stream() : Stream.empty(),
+                request.stream()
+                    .map(message -> new PromptRenderer.Message(personName, message.createdAt(), message.body())))
+            .toList();
+        List<PromptRenderer.Message> recentMessages = Stream.concat(
+                startsTest ? Stream.empty() : testedMessages.stream(),
+                recent.stream()
+                    .map(message -> new PromptRenderer.Message(author(conversation, message, names, agent.name()),
+                            message.createdAt(), message.body())))
             .toList();
         // What is new since the previous run that left a session: the messages after its start.
         List<PromptRenderer.Message> newMessages = List.of();
@@ -653,8 +680,21 @@ class TurnSourceImpl implements TurnSource {
         boolean afterTimeLimit = turn.reason() == TurnReason.RETRY
                 && retriesTimeLimit(runs.ofConversation(companyId, conversation.id()), turn.turnNumber());
         String requestText = requestText(turn.reason(), personName, afterTimeLimit);
+        if (tested != null && tested.trigger() != null) {
+            // The trigger's turn as it was: its place and its people, with the instruction it has now.
+            ConversationInfo source = tested.trigger();
+            trigger = trigger(source, startsTest ? tested.subject() : null,
+                    principals.displayNames(companyId, List.of(source.actingPrincipalId()))
+                        .getOrDefault(source.actingPrincipalId(), "the trigger's author"),
+                    systems.findAll(companyId, ConversationLevels.origin(source.subject(), null)));
+            if (startsTest) {
+                requestText = tested.request();
+            }
+        }
         if (conversation.triggered()) {
-            trigger = trigger(conversation, turn, personName, infos);
+            trigger = trigger(conversation, turn.turnNumber() == 1
+                    ? triggers.subject(companyId, conversation.id(), turn.runId()).orElse(null) : null, personName,
+                    infos);
             // The firings the turn took are its request, as the person's messages are (§5.12).
             Optional<String> fired = triggers.request(companyId, turn.runId());
             if (fired.isPresent() && requestMessages.isEmpty()) {
@@ -675,7 +715,8 @@ class TurnSourceImpl implements TurnSource {
                     .filter(tool -> !MemoryTools.handles(tool.name()))
                     .map(tool -> new PromptRenderer.Tool(tool.name(), tool.description()))
                     .toList(),
-                outputsSection, trigger, where(conversation), memorySection);
+                outputsSection, trigger, where(tested != null && tested.trigger() != null ? tested.trigger()
+                        : conversation), memorySection);
         return new Prepared(conversation, repositories, requestable, infos, context, newMessages);
     }
 
@@ -716,7 +757,7 @@ class TurnSourceImpl implements TurnSource {
      * A trigger's conversation's part of the prompt (the package 4 contract, §5.12): the trigger, who started it and
      * where results go, the instruction, and the subject's summary on the first turn.
      */
-    private PromptRenderer.Trigger trigger(ConversationInfo conversation, TurnRef turn, String authorName,
+    private PromptRenderer.Trigger trigger(ConversationInfo conversation, @Nullable String summary, String authorName,
             Map<UUID, SystemInfo> infos) {
         UUID companyId = conversation.companyId();
         var view = triggers.trigger(companyId, conversation.triggerId()).orElse(null);
@@ -750,8 +791,6 @@ class TurnSourceImpl implements TurnSource {
         }
         started.append("; ").append(view != null && view.teamGroupId() != null ? "the trigger's team"
                 : authorName).append(" decides your approvals.");
-        String summary = turn.turnNumber() == 1
-                ? triggers.subject(companyId, conversation.id(), turn.runId()).orElse(null) : null;
         return new PromptRenderer.Trigger(name, started.toString(), view != null ? view.instruction() : "",
                 summary, onIssue, conversation.place() == ConversationInfo.Place.WEBHOOK);
     }

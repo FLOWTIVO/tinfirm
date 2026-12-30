@@ -342,6 +342,16 @@ public enum AuditAction {
      * system change), {@code changed} ({@code instructions}, {@code skills}). Never the text.
      */
     AGENT_INSTRUCTIONS_CHANGED("agent.instructions_changed"),
+    /** How a conversation began, or a written request, was saved as a test case of the agent (ADR-0138). */
+    AGENT_TEST_CASE_SAVED("agent.test_case_saved"),
+    /** A test case was renamed, or its written request changed: {@code changed} names which, never the words. */
+    AGENT_TEST_CASE_CHANGED("agent.test_case_changed"),
+    /** A test case was deleted. */
+    AGENT_TEST_CASE_DELETED("agent.test_case_deleted"),
+    /** Test cases were run on the agent, with the parts of it that an unsaved change touched ({@code changed}). */
+    AGENT_TESTED("agent.tested"),
+    /** A person judged a test beside the old result, or cleared the mark. */
+    AGENT_TEST_MARKED("agent.test_marked"),
     /**
      * A skill was created (the skills contract, §10): {@code name}, {@code version}, {@code sha256}, {@code sizeBytes},
      * {@code fileCount}, {@code ownerPrincipalId}; never its content.

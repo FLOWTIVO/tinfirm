@@ -207,7 +207,7 @@ class AgentVersions {
     }
 
     /** The agent's instructions and pins as its tables hold them now. */
-    private AgentContent content(UUID companyId, UUID agentId) {
+    AgentContent content(UUID companyId, UUID agentId) {
         return new AgentContent(store.instructions(companyId, agentId), currentPins(companyId, agentId));
     }
 

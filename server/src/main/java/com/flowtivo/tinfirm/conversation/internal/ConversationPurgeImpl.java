@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -44,6 +45,22 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     /** An ended conversation no hold covers; parameters: the held conversations, the held principals. */
     private static final String ENDED_UNHELD = "c.state = 'ENDED'" + NOT_HELD;
+
+    /**
+     * The conversation is a test (ADR-0138) whose source, the conversation it repeats, is due or lost its content:
+     * a test quotes other people's words, and keeps them no longer than their own conversation. Parameters: when a
+     * source must have ended, the held conversations, the held principals.
+     */
+    private static final String SOURCE_DUE = "EXISTS (SELECT 1 FROM agent_test t"
+            + " JOIN conversation s ON s.id = t.source_conversation_id WHERE t.conversation_id = c.id"
+            + " AND (s.content_purged_at IS NOT NULL OR s.erased_at IS NOT NULL"
+            + " OR s.state = 'ENDED' AND s.ended_at < ? AND NOT s.id = ANY (CAST(? AS uuid[]))"
+            + " AND NOT coalesce(s.person_principal_id, s.author_principal_id) = ANY (CAST(? AS uuid[]))))";
+
+    /** The conversation is a test of a chat's or a webhook's conversation, whose texts go as those do. */
+    private static final String TEST_OF_CHAT = "EXISTS (SELECT 1 FROM agent_test t"
+            + " JOIN conversation s ON s.id = t.source_conversation_id WHERE t.conversation_id = c.id"
+            + " AND s.place IN ('CHAT_THREAD', 'WEBHOOK'))";
 
     private static final String MESSAGES_KEPT = "EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id"
             + " AND m.purged_at IS NULL)";
@@ -102,8 +119,11 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     private final ProposalStore proposals;
 
+    private final AgentTestStore tests;
+
     ConversationPurgeImpl(JdbcClient jdbc, ToolCallStore toolCalls, InboxDismissalStore dismissals,
-            ProposalStore proposals) {
+            ProposalStore proposals, AgentTestStore tests) {
+        this.tests = tests;
         this.proposals = proposals;
         this.jdbc = jdbc;
         this.toolCalls = toolCalls;
@@ -183,13 +203,16 @@ class ConversationPurgeImpl implements ConversationPurge {
         params.add(ids(held.conversationIds()));
         params.add(ids(held.principalIds()));
         params.add(ts(endedBefore));
+        params.add(ts(endedBefore));
+        params.add(ids(held.conversationIds()));
+        params.add(ids(held.principalIds()));
         String what = switch (kind) {
-            case CHAT -> CHAT + " AND (" + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + ")";
+            case CHAT -> "(" + CHAT + " OR " + TEST_OF_CHAT + ") AND (" + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + ")";
             case CONTENT -> "(c.content_purged_at IS NULL OR " + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + " OR "
                     + OUTPUTS_KEPT + ")";
             case FILES -> FILES_KEPT;
         };
-        return ENDED_UNHELD + " AND c.ended_at < ? AND " + what;
+        return ENDED_UNHELD + " AND (c.ended_at < ? OR " + SOURCE_DUE + ") AND " + what;
     }
 
     @Override
@@ -239,9 +262,13 @@ class ConversationPurgeImpl implements ConversationPurge {
     public Purged purge(UUID conversationId, Kind kind, Held held, Instant at) {
         String[] heldPeople = ids(held.principalIds());
         return switch (kind) {
-            case CHAT -> new Purged(0, messages(conversationId, heldPeople, at), decisions(conversationId, heldPeople,
-                    at), 0, 0);
+            case CHAT -> {
+                tests.contentGone(conversationId);
+                yield new Purged(0, messages(conversationId, heldPeople, at), decisions(conversationId, heldPeople,
+                        at), 0, 0);
+            }
             case CONTENT -> {
+                tests.contentGone(conversationId);
                 toolCalls.deleteOfConversation(conversationId);
         // ADR-0126: a proposal's content is its conversation's, and goes with it.
         proposals.deleteOfConversation(conversationId);
@@ -257,6 +284,7 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     @Override
     public Purged erase(UUID conversationId, Instant at) {
+        tests.contentGone(conversationId);
         toolCalls.deleteOfConversation(conversationId);
         // ADR-0126: a proposal's content is its conversation's, and goes with it.
         proposals.deleteOfConversation(conversationId);
@@ -288,6 +316,16 @@ class ConversationPurgeImpl implements ConversationPurge {
         long conversations = count("SELECT count(*) FROM conversation WHERE id = ANY (CAST(? AS uuid[])) AND "
                 + markerKept(true), List.of((Object) of));
         return new Purged(conversations, messages, decisions, outputs, files);
+    }
+
+    @Override
+    public Map<UUID, Boolean> testsFrom(Collection<UUID> conversationIds) {
+        return tests.testsFrom(conversationIds);
+    }
+
+    @Override
+    public Set<UUID> runsOfTestsFrom(Collection<UUID> runIds) {
+        return tests.runsOfTestsFrom(runIds);
     }
 
     @Override

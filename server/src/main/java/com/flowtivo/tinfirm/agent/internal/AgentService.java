@@ -24,8 +24,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.agent.AgentAccess;
+import com.flowtivo.tinfirm.agent.AgentCandidates;
+import com.flowtivo.tinfirm.agent.AgentContent;
 import com.flowtivo.tinfirm.agent.AgentDefinition;
 import com.flowtivo.tinfirm.agent.AgentEvents;
+import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.AgentRuns;
 import com.flowtivo.tinfirm.agent.AgentStatus;
 import com.flowtivo.tinfirm.agent.Handles;
@@ -51,6 +54,7 @@ import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentRuntime;
 import com.flowtivo.tinfirm.shared.api.model.AgentSkillInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentTestChange;
 import com.flowtivo.tinfirm.shared.api.model.AgentToolInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentUpdateRequest;
 import com.flowtivo.tinfirm.shared.id.Ids;
@@ -154,11 +158,15 @@ class AgentService {
 
     private final AgentIsolations isolations;
 
+    private final CandidateStore candidates;
+
     AgentService(AgentStore store, SettingsStore settings, AgentVersions versions, AgentCallers callers,
             AgentViews views, CompanyAccessGuard companyAccess, Systems systems, GroupMembership groups,
             ObjectProvider<AgentRuns> runs, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
-            Principals principals, AgentSkills skills, Skills library, AgentIsolations isolations) {
+            Principals principals, AgentSkills skills, Skills library, AgentIsolations isolations,
+            CandidateStore candidates) {
         this.isolations = isolations;
+        this.candidates = candidates;
         this.skills = skills;
         this.library = library;
         this.principals = principals;
@@ -757,7 +765,95 @@ class AgentService {
         return changedForGood(row, before, AuditAction.AGENT_HOSTS_CHANGED, decisionId, editorPrincipalId);
     }
 
+    // ---- what its tests run (ADR-0138) -------------------------------------------------------------------------------
+
+    /** The agent, for a caller who may edit it, by the rules of {@link #requireEditable(UUID, UUID)}; locks nothing. */
+    @Transactional(readOnly = true)
+    public AgentInfo requireEditor(UUID companyId, UUID agentId) {
+        return editor(companyId, agentId).row().info();
+    }
+
+    /**
+     * Keeps the agent as it is with the change over it, for its tests ({@code AgentCandidates.make}): each part of the
+     * change by the rules of the operation that would save it, and the agent itself untouched.
+     */
+    @Transactional
+    public AgentCandidates.Candidate candidate(UUID companyId, UUID agentId, @Nullable AgentTestChange change) {
+        Edit edit = editor(companyId, agentId);
+        AgentStore.AgentRow row = edit.row();
+        AgentDefinition before = store.definition(companyId, agentId);
+        AgentContent told = versions.content(companyId, agentId);
+        AgentTestChange wanted = change != null ? change : new AgentTestChange();
+
+        AgentDefinition after = before;
+        if (wanted.getSystems() != null) {
+            List<AgentDefinition.SystemEntry> listed = systemsInput(companyId, before, wanted.getSystems(),
+                    edit.caller().principalId())
+                .entrySet()
+                .stream()
+                .map(system -> new AgentDefinition.SystemEntry(system.getKey(), system.getValue()))
+                .toList();
+            // A system that leaves takes its repositories along, as its rows do at a Save.
+            after = new AgentDefinition(listed, before.repositories()
+                .stream()
+                .filter(repository -> listed.stream()
+                    .anyMatch(system -> system.systemId().equals(repository.systemId())))
+                .toList(), before.hosts());
+        }
+        if (wanted.getRepositories() != null) {
+            after = new AgentDefinition(after.systems(), repositoriesInput(companyId, after,
+                    wanted.getRepositories()), after.hosts());
+        }
+        if (wanted.getHosts() != null) {
+            after = new AgentDefinition(after.systems(), after.repositories(),
+                    List.copyOf(hostsInput(wanted.getHosts()).keySet()));
+        }
+        AgentContent tells = new AgentContent(wanted.getInstructions() != null
+                ? instructions(wanted.getInstructions()) : told.instructions(), wanted.getSkills() != null
+                        ? skills.wanted(companyId, agentId, wanted.getSkills(), edit.caller().userId()) : told.skills());
+
+        List<AgentCandidates.Part> changed = new ArrayList<>();
+        if (!tells.instructions().equals(told.instructions())) {
+            changed.add(AgentCandidates.Part.INSTRUCTIONS);
+        }
+        if (!after.systems().equals(before.systems())) {
+            changed.add(AgentCandidates.Part.SYSTEMS);
+        }
+        if (!after.repositories().equals(before.repositories())) {
+            changed.add(AgentCandidates.Part.REPOSITORIES);
+        }
+        if (!after.hosts().equals(before.hosts())) {
+            changed.add(AgentCandidates.Part.HOSTS);
+        }
+        if (!tells.skills().equals(told.skills())) {
+            changed.add(AgentCandidates.Part.SKILLS);
+        }
+        AgentCandidates.Candidate candidate = new AgentCandidates.Candidate(Ids.newId(), agentId, row.version(),
+                changed, time.now());
+        candidates.insert(companyId, row, new CandidateStore.Row(candidate, after, tells), edit.caller().userId());
+        return candidate;
+    }
+
     // ---- rules -----------------------------------------------------------------------------------------------------
+
+    /** As {@link #requireEditable(UUID, UUID)}, for a caller who changes nothing of the agent: no lock. */
+    private Edit editor(UUID companyId, UUID agentId) {
+        AgentCallers.Caller caller = callers.current(companyAccess.require(companyId, CompanyPermission.VIEW_AGENTS));
+        AgentStore.AgentRow row = store.findLive(companyId, agentId).orElseThrow(AgentService::notFound);
+        requireEdits(caller, row);
+        return new Edit(caller, row);
+    }
+
+    private void requireEdits(AgentCallers.Caller caller, AgentStore.AgentRow row) {
+        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
+                store.shares(row.companyId(), row.id()));
+        if (!rights.sees()) {
+            throw notFound();
+        }
+        if (!rights.edits()) {
+            throw notEditable(row);
+        }
+    }
 
     /** A caller who may edit the agent, and its row, locked. */
     private record Edit(AgentCallers.Caller caller, AgentStore.AgentRow row) {
@@ -774,14 +870,7 @@ class AgentService {
         AgentCallers.Caller caller = callers.current(access);
         first.run();
         AgentStore.AgentRow row = store.lockLive(companyId, agentId).orElseThrow(AgentService::notFound);
-        AgentAccess rights = AgentCallers.access(caller, row.ownerPrincipalId(), row.builtIn(),
-                store.shares(companyId, agentId));
-        if (!rights.sees()) {
-            throw notFound();
-        }
-        if (!rights.edits()) {
-            throw notEditable(row);
-        }
+        requireEdits(caller, row);
         return new Edit(caller, row);
     }
 

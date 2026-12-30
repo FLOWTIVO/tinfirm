@@ -197,6 +197,12 @@ tags:
       person's notes are read and deleted here) and automatic retries (`autoRetry`, ADR-0073). Settings narrow the
       agent, never widen it, except for one's own MCP servers. Only the person sees their settings; they are made on
       first use. A trigger has settings of its own (`getTriggerSettings`).
+  - name: AgentTests
+    description: |
+      Test cases of an agent (ADR-0138; CONVENTIONS §15.44): how a past conversation began, or a request written by
+      hand, that whoever edits the agent runs again on the agent as it is or with a change not saved yet. A test acts
+      with the tester's own accounts and is paid as their conversations are; it writes nothing outside Tinfirm: each
+      write is a proposal, as in shadow mode (ADR-0126). A person judges its result beside the old one.
   - name: Skills
     description: |
       The company's library of skills (ADR-0064, the skills contract): folders in the Agent Skills format, a `SKILL.md`
@@ -6756,6 +6762,203 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/agents/{agentId}/test-cases:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [AgentTests]
+      operationId: listAgentTestCases
+      summary: The agent's test cases (who edits the agent)
+      description: |
+        ADR-0138: by name, each with what starts it and its latest test. The words come from the conversation it was
+        saved from, which keeps them: a case goes with that conversation's content (retention, an erasure). 404 to
+        whoever does not see the agent, 403 AGENT_NOT_EDITABLE to whoever sees it and may not edit it.
+      responses:
+        '200':
+          description: The test cases
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCaseList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [AgentTests]
+      operationId: createAgentTestCase
+      summary: Save how a conversation began, or a request written here, as a test case (who edits the agent)
+      description: |
+        Name either `conversationId` or `request`. A conversation is one of the agent's whose content is kept: the
+        caller's own, or a trigger's that they see; anything else is 404, a test's own conversation 400, and one whose
+        first turn has not ended 409 TURN_ACTIVE. From then on, everyone who edits the agent reads what started it and what its first turn
+        answered. An agent has at most 50 cases (409 AGENT_TEST_CASE_LIMIT); a conversation is a case of its agent once
+        (409 AGENT_TEST_CASE_EXISTS), and so is a name. Audited as `agent.test_case_saved`, with the ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestCaseCreateRequest' }
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agents/{agentId}/test-cases/{testCaseId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestCaseId'
+    patch:
+      tags: [AgentTests]
+      operationId: updateAgentTestCase
+      summary: Rename a test case, or change the request of one written here (who edits the agent)
+      description: |
+        Absent fields stay. `request` on a case saved from a conversation is 400: its words are the conversation's. A
+        test that ran keeps its result. Audited as `agent.test_case_changed`, never with the words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestCaseUpdateRequest' }
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [AgentTests]
+      operationId: deleteAgentTestCase
+      summary: Delete a test case (who edits the agent)
+      description: |
+        Its tests leave the list with it; one that still runs is cancelled. The tests' conversations stay their tester's
+        until retention or an erasure takes them. Audited as `agent.test_case_deleted`.
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [AgentTests]
+      operationId: listAgentTests
+      summary: The agent's tests, the newest first (who edits the agent)
+      description: |
+        At most the 100 newest, or those of one start with `batchId`: who ran which case on what, how it ended and how
+        a person marked it. A test's result is its tester's (`getAgentTest`).
+      parameters:
+        - name: batchId
+          in: query
+          description: The tests of one start (`AgentTestBatch.id`)
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The tests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [AgentTests]
+      operationId: startAgentTests
+      summary: Run test cases on the agent as it is, or with a change not saved yet (who edits the agent)
+      description: |
+        One conversation of the caller's for each case, with one turn: it acts with the caller's own accounts, runtime,
+        model and payment, and without what they set for themselves only (their own instructions, servers, tool choices,
+        memory). It writes nothing outside Tinfirm: each write is recorded as a proposal; what it reads, it reads. It
+        ends with its turn, or waits for the caller when the agent asks something.
+        `change` holds what the editor's Save would send, by the same rules, and changes nothing on the agent: an absent
+        part is the agent's as it is now. The problems of a conversation's start (`startConversation`) are this one's
+        too; a start that is refused for one case starts none. Audited as `agent.tested`, with the cases and what the
+        change touches, and each conversation as `conversation.started`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestStartRequest' }
+      responses:
+        '201':
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestBatch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests/{testId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestId'
+    get:
+      tags: [AgentTests]
+      operationId: getAgentTest
+      summary: A test's result beside the old one (its tester)
+      description: |
+        `before` is what the conversation's first turn answered and wrote when the case came from one, else the
+        tester's test of the case before this one; null when there is none. `after` is this test. Tinfirm compares
+        nothing: a person does. 404 to anyone but the tester, whose accounts it read with.
+      responses:
+        '200':
+          description: The two results
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestComparison' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests/{testId}/mark:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestId'
+    put:
+      tags: [AgentTests]
+      operationId: markAgentTest
+      summary: Judge a test beside the old result (its tester)
+      description: |
+        `BETTER`, `SAME` or `WORSE` than before, or null to clear the mark; the last one counts. Every editor of the
+        agent sees it. Audited as `agent.test_marked`. 404 to anyone but the tester; 409 AGENT_TEST_RUNNING while the
+        test has no result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestMarkRequest' }
+      responses:
+        '200':
+          description: The test
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/decisions:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -8272,6 +8475,16 @@ components:
       schema: { type: string, format: uuid }
     DraftId:
       name: draftId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TestCaseId:
+      name: testCaseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TestId:
+      name: testId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -10577,6 +10790,237 @@ components:
           minimum: 1
           nullable: true
           description: 'The version to pin; absent: the pin it has, or the latest for a skill that joins'
+    AgentTestCaseSource:
+      type: string
+      enum: [CONVERSATION, WRITTEN]
+      description: How a conversation began, or a request written on the agent's page
+    AgentTestCase:
+      type: object
+      description: |
+        A test case of an agent (ADR-0138). Its words are those of the conversation it was saved from, read there each
+        time, or the ones written for it
+      required: [id, name, source, request, attachments, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+        source: { $ref: '#/components/schemas/AgentTestCaseSource' }
+        request:
+          type: string
+          description: |
+            What starts it: the person's first message, or for a trigger's conversation what its event asked; the
+            removal marker when those words were removed since
+        triggerName: { type: string, nullable: true, description: "The trigger whose conversation it was saved from" }
+        subject:
+          allOf: [{ $ref: '#/components/schemas/ConversationSubject' }]
+          nullable: true
+          description: What that conversation is about
+        attachments:
+          type: integer
+          format: int32
+          description: How many files came with the conversation's first message; a test does not get them
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The conversation it was saved from, to a caller who sees it
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        latestTest:
+          allOf: [{ $ref: '#/components/schemas/AgentTest' }]
+          nullable: true
+    AgentTestCaseList:
+      type: object
+      required: [items, limit]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestCase' }
+        limit: { type: integer, format: int32, description: The most cases an agent has }
+    AgentTestCaseCreateRequest:
+      type: object
+      required: [name]
+      description: Exactly one of `conversationId` and `request`
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: "Unique among the agent's cases, ignoring case" }
+        conversationId: { type: string, format: uuid, nullable: true }
+        request: { type: string, minLength: 1, maxLength: 32000, nullable: true }
+    AgentTestCaseUpdateRequest:
+      type: object
+      description: Absent fields stay unchanged
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        request: { type: string, minLength: 1, maxLength: 32000 }
+    AgentTestChange:
+      type: object
+      description: A change of the agent that is not saved, in the parts the editor saves; an absent part is as it is
+      properties:
+        instructions: { type: string, maxLength: 100000, nullable: true }
+        systems:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentSystemInput' }
+        repositories:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentRepositoryInput' }
+        hosts:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentHostInput' }
+        skills:
+          type: array
+          nullable: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+    AgentTestChangedPart:
+      type: string
+      enum: [INSTRUCTIONS, SYSTEMS, REPOSITORIES, HOSTS, SKILLS]
+    AgentTestStartRequest:
+      type: object
+      required: [caseIds]
+      properties:
+        caseIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, format: uuid }
+        change:
+          allOf: [{ $ref: '#/components/schemas/AgentTestChange' }]
+          nullable: true
+          description: Null for the agent as it is
+    AgentTestState:
+      type: string
+      enum: [RUNNING, WAITING, DONE, FAILED, CANCELLED]
+      description: |
+        RUNNING from its start until its turn ends (it may wait for a runner host); WAITING for its tester (the agent
+        asked something, or an account is missing); then how the turn ended
+    AgentTestMark:
+      type: string
+      enum: [BETTER, SAME, WORSE]
+      description: "A person's judgement of a test beside the old result"
+    AgentTest:
+      type: object
+      description: One case run once (ADR-0138); its id is its conversation's
+      required: [id, caseId, caseName, batchId, version, changed, state, mine, createdAt]
+      properties:
+        id: { type: string, format: uuid, description: "Its conversation, which its tester opens" }
+        caseId: { type: string, format: uuid }
+        caseName: { type: string }
+        batchId: { type: string, format: uuid }
+        version: { type: integer, format: int32, description: "The agent's version it ran, or changed" }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
+          description: What the change that was not saved touched; empty for the agent as it was
+        state: { $ref: '#/components/schemas/AgentTestState' }
+        mine: { type: boolean, description: Whether the caller ran it }
+        testerName: { type: string, nullable: true }
+        mark:
+          allOf: [{ $ref: '#/components/schemas/AgentTestMark' }]
+          nullable: true
+        markedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+    AgentTestBatch:
+      type: object
+      description: The tests one start made
+      required: [id, tests]
+      properties:
+        id: { type: string, format: uuid }
+        tests:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTest' }
+    AgentTestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTest' }
+    AgentTestMarkRequest:
+      type: object
+      properties:
+        mark:
+          allOf: [{ $ref: '#/components/schemas/AgentTestMark' }]
+          nullable: true
+          description: Null clears the mark
+    AgentTestWrite:
+      type: object
+      description: A write of one of the two results
+      required: [tool, held]
+      properties:
+        systemName: { type: string, nullable: true }
+        tool: { type: string, description: "The tool, or `push` and `open_change_request`" }
+        target: { type: string, nullable: true }
+        summary: { type: string, nullable: true }
+        held: { type: boolean, description: "Recorded as a proposal and not carried out; false: it was made" }
+        arguments:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: "What would have been sent, as in `ConversationProposal`; null for a write that was made, whose arguments Tinfirm does not keep"
+    AgentTestResult:
+      type: object
+      description: What a turn answered and wrote
+      required: [state, writes, writesKnown, outputs, at]
+      properties:
+        state: { $ref: '#/components/schemas/AgentTestState' }
+        answer: { type: string, nullable: true, description: "The agent's last message of the turn, Markdown, or what it asked; the removal marker once purged" }
+        problem: { type: string, nullable: true, description: Why it failed }
+        version: { type: integer, format: int32, nullable: true, description: "The agent's version, for a test" }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
+        writes:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestWrite' }
+        writesKnown:
+          type: boolean
+          description: |
+            False for a past conversation whose record of tool calls is gone (it is kept 7 days unless the deployment
+            says otherwise): `writes` is empty then, whatever it wrote. A test's proposals are always known
+        outputs:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestOutput' }
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The conversation, to a caller who sees it
+        at: { type: string, format: date-time }
+        durationSeconds: { type: integer, format: int32, nullable: true }
+    AgentTestOutput:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: { type: string }
+        title: { type: string }
+        url: { type: string, nullable: true }
+    AgentTestComparison:
+      type: object
+      required: [test, request, after]
+      properties:
+        test: { $ref: '#/components/schemas/AgentTest' }
+        request: { type: string, description: "What started both, as the case has it now" }
+        before:
+          allOf: [{ $ref: '#/components/schemas/AgentTestResult' }]
+          nullable: true
+        after: { $ref: '#/components/schemas/AgentTestResult' }
+    ConversationTest:
+      type: object
+      description: "A test's conversation (ADR-0138): the case it runs and the change it tries"
+      required: [agentVersion, changed]
+      properties:
+        caseId: { type: string, format: uuid, nullable: true, description: Null once the case was deleted }
+        caseName: { type: string, nullable: true }
+        request: { type: string, nullable: true, description: "What started it, as the case has it now" }
+        agentVersion: { type: integer, format: int32 }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
     AgentSkillsRequest:
       type: object
       required: [skills]
@@ -14166,13 +14610,14 @@ components:
       description: '`ENDED` is final: the conversation takes nothing more'
     ConversationEndedReason:
       type: string
-      enum: [USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED]
+      enum: [USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED, TEST_DONE]
       description: |
         A person ended it (its person, OWNER, or for a trigger's conversation its author, team or an admin), its agent
         was deleted, or its person left the company. Package 4: its trigger's author left (AUTHOR_LEFT, no longer used
         since the review of the package 4 contract, §11), its trigger was deleted, its subject closed, or the next
         firing of its schedule started (SUPERSEDED). Package 5: a Teams direct message's next conversation started
-        (`SUPERSEDED`), or its chat system was removed (`SYSTEM_REMOVED`)
+        (`SUPERSEDED`), or its chat system was removed (`SYSTEM_REMOVED`). A test's one turn ended (`TEST_DONE`,
+        ADR-0138)
     ConversationTurnStatus:
       type: string
       enum: [QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED, CANCELLED]
@@ -14647,6 +15092,10 @@ components:
           nullable: true
           description: "A trigger's conversation: its trigger and author (the package 4 contract, §3.4); null for a personal one"
         shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126): nothing it would write outside Tinfirm is written; its writes are its proposals" }
+        test:
+          allOf: [{ $ref: '#/components/schemas/ConversationTest' }]
+          nullable: true
+          description: "A test of its agent (ADR-0138), always with `shadow`: its person's, left out of the lists of conversations; null for any other"
         place: { type: string, enum: [TINFIRM_THREAD, CHAT_THREAD, TRACKER_ISSUE, SCHEDULE, WEBHOOK] }
         chat:
           allOf: [{ $ref: '#/components/schemas/ConversationChat' }]

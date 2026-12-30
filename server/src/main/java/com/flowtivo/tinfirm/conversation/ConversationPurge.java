@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -126,6 +127,15 @@ public interface ConversationPurge {
      * run events and an erasure that purges them call it beside {@code RunPurge}. Answers how many rows went.
      */
     int purgeToolCalls(Collection<UUID> runIds);
+
+    /**
+     * The tests (ADR-0138) that repeat how one of these conversations began, whoever ran them, each with whether it is
+     * open: they quote the same words, so an erasure of those conversations takes them too.
+     */
+    Map<UUID, Boolean> testsFrom(Collection<UUID> conversationIds);
+
+    /** The runs of the tests that repeat one of these turns: their prompts quoted what those did. */
+    Set<UUID> runsOfTestsFrom(Collection<UUID> runIds);
 
     /**
      * Deletes the proposals of these runs (ADR-0126): what a shadow conversation's agent would have written in the

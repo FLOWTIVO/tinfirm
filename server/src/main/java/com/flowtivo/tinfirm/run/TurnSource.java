@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
+import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
 import com.flowtivo.tinfirm.runner.HostScope;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
@@ -47,6 +48,12 @@ public interface TurnSource {
      *                 the workspace's systems are those they leave on
      */
     TurnPlan plan(TurnRef turn, EffectiveSettings settings);
+
+    /**
+     * Whose settings of the agent the turn uses, for {@code Settings.effective}: the conversation's person's or its
+     * trigger's, or what a test of the agent tries (ADR-0138). In the dispatcher's transaction.
+     */
+    SettingsOwner settingsOwner(TurnRef turn);
 
     /**
      * The name of a paused system one of whose repositories the turn's workspace holds (the package 6 contract,

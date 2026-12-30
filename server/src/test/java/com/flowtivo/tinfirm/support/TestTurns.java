@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
+import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.run.ActiveRun;
 import com.flowtivo.tinfirm.run.RunRequests;
 import com.flowtivo.tinfirm.run.TurnEnded;
@@ -170,6 +171,12 @@ public class TestTurns implements TurnSource, TurnEnded, RunRequests {
         TurnSource real = real(TurnSource.class);
         return !scripted(turn.conversationId()) && real != null ? real.pausedWorkspaceSystem(turn)
                 : java.util.Optional.empty();
+    }
+
+    @Override
+    public SettingsOwner settingsOwner(TurnRef turn) {
+        TurnSource real = real(TurnSource.class);
+        return real != null ? real.settingsOwner(turn) : new SettingsOwner.Person(turn.actingPrincipalId());
     }
 
     @Override

@@ -18,7 +18,11 @@ public interface Settings {
      * For {@link SettingsOwner.Trigger} (package 4, §3.3): the trigger's stored row, made with the trigger, over the
      * agent as its author accepted it ({@link TriggerSettings}).
      *
-     * @throws IllegalArgumentException a deleted or unknown agent, or a trigger without settings of the agent
+     * For {@link SettingsOwner.Candidate} (ADR-0138): what the test tries, with the tester's runtime, model, effort and
+     * payment, their default repositories among those it lists, and none of what they set for themselves only.
+     *
+     * @throws IllegalArgumentException a deleted or unknown agent, a trigger without settings of the agent, or a
+     *                                  candidate that is not the agent's
      */
     EffectiveSettings effective(UUID companyId, UUID agentId, SettingsOwner owner);
 
