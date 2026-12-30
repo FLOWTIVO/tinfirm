@@ -19,6 +19,7 @@ import {
   lucideCircleAlert,
   lucideEllipsis,
   lucideExternalLink,
+  lucideFlaskConical,
   lucidePanelRight,
   lucidePencil,
   lucideRotateCw,
@@ -31,7 +32,7 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import type { Conversation } from '../../../api/generated/models';
+import type { AgentTestCase, Conversation } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { initials } from '../../../shared/forms';
@@ -40,6 +41,7 @@ import { ClientBadge } from '../../../shared/client-badge';
 import { SecurityLevelChip } from '../../../shared/security-level-chip';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { LiveDot, stoppedAtTimeLimit } from '../../../shared/run-status';
+import { AgentTestCaseDialog, type TestCaseEdit } from '../agents/agent-test-case-dialog';
 import { ConversationStore } from './conversation-store';
 import { type ChipTone, retryable, stateChip, turnActive } from './conversation-view';
 
@@ -108,7 +110,7 @@ const ACTION_MESSAGES = {
     }
     @if (c.shadow) {
       <span class="text-muted-foreground max-sm:hidden" aria-hidden="true">·</span>
-      <app-shadow-badge />
+      <app-shadow-badge [test]="!!c.test" />
     }
     <span class="text-muted-foreground max-sm:hidden" aria-hidden="true">·</span>
     <span class="font-mono text-xs break-all" data-testid="conversation-key"
@@ -160,7 +162,8 @@ export class ConversationMeta {
  * title on one line, renamed in place by its person (the pencil shows on hover or focus; on a
  * phone "Rename" is in the menu); the state chip from `waitingOn` (orange only when the reader must
  * act); below `lg` "Details", which opens the side column as a sheet; and the menu with Cancel
- * turn, Retry and End (with a confirm dialog), for its person and the Owner, as the API allows.
+ * turn, Retry and End (with a confirm dialog), for its person and the Owner, as the API allows, and
+ * "Save as a test case" (ADR-0138), for whoever edits the agent.
  * Under it, from `sm`, what the conversation is (`ConversationMeta`), then what the page puts
  * inside (its line of who acts and who pays), which on a phone sits beside the state.
  */
@@ -175,6 +178,7 @@ export class ConversationMeta {
     HlmDropdownMenuImports,
     HlmInput,
     HlmSpinner,
+    AgentTestCaseDialog,
     ConversationMeta,
     LiveDot,
   ],
@@ -184,6 +188,7 @@ export class ConversationMeta {
       lucideCheck,
       lucideCircleAlert,
       lucideEllipsis,
+      lucideFlaskConical,
       lucidePanelRight,
       lucidePencil,
       lucideRotateCw,
@@ -314,7 +319,7 @@ export class ConversationMeta {
           <ng-icon name="lucidePanelRight" aria-hidden="true" />
           Details
         </button>
-        @if (canAct() && (active() || canRetry() || c.state === 'OPEN')) {
+        @if (acts() || canSaveCase()) {
           <button
             hlmBtn
             variant="ghost"
@@ -362,7 +367,18 @@ export class ConversationMeta {
             Rename
           </button>
         }
-        @if (active()) {
+        @if (canSaveCase()) {
+          <button
+            hlmDropdownMenuItem
+            type="button"
+            data-testid="save-test-case"
+            (triggered)="askSaveCase()"
+          >
+            <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+            Save as a test case
+          </button>
+        }
+        @if (acts() && active()) {
           <button
             hlmDropdownMenuItem
             type="button"
@@ -373,14 +389,14 @@ export class ConversationMeta {
             Cancel turn
           </button>
         }
-        @if (canRetry()) {
+        @if (acts() && canRetry()) {
           <button hlmDropdownMenuItem type="button" data-testid="retry-turn" (triggered)="retry()">
             <ng-icon name="lucideRotateCw" aria-hidden="true" />
             {{ goesOn() ? 'Continue' : 'Retry' }}
           </button>
         }
-        @if (c.state === 'OPEN') {
-          @if (active() || canRetry()) {
+        @if (acts() && c.state === 'OPEN') {
+          @if (active() || canRetry() || canSaveCase()) {
             <hlm-dropdown-menu-separator />
           }
           <button
@@ -395,6 +411,15 @@ export class ConversationMeta {
         }
       </hlm-dropdown-menu>
     </ng-template>
+
+    <app-agent-test-case-dialog
+      [companyId]="companyId()"
+      [agentId]="c.agentId"
+      [agentName]="c.agentName"
+      [edit]="savingCase()"
+      (saved)="onCaseSaved($event)"
+      (closed)="savingCase.set(null)"
+    />
 
     <hlm-alert-dialog [state]="endOpen() ? 'open' : 'closed'" (closed)="endOpen.set(false)">
       <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
@@ -443,6 +468,8 @@ export class ConversationHeader {
   /** The reader may cancel, retry and end: its person and the Owner (the API decides again). */
   readonly canAct = input(false);
   readonly agentPaused = input(false);
+  /** The reader edits the agent: how the conversation began can become its test case (ADR-0138). */
+  readonly agentEditable = input(false);
   /** "Details": the side column as a sheet, below `lg`. */
   readonly details = output<void>();
 
@@ -455,6 +482,7 @@ export class ConversationHeader {
   protected readonly busy = signal<'rename' | 'cancel' | 'retry' | 'end' | null>(null);
   protected readonly editing = signal(false);
   protected readonly draft = signal('');
+  protected readonly savingCase = signal<TestCaseEdit | null>(null);
   protected readonly endOpen = signal(false);
   protected readonly endError = signal<string | null>(null);
 
@@ -466,6 +494,25 @@ export class ConversationHeader {
   );
   protected readonly active = computed(() => turnActive(this.conversation()));
   protected readonly canRetry = computed(() => retryable(this.conversation()));
+  /** Cancel, Retry or End has something to do. */
+  protected readonly acts = computed(
+    () =>
+      this.canAct() && (this.active() || this.canRetry() || this.conversation().state === 'OPEN'),
+  );
+  /**
+   * Its own person, or whoever sees a trigger's, once its first turn has ended and while its words
+   * are kept; never a test's own. An Owner who reads someone else's cannot show it to others.
+   */
+  protected readonly canSaveCase = computed(() => {
+    const c = this.conversation();
+    return (
+      this.agentEditable() &&
+      !c.test &&
+      !c.contentPurgedAt &&
+      (this.mine() || !!c.trigger) &&
+      c.turnCount > (this.active() ? 1 : 0)
+    );
+  });
   /** The last turn stopped at its time limit: Retry goes on from where it stopped. */
   protected readonly goesOn = computed(
     () =>
@@ -527,6 +574,26 @@ export class ConversationHeader {
       () => this.store.retry(),
       `${this.conversation().agentName} runs the turn again`,
       "Couldn't retry the turn",
+    );
+  }
+
+  /** From the menu: once it closed and gave the focus back to its button. */
+  protected askSaveCase(): void {
+    const c = this.conversation();
+    setTimeout(() =>
+      this.savingCase.set({
+        kind: 'conversation',
+        conversationId: c.id,
+        name: c.title,
+        personal: !c.trigger,
+      }),
+    );
+  }
+
+  protected onCaseSaved(testCase: AgentTestCase): void {
+    this.notify.success(
+      `Saved as the test case ${testCase.name}`,
+      `Run it from the test cases of ${this.conversation().agentName}, or from its editor.`,
     );
   }
 

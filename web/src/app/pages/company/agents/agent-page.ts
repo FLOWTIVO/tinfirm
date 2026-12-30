@@ -12,6 +12,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideCircleAlert,
+  lucideFlaskConical,
   lucideInfo,
   lucideMessageSquare,
   lucidePause,
@@ -69,7 +70,7 @@ const NOT_EDITABLE = {
  * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
  * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
  * new version to accept (the widening card); and, for whoever may edit it, the access review
- * (ADR-0128), Edit, Pause (with stopping the turns that run) or Resume, and Delete.
+ * (ADR-0128), Edit, its test cases (ADR-0138), Pause (with stopping the turns that run) or Resume, and Delete.
  */
 @Component({
   selector: 'app-agent-page',
@@ -96,6 +97,7 @@ const NOT_EDITABLE = {
     provideIcons({
       lucideArrowLeft,
       lucideCircleAlert,
+      lucideFlaskConical,
       lucideInfo,
       lucideMessageSquare,
       lucidePause,
@@ -215,6 +217,16 @@ const NOT_EDITABLE = {
                 >
                   <ng-icon name="lucidePencil" aria-hidden="true" />
                   Edit
+                </a>
+                <a
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  data-testid="agent-tests"
+                  [routerLink]="['/c', companyId, 'agents', a.id, 'tests']"
+                >
+                  <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+                  Test cases
                 </a>
                 @if (a.status === 'ACTIVE') {
                   <button

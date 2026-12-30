@@ -92,6 +92,12 @@ export const companyRoutes: Routes = [
     title: 'Edit agent',
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
+  // The agent's test cases (ADR-0138), for whoever edits it.
+  {
+    path: 'agents/:agentId/tests',
+    title: 'Test cases',
+    loadComponent: () => import('./pages/company/agents/agent-tests').then((m) => m.AgentTests),
+  },
   {
     path: 'agents/:agentId/settings',
     title: 'My settings',

@@ -101,6 +101,7 @@ describe('AgentPage', () => {
       'Shared with Analysts.',
     );
     expect(el.querySelector('[data-testid=edit-agent]')).toBeNull();
+    expect(el.querySelector('[data-testid=agent-tests]')).toBeNull();
     expect(el.querySelector('[data-testid=widening-card]')).toBeNull();
   });
 

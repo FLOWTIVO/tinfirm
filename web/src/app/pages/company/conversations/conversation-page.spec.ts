@@ -21,6 +21,7 @@ import {
   anAttachment,
   anOutput,
   aRun,
+  aTestCase,
   aWaitingBinding,
   type ConversationStateName,
   IDS,
@@ -1108,6 +1109,95 @@ describe('ConversationPage', () => {
       'Conversation ended',
       'It is read only now; its outputs and files stay.',
     );
+  });
+
+  describe('test cases of the agent (ADR-0138)', () => {
+    const openMenu = async () => {
+      el.querySelector<HTMLButtonElement>('[data-testid=conversation-menu]')!.click();
+      await settle();
+    };
+    const inMenu = () => document.querySelector<HTMLButtonElement>('[data-testid=save-test-case]');
+
+    it('saves how it began as a test case, saying who reads it from then on', async () => {
+      await open(aConversation(), 'alice', anAgent({ editableByMe: true }));
+      await openMenu();
+      inMenu()!.click();
+      await settle();
+      const dialog = document.querySelector<HTMLElement>('[data-testid=test-case-dialog]')!;
+      expect(words(dialog.querySelector('[data-testid=test-case-shares]'))).toContain(
+        'Everyone who edits Business analyst will read what started your conversation and what its first turn answered and wrote.',
+      );
+      expect(dialog.querySelector<HTMLInputElement>('#test-case-name')!.value).toBe(
+        'Checkout fails for guest users',
+      );
+      expect(dialog.querySelector('#test-case-request')).toBeNull();
+      dialog.querySelector<HTMLButtonElement>('[data-testid=test-case-save]')!.click();
+      await settle();
+      const req = http.expectOne({
+        method: 'POST',
+        url: `${API}/agents/${IDS.agent}/test-cases`,
+      });
+      expect(req.request.body).toEqual({
+        name: 'Checkout fails for guest users',
+        conversationId: IDS.conversation,
+      });
+      req.flush(aTestCase({ name: 'Checkout fails for guest users' }));
+      await settle();
+      expect(notify.success).toHaveBeenCalledWith(
+        'Saved as the test case Checkout fails for guest users',
+        'Run it from the test cases of Business analyst, or from its editor.',
+      );
+    });
+
+    it('offers it to nobody who does not edit the agent, nor before the first turn has ended', async () => {
+      await open(aConversation());
+      await openMenu();
+      expect(inMenu()).toBeNull();
+      TestBed.resetTestingModule();
+      await open(
+        aConversationIn('running', { turnCount: 1 }),
+        'alice',
+        anAgent({ editableByMe: true }),
+      );
+      await openMenu();
+      expect(inMenu()).toBeNull();
+    });
+
+    it('keeps someone else’s personal conversation from the Owner’s test cases', async () => {
+      await open(aConversation(), 'owner', anAgent({ editableByMe: true }));
+      await openMenu();
+      expect(inMenu()).toBeNull();
+    });
+
+    it('says what a test is and takes no message in it, only answers', async () => {
+      const test = {
+        caseId: 'case-1',
+        caseName: 'Guest checkout',
+        agentVersion: 4,
+        changed: ['INSTRUCTIONS' as const],
+        request: 'Why does the checkout fail for guest users?',
+      };
+      await open(
+        aConversation({ test, shadow: true, mayPost: false, mayAnswer: true }),
+        'alice',
+        anAgent({ editableByMe: true }),
+      );
+      http.expectOne(`${URL}/proposals`).flush({ marks: false, proposals: [], observations: [] });
+      await settle();
+      const note = el.querySelector('[data-testid=conversation-test]')!;
+      expect(words(note)).toContain('A test of Business analyst: Guest checkout');
+      expect(words(note)).toContain('Version 4 with other instructions.');
+      expect(words(note.querySelector('[data-testid=test-request]'))).toBe(
+        'Why does the checkout fail for guest users?',
+      );
+      expect(note.querySelector('[data-testid=compare-test]')?.getAttribute('href')).toBe(
+        `/c/c1/agents/${IDS.agent}/tests?testId=${IDS.conversation}`,
+      );
+      expect(text('[data-testid=shadow-badge]')).toBe('Test');
+      expect(el.querySelector('[data-testid=composer]')).toBeNull();
+      await openMenu();
+      expect(inMenu()).toBeNull();
+    });
   });
 
   it('cancels the running turn from the menu', async () => {

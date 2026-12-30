@@ -13,11 +13,13 @@ import {
   aModelAccess,
   anAgent,
   anAgentSkill,
+  anAgentTest,
   aSkillSummary,
   aSubscription,
   aSystem,
   aSystemRepository,
   aSystemTool,
+  aTestCase,
   IDS,
 } from '../../../testing/fixtures';
 import {
@@ -349,6 +351,48 @@ describe('AgentEditor', () => {
 
     expect(notify.success).toHaveBeenCalledWith('Business analyst saved', 'Version 6.');
     expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', IDS.agent]);
+  });
+
+  it('tries the change on test cases before it is saved, once its fields hold (ADR-0138)', async () => {
+    await open(editable());
+    typeInto(el.querySelector('#agent-instructions'), 'Answer in German.');
+    typeInto(el.querySelector('#agent-name'), '');
+    click('[data-testid=try-on-tests]');
+    await settle();
+    http
+      .expectOne(`${API}/agents/${IDS.agent}/test-cases`)
+      .flush({ items: [aTestCase()], limit: 50 });
+    await settle();
+    expect(el.querySelector('[data-testid=test-runs-on]')?.textContent).toContain(
+      'Runs on your unsaved change of the instructions, over version 4.',
+    );
+    click('#pick-case-1');
+    await settle();
+    click('[data-testid=run-tests]');
+    await settle();
+    // A name Save would refuse is refused here too, and nothing starts.
+    expect(el.querySelector('[data-error=name], #agent-name-error')?.textContent).toContain(
+      'Enter a name.',
+    );
+    http.expectNone(`${API}/agents/${IDS.agent}/tests`);
+
+    typeInto(el.querySelector('#agent-name'), 'Business analyst');
+    await settle();
+    click('[data-testid=run-tests]');
+    await settle();
+    const start = http.expectOne({ method: 'POST', url: `${API}/agents/${IDS.agent}/tests` });
+    expect(start.request.body).toEqual({
+      caseIds: ['case-1'],
+      change: { instructions: 'Answer in German.' },
+    });
+    start.flush({ id: 'batch-1', tests: [anAgentTest({ state: 'RUNNING' })] });
+    await settle();
+    // The change waits for its Save still.
+    expect(el.querySelector('[data-testid=save-status]')?.textContent).toContain('Changed:');
+    expect(navigate).not.toHaveBeenCalled();
+    click('[data-testid=try-on-tests]');
+    await settle();
+    expect(el.querySelector('[data-testid=agent-tests-panel]')).toBeNull();
   });
 
   it('shares it with a person in no group, listing neither its owner nor a non-member', async () => {

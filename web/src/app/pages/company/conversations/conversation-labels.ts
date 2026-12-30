@@ -15,6 +15,7 @@ export const ENDED_REASON_LABELS: Record<ConversationEndedReason, string> = {
   SUBJECT_CLOSED: 'Ended: its issue was closed',
   SUPERSEDED: 'Ended: a newer one took over',
   SYSTEM_REMOVED: 'Ended: its chat was removed',
+  TEST_DONE: 'Ended: the test is done',
 };
 
 export function endedLabel(reason: ConversationEndedReason | null | undefined): string {

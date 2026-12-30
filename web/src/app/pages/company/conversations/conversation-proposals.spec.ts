@@ -119,6 +119,19 @@ describe('ConversationProposals', () => {
 
   afterEach(() => http.verify());
 
+  it('lists a test’s writes alone: nobody did it beside, and it is judged as a whole', async () => {
+    await open({ marks: false, proposals: [aProposal()], observations: [] });
+    fixture.componentRef.setInput('test', true);
+    await settle();
+    expect(el.querySelector('#proposals-title')?.textContent?.trim()).toBe(
+      'What this test would have written',
+    );
+    expect(el.querySelector('[data-testid=proposal-title]')?.textContent).toBe('comment on Jira');
+    expect(el.querySelector('[data-testid=proposal-mark]')).toBeNull();
+    expect(el.textContent).not.toContain('people did');
+    expect(el.textContent).not.toContain('trigger');
+  });
+
   const all = (testId: string) => [...el.querySelectorAll<HTMLElement>(`[data-testid=${testId}]`)];
   const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 

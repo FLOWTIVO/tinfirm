@@ -23,6 +23,7 @@ import {
   lucideCircleCheck,
   lucideCircleArrowUp,
   lucideCircleDashed,
+  lucideFlaskConical,
   lucideFolder,
   lucideGitBranch,
   lucideGlobe,
@@ -123,6 +124,8 @@ import {
   toolsForNewSystem,
   wideningOf,
 } from './agent-draft';
+import { AgentTestCases } from './agent-test-cases';
+import { testChangeOf } from './agent-test-view';
 import { AGENT_SKILLS_MAX } from '../skills/skill-labels';
 import {
   chosenUnavailableText,
@@ -428,6 +431,7 @@ interface Loaded<T> {
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
+    AgentTestCases,
     EditedDraftNote,
     ErrorState,
     ListSkeleton,
@@ -447,6 +451,7 @@ interface Loaded<T> {
       lucideCircleCheck,
       lucideCircleArrowUp,
       lucideCircleDashed,
+      lucideFlaskConical,
       lucideFolder,
       lucideGitBranch,
       lucideGlobe,
@@ -533,6 +538,22 @@ interface Loaded<T> {
                     }
                     {{ editing() ? 'Save' : 'Create agent' }}
                   </button>
+                  @if (editing()) {
+                    <!-- Before it is saved: the change, run on how past conversations began (ADR-0138). -->
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      type="button"
+                      class="col-span-2 sm:order-first"
+                      data-testid="try-on-tests"
+                      [attr.aria-expanded]="testing()"
+                      [attr.aria-controls]="testing() ? 'agent-tests-panel' : null"
+                      (click)="testing.set(!testing())"
+                    >
+                      <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+                      {{ testing() ? 'Hide test cases' : 'Try on test cases' }}
+                    </button>
+                  }
                 </div>
                 <p
                   class="m-0 min-w-0 text-xs text-pretty sm:max-w-sm sm:text-end"
@@ -558,6 +579,34 @@ interface Loaded<T> {
                 <ng-icon name="lucideCircleAlert" aria-hidden="true" />
                 <p hlmAlertDescription>{{ message }}</p>
               </div>
+            }
+
+            @if (testing() && companyId && saved(); as saved) {
+              <section
+                class="bg-card flex min-w-0 flex-col gap-3 rounded-xl border px-4 py-3"
+                id="agent-tests-panel"
+                aria-labelledby="agent-tests-title"
+                data-testid="agent-tests-panel"
+              >
+                <div class="flex flex-col gap-0.5">
+                  <h2 class="text-sm font-semibold" id="agent-tests-title">
+                    Try your change on test cases
+                  </h2>
+                  <p class="text-muted-foreground text-sm text-pretty">
+                    Nothing is saved, and nothing is written outside Tinfirm: what the agent would
+                    write is listed beside what it did before. The name, the runtimes, the time
+                    limit and the sharing are not part of a test.
+                  </p>
+                </div>
+                <app-agent-test-cases
+                  [companyId]="companyId"
+                  [agentId]="saved.id"
+                  [agentName]="saved.name"
+                  [version]="saved.version"
+                  [change]="testChange()"
+                  [check]="checkForTest"
+                />
+              </section>
             }
 
             @if (draftId()) {
@@ -2317,6 +2366,20 @@ export class AgentEditor {
     const saved = this.saved();
     return saved ? changedSections(changeOf(saved, this.draft())) : [];
   });
+  /** The test cases are open: the change runs on them before it is saved (ADR-0138). */
+  protected readonly testing = signal(false);
+  protected readonly testChange = computed(() => {
+    const saved = this.saved();
+    return saved ? testChangeOf(saved, this.draft()) : null;
+  });
+  /** Before a test starts: the fields' own problems, shown where they are, as Save shows them. */
+  protected readonly checkForTest = (): boolean => {
+    const invalid = this.validate();
+    this.errors.set(invalid);
+    if (Object.keys(invalid).length === 0) return true;
+    this.focusFirstError(invalid);
+    return false;
+  };
   protected readonly sectionList = SECTIONS;
   protected readonly runtimeLabels = RUNTIME_LABELS;
   protected readonly timeLimitMin = TURN_TIME_LIMIT_MIN;
