@@ -1,15 +1,13 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +49,7 @@ import com.flowtivo.tinfirm.system.SystemEvents;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
+import com.flowtivo.tinfirm.system.internal.CatalogueReadStore.With;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 
@@ -60,9 +59,10 @@ import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
  * each tool's effect or switch it off. A refresh keeps confirmed effects, except for a tool whose description, schema
  * or hints changed, which goes back to {@code UNKNOWN} (the security review of the redesign, row 13). Every change is
  * audited and announced ({@link SystemEvents}). The catalogue is read from the server outside any transaction,
- * between the one that authorises the caller and the one that stores what changed; at most once a minute per server
- * ({@link RefreshLimiter}, {@code 429 RATE_LIMITED}), and within the client's caps (500 tools, 64 KiB per schema,
- * 2 MiB in all, {@link McpClient}), a catalogue beyond them failing the refresh with the reason.
+ * between the one that authorises the caller and the one that stores what changed ({@link CatalogueWriter}); at most
+ * once a minute per server ({@link RefreshLimiter}, {@code 429 RATE_LIMITED}), and within the client's caps (500 tools,
+ * 64 KiB per schema, 2 MiB in all, {@link McpClient}), a catalogue beyond them failing the refresh with the reason.
+ * Tinfirm reads the catalogues by itself too ({@link CatalogueReads}).
  */
 @Service
 class CatalogueService {
@@ -95,13 +95,23 @@ class CatalogueService {
 
     private final RefreshLimiter refreshes;
 
+    private final CatalogueWriter writer;
+
+    private final CatalogueReadStore readStore;
+
+    private final CatalogueReads reads;
+
     /**
      * @param refreshInterval the shortest time between two reads of one server's catalogue
      *                        ({@code tinfirm.system.catalogue-refresh-interval}, a minute; zero: no limit, the tests)
      */
     CatalogueService(CatalogueStore catalogue, SystemStore systems, SystemAccess access, SystemClients clients,
             SystemService systemService, AuditLog auditLog, ApplicationEventPublisher events, SystemMapper mapper,
-            TimeSource time, @Value("${tinfirm.system.catalogue-refresh-interval:PT1M}") Duration refreshInterval) {
+            TimeSource time, CatalogueWriter writer, CatalogueReadStore readStore, CatalogueReads reads,
+            @Value("${tinfirm.system.catalogue-refresh-interval:PT1M}") Duration refreshInterval) {
+        this.writer = writer;
+        this.readStore = readStore;
+        this.reads = reads;
         this.refreshes = new RefreshLimiter(refreshInterval);
         this.catalogue = catalogue;
         this.systems = systems;
@@ -257,7 +267,18 @@ class CatalogueService {
         if (system.kind().hasFixedTools()) {
             return new SystemToolList(FixedTools.tools(system.kind()).stream().map(this::fixed).toList());
         }
-        return new SystemToolList(catalogue.tools(companyId, systemId).stream().map(this::catalogued).toList());
+        SystemToolList tools = new SystemToolList(catalogue.tools(companyId, systemId).stream()
+            .map(this::catalogued)
+            .toList());
+        if (!system.kind().hasCatalogue()) {
+            return tools;
+        }
+        CatalogueReadStore.Read last = readStore.find(companyId, systemId).orElse(null);
+        CatalogueReads.Next next = reads.next(system, last);
+        return tools.readAt(last != null ? ts(last.readAt()) : null)
+            .nextReadAt(ts(next.at()))
+            .readPending(next.pending())
+            .readError(last != null ? last.error() : null);
     }
 
     /**
@@ -298,89 +319,33 @@ class CatalogueService {
                 credential != null && !credential.oauth() ? system.authHeader() : null,
                 credential != null ? credential.token() : null);
         CallResult<McpClient.Listed> listed = clients.mcp(system).listTools(target);
+        CatalogueWriter.Reader reader = CatalogueWriter.Reader.asked(credential == null ? With.NONE
+                : reach.own() ? With.OWN : With.CREDENTIAL, reach.credentialId());
         return systemService.inTransaction(() -> {
-            access.relocked(caller, systemId);
-            return store(companyId, system, listed, credential != null, reach.own())
+            SystemStore.SystemRow now = access.relocked(caller, systemId);
+            if (!Objects.equals(now.baseUrl(), system.baseUrl()) || !Objects.equals(now.network(), system.network())) {
+                throw ApiException.conflict(ProblemCode.SYSTEM_MOVED, "The endpoint of " + now.name() + " changed while "
+                        + "its tools were read: refresh them again");
+            }
+            return stored(now, listed, reader)
                 .credentialId(reach.credentialId())
                 .credentialName(reach.credentialName());
         });
     }
 
-    /**
-     * Stores what the read found, in the transaction after it: the changes of the catalogue, or why it failed. A
-     * server that asks for a credential when none was given was reached, as a test without an account finds: its
-     * status is {@code OK}, and the answer says to add a credential (or connect one's own account) and refresh again.
-     *
-     * @param withAccount whether an account was used
-     * @param own         whether it was the caller's own
-     */
-    private SystemToolRefresh store(UUID companyId, SystemStore.SystemRow system, CallResult<McpClient.Listed> listed,
-            boolean withAccount, boolean own) {
-        UUID systemId = system.id();
-        if (listed.failure() != null) {
-            boolean credentialRequired = listed.failure().kind() == CallResult.Kind.UNAUTHORIZED;
-            String answer = Objects.requireNonNull(listed.failureMessage());
-            String reason;
-            if (credentialRequired && !withAccount) {
-                reason = Json.cut(system.name() + " asks for a token: add a credential, or connect your own account, "
-                        + "and refresh again (" + answer + ")", 500);
-                systems.updateStatus(companyId, systemId, "OK", null);
-            }
-            else {
-                reason = Json.cut(credentialRequired
-                        ? system.name() + " refused " + (own ? "your account" : "the credential") + ": " + answer
-                        : "The catalogue could not be read: " + answer, 500);
-                systems.updateStatus(companyId, systemId, "ERROR", reason);
-            }
-            return new SystemToolRefresh(false, withAccount, credentialRequired, List.of(), List.of(), List.of())
-                .message(reason);
+    /** Stores what the read found, in the transaction after it: the changes of the catalogue, or why it failed. */
+    private SystemToolRefresh stored(SystemStore.SystemRow system, CallResult<McpClient.Listed> listed,
+            CatalogueWriter.Reader reader) {
+        boolean withAccount = reader.with() != With.NONE;
+        CallResult.Failure failure = listed.failure();
+        if (failure != null) {
+            return new SystemToolRefresh(false, withAccount, failure.kind() == CallResult.Kind.UNAUTHORIZED, List.of(),
+                    List.of(), List.of())
+                .message(writer.failed(system, failure, reader).reason());
         }
-        Map<String, CatalogueStore.ToolRow> stored = new HashMap<>();
-        catalogue.tools(companyId, systemId).forEach(tool -> stored.put(tool.name(), tool));
-        Instant now = time.now();
-        List<String> added = new ArrayList<>();
-        List<String> unconfirmed = new ArrayList<>();
-        Set<String> changed = new LinkedHashSet<>();
-        Set<String> listedNames = new LinkedHashSet<>();
-        for (McpClient.ListedTool tool : Objects.requireNonNull(listed.value()).tools()) {
-            listedNames.add(tool.name());
-            CatalogueStore.ToolRow fresh = new CatalogueStore.ToolRow(tool.name(), tool.title(), tool.description(),
-                    tool.inputSchema(), ToolEffect.UNKNOWN, tool.readOnlyHint(), tool.destructiveHint(), false, true);
-            CatalogueStore.ToolRow known = stored.get(tool.name());
-            if (known == null) {
-                catalogue.insertTool(companyId, systemId, fresh, now);
-                added.add(tool.name());
-                changed.add(tool.name());
-                continue;
-            }
-            boolean differs = !Objects.equals(known.description(), fresh.description())
-                    || !known.inputSchema().equals(fresh.inputSchema())
-                    || !Objects.equals(known.hintReadOnly(), fresh.hintReadOnly())
-                    || !Objects.equals(known.hintDestructive(), fresh.hintDestructive());
-            if (differs || !Objects.equals(known.title(), fresh.title())) {
-                catalogue.updateTool(companyId, systemId, fresh, differs && known.confirmed(), now);
-                changed.add(tool.name());
-                if (differs && known.confirmed()) {
-                    unconfirmed.add(tool.name());
-                }
-            }
-        }
-        List<String> removed = stored.keySet().stream().filter(name -> !listedNames.contains(name)).sorted().toList();
-        for (String name : removed) {
-            catalogue.deleteTool(companyId, systemId, name);
-            changed.add(name);
-        }
-        systems.updateStatus(companyId, systemId, "OK", null);
-        if (!changed.isEmpty()) {
-            auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_TOOLS_REFRESHED, CurrentActor.actor())
-                .target(SystemService.TARGET, systemId)
-                .detail("added", added)
-                .detail("removed", removed)
-                .detail("unconfirmed", unconfirmed)
-                .build());
-            events.publishEvent(new SystemEvents.SystemToolsChanged(companyId, systemId, changed));
-        }
-        return new SystemToolRefresh(true, withAccount, false, added, removed, unconfirmed);
+        CatalogueWriter.Changes changes = writer.listed(system, Objects.requireNonNull(listed.value()), reader);
+        return new SystemToolRefresh(true, withAccount, false, changes.added(), changes.removed(),
+                changes.unconfirmed());
     }
 
     /** Confirms an MCP tool's effect, or switches it on or off. */

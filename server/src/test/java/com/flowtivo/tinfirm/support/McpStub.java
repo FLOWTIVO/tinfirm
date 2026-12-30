@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 
 import tools.jackson.databind.JsonNode;
@@ -84,6 +85,8 @@ public final class McpStub {
         private boolean sse;
 
         private boolean session;
+
+        private @Nullable StubMapping failing;
 
         Instance(String url, String path) {
             this.url = url;
@@ -154,9 +157,19 @@ public final class McpStub {
             return this;
         }
 
-        /** Every request is answered with this status. */
+        /** Every request is answered with this status, until the server {@link #recovers()}. */
         public Instance failsWith(int status) {
-            SERVER.stubFor(post(urlEqualTo(path)).atPriority(1).willReturn(aResponse().withStatus(status)));
+            recovers();
+            failing = SERVER.stubFor(post(urlEqualTo(path)).atPriority(1).willReturn(aResponse().withStatus(status)));
+            return this;
+        }
+
+        /** The server answers again as it did before {@link #failsWith}. */
+        public Instance recovers() {
+            if (failing != null) {
+                SERVER.removeStub(failing);
+                failing = null;
+            }
             return this;
         }
 

@@ -117,8 +117,12 @@ class SystemClients {
 
     /** The MCP client of the server through another network, or directly for none: a change's, checked before. */
     McpClient mcp(SystemStore.SystemRow system, @Nullable String network) {
-        return Objects.equals(network, system.network()) ? mcp(system)
-                : new McpClient(http(system.personal(), network));
+        return Objects.equals(network, system.network()) ? mcp(system) : mcp(system.personal(), network);
+    }
+
+    /** The MCP client of a server of this ownership that does not exist yet, as {@link #http(boolean, String)}. */
+    McpClient mcp(boolean personal, @Nullable String network) {
+        return new McpClient(http(personal, network));
     }
 
     /** The discovery of the server's app, through the network it is reached through. */

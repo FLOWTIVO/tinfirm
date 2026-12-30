@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.account.internal;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -158,12 +159,22 @@ class AccountDependents implements SystemAccounts, PrincipalDependents, GroupDep
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UUID> onlyUsableCredential(UUID companyId, UUID systemId) {
-        List<AccountStore.AccountRow> usable = store.credentialsOn(companyId, systemId).stream()
+    public List<UUID> usableCredentials(UUID companyId, UUID systemId) {
+        return store.credentialsOn(companyId, systemId).stream()
             .filter(account -> account.enabled() && account.status() == AccountInfo.Status.OK)
             .filter(account -> chatSystems.botOf(companyId, account.id()).isEmpty())
+            .map(AccountStore.AccountRow::id)
+            // Ids grow with time (UUIDv7).
+            .sorted(Comparator.comparing(UUID::toString))
             .toList();
-        return usable.size() == 1 ? Optional.of(usable.getFirst().id()) : Optional.empty();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean holdsUsable(UUID companyId, UUID systemId, UUID principalId) {
+        return store.of(companyId, systemId, principalId, false)
+            .filter(account -> account.status() == AccountInfo.Status.OK)
+            .isPresent();
     }
 
     @Override

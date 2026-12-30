@@ -1678,10 +1678,14 @@ paths:
         `pollIntervalSeconds`, how often its triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
         deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
         network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
-        resolves; it is audited with the system.
-        Problems: 400 NETWORK_INVALID (a network the deployment does not declare for the company, or one for a personal
-        server); 400 VALIDATION_FAILED (a `handle`, which is never chosen; a chat or webhook system without its
-        settings, or settings of another kind; `pollIntervalSeconds` for another kind than a tracker or a feed, or
+        resolves; it is audited with the system. An MCP server registered with `accountsRequired` false (ADR-0134) is
+        reached first, without a credential, `initialize` then `tools/list`, outside any transaction, and registered with
+        the tools it listed, each `UNKNOWN`; any other's tools Tinfirm reads by itself within seconds, as soon as it has
+        something to read them with (`GET /systems/{systemId}/tools`).
+        Problems: 400 CREDENTIAL_REQUIRED (`accountsRequired` false on a server that does not answer without a
+        credential); 400 NETWORK_INVALID (a network the deployment does not declare for the company, or one for a personal
+        server); 400 VALIDATION_FAILED (a `handle`, which is never chosen; `accountsRequired` false for another kind
+        than MCP; a chat or webhook system without its settings, or settings of another kind; `pollIntervalSeconds` for another kind than a tracker or a feed, or
         outside 30 to 3600);
         400 MAPPING_INVALID (a mapping's pointer that is not RFC 6901); 400 WEBHOOK_LIMIT_TOO_HIGH (`maxPerMinute` above
         the company's maximum); 400 INVALID_BASE_URL (for a `FEED` also a URL that cannot be read as a feed, with
@@ -1733,14 +1737,15 @@ paths:
         (`account.disconnected` with the cause `system.moved`, with its grants and lendings), and the app found at the
         old address; the server is `NEW` again, without its last test, and sets its app up again as a new one does.
         Its name, handle, catalogue with its confirmed effects, agents' tools and triggers stay: whoever manages it
-        adds a credential and refreshes the tools. Another kind's `baseUrl` is `400 SYSTEM_KIND_INVALID`. Nor does the
+        adds a credential, with which Tinfirm reads the tools again (ADR-0134). Another kind's `baseUrl` is `400 SYSTEM_KIND_INVALID`. Nor does the
         handle change: it names the system's tools in conversations already open and in agents' instructions, so a
         `handle` in the body is `400 VALIDATION_FAILED`, never a silent rename. Audited as `system.changed` with
         `changed`, and for a new endpoint with `baseUrl`, `previousBaseUrl`, `accountsRemoved` and `appRemoved`; a
         request that changes nothing is not. `accountsRequired` false (an MCP server only, ADR-0071), or a new
         endpoint of a server that needs no account, first reaches the server at the endpoint it will have, without a
         credential, `initialize` then `tools/list`, outside any transaction: a server that does not answer both is
-        `400 CREDENTIAL_REQUIRED` with its answer, and nothing changes; a paused one is `409 SYSTEM_PAUSED`. A company
+        `400 CREDENTIAL_REQUIRED` with its answer, and nothing changes; a paused one is `409 SYSTEM_PAUSED`. The tools it
+        listed become its catalogue with the change, as a refresh's do (ADR-0134). A company
         MCP server's `network` (ADR-0122) changes as its endpoint does: one URL through another network may be another
         server, so another network, or none, is a new endpoint (audited with `network` and `previousNetwork`), and the
         base URL is checked again for the network it will be reached through. Problems as for the create.
@@ -2437,8 +2442,13 @@ paths:
       operationId: listSystemTools
       summary: The tools a system serves, by name (any member who sees it)
       description: |
-        A tracker's fixed catalogue, or an MCP server's catalogue as the last refresh found it, with each tool's
-        effect: an MCP tool's is `UNKNOWN` until confirmed, and `UNKNOWN` counts as `WRITE` everywhere.
+        A tracker's fixed catalogue, or an MCP server's catalogue as it was last read, with each tool's effect: an MCP
+        tool's is `UNKNOWN` until confirmed, and `UNKNOWN` counts as `WRITE` everywhere. Tinfirm reads an MCP server's
+        catalogue by itself (ADR-0134): within seconds of its registration and of a credential added, signed in again or
+        enabled on it, then every six hours unless the operator set another interval. It reads without a credential on a
+        server that needs no account, or that never asked for one; else with the system's credential it was last read
+        with, or its oldest enabled `OK` one; on a personal server with its owner's own account. A member's own account on
+        a company server is never used for it. `readAt`, `nextReadAt` and `readError` say what came of it.
       responses:
         '200':
           description: Tools
@@ -2467,6 +2477,9 @@ paths:
         beyond Tinfirm's caps (a `tools/list` page larger than 1 MiB, more than 500 tools, an `inputSchema` larger than
         64 KiB, more than 2 MiB in all) is a server that could not be read, with the cap as the reason. One refresh
         per server and minute (per replica): another is 429 RATE_LIMITED with `Retry-After`, before anything is sent.
+        Tinfirm reads the catalogue by itself too (`GET /systems/{systemId}/tools`), audited the same way with
+        `automatic`; such a read removes no tool when a member's own account read the catalogue last, nor when the server
+        lists none at all.
         Problems: 400 SYSTEM_KIND_INVALID (not MCP); 404 for a credential not of the system; 429 RATE_LIMITED.
       parameters:
         - $ref: '#/components/parameters/ReachCredentialId'
@@ -9195,7 +9208,7 @@ components:
         status:
           type: string
           enum: [NEW, OK, ERROR]
-          description: '`NEW` until a test or a refresh reached it'
+          description: '`NEW` until a test or a read of its tools reached it'
         lastError: { type: string, nullable: true }
         lastTest:
           allOf: [{ $ref: '#/components/schemas/SystemLastTest' }]
@@ -9227,6 +9240,13 @@ components:
             Whether a conversation needs an account on it (ADR-0071). False only for an MCP server whoever manages it
             set so, after it answered without a credential: runs call it without one, nobody needs an account there,
             and a trigger needs no row for it
+        toolsToConfirm:
+          type: integer
+          nullable: true
+          description: |
+            For whoever manages an MCP server (ADR-0134): how many of its tools have no confirmed effect. Each counts as
+            `WRITE` until someone confirms what it does; Tinfirm's own reads of the server find new and changed ones. Null
+            for anyone else and for any other kind
         receivesData:
           type: boolean
           description: |
@@ -9756,6 +9776,13 @@ components:
           type: string
           maxLength: 64
           description: 'MCP only: the header a stored token goes in; absent: `Authorization: Bearer`'
+        accountsRequired:
+          type: boolean
+          default: true
+          description: |
+            MCP only for false (ADR-0071, ADR-0134): the server checks no credential, so runs call it without one and
+            nobody needs an account on it. Tinfirm first checks that it answers `initialize` and `tools/list` without one
+            (`400 CREDENTIAL_REQUIRED` otherwise, and nothing is registered), and registers it with the tools it listed
         network:
           type: string
           maxLength: 40
@@ -9853,7 +9880,7 @@ components:
       required: [at, ok, withAccount]
       description: |
         A system's last test (`POST /systems/{systemId}/test`), as stored when it ended; the next test replaces it. A
-        catalogue's refresh sets the system's `status` too, but is not a test
+        read of an MCP server's catalogue sets the system's `status` too, but is not a test
       properties:
         at: { type: string, format: date-time, description: When it ended }
         ok: { type: boolean, description: Whether it passed }
@@ -9947,6 +9974,27 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/SystemTool' }
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'When an MCP server last listed its tools, to Tinfirm by itself or at a refresh; null until then, and for a fixed catalogue'
+        nextReadAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When Tinfirm reads an MCP server's tools next by itself (ADR-0134); null when it has nothing to read them
+            with (a server that asks for a credential and has no working one), while the server is paused, when the
+            operator switched the reads off, and for a fixed catalogue: they are then read by a refresh only
+        readPending:
+          type: boolean
+          default: false
+          description: 'Whether that read is due now, or running: the tools follow within seconds'
+        readError:
+          type: string
+          nullable: true
+          description: 'Why Tinfirm''s last read by itself failed; null once one succeeded. The catalogue stayed as it was'
     SystemToolUpdateRequest:
       type: object
       description: Absent fields stay unchanged

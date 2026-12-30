@@ -503,7 +503,8 @@ public enum AuditAction {
     SERVICE_IDENTITY_USERS_CHANGED("service_identity.users_changed"),
     /**
      * A system was registered (the package 1 contract, §8): {@code kind}, {@code name}, {@code handle}, and
-     * {@code ownerPrincipalId} for a personal MCP server.
+     * {@code ownerPrincipalId} for a personal MCP server, {@code accountsRequired} (false) for an MCP server registered
+     * as one that needs no account (ADR-0134).
      */
     SYSTEM_CREATED("system.created"),
     /** A system was renamed or its settings changed: {@code changed}, {@code name}, {@code handle}. */
@@ -522,7 +523,10 @@ public enum AuditAction {
     SYSTEM_GITHUB_APP_SET("system.github_app_set"),
     /** A {@code GITHUB} system's GitHub App was removed with its key (ADR-0116): {@code appId}. */
     SYSTEM_GITHUB_APP_REMOVED("system.github_app_removed"),
-    /** An MCP server's catalogue was read again: the tools {@code added}, {@code removed} and {@code unconfirmed}. */
+    /**
+     * An MCP server's catalogue was read again: the tools {@code added}, {@code removed} and {@code unconfirmed}, and
+     * {@code automatic} (true) for a read by Tinfirm itself (ADR-0134).
+     */
     SYSTEM_TOOLS_REFRESHED("system.tools_refreshed"),
     /** An MCP tool's effect was confirmed: {@code tool}, {@code effect}. */
     SYSTEM_TOOL_EFFECT_CONFIRMED("system.tool_effect_confirmed"),

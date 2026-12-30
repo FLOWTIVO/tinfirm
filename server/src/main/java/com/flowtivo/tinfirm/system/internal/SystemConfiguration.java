@@ -20,7 +20,8 @@ import com.flowtivo.tinfirm.system.internal.oauth.OAuthDiscoveryProperties;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ OutboundProperties.class, NetworkProperties.class, ChatEndpoints.class,
-        GmailEndpoints.class, TelegramEndpoints.class, PushEndpoints.class, OAuthDiscoveryProperties.class })
+        GmailEndpoints.class, TelegramEndpoints.class, PushEndpoints.class, OAuthDiscoveryProperties.class,
+        CatalogueReadProperties.class })
 class SystemConfiguration {
 
     /**

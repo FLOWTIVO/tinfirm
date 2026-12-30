@@ -624,6 +624,70 @@ class SystemIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void anMcpServerIsRegisteredToNeedNoAccountWithTheToolsItLists() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        ApiClient member = loginAs(company.email("MEMBER"));
+
+        // ADR-0134: it answers without a credential, so it is registered to need none, its tools read with it.
+        McpStub.Instance open = McpStub.newInstance().serves(List.of(annotated(McpStub.tool("search", "Searches"),
+                true, null), McpStub.tool("write", "Writes")));
+        JsonNode docs = created(admin, company, Map.of("name", "Docs", "kind", "MCP", "baseUrl", open.url(),
+                "accountsRequired", false));
+        assertThat(docs.get("accountsRequired").asBoolean()).isFalse();
+        assertThat(docs.get("status").asString()).isEqualTo("OK");
+        assertThat(open.requests()).isNotEmpty()
+            .allSatisfy(request -> assertThat(request.getHeader("Authorization")).isNull());
+        String path = company.path("/systems/" + docs.get("id").asString());
+        JsonNode tools = member.get(path + "/tools").json();
+        assertThat(tools.get("items")).extracting(item -> item.get("name").asString() + ":" + item.get("effect")
+            .asString()).as("a person confirms each tool").containsExactly("search:UNKNOWN", "write:UNKNOWN");
+        assertThat(tools.get("readAt").asString()).isNotBlank();
+        assertThat(tools.get("readPending").asBoolean()).isFalse();
+        JsonNode registered = auditEvents(owner, company, "system.created").getFirst().get("details");
+        assertThat(registered.get("accountsRequired").asBoolean()).isFalse();
+        JsonNode read = auditEvents(owner, company, "system.tools_refreshed").getFirst().get("details");
+        assertThat(read.get("added")).extracting(JsonNode::asString).containsExactly("search", "write");
+        assertThat(read.has("automatic")).as("the admin asked for it").isFalse();
+
+        // One that asks for a credential, or does not answer: refused with its answer, and nothing is registered.
+        McpStub.Instance guarded = McpStub.newInstance().requiring("Authorization", "Bearer test-guarded")
+            .serves(List.of(McpStub.tool("search", null)));
+        ApiResponse refused = admin.post(company.path("/systems"), Map.of("name", "Guarded", "kind", "MCP", "baseUrl",
+                guarded.url(), "accountsRequired", false));
+        assertThat(refused.status()).as("%s", refused).isEqualTo(400);
+        assertThat(refused.problemCode()).isEqualTo("CREDENTIAL_REQUIRED");
+        assertThat(refused.json().get("detail").asString()).startsWith("Guarded asks for a credential");
+        ApiResponse unreachable = admin.post(company.path("/systems"), Map.of("name", "Down", "kind", "MCP",
+                "baseUrl", McpStub.newInstance().failsWith(503).url(), "accountsRequired", false));
+        assertThat(unreachable.problemCode()).as("%s", unreachable).isEqualTo("CREDENTIAL_REQUIRED");
+        assertThat(unreachable.json().get("detail").asString()).contains("503");
+        assertThat(admin.get(company.path("/systems")).json().get("items")).hasSize(1);
+
+        // The request is checked before the server is reached: who asks, the kind and the name.
+        McpStub.Instance untouched = McpStub.newInstance().serves(List.of());
+        assertThat(member.post(company.path("/systems"), Map.of("name", "Mine", "kind", "MCP", "baseUrl",
+                untouched.url(), "accountsRequired", false)).status()).isEqualTo(403);
+        assertThat(admin.post(company.path("/systems"), Map.of("name", "DOCS", "kind", "MCP", "baseUrl",
+                untouched.url(), "accountsRequired", false)).problemCode()).isEqualTo("DUPLICATE_SYSTEM_NAME");
+        ApiResponse tracker = admin.post(company.path("/systems"), Map.of("name", "Jira", "kind", "JIRA_DC", "baseUrl",
+                JiraStub.newInstance().baseUrl(), "accountsRequired", false));
+        assertThat(tracker.problemCode()).as("%s", tracker).isEqualTo("VALIDATION_FAILED");
+        assertThat(tracker.json().get("errors").get(0).get("field").asString()).isEqualTo("accountsRequired");
+        assertThat(untouched.requests()).isEmpty();
+
+        // A member's personal server too; true says what holds without it.
+        JsonNode mine = created(member, company, Map.of("name", "My docs", "kind", "MCP", "baseUrl", open.url(),
+                "personal", true, "accountsRequired", false));
+        assertThat(mine.get("accountsRequired").asBoolean()).isFalse();
+        assertThat(member.get(company.path("/systems/" + mine.get("id").asString() + "/tools")).json().get("items"))
+            .hasSize(2);
+        assertThat(created(admin, company, Map.of("name", "CRM", "kind", "MCP", "baseUrl", guarded.url(),
+                "accountsRequired", true)).get("accountsRequired").asBoolean()).isTrue();
+    }
+
+    @Test
     void aServerWithoutAccountsMovesOnlyWhereItAnswersWithoutACredential() {
         TestCompany company = companyWithRoles();
         ApiClient admin = loginAs(company.email("ADMIN"));
@@ -631,6 +695,10 @@ class SystemIntegrationTest extends IntegrationTest {
         UUID systemId = createSystem(admin, company, "Open", "MCP", open.url(), false);
         String path = company.path("/systems/" + systemId);
         assertThat(admin.patch(path, Map.of("accountsRequired", false)).status()).isEqualTo(200);
+        // The tools the check listed are the server's catalogue now (ADR-0134).
+        assertThat(admin.get(path + "/tools").json().get("items")).extracting(item -> item.get("name").asString())
+            .containsExactly("ping");
+        assertThat(admin.patch(path + "/tools/ping", Map.of("effect", "READ")).status()).isEqualTo(200);
 
         // A new endpoint that asks for a token: refused with its answer, and nothing changes.
         McpStub.Instance guarded = McpStub.newInstance().requiring("Authorization", "Bearer test-guarded")
@@ -640,13 +708,17 @@ class SystemIntegrationTest extends IntegrationTest {
         assertThat(admin.get(path).json().get("baseUrl").asString()).isEqualTo(open.url());
 
         // One that answers without one: moved, still without accounts. Paused, it is not called and not moved.
-        McpStub.Instance next = McpStub.newInstance().serves(List.of(McpStub.tool("ping", null)));
+        McpStub.Instance next = McpStub.newInstance().serves(List.of(McpStub.tool("ping", null),
+                McpStub.tool("pong", null)));
         ApiResponse change = admin.patch(path, Map.of("baseUrl", next.url()));
         assertThat(change.status()).as("%s", change).isEqualTo(200);
         assertThat(change.json().get("baseUrl").asString()).isEqualTo(next.url());
         assertThat(change.json().get("accountsRequired").asBoolean()).isFalse();
         assertThat(next.requests()).isNotEmpty()
             .allSatisfy(request -> assertThat(request.getHeader("Authorization")).isNull());
+        assertThat(change.json().get("status").asString()).isEqualTo("OK");
+        assertThat(admin.get(path + "/tools").json().get("items")).extracting(item -> item.get("name").asString() + ":"
+                + item.get("effect").asString()).containsExactly("ping:READ", "pong:UNKNOWN");
         assertThat(admin.post(path + "/pause", Map.of("reason", "test")).status()).isEqualTo(200);
         McpStub.Instance third = McpStub.newInstance().serves(List.of(McpStub.tool("ping", null)));
         assertThat(admin.patch(path, Map.of("baseUrl", third.url())).problemCode()).isEqualTo("SYSTEM_PAUSED");

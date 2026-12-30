@@ -7,6 +7,8 @@ tinfirm:
     # The tests read a server's catalogue again at once; RefreshLimiterTest proves the minute (the security
     # review's M9).
     catalogue-refresh-interval: PT0S
+    # The tests run Tinfirm's own reads of the catalogues on demand (CatalogueReadsIntegrationTest).
+    catalogue-read-tick: PT1H
   bootstrap:
     admin-email: admin@tinfirm.test
     admin-password: test-admin-password-1

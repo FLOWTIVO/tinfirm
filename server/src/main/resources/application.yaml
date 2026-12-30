@@ -275,6 +275,10 @@ tinfirm:
     # Feeds (ADR-0129), on worker replicas: how often the feeds due for a read are looked for (each feed at its
     # system's pollIntervalSeconds, 300 unless set).
     feed-tick: ${TINFIRM_TRIGGER_FEED_TICK:PT30S}
+  system:
+    # Tinfirm's own reads of MCP servers' tools (ADR-0134), on worker replicas: each server's again after this long, at
+    # least PT5M, and within seconds of its registration and of a credential added; PT0S: only a refresh reads them.
+    catalogue-read-interval: ${TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL:PT6H}
   webhook:
     # The instance's deliveries a minute per webhook system (the package 5 contract, §5.12): a system's when it names
     # none, and the most one may name, until a company's admins set their own (PUT /settings).
