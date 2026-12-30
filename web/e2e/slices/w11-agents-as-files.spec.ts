@@ -137,6 +137,7 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
     const made: string[] = [];
     try {
       await page.goto(appPath('/agents'));
+      await expect(page.getByTestId('agent-templates')).toBeVisible();
       await capture(page, testInfo, 'agents');
       await page.getByTestId('agent-templates').click();
       await expect(page.getByRole('heading', { name: 'Start from a template' })).toBeVisible();
@@ -147,16 +148,20 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
       await expect(start).toContainText('From the template Change request reviewer.');
       await checked(page, testInfo, 'editor-from-template');
       const sections = page.getByRole('tab').filter({ hasText: 'What it may use' });
-      await expect(sections).toContainText(seed.systems.github.name);
+      await expect(sections).toContainText('1 system · 3 tools');
       const named = `Reviewer ${testInfo.project.name} ${Date.now()}`;
       await page.getByRole('tab').filter({ hasText: 'Who it is' }).click();
       await page.locator('#agent-name').fill(named);
+      // The template's own handle is free, but the other project may take it at the same time.
+      await page.locator('#agent-handle').fill(`reviewer-${testInfo.project.name}`);
       await page.getByTestId('save-agent').click();
       await expect(page.locator('h1')).toHaveText(named);
       const id = page.url().split('/').pop()!;
       made.push(id);
       const agent = await alice.get(apiPath(`/agents/${id}`));
       expect(agent.version).toBe(1);
+      expect(agent.systems).toHaveLength(1);
+      expect(agent.systems[0].systemId).toBe(seed.systems.github.id);
       // It reads freely; every write asks first.
       for (const tool of agent.systems[0].tools as { effect: string; mode: string }[]) {
         expect(tool.mode).toBe(tool.effect === 'READ' ? 'ALLOW' : 'ASK');
