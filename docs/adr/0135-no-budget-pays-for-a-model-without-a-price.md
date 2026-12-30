@@ -23,7 +23,7 @@ What the pinned LiteLLM, 1.110.4, does with a model it has no price for was meas
 
 So no budget limits such a model: a key with a budget of 1 USD may use it without end, and the provider bills the company. Two everyday cases lead there. A provider brings out a model, the gateway serves it through a wildcard at once, and its price reaches LiteLLM's list days later. And a self-hosted model has no price in any list.
 
-LiteLLM says which models have none. `GET /model/info` lists every name with the prices of each deployment, null where it knows none and 0 where the price is 0. For a name that only a wildcard serves, `POST /cost/estimate` answers a cost, or `404` "This model isn't mapped yet".
+LiteLLM says which models have none. `GET /model/info` lists every name with the prices of each deployment, null where it knows none and 0 where the price is 0. For a name that only a wildcard serves, `POST /cost/estimate` answers a cost, or `404` "This model isn't mapped yet". A name that nothing serves gets the same `404`; `GET /v1/models?return_wildcard_routes=true` lists the wildcards, and tells the two apart.
 
 ## Decision
 
