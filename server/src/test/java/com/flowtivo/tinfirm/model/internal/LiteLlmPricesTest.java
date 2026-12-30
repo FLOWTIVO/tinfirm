@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import com.flowtivo.tinfirm.model.ModelRelay;
 import com.flowtivo.tinfirm.model.SpendLogs;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -191,5 +192,22 @@ class LiteLlmPricesTest {
         // No price of a cache write: the input's, an hour's too.
         assertThat(sonnet.base().cost(0, 0, 0, 10, 4)).isEqualByComparingTo("3e-05");
         assertThat(prices).doesNotContainKey("self-hosted");
+    }
+
+    /** Measured against LiteLLM v1.110.4: a name nothing serves gets the same 404 as one a wildcard serves. */
+    @Test
+    void aNameIsServedWhenTheGatewayListsItOrAWildcardOfItCoversIt() {
+        JsonNode listed = JSON.readTree("""
+                {"data": [{"id": "claude-x"}, {"id": "openai/*"}, {"id": "bedrock/acme-*-x"}]}""");
+        assertThat(LiteLlm.serves(listed, "claude-x")).isTrue();
+        assertThat(LiteLlm.serves(listed, "openai/gpt-new")).isTrue();
+        assertThat(LiteLlm.serves(listed, "bedrock/acme-7b-x")).isTrue();
+        // LiteLLM also looks for a name without a provider under the provider it takes it for.
+        assertThat(LiteLlm.serves(listed, "gpt-new")).isTrue();
+        assertThat(LiteLlm.serves(listed, "mistral/large")).isFalse();
+        assertThat(LiteLlm.serves(listed, "bedrock/acme-7b")).isFalse();
+        assertThat(LiteLlm.serves(JSON.readTree("{\"data\": [{\"id\": \"*\"}]}"), "mistral/large")).isTrue();
+        // An answer that lists nothing readable says nothing, and lets no model without a price through.
+        assertThat(LiteLlm.serves(JSON.readTree("{}"), "mistral/large")).isTrue();
     }
 }

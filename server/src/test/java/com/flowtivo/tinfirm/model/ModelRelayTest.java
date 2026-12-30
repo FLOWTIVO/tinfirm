@@ -994,6 +994,7 @@ class ModelRelayTest extends IntegrationTest {
             assertThat(post(MESSAGES, token, message("claude-priced")).statusCode()).isEqualTo(200);
             assertThat(post(MESSAGES, token, message("claude-free")).statusCode()).isEqualTo(200);
             assertThat(post(MESSAGES, token, message("claude-not-listed")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("mistral/not-served")).statusCode()).isEqualTo(200);
             assertThat(transactions.inCompany(companyId, () -> relay.modelWithoutPrice(companyId, runId, 1))).isEmpty();
 
             int forwarded = litellm.requests("/v1/messages").size();

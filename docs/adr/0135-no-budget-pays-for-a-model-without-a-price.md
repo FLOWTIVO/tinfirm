@@ -23,7 +23,7 @@ What the pinned LiteLLM, 1.110.4, does with a model it has no price for was meas
 
 So no budget limits such a model: a key with a budget of 1 USD may use it without end, and the provider bills the company. Two everyday cases lead there. A provider brings out a model, the gateway serves it through a wildcard at once, and its price reaches LiteLLM's list days later. And a self-hosted model has no price in any list.
 
-LiteLLM says which models have none. `GET /model/info` lists every name with the prices of each deployment, null where it knows none and 0 where the price is 0. For a name that only a wildcard serves, `POST /cost/estimate` answers a cost, or `404` "This model isn't mapped yet".
+LiteLLM says which models have none. `GET /model/info` lists every name with the prices of each deployment, null where it knows none and 0 where the price is 0. For a name that only a wildcard serves, `POST /cost/estimate` answers a cost, or `404` "This model isn't mapped yet". A name that nothing serves gets the same `404`; `GET /v1/models?return_wildcard_routes=true` lists the wildcards, and tells the two apart.
 
 ## Decision
 
@@ -48,7 +48,7 @@ LiteLLM says which models have none. `GET /model/info` lists every name with the
 
 - Unless the company switched it off, a budget limits what it pays for. A company that uses an unpriced model today sees its turns fail after the update, until someone adds the price or an admin allows such models; the upgrade notes say so. A new model behind a wildcard waits until LiteLLM's price list has it or the operator gives it a price.
 - A runtime's small background model needs a price too: when it has none, those requests are refused and the turn may fail, naming that model.
-- Tinfirm reads `/model/info` once an hour per company and replica, once a minute while a requested model has no price, and asks `/cost/estimate` once a minute at most for each name that only a wildcard serves and that a run asks for. The first request after an hour waits for the read.
+- Tinfirm reads `/model/info` once an hour per company and replica, once a minute while a requested model has no price, and asks `/cost/estimate` once a minute at most for each name that only a wildcard serves and that a run asks for, and for at most 200 such names per read of the list. A name beyond them is refused until the list is read again, within a minute. The first request after an hour waits for the read.
 - The price itself is not checked. An operator who gives a paid model the price 0 has a budget that does not count it (threat model R75).
 
 ## Not decided here

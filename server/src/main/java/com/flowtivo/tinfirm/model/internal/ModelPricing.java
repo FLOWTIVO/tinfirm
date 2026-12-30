@@ -38,7 +38,7 @@ class ModelPricing {
     /** How long a missing price, or a read that failed, counts without asking again. */
     static final Duration RECHECK = Duration.ofMinutes(1);
 
-    /** How many names the gateway did not list are kept with its answer for each, per read of its list. */
+    /** How many names the gateway did not list it is asked about, per read of its list. */
     private static final int MAX_ASKED = 200;
 
     /** Whether a model has a price: a price of 0 is one. */
@@ -64,8 +64,12 @@ class ModelPricing {
 
     private final Map<UUID, Listed> lists = new ConcurrentHashMap<>();
 
-    /** When a read of a company's list last failed. */
-    private final Map<UUID, Instant> failed = new ConcurrentHashMap<>();
+    /** A read of the list under the settings of {@code updatedAt} that failed. */
+    private record Failure(Instant updatedAt, Instant at) {
+    }
+
+    /** The last failed read of each company's list. */
+    private final Map<UUID, Failure> failed = new ConcurrentHashMap<>();
 
     private final Map<UUID, ReentrantLock> reads = new ConcurrentHashMap<>();
 
@@ -97,11 +101,15 @@ class ModelPricing {
         }
         Priced priced = list.of(model);
         if (priced == null) {
+            // Only a run that makes names up asks for so many. Another one is refused until the list is read again,
+            // within a minute: to let it through would let a model without a price through, and to ask would let one
+            // run send the gateway a request of Tinfirm's for each of its own.
+            if (list.asked().size() >= MAX_ASKED) {
+                return Priced.NO;
+            }
             // A name that only a wildcard of the gateway serves (`anthropic/*`), or that it does not serve at all.
             priced = ask(gateway, model);
-            if (list.asked().size() < MAX_ASKED) {
-                list.asked().put(model, priced);
-            }
+            list.asked().put(model, priced);
         }
         return priced;
     }
@@ -126,16 +134,18 @@ class ModelPricing {
 
     /**
      * The gateway's list as of at most {@link #RECHECK} ago, read now when the one kept is older; the one kept when it
-     * cannot be read, and null when none is.
+     * cannot be read, and null when none is. A read that failed under other settings does not put off this one: the
+     * gateway they named is not this one.
      */
     private @Nullable Listed list(UUID companyId, Instant settingsAt, Gateway gateway, Instant now) {
         ReentrantLock lock = reads.computeIfAbsent(companyId, ignored -> new ReentrantLock());
         lock.lock();
         try {
             Listed kept = kept(companyId, settingsAt);
-            Instant failure = failed.get(companyId);
+            Failure failure = failed.get(companyId);
             if (kept != null && now.isBefore(kept.readAt().plus(RECHECK))
-                    || failure != null && now.isBefore(failure.plus(RECHECK))) {
+                    || failure != null && failure.updatedAt().equals(settingsAt)
+                            && now.isBefore(failure.at().plus(RECHECK))) {
                 return kept;
             }
             try {
@@ -147,7 +157,7 @@ class ModelPricing {
             }
             catch (LiteLlmException ex) {
                 log.info("Which models of company {} have a price could not be read: {}", companyId, ex.getMessage());
-                failed.put(companyId, now);
+                failed.put(companyId, new Failure(settingsAt, now));
                 return kept;
             }
         }

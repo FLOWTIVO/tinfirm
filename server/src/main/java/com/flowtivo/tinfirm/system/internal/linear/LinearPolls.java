@@ -220,7 +220,10 @@ public final class LinearPolls implements SystemPolls.Session {
         /** The characters of an id that a cursor keeps. */
         static final int ID = 8;
 
-        /** The most entries of one millisecond a cursor names; those beyond them are not read. */
+        /**
+         * The most entries of one millisecond a cursor names; those beyond them are not read. Linear answers at most 250
+         * at once and changes at most 50 issues in one transaction, so none are expected.
+         */
         static final int MAX_SEEN = 200;
 
         private static final Pattern CURSOR = Pattern.compile("^([0-9]{1,15})\\|([0-9a-z,-]*)$");
