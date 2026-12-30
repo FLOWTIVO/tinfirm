@@ -99,6 +99,9 @@ class LinearTrackerTest {
         assertThat(keys("assignee:me")).containsExactly("ENG-1");
         assertThat(keys("assignee:\"Alice Novak\"")).containsExactly("ENG-1");
         assertThat(keys("assignee:none is:closed")).containsExactly("ENG-2");
+        // An issue delegated to an agent is assigned to it.
+        done.put("delegate", FakeLinear.Workspace.person("fixer", "Fixer"));
+        assertThat(keys("assignee:none")).containsExactly("PLAT-1");
 
         CallResult<List<Subject>> wrong = tracker().search("is:broken", 10);
         assertThat(wrong.failureMessage()).contains("`is:open`");

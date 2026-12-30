@@ -77,7 +77,7 @@ record LinearQuery(String words, @Nullable Map<String, Object> filter) {
             return assignedToMe();
         }
         if (value.equalsIgnoreCase("none")) {
-            return Map.of("assignee", Map.of("null", true));
+            return Map.of("assignee", Map.of("null", true), "delegate", Map.of("null", true));
         }
         String name = value.startsWith("@") ? value.substring(1) : value;
         Map<String, Object> person = Map.of("or", List.of(Map.of("displayName", Map.of("eqIgnoreCase", name)),
