@@ -190,6 +190,17 @@ class AgentFilesIntegrationTest extends IntegrationTest {
         assertThat(alice.get(path).json().get("version").asInt()).isEqualTo(version);
         assertThat(bob.client().put(path + "/definition", Map.of("instructions", "Mine")).problemCode())
             .isEqualTo("AGENT_NOT_EDITABLE");
+
+        // A tool that is switched off keeps its row, with the approvers the file names.
+        assertThat(owner.patch(company.path("/systems/" + github + "/tools/comment"), Map.of("enabled", false))
+            .status()).isEqualTo(200);
+        String two = alice.get(path + "/file").body().replace("comment: ASK", "comment: ASK_TWO");
+        assertThat(two).contains("comment: ASK_TWO");
+        JsonNode kept = created(alice.post(imports, Map.of("text", two, "agentId", id)));
+        assertThat(alice.put(path + "/definition", kept.get("body")).json().get("systems").get(0).get("tools"))
+            .filteredOn(tool -> tool.get("name").asString().equals("comment"))
+            .singleElement()
+            .satisfies(tool -> assertThat(tool.get("twoApprovers").asBoolean()).isTrue());
     }
 
     @Test
