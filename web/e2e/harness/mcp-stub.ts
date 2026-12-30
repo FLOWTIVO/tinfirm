@@ -2,8 +2,9 @@
  * A stub of a company's MCP server for the e2e runs, in the spirit of the server's `McpStub`
  * (server/src/test/java/.../support/McpStub.java): MCP Streamable HTTP with JSON answers, on the stubs' port under
  * `/mcp` (any path below it is an endpoint of its own, so a spec may register a server of its own at
- * `/mcp/<anything>`). It needs no token, so a system on it reads its tools without an account, and offers no OAuth
- * (its discovery finds nothing).
+ * `/mcp/<anything>`). It needs no token, so a system on it reads its tools without an account, except below
+ * `/mcp/token/`, where a request without an `Authorization` header is `401`. It offers no OAuth (its discovery finds
+ * nothing).
  *
  * It serves `initialize`, `notifications/initialized`, `tools/list` with the catalogue below (one page) and
  * `tools/call` with a text result that names the tool. The catalogue covers the effects an admin confirms (the web
@@ -64,6 +65,9 @@ export function handleMcp(request: Request, response: ServerResponse): void {
     response.writeHead(405, { allow: 'POST, DELETE' });
     response.end();
     return;
+  }
+  if (request.path.startsWith('/mcp/token/') && !request.headers.authorization) {
+    return sendJson(response, 401, { error: 'invalid_token' });
   }
   let message: { id?: number | string; method?: string; params?: { name?: string } };
   try {

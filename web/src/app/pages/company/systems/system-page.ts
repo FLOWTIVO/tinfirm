@@ -652,7 +652,7 @@ export function removalEffects(
                       <span class="font-semibold">{{ chat() ? 'Passed' : 'Reached' }}</span>
                       <span class="text-muted-foreground">
                         · at its last
-                        {{ kind().tools === 'catalogue' ? 'test or refresh' : 'test' }}
+                        {{ kind().tools === 'catalogue' ? 'test or read of its tools' : 'test' }}
                       </span>
                     </p>
                   } @else {
@@ -1180,9 +1180,11 @@ export function removalEffects(
               [companyId]="companyId()!"
               [system]="s"
               [canManage]="canManage()"
-              [credentials]="credentials() ?? []"
+              [credentials]="credentials()"
+              [shown]="activeTab() === 'tools'"
               (summary)="tools.set($event)"
               (credentialAdded)="credentialsCard()?.reload()"
+              (catalogueRead)="systemRes.reload()"
             />
           </div>
         }
@@ -1711,8 +1713,8 @@ export class SystemPage {
   protected readonly secretOld = computed(() => secretDue(this.system()?.webhook?.secretSetAt));
   protected readonly weekLine = weekLine;
   /**
-   * The system's stored last test (V043), while its status is still that test's outcome: a
-   * catalogue's refresh since, which sets the status too, leaves the strip to the status.
+   * The system's stored last test (V043), while its status is still that test's outcome: a read of
+   * the catalogue since, which sets the status too, leaves the strip to the status.
    */
   protected readonly storedTest = computed<SystemLastTest | null>(() => {
     const system = this.system();

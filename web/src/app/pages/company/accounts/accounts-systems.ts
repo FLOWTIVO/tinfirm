@@ -332,11 +332,17 @@ export class AccountsSystems {
   protected readonly addOpen = signal(false);
 
   protected async onServerAdded(system: ExternalSystem): Promise<void> {
+    // One that needs no account came with its tools, and what each does is asked next.
+    const ready = !system.accountsRequired;
     this.notify.success(
       `${system.name} is registered`,
-      'Only you see it. Confirm what its tools do here, then connect your account on it under Accounts.',
+      ready
+        ? 'Only you see it, and it needs no account. Say here what each of its tools does.'
+        : 'Only you see it. Connect your account on it: Tinfirm then reads its tools by itself.',
     );
-    await this.router.navigate(['/c', this.current.id(), 'systems', system.id]);
+    await this.router.navigate(['/c', this.current.id(), 'systems', system.id], {
+      queryParams: { tab: 'tools' },
+    });
   }
 
   private replace(item: MyAccount): void {

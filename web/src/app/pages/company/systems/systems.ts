@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -48,12 +49,14 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
 
 /**
  * The company's systems (the web plan §5, Systems): trackers, code hosts and MCP servers, each with
- * its kind, status and how accounts on it connect; the caller's own MCP servers after them.
+ * its kind, status, how accounts on it connect and how many of an MCP server's tools wait to be
+ * confirmed; the caller's own MCP servers after them.
  * Register one by its kind first. Each row opens the system's page.
  */
 @Component({
   selector: 'app-systems',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     NgIcon,
     SecurityLevelChip,
@@ -133,12 +136,16 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
                   </span>
                   <span class="hidden flex-col items-end gap-1 sm:flex">
                     <span class="flex items-center gap-1.5">
+                      <ng-container *ngTemplateOutlet="toConfirm; context: { $implicit: system }" />
                       <app-security-level-chip [level]="system.securityLevel" />
                       <app-system-status-chip [system]="system" />
                     </span>
                     <span class="text-muted-foreground text-xs">{{ signInLabel(system) }}</span>
                   </span>
-                  <span class="sm:hidden"><app-system-status-chip [system]="system" /></span>
+                  <span class="flex flex-col items-end gap-1 sm:hidden">
+                    <app-system-status-chip [system]="system" />
+                    <ng-container *ngTemplateOutlet="toConfirm; context: { $implicit: system }" />
+                  </span>
                   <ng-icon
                     name="lucideChevronRight"
                     class="text-muted-foreground shrink-0"
@@ -171,6 +178,17 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
     }
 
     <app-system-dialog [(open)]="dialogOpen" (saved)="onRegistered($event)" />
+
+    <!-- An MCP server's tools whose effect nobody confirmed: Tinfirm finds new ones by itself. -->
+    <ng-template #toConfirm let-system>
+      @if (system.toolsToConfirm) {
+        <span
+          class="bg-human-soft text-human inline-flex h-5 items-center gap-1 rounded-full px-2 text-[0.6875rem] font-semibold whitespace-nowrap"
+          data-testid="system-to-confirm"
+          ><span class="font-mono font-medium">{{ system.toolsToConfirm }}</span> to confirm</span
+        >
+      }
+    </ng-template>
   `,
 })
 export class Systems {
@@ -200,12 +218,22 @@ export class Systems {
     // A feed is read without a credential (ADR-0129).
     if (system.kind === 'FEED') return 'Public, no account';
     if (system.chat) return system.chat.botSet ? 'Bot set' : 'No bot yet';
+    if (!system.accountsRequired) return 'No account needed';
     if (!systemKind(system.kind).app) return 'Tokens only';
     return system.oauthAvailable ? 'Sign-in or token' : 'Tokens only, no app yet';
   }
 
   protected onRegistered(system: ExternalSystem): void {
-    this.notify.success(`${system.name} is registered`);
-    void this.router.navigate(['/c', this.companyId(), 'systems', system.id]);
+    // An MCP server that needs no account came with its tools (ADR-0134): what each does is next.
+    const tools = system.kind === 'MCP' && !system.accountsRequired;
+    const registered = `${system.name} is registered`;
+    if (tools) {
+      this.notify.success(registered, 'It needs no account. Say here what each of its tools does.');
+    } else {
+      this.notify.success(registered);
+    }
+    void this.router.navigate(['/c', this.companyId(), 'systems', system.id], {
+      queryParams: tools ? { tab: 'tools' } : {},
+    });
   }
 }
