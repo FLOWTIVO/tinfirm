@@ -335,11 +335,12 @@ describe('what an erasure says before it is made', () => {
       files: 0,
       runs: 0,
       runEvents: 2,
-      other: { messages: 4, chatUsers: 1, somethingNew: 2 },
+      other: { messages: 4, chatUsers: 1, firings: 3, somethingNew: 2 },
     });
     expect(words.map((c) => [c.count, c.what])).toEqual([
       [4, 'Their messages'],
       [1, 'Their chat profile'],
+      [3, 'What triggers kept of them'],
       [2, 'Something new'],
       [2, 'Transcripts that quoted them'],
     ]);

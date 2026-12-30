@@ -296,6 +296,7 @@ const OTHER_KINDS: Record<string, readonly [string, string]> = {
   chatUsers: ['chat profile', 'chat profiles'],
   chatEvents: ['chat event', 'chat events'],
   chatLinks: ['sign-in link', 'sign-in links'],
+  firings: ['trigger’s record of what they wrote', 'triggers’ records of what they wrote'],
 };
 
 /** A kind the app does not know, as the server named it: "chatUsers", "CHAT_USER" → "chat users". */
