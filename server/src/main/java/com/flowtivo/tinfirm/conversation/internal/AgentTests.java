@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -229,7 +230,9 @@ class AgentTests {
 
     /**
      * Runs the cases on the agent as it is, or with a change that is not saved: one conversation of the caller's for
-     * each, in the order given; refused for one, none starts.
+     * each, in the order given; refused for one, none starts. The conversations it repeats are locked until it commits,
+     * so that an erasure or the retention of one of them either comes first, and its words are gone here, or finds the
+     * tests that quote it.
      */
     @Transactional
     public AgentTestBatch start(UUID companyId, UUID agentId, AgentTestStartRequest request) {
@@ -239,6 +242,13 @@ class AgentTests {
         List<AgentTestStore.CaseRow> cases = new LinkedHashSet<>(request.getCaseIds()).stream()
             .map(id -> find(companyId, agentId, id))
             .toList();
+        Map<UUID, ConversationInfo> sources = new HashMap<>();
+        cases.stream()
+            .map(row -> row.start().source())
+            .filter(Objects::nonNull)
+            .map(AgentTestStore.Source::conversationId)
+            .sorted()
+            .forEach(id -> sources.put(id, conversations.lock(companyId, id).orElseThrow().info()));
         AgentCandidates.Candidate candidate = candidates.make(companyId, agentId, request.getChange());
         for (AgentTestStore.CaseRow row : cases) {
             TestRequests.Words words = requests.of(companyId, row.start());
@@ -248,9 +258,7 @@ class AgentTests {
             }
             AgentTestStore.Source source = row.start().source();
             starts.startTest(new ConversationService.TestInput(companyId, tester, caller.userId(), agent, candidate,
-                    row, words, source != null ? conversations.find(companyId, source.conversationId())
-                        .map(ConversationStore.ConversationRow::info)
-                        .orElseThrow() : null));
+                    row, words, source != null ? sources.get(source.conversationId()) : null));
         }
         auditLog.record(AuditRecord.company(companyId, AuditAction.AGENT_TESTED, CurrentActor.actor())
             .target("agent", agentId)
@@ -323,11 +331,11 @@ class AgentTests {
 
     /**
      * The first turn of the conversation, for a caller who may hand it to the agent's editors: its person, not OWNER
-     * for them, and for a trigger's whoever sees it.
+     * for them, and for a trigger's whoever sees it. The conversation is locked, so that its erasure finds the case.
      */
     private AgentTestStore.Source began(UUID companyId, UUID agentId, ConversationsImpl.Caller caller,
             UUID conversationId) {
-        ConversationStore.ConversationRow row = conversations.find(companyId, conversationId)
+        ConversationStore.ConversationRow row = conversations.lock(companyId, conversationId)
             .filter(found -> found.info().agentId().equals(agentId))
             .filter(found -> found.info().triggered() ? caller.sees(found.info()) : caller.isPerson(found.info()))
             .filter(found -> found.contentPurgedAt() == null && found.erasedAt() == null)
