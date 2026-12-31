@@ -138,22 +138,29 @@ export class AgentStart {
     });
   }
 
+  /** The latest start: an earlier one that answers after it fills nothing. */
+  private latest = 0;
+
   private async open(
     notFound: string,
     read: () => Promise<AgentStarted>,
   ): Promise<AgentStarted | null> {
+    const start = ++this.latest;
     this.loading.set(true);
     this.problem.set(null);
     this.started.set(null);
     try {
       const started = await read();
+      if (start !== this.latest) return null;
       this.started.set(started);
       return started;
     } catch (error) {
-      this.problem.set(problemMessage(error, { 'status:404': notFound }));
+      if (start === this.latest) {
+        this.problem.set(problemMessage(error, { 'status:404': notFound }));
+      }
       return null;
     } finally {
-      this.loading.set(false);
+      if (start === this.latest) this.loading.set(false);
     }
   }
 }
