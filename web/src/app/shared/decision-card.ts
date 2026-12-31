@@ -97,7 +97,7 @@ export function approvalsText(d: Decision): string | null {
     'Needs two approvers, neither of them the person who started the conversation. It is decided here in Tinfirm.';
   if (names.length < 1) return `${rule} 0 of 2 so far.`;
   const who = d.approvals?.[0]?.mine ? 'you' : names[0];
-  return `${rule} 1 of 2: ${who} approved; a second person has 24 hours from then.`;
+  return `${rule} 1 of 2: ${who} approved; a second person has 3 days from then.`;
 }
 
 /**

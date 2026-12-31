@@ -82,8 +82,8 @@ For a tool where one mistake is expensive, such as a payment, a production deplo
 | A trigger's conversation | Two members of the trigger's team; for a trigger without a team, two Owners or Admins |
 
 - They approve in Tinfirm, in the [inbox](inbox.md#an-approval-that-needs-two-approvers): never with a button in Slack or Teams, and never through an AI client.
-- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments.
-- One denial ends it. The first approval waits 24 hours for the second, then it no longer counts.
+- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments. Each read of it is recorded and shown to the person who started the conversation.
+- One denial ends it. The first approval waits 3 days for the second, then it no longer counts.
 - An approval covers that one call. The next call of the tool needs two approvals again.
 - A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved. The editor warns when the company has fewer than three.
 - Whoever may edit the agent can turn **Two approvers** off, and then approves their own next call alone. The audit log records the change.

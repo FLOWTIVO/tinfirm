@@ -213,7 +213,7 @@ public enum AuditAction {
      */
     DECISION_APPROVAL_GIVEN("decision.approval_given"),
     /**
-     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 24 hours for the second one
+     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 3 days for the second one
      * (ADR-0124, decision 8). {@code conversationId}, {@code approverPrincipalId}.
      */
     DECISION_APPROVAL_LAPSED("decision.approval_lapsed"),
@@ -463,8 +463,10 @@ public enum AuditAction {
      * OWNER, or an instance admin acting in the company, who is not its person, read a personal conversation or what
      * belongs to it (the security review of the redesign, row 18): {@code conversationId} (absent for a list),
      * {@code personPrincipalId}, {@code what} ({@code conversation}, {@code conversations}, {@code runs},
-     * {@code run-events}, {@code run-stream}, {@code attachments}, {@code attachment}, {@code decisions}). Every read
-     * request is recorded, with no throttle (package 6's open point 9); a stream once, when it opens.
+     * {@code run-events}, {@code run-stream}, {@code attachments}, {@code attachment}, {@code decisions}). Or an
+     * approver of a call that needs two approvers, who may not read its conversation, read that call (ADR-0124,
+     * decision 4): {@code what} {@code approval}, with {@code decisionId}. Every read request is recorded, with no
+     * throttle (package 6's open point 9); a stream once, when it opens.
      */
     CONVERSATION_READ("conversation.read"),
     /**

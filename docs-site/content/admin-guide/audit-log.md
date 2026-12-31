@@ -108,7 +108,9 @@ Every event is still recorded and chained. The page shows the last 90 days, with
 
 An Owner can read any member's personal conversation in full. Every such read is recorded as `conversation.read`, with what was read: the conversation, its turns, its transcripts, a live turn, its files or its questions and approvals. Each request is a record of its own, with no throttle.
 
-The member is shown it: their conversation's page says **The Owner can read this**, with how often it was read, and **Who else read it** lists each reader, what they read, how many times, and when first and last. A trigger's conversations have no person, and their audience reads them by right, so their reads are not recorded.
+An Owner or Admin who is asked to approve a call that needs [two approvers](../user-guide/agents.md#two-approvers) reads that one call without the conversation. Each such read is recorded as `conversation.read` too, with `approval` as what was read.
+
+The member is shown both: their conversation's page says **The Owner can read this**, with how often it was read, and **Who else read it** lists each reader, what they read, how many times, and when first and last. A trigger's conversations have no person, and their audience reads them by right, so their reads are not recorded.
 
 An instance admin who opens a company they are not a member of cannot read personal conversations. Each request they make there is recorded as `admin.company.accessed`.
 

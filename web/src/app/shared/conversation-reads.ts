@@ -28,6 +28,7 @@ const WHAT_LABELS: Record<string, string> = {
   attachments: 'its files',
   attachment: 'a file’s content',
   decisions: 'its questions and approvals',
+  approval: 'a call it asks two people to approve',
 };
 
 /** What the standing notice says to the conversation's person (security review, row 18). */
@@ -55,8 +56,8 @@ let nextId = 0;
 
 /**
  * Who read this conversation besides its person, and when (the package 6 contract, §5.6, §11;
- * `GET /conversations/{id}/reads`): each Owner who read it, how often, first and last, and what of
- * it. Every read is recorded; the notice promises this list. The conversation page shows it for
+ * `GET /conversations/{id}/reads`): each Owner who read it, and each approver who read a call of it
+ * that needs two approvers (ADR-0124), how often, first and last, and what of it. Every read is recorded; the notice promises this list. The conversation page shows it for
  * the conversation's person, behind its eye button and in its details; reading the list is not a
  * read.
  *
