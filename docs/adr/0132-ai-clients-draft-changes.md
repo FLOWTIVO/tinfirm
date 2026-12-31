@@ -1,8 +1,8 @@
 # ADR-0132: People's AI clients draft changes, and drafts get a page of their own
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
-- Decided by: the owner. On 2026-12-29 they asked for "the missing write MCP endpoints in Tinfirm so other agents can create agents, triggers etc.". Of the three ways put to them (tools that change Tinfirm at once under a new level, drafts the person applies in Tinfirm, only new and private things at once with the rest as drafts) they chose the drafts, and asked that "the quality of the UI and UX for the drafts handling" be greatly improved with it. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner. On 2026-12-29 they asked for "the missing write MCP endpoints in Tinfirm so other agents can create agents, triggers etc.". Of the three ways put to them (tools that change Tinfirm at once under a new level, drafts the person applies in Tinfirm, only new and private things at once with the rest as drafts) they chose the drafts, and asked that "the quality of the UI and UX for the drafts handling" be greatly improved with it. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition, as ADR-0045 and ADR-0127
 - Sources: [ADR-0045](0045-mcp-server-for-peoples-clients.md) (the endpoint, its scopes, "no tool changes agents, settings, …"); [ADR-0127](0127-the-setup-assistant.md) (drafts, and the ways weighed there); [ADR-0130](0130-the-setup-assistant-reviews-runs.md) (drafts of changes); [ADR-0103](0103-shared-agent-changes-need-acceptance.md) (a widening needs acceptance); [ADR-0077](0077-licence-editions-and-seats.md) (VIEWER); the [threat model](../threat-model.md) TB9, TB10; [CONVENTIONS](../CONVENTIONS.md) §14.11, §15.11 (a person's erasure), §15.20, §15.35
 - Changes: V105 (`setup_draft.client_name`; `conversation_id`, `run_id` and `request_id` may be null; `setup_draft_source_ck`); the assistant module's public port `ClientDrafts`; the MCP endpoint's draft tools (`McpDraftTools`), `list_groups` and `list_system_repositories`; `AgentReads.checkDefinition`, `TriggerReads.preview` and `choices`, `SystemReads.repositories`, `GroupReads`, `BearerClients.nameOf`; the ports `InboxItems` and `PersonContent`, which the assistant module implements for the inbox and for a member who leaves; the API's `GET …/drafts`, `POST …/drafts/{draftId}/restore`, `Draft.source`, `clientName` and `conversationTitle`, the inbox's `DRAFTS` rows and `counts.drafts`, the problem code `TOO_MANY_DRAFTS`, the audit action `draft.restored`; the web app's drafts pages (`pages/company/drafts/`), which replace the cards of ADR-0127 and ADR-0130, and `?draftId=` in the agent and trigger editors; ADR-0045's and ADR-0127's rules on what a client changes; CONVENTIONS §6, §7, §8, §10, §14.11, §15.20, §15.35, §15.38; the threat model (10.8, 10.12, 10.28, R72); the docs site
@@ -34,10 +34,12 @@ The owner chose B. It makes the review of drafts the place where most of what Ti
 9. **A discard can be undone** (`POST …/drafts/{draftId}/restore`) by the person who discarded it, while the draft is kept. The limit of decision 5 holds what a client adds, not this undo. One that its client or the assistant withdrew stays withdrawn: whoever proposed it no longer stands by it.
 10. **The inbox says that drafts wait**, one row per client or conversation, with how many and a link to the first; the sidebar's count takes each row as one. A conversation with the Setup assistant shows its drafts as a short list that opens the same review in a sheet.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **No new level.** *Read and write* includes drafting, so a client connected at that level before this release may draft once the server is updated. It changes nothing without the person, and the consent page's words name it.
-2. **The person's tokens may draft too.** A script with a personal access token of level *Write* can propose; the draft carries the token's name.
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
+
+1. **No new level.** *Read and write* includes drafting, so a client connected at that level before this release may draft once the server is updated. It changes nothing without the person, and the consent page's words name it. *"Yes, it comes with write".*
+2. **The person's tokens may draft too.** A script with a personal access token of level *Write* can propose; the draft carries the token's name. *"Yes, it comes with write".*
 3. **100 waiting drafts, 30 days**, as for the assistant.
 4. **The stricter check of agents (decision 4) applies to the Setup assistant** as well, which changes ADR-0127's "it does not run the operation's own rules".
 

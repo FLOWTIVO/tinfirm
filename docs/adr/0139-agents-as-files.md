@@ -1,8 +1,8 @@
 # ADR-0139: An agent as a file, a copy and a template
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose sixth is this one: duplicate an agent, export and import one as files, and templates, in this order, without credentials, where an import goes through the draft review that exists and never applies by itself. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose sixth is this one: duplicate an agent, export and import one as files, and templates, in this order, without credentials, where an import goes through the draft review that exists and never applies by itself. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
 - Sources: [ADR-0127](0127-the-setup-assistant.md) and [ADR-0132](0132-ai-clients-draft-changes.md) (drafts that only a person applies), [ADR-0064](0064-skills-library.md) (skills and their pins), [PLATFORM.md](../PLATFORM.md) §6 and §14
 - Changes: V114 (`setup_draft`: source `IMPORT`, `file_name`, kind `AGENT_DEFINITION`); `AgentFile`, `AgentFiles` and `AgentTemplates` in the agent module, with its port `AgentImports`; the assistant module's `DraftImports`; the operations `exportAgent`, `importAgent`, `replaceAgentDefinition`, `listAgentTemplates` and `getAgentTemplate`, and `skills` in `createAgent`; the web app's agent page, agent editor, templates page and drafts; [CONVENTIONS.md](../CONVENTIONS.md) §15.45
@@ -26,10 +26,12 @@ Tinfirm already has a place where a person reads what something else proposed be
 7. **A copy is the form of a new agent, filled in.** Duplicate opens it with what the person sees of the agent. It is private to them and shared with nobody. Nothing is stored before they save.
 8. **Templates are such files, shipped with Tinfirm:** seven to start with. Each opens the same form, with what it names found in this company. Every write in them asks first. They are part of a release, not data of a company.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **A company has no templates of its own.** An agent shared with everyone, and Duplicate, does the same with one thing fewer to keep up to date. The alternative is a library of templates like the one of skills.
-2. **Whoever sees an agent exports it.** The file says nothing its page does not say to them. The alternative is to leave it to those who edit the agent.
+The owner answered each of these points on 2026-12-31; the quote in italics is the answer.
+
+1. **A company has no templates of its own.** An agent shared with everyone, and Duplicate, does the same with one thing fewer to keep up to date. The alternative is a library of templates like the one of skills. *"Leave them out".*
+2. **Whoever sees an agent exports it.** The file says nothing its page does not say to them. The alternative is to leave it to those who edit the agent. *"Yes, whoever sees it".*
 
 ## Consequences
 
