@@ -1,8 +1,8 @@
 # ADR-0136: Webhooks signed in the sender's own scheme
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose third is this one: a scheme that is the HMAC-SHA256 of the raw body, with a header, an encoding and an optional prefix of the sender's, the delivery's id from a header, protection against a replay from a time where the sender has one, and a way to enter the secret the sender made. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose third is this one: a scheme that is the HMAC-SHA256 of the raw body, with a header, an encoding and an optional prefix of the sender's, the delivery's id from a header, protection against a replay from a time where the sender has one, and a way to enter the secret the sender made. They answered the points under "Confirmed by the owner", the first on 2026-12-30 and the others on 2026-12-31
 - Edition: the core, in every edition
 - Sources: [the package 5 contract](../reviews/2026-10-12-package-5-contract.md) §5.12 (the generic webhook, its two schemes); [CONVENTIONS.md](../CONVENTIONS.md) §15.17; [threat-model.md](../threat-model.md) TB12
 - Changes: V110 (`webhook_delivery.body_sha256`); the system module's `WebhookSystems.Scheme.BODY_SIGNATURE` and `WebhookSystems.Signature`; the trigger module's `WebhookVerifier`, `WebhookInbox`, `WebhookReceiver` and `WebhookStore`; the API's `WebhookSignatureSettings` and `WebhookRotateRequest.secret`; the web app's system dialog and webhook page; [CONVENTIONS.md](../CONVENTIONS.md) §15.42
@@ -31,9 +31,11 @@ The threat model named Linear as a sender of this webhook, but it could deliver 
 4. **The sender's secret can be entered.** The rotation takes a secret of 16 to 500 printable characters instead of making one, under every scheme. It is kept in the vault like a generated one, never answered, and the one before it still works for 24 hours unless it is revoked. For Standard Webhooks it must be `whsec_` and at least 16 bytes in base64.
 5. **Known senders are filled in.** The form has a button each for Linear, PagerDuty, Sentry and Shopify that fills the fields in. They are plain values of the form: nothing in the server knows a sender by its name.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **Two events with the same body count as one within 7 days.** Nearly every sender puts an id or a time in the body, so this does not happen. For one that does not, such as `{"event": "deploy"}` sent twice, the second is dropped. The other choice trusts the id in the header, and lets whoever captured one delivery fire the trigger as often as they like.
+The owner answered these points on 2026-12-30 (the first) and 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
+
+1. **Two events with the same body count as one within 7 days.** Nearly every sender puts an id or a time in the body, so this does not happen. For one that does not, such as `{"event": "deploy"}` sent twice, the second is dropped. The other choice trusts the id in the header, and lets whoever captured one delivery fire the trigger as often as they like. *"Once in 7 days".*
 2. **The window is 300 seconds for every sender.** Linear advises one minute. A shorter one would refuse the deliveries of a sender whose clock is off.
 3. **SHA-256 only.** Senders that sign with SHA-1 stay with the secret in a header, or with a proxy.
 

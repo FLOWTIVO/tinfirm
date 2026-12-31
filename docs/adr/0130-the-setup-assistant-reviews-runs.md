@@ -1,9 +1,9 @@
 # ADR-0130: The Setup assistant reviews a run and drafts changes
 
-- Status: Proposed
+- Status: Accepted
 - Amended by: [ADR-0132](0132-ai-clients-draft-changes.md) (decision 6: the card is the review of the drafts page, `pages/company/drafts/draft-change.ts`; an agent's change is held to the rules of its Save when it is proposed)
 - Date: 2026-12-18
-- Decided by: the owner, who asked on 2026-12-16 whether the Setup assistant could "check some run of different agent and propose improvements", and on 2026-12-18 asked for it to be built as the follow-up of ADR-0127. The shape below (two reading tools, changes as drafts the person applies, reads as the person) is the one proposed to them in that thread; the points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-16 whether the Setup assistant could "check some run of different agent and propose improvements", and on 2026-12-18 asked for it to be built as the follow-up of ADR-0127. The shape below (two reading tools, changes as drafts the person applies, reads as the person) is the one proposed to them in that thread; they answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition, as ADR-0127
 - Sources: [ADR-0127](0127-the-setup-assistant.md) (the assistant, its drafts, decision 8 on secrets, and "Not decided here", whose first point this decides); [ADR-0103](0103-shared-agent-changes-need-acceptance.md) (a widening needs acceptance); [ADR-0046](0046-agent-tool-permissions.md); [ADR-0124](0124-two-approvers-for-a-tool.md); [ADR-0125](0125-security-review-of-agent-runs.md) (another reader of a run's transcript, with its own model); the [threat model](../threat-model.md) TB9, 9.12, 9.13; [CONVENTIONS](../CONVENTIONS.md) §6, §15.35; the code as of this date: `RunService.get`, `RunEventService.list`, `ConversationReads`, `AgentReads`, `TriggerReads`, `VaultService.scan`, `DraftChecks`, `DraftService`, the web app's `setup-drafts.ts`
 - Changes: V103 (`setup_draft.target_id`, `target_version`, the kinds `AGENT_CHANGE`, `AGENT_SYSTEMS`, `AGENT_HOSTS`, `TRIGGER_CHANGE` with their operations); the run module's port `RunApiReads`; the assistant's tools `runs` and `review` (`RunReview`, `RunTranscript`) and its instructions; the API's `DraftKind` values and `Draft.targetId`, `Draft.targetVersion`; the web app's change cards (`setup-change.ts`), the run page's **Ask the Setup assistant**, the Setup assistant's `?review=` and the new conversation's `?prompt=`; CONVENTIONS §7, §8, §15.35; the threat model (9.16, R70); the docs site's user guide
@@ -25,10 +25,12 @@ Two things are new here. The assistant reads another agent's work: a transcript 
 7. **The mark records the target.** `POST …/drafts/{draftId}/applied` of a change takes only its own `targetId`, of a live agent or trigger (`400 VALIDATION_FAILED` otherwise), so that the audit's `draft.applied` names what was changed; `draft.created` names the `targetId` too.
 8. **The run's page offers it.** A finished run's page has **Ask the Setup assistant** for anyone who may work (not a VIEWER, who has no assistant). It opens the assistant (`/assistant?review={runId}`, which says why when it is switched off or capped) with a first message that asks it to review that run, which the person reads, may change, and sends: nothing is sent for them.
 
-## For the owner to confirm
+## Confirmed by the owner
+
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
 
 1. **Reads as the person, not more.** The assistant reviews only what its person may read on the run's page. A member cannot ask it about a run of a colleague's conversation; an OWNER can, and each such read is audited as theirs. A trigger's team member sees its conversations, so they may ask it to review those.
-2. **No limit on what a change may widen.** A change may propose a new host or a tool allowed without approval, as the editor may. The card names each widening, and the people who use a shared agent accept it before their conversations use it (ADR-0103); the person who applies it is the editor who could make it by hand. A stricter rule would refuse widening drafts and leave them to the editor.
+2. **No limit on what a change may widen.** A change may propose a new host or a tool allowed without approval, as the editor may. The card names each widening, and the people who use a shared agent accept it before their conversations use it (ADR-0103); the person who applies it is the editor who could make it by hand. A stricter rule would refuse widening drafts and leave them to the editor. *"Yes, clearly marked".*
 3. **Apply all leaves changes out**, so that each change of something that runs is read on its own card.
 4. **The transcript the assistant reads is the one the run's page shows**, cut to 60 000 characters per call. A long run takes several calls, each a turn's tool call paid by the person.
 

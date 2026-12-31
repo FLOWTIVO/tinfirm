@@ -1,8 +1,8 @@
 # ADR-0133: Agents notify the people they work for, by email, push and chat
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-29
-- Decided by: the owner asked on 2026-12-29 to "add option for agents to notify users via email or some instant message like signal or telegram", and to "analyze what other options we also have not only those 3". Twelve channels were compared (below), and email, push and Telegram built first. Told that Slack and Teams direct messages would be the easiest next, the owner answered "Yes add slack and teams" on the same day, so they are in this record too. The points under "For the owner to confirm" are the author's choices until the owner accepts it
+- Decided by: the owner asked on 2026-12-29 to "add option for agents to notify users via email or some instant message like signal or telegram", and to "analyze what other options we also have not only those 3". Twelve channels were compared (below), and email, push and Telegram built first. Told that Slack and Teams direct messages would be the easiest next, the owner answered "Yes add slack and teams" on the same day, so they are in this record too. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition, as ADR-0127 and ADR-0129
 - Sources: [ADR-0058](0058-authority-from-the-audience.md) (whom a conversation belongs to); [ADR-0014](0014-task-attachments-and-upload-scan.md) (the vault's scan); [ADR-0011](0011-envelope-encrypted-vault.md) (internal secrets); [ADR-0126](0126-shadow-mode-for-a-trigger.md) (nothing leaves a shadow conversation); [ADR-0131](0131-security-levels-and-model-hosting.md) (what leaves Tinfirm above `STANDARD`); the [threat model](../threat-model.md) TB9, TB22; [CONVENTIONS](../CONVENTIONS.md) §10, §14.4, §15.7, §15.11, §15.39; RFC 8030, 8291 and 8292 (Web Push), RFC 3834 (automatic mail), the Telegram Bot API
 - Changes: V106 (`agent.notifications_allowed` and six tables); the new module `notification`; the tool `notify`; the inbox's `NOTIFICATION` notices; the API's `/notifications/settings` and `/me/notifications`; the permission `MANAGE_NOTIFICATIONS`; the variables `TINFIRM_MAIL_*`; the system module's `TelegramCalls` and `PushCalls`; the chat module's `MemberMessages`; the web app's pages and its push worker; the agent editor's switch; CONVENTIONS §4, §6, §7, §8, §10, §15.16, §15.39; the threat model (TB22, 9.17, R73); the chart's and Compose's mail settings; the docs site
@@ -45,13 +45,15 @@ Two questions matter more than the channel. **Whom** may an agent write to? An a
 7. **Members see and test their own.** A page of one's own, **Notifications**, shows each channel, connects and disconnects it and sends a test. The company's settings page shows how many members each channel reaches, which agents may notify, and why the last delivery failed.
 8. **It is recorded.** `notification.sent` names the agent, the run, the people and the channels, never the text; the settings' and the Telegram connections' changes are audited too.
 
-## For the owner to confirm
+## Confirmed by the owner
+
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
 
 1. **The set of channels**: email, push, Slack, Teams and Telegram.
 2. **Off until an editor allows it**, for every agent, the existing ones included. Allowing it needs no acceptance from the agent's users: the tool only reaches them.
-3. **The limits**: 10 an hour in a conversation, 50 a day out of Tinfirm for a member, a team of 50, 30 days in the inbox, a day of tries.
-4. **Email, Slack and Teams are on for members** once the company switches them on, Slack and Teams for those who linked their chat user; push and Telegram need each member's own step.
-5. **No content above `STANDARD`** on any channel, email over the company's own server included. A company that trusts its mail server might want it there.
+3. **The limits**: 10 an hour in a conversation, 50 a day out of Tinfirm for a member, a team of 50, 30 days in the inbox, a day of tries. *"Yes, with these limits".*
+4. **Email, Slack and Teams are on for members** once the company switches them on, Slack and Teams for those who linked their chat user; push and Telegram need each member's own step. *"Yes, on for everyone".*
+5. **No content above `STANDARD`** on any channel, email over the company's own server included. A company that trusts its mail server might want it there. *"Yes, only a link".*
 
 ## Consequences
 

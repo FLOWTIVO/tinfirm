@@ -1,8 +1,8 @@
 # ADR-0141: Bitbucket as a code host
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for Bitbucket in version 1.1.0, both editions: Bitbucket Cloud, and Bitbucket Data Center, since Atlassian keeps it. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for Bitbucket in version 1.1.0, both editions: Bitbucket Cloud, and Bitbucket Data Center, since Atlassian keeps it. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
 - Sources: [the package 4 contract](../reviews/2026-10-12-package-4-contract.md) §5.4 to §5.6 (polls, edges, the write-back); [the package 3 contract](../reviews/2026-10-12-package-3-contract.md) §5.4 (fixed tools); Atlassian's documentation, read on 2026-12-30: [Bitbucket Cloud's REST API](https://developer.atlassian.com/cloud/bitbucket/rest/intro/), [Bitbucket Data Center's REST API](https://developer.atlassian.com/server/bitbucket/rest/), [the end of Bitbucket's issues and wikis](https://community.atlassian.com/forums/discussion/3193882/announcing-sunset-of-bitbucket-issues-and-wikis), [the end of life of Atlassian's Data Center products](https://www.atlassian.com/licensing/data-center-end-of-life), from which Bitbucket is excepted
 - Changes: V116 (the kinds `BITBUCKET_CLOUD` and `BITBUCKET_DC` in `external_system`, `agent_system` and `trigger`); the package `system.internal.bitbucket`; `SystemKind.bitbucket`; `SystemPolls.Listing.Kind`; `OAuthProfile`; `FixedTools`; `TriggerRules`; the API's `SystemKind`; the web app's systems, agents, triggers and accounts; [CONVENTIONS.md](../CONVENTIONS.md) §15.47
@@ -32,10 +32,12 @@ The two editions share a name and little else. They are two products with two AP
 7. **The tools** are `get`, `search`, `comment` and `close`, and a trigger's one action is **Close it**. Closing declines the pull request, since Bitbucket has no other way. A search names its repository, `repo:acme/shop login is:open`.
 8. **The marks in a pull request's text** are link definitions that nothing refers to (`[//]: # (…)`), which neither edition shows. A comment of a turn's result is found again by its text, as on Jira.
 
-## For the owner to confirm
+## Confirmed by the owner
+
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
 
 1. **Comments on a closed pull request of Data Center are not read.** To see them, a poll would have to read every pull request there ever was.
-2. **The last approver's verdict is no event.** An approval or "changes requested" starts nothing by itself; the comment that comes with it does.
+2. **The last approver's verdict is no event.** An approval or "changes requested" starts nothing by itself; the comment that comes with it does. *"Yes, start nothing".*
 
 ## Consequences
 
