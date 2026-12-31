@@ -8,6 +8,10 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Lists keep their code blocks in Jira and Slack.** In what an agent posts there, a code block, a second paragraph or a blank line in a numbered list no longer ends the list, a code block may name more than its language (`` ```java title="A.java" ``), and a quote in a quote reaches Jira Cloud as one quote. Tinfirm now reads the Markdown it converts with commonmark-java ([ADR-0144](docs/adr/0144-commonmark-java-reads-our-markdown.md)). Bold text whose last mark has a colon before it and a letter right after it (`**Goal:**text`) is no Markdown and stays as written.
+
 ## [1.1.0] - unreleased
 
 The first release with new features since 1.0.0. An agent can now earn trust before it acts: **test cases** try it on what happened before, and a trigger in **shadow mode** works on live events and only proposes what it would have written. It also works with **Linear**, **Bitbucket**, feeds and webhooks that are signed the sender's own way, and one agent can review what another changed. The other large ones are the Setup assistant, agents as files with templates, drafts from people's AI clients, notifications outside Tinfirm, security levels for systems and models, two approvers for a tool, access reviews, and the security review of runs with checks of the tool calls that nobody approves. Read the first two upgrade notes before you update.

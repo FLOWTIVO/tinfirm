@@ -11,8 +11,31 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.commonmark.ext.gfm.strikethrough.Strikethrough;
+import org.commonmark.ext.gfm.tables.TableBlock;
+import org.commonmark.ext.gfm.tables.TableCell;
+import org.commonmark.node.BlockQuote;
+import org.commonmark.node.BulletList;
+import org.commonmark.node.Code;
+import org.commonmark.node.Emphasis;
+import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.node.HardLineBreak;
+import org.commonmark.node.Heading;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.ListBlock;
+import org.commonmark.node.ListItem;
+import org.commonmark.node.Node;
+import org.commonmark.node.OrderedList;
+import org.commonmark.node.Paragraph;
+import org.commonmark.node.SoftLineBreak;
+import org.commonmark.node.StrongEmphasis;
+import org.commonmark.node.Text;
+import org.commonmark.node.ThematicBreak;
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Markdown;
+import com.flowtivo.tinfirm.shared.text.Markdown.BareUrl;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -37,65 +60,8 @@ public final class Adf {
     /** A Jira Cloud mention in wiki markup, as the v2 API shows it: {@code [~accountid:5b10a...]}. */
     private static final String WIKI_MENTION = "[~accountid:";
 
-    // ---- Markdown to ADF -------------------------------------------------------------------------------------------
-
-    private static final Pattern MD_FENCE = Pattern.compile("^\\s*(`{3,}|~{3,})\\s*([\\w+#.-]*)\\s*$");
-
-    private static final Pattern MD_HEADING = Pattern.compile("^\\s{0,3}(#{1,6})\\s+(.*?)(?:\\s+#+)?\\s*$");
-
-    private static final Pattern MD_LIST = Pattern.compile("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$");
-
-    private static final Pattern MD_TASK = Pattern.compile("^\\[([ xX])]\\s+(.*)$");
-
-    private static final Pattern MD_QUOTE = Pattern.compile("^\\s{0,3}>\\s?(.*)$");
-
-    private static final Pattern MD_RULE = Pattern.compile("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$");
-
-    private static final Pattern MD_TABLE_SEPARATOR = Pattern
-        .compile("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$");
-
-    private static final Pattern MD_CODE = Pattern.compile("(`+)(.+?)\\1");
-
-    private static final Pattern MD_IMAGE = Pattern.compile("!\\[([^\\]]*)]\\((\\S+?)\\)");
-
-    private static final Pattern MD_LINK = Pattern.compile("\\[([^\\]]+)]\\(((?:https?|mailto):[^)\\s]+)\\)");
-
-    private static final Pattern MD_AUTOLINK = Pattern.compile("<((?:https?|mailto):[^>\\s]+)>");
-
-    /** A bare URL; it does not end in punctuation or in an emphasis marker that closes around it. */
-    private static final Pattern URL = Pattern
-        .compile("(?:https?|mailto):[^\\s<>\\[\\]{}|]*[^\\s<>\\[\\]{}|*_.,;:!?)'\"]");
-
-    private static final Pattern MD_BOLD_ITALIC = Pattern.compile("\\*\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*\\*");
-
-    private static final Pattern MD_BOLD = Pattern.compile("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*");
-
-    private static final Pattern MD_BOLD_UNDERSCORE = Pattern
-        .compile("(?<![\\p{L}\\p{N}_])__(?=\\S)(.+?)(?<=\\S)__(?![\\p{L}\\p{N}_])");
-
-    private static final Pattern MD_ITALIC = Pattern
-        .compile("(?<![\\p{L}\\p{N}*\\\\])\\*(?=[^\\s*])(.+?)(?<=[^\\s*\\\\])\\*(?![\\p{L}\\p{N}*])");
-
-    private static final Pattern MD_ITALIC_UNDERSCORE = Pattern
-        .compile("(?<![\\p{L}\\p{N}_\\\\])_(?=[^\\s_])(.+?)(?<=[^\\s_\\\\])_(?![\\p{L}\\p{N}_])");
-
-    private static final Pattern MD_STRIKE = Pattern.compile("~~(?=\\S)(.+?)(?<=\\S)~~");
-
-    /** Characters a backslash escapes in Markdown. */
-    private static final String ESCAPABLE = "\\`*_{}[]()#+-.!~|>";
-
-    /** The kinds of list a run of items becomes. */
-    private enum ListKind {
-        BULLET, ORDERED, TASK
-    }
-
-    /** One line of a list run, as parsed. */
-    private record Item(int indent, ListKind kind, boolean done, String text) {
-    }
-
-    /** A list under construction: its node, its indentation and its last item, which nested lists go into. */
-    private record Level(int indent, ListKind kind, ObjectNode list, @Nullable ObjectNode lastItem) {
-    }
+    /** The state in front of a task: {@code [x] } or {@code [ ] }. */
+    private static final Pattern TASK_STATE = Pattern.compile("^\\[([ xX])]\\s+");
 
     private Adf() {
     }
@@ -498,7 +464,7 @@ public final class Adf {
 
     /** Markdown as an ADF document, as JSON text; null and blank give an empty document. */
     public static String fromMarkdown(@Nullable String markdown) {
-        return document(markdown == null || markdown.isBlank() ? List.of() : blocksOf(lines(markdown))).toString();
+        return document(markdown == null ? List.of() : blocksOf(Markdown.parse(markdown))).toString();
     }
 
     /**
@@ -513,7 +479,17 @@ public final class Adf {
         if (body.isBlank()) {
             return document(List.of());
         }
-        return document(List.of(paragraph(lines(body.strip()))));
+        ObjectNode paragraph = node("paragraph");
+        for (String line : lines(body.strip())) {
+            ArrayNode content = (ArrayNode) paragraph.get("content");
+            if (!content.isEmpty()) {
+                content.add(MAPPER.createObjectNode().put("type", "hardBreak"));
+            }
+            if (!line.isBlank()) {
+                content.add(text(line.strip(), List.of()));
+            }
+        }
+        return document(List.of(paragraph));
     }
 
     /**
@@ -548,383 +524,178 @@ public final class Adf {
         return document;
     }
 
-    /** The blocks of Markdown lines. */
-    private static List<ObjectNode> blocksOf(List<String> lines) {
+    /** The children of a Markdown block as ADF blocks. */
+    private static List<ObjectNode> blocksOf(Node parent) {
         List<ObjectNode> out = new ArrayList<>();
-        List<String> paragraph = new ArrayList<>();
-        int i = 0;
-        while (i < lines.size()) {
-            String line = lines.get(i);
-            Matcher fence = MD_FENCE.matcher(line);
-            if (fence.matches()) {
-                flush(paragraph, out);
-                i = fencedBlock(lines, i, fence, out);
-                continue;
-            }
-            Matcher item = MD_LIST.matcher(line);
-            if (item.matches() && !MD_RULE.matcher(line).matches()) {
-                flush(paragraph, out);
-                i = listRun(lines, i, out);
-                continue;
-            }
-            if (MD_QUOTE.matcher(line).matches()) {
-                flush(paragraph, out);
-                i = quote(lines, i, out);
-                continue;
-            }
-            if (i + 1 < lines.size() && line.contains("|") && MD_TABLE_SEPARATOR.matcher(lines.get(i + 1)).matches()) {
-                flush(paragraph, out);
-                i = table(lines, i, out);
-                continue;
-            }
-            i++;
-            if (line.isBlank()) {
-                flush(paragraph, out);
-                continue;
-            }
-            Matcher heading = MD_HEADING.matcher(line);
-            if (heading.matches()) {
-                flush(paragraph, out);
-                ObjectNode node = MAPPER.createObjectNode().put("type", "heading");
-                node.putObject("attrs").put("level", heading.group(1).length());
-                node.set("content", inlineNodes(heading.group(2), List.of()));
-                out.add(node);
-            }
-            else if (MD_RULE.matcher(line).matches()) {
-                flush(paragraph, out);
-                out.add(MAPPER.createObjectNode().put("type", "rule"));
-            }
-            else {
-                paragraph.add(line);
-            }
+        for (Node block : Markdown.children(parent)) {
+            out.add(switch (block) {
+                case Heading heading -> heading(heading);
+                case FencedCodeBlock code -> codeBlock(code);
+                case BlockQuote quote -> node("blockquote", contents(quote));
+                case ListBlock list -> isTaskList(list) ? taskList(list) : list(list);
+                case TableBlock table -> tableOf(table);
+                case ThematicBreak _ -> MAPPER.createObjectNode().put("type", "rule");
+                default -> paragraph(block, List.of());
+            });
         }
-        flush(paragraph, out);
         return out;
     }
 
-    private static void flush(List<String> paragraph, List<ObjectNode> out) {
-        if (!paragraph.isEmpty()) {
-            out.add(paragraph(List.copyOf(paragraph)));
-            paragraph.clear();
+    /**
+     * The blocks of a quote or a list item, which hold paragraphs, lists and code only: a heading becomes a bold
+     * paragraph, a rule and a table their text, a quote its blocks, a checklist bullets. One without text gets an empty
+     * paragraph, as neither may be empty and an item may not start with a list.
+     */
+    private static List<ObjectNode> contents(Node container) {
+        List<ObjectNode> out = new ArrayList<>();
+        for (Node block : Markdown.children(container)) {
+            switch (block) {
+                case Heading heading -> out.add(paragraph(heading, List.of(mark("strong"))));
+                case FencedCodeBlock code -> out.add(codeBlock(code));
+                case BlockQuote quote -> out.addAll(contents(quote));
+                case ListBlock list -> out.add(list(list));
+                case TableBlock table -> out.add(textParagraph(String.join("\n", table(tableOf(table)))));
+                case ThematicBreak _ -> out.add(textParagraph("---"));
+                default -> out.add(paragraph(block, List.of()));
+            }
         }
+        if (out.isEmpty() || container instanceof ListItem && container.getFirstChild() instanceof ListBlock) {
+            out.addFirst(node("paragraph"));
+        }
+        return out;
+    }
+
+    private static ObjectNode heading(Heading heading) {
+        ObjectNode node = MAPPER.createObjectNode().put("type", "heading");
+        node.putObject("attrs").put("level", heading.getLevel());
+        inline(heading, List.of(), node.putArray("content"));
+        return node;
     }
 
     /** A paragraph whose lines are separated by hard breaks. */
-    private static ObjectNode paragraph(List<String> lines) {
-        ObjectNode node = MAPPER.createObjectNode().put("type", "paragraph");
+    private static ObjectNode paragraph(Node block, List<ObjectNode> marks) {
+        ObjectNode node = node("paragraph");
+        inline(block, marks, (ArrayNode) node.get("content"));
+        return node;
+    }
+
+    private static ObjectNode textParagraph(String text) {
+        return node("paragraph", List.of(text(text, List.of())));
+    }
+
+    private static ObjectNode codeBlock(FencedCodeBlock block) {
+        ObjectNode node = MAPPER.createObjectNode().put("type", "codeBlock");
+        String language = Markdown.language(block);
+        if (!language.isEmpty()) {
+            node.putObject("attrs").put("language", language);
+        }
         ArrayNode content = node.putArray("content");
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) {
-                content.add(MAPPER.createObjectNode().put("type", "hardBreak"));
-            }
-            inlineNodes(lines.get(i).strip(), List.of()).forEach(content::add);
+        String code = Markdown.code(block);
+        if (!code.isEmpty()) {
+            content.add(text(code, List.of()));
         }
         return node;
     }
 
-    /** A fenced block as a {@code codeBlock}, with its language when it names one; unclosed, it runs to the end. */
-    private static int fencedBlock(List<String> lines, int start, Matcher fence, List<ObjectNode> out) {
-        String marker = fence.group(1);
-        String language = safeLanguage(fence.group(2));
-        List<String> content = new ArrayList<>();
-        int i = start + 1;
-        while (i < lines.size()) {
-            String line = lines.get(i++);
-            if (line.strip().startsWith(marker) && line.strip().chars().allMatch(c -> c == marker.charAt(0))) {
-                break;
+    private static ObjectNode tableOf(TableBlock table) {
+        ObjectNode node = MAPPER.createObjectNode().put("type", "table");
+        node.putObject("attrs").put("isNumberColumnEnabled", false).put("layout", "default");
+        ArrayNode rows = node.putArray("content");
+        for (List<TableCell> row : Markdown.rows(table)) {
+            ArrayNode cells = rows.addObject().put("type", "tableRow").putArray("content");
+            for (TableCell cell : row) {
+                ObjectNode cellNode = cells.addObject().put("type", cell.isHeader() ? "tableHeader" : "tableCell");
+                cellNode.putObject("attrs");
+                cellNode.putArray("content").add(paragraph(cell, List.of()));
             }
-            content.add(line);
         }
-        ObjectNode node = MAPPER.createObjectNode().put("type", "codeBlock");
-        if (!language.isEmpty()) {
-            node.putObject("attrs").put("language", language);
-        }
-        ArrayNode text = node.putArray("content");
-        String code = String.join("\n", content);
-        if (!code.isEmpty()) {
-            text.add(text(code, List.of()));
-        }
-        out.add(node);
-        return i;
+        return node;
     }
 
-    /** Consecutive quoted lines as one {@code blockquote}; headings inside become bold paragraphs. */
-    private static int quote(List<String> lines, int start, List<ObjectNode> out) {
-        List<String> quoted = new ArrayList<>();
-        int i = start;
-        while (i < lines.size()) {
-            Matcher matcher = MD_QUOTE.matcher(lines.get(i));
-            if (!matcher.matches()) {
-                break;
-            }
-            quoted.add(matcher.group(1));
-            i++;
+    private static ObjectNode list(ListBlock list) {
+        boolean ordered = list instanceof OrderedList;
+        ObjectNode node = MAPPER.createObjectNode().put("type", ordered ? "orderedList" : "bulletList");
+        if (ordered) {
+            node.putObject("attrs").put("order", 1);
         }
-        ObjectNode node = MAPPER.createObjectNode().put("type", "blockquote");
-        ArrayNode content = node.putArray("content");
-        for (ObjectNode block : blocksOf(quoted)) {
-            content.add(switch (type(block)) {
-                case "heading" -> {
-                    ObjectNode paragraph = MAPPER.createObjectNode().put("type", "paragraph");
-                    ArrayNode inline = paragraph.putArray("content");
-                    block.get("content").forEach(text -> inline.add(withMark(text, mark("strong"))));
-                    yield paragraph;
+        ArrayNode items = node.putArray("content");
+        Markdown.children(list).forEach(item -> items.add(node("listItem", contents(item))));
+        return node;
+    }
+
+    /** Whether every item, the nested ones too, is one line of text with a task's state in front. */
+    private static boolean isTaskList(ListBlock list) {
+        return list instanceof BulletList && Markdown.children(list).stream().allMatch(item -> {
+            List<Node> blocks = Markdown.children(item);
+            return !blocks.isEmpty() && blocks.getFirst() instanceof Paragraph task
+                    && task.getFirstChild() instanceof Text text && TASK_STATE.matcher(text.getLiteral()).find()
+                    && blocks.stream().skip(1)
+                        .allMatch(block -> block instanceof ListBlock nested && isTaskList(nested));
+        });
+    }
+
+    /** A checklist; a nested one is a child of the list itself, after the item it belongs to. */
+    private static ObjectNode taskList(ListBlock list) {
+        ObjectNode node = MAPPER.createObjectNode().put("type", "taskList");
+        node.putObject("attrs").put("localId", UUID.randomUUID().toString());
+        ArrayNode items = node.putArray("content");
+        for (Node item : Markdown.children(list)) {
+            Text text = (Text) item.getFirstChild().getFirstChild();
+            Matcher state = TASK_STATE.matcher(text.getLiteral());
+            boolean done = state.find() && !state.group(1).isBlank();
+            text.setLiteral(state.replaceFirst(""));
+            ObjectNode task = items.addObject().put("type", "taskItem");
+            task.putObject("attrs").put("localId", UUID.randomUUID().toString()).put("state", done ? "DONE" : "TODO");
+            inline(item.getFirstChild(), List.of(), task.putArray("content"));
+            Markdown.children(item).stream().skip(1).forEach(nested -> items.add(taskList((ListBlock) nested)));
+        }
+        return node;
+    }
+
+    /** The inline nodes of a paragraph, a heading, a table's cell or an effect, with the marks around them. */
+    private static void inline(Node parent, List<ObjectNode> marks, ArrayNode out) {
+        for (Node node : Markdown.children(parent)) {
+            switch (node) {
+                case Text text when !text.getLiteral().isEmpty() -> out.add(text(text.getLiteral(), marks));
+                case Code code -> out.add(text(code.getLiteral(), with(marks.stream().filter(Adf::isLink).toList(),
+                        mark("code"))));
+                case BareUrl url -> out.add(text(url.url(), marks.stream().anyMatch(Adf::isLink) ? marks
+                        : with(marks, link(url.url()))));
+                case Image image when !Markdown.isWebLink(image.getDestination()) -> out.add(text("!["
+                        + Markdown.plainText(image) + "](" + image.getDestination() + ")", marks));
+                case Image image -> out.add(text(label(image, image.getDestination()), with(marks,
+                        link(image.getDestination()))));
+                case Link link when !Markdown.isWebLink(link.getDestination()) -> {
+                    out.add(text("[", marks));
+                    inline(link, marks, out);
+                    out.add(text("](" + link.getDestination() + ")", marks));
                 }
-                case "rule", "table" -> {
-                    ObjectNode paragraph = MAPPER.createObjectNode().put("type", "paragraph");
-                    paragraph.putArray("content").add(text("rule".equals(type(block)) ? "---"
-                            : String.join("\n", table(block)), List.of()));
-                    yield paragraph;
+                case Link link when link.getFirstChild() == null -> out.add(text(link.getDestination(),
+                        with(marks, link(link.getDestination()))));
+                case Link link -> inline(link, with(marks, link(link.getDestination())), out);
+                case Emphasis emphasis -> inline(emphasis, with(marks, mark("em")), out);
+                case StrongEmphasis strong -> inline(strong, with(marks, mark("strong")), out);
+                case Strikethrough strikethrough -> inline(strikethrough, with(marks, mark("strike")), out);
+                case SoftLineBreak _, HardLineBreak _ -> out.addObject().put("type", "hardBreak");
+                default -> {
                 }
-                default -> block;
-            });
-        }
-        out.add(node);
-        return i;
-    }
-
-    private static JsonNode withMark(JsonNode text, ObjectNode mark) {
-        if (!"text".equals(type(text))) {
-            return text;
-        }
-        ObjectNode copy = (ObjectNode) text.deepCopy();
-        ArrayNode marks = copy.has("marks") && copy.get("marks").isArray() ? (ArrayNode) copy.get("marks")
-                : copy.putArray("marks");
-        marks.add(mark);
-        return copy;
-    }
-
-    /** A table with a header row, then a row per line until a blank line. */
-    private static int table(List<String> lines, int start, List<ObjectNode> out) {
-        ObjectNode table = MAPPER.createObjectNode().put("type", "table");
-        table.putObject("attrs").put("isNumberColumnEnabled", false).put("layout", "default");
-        ArrayNode rows = table.putArray("content");
-        rows.add(row(lines.get(start), "tableHeader"));
-        int i = start + 2;
-        while (i < lines.size() && lines.get(i).contains("|") && !lines.get(i).isBlank()) {
-            rows.add(row(lines.get(i), "tableCell"));
-            i++;
-        }
-        out.add(table);
-        return i;
-    }
-
-    private static ObjectNode row(String line, String cellType) {
-        ObjectNode row = MAPPER.createObjectNode().put("type", "tableRow");
-        ArrayNode cells = row.putArray("content");
-        String trimmed = line.strip();
-        if (trimmed.startsWith("|")) {
-            trimmed = trimmed.substring(1);
-        }
-        if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        for (String cell : trimmed.split("(?<!\\\\)\\|", -1)) {
-            ObjectNode node = MAPPER.createObjectNode().put("type", cellType);
-            node.putObject("attrs");
-            ObjectNode paragraph = MAPPER.createObjectNode().put("type", "paragraph");
-            paragraph.set("content", inlineNodes(cell.strip().replace("\\|", "|"), List.of()));
-            node.putArray("content").add(paragraph);
-            cells.add(node);
-        }
-        return row;
-    }
-
-    /** Consecutive list lines as nested lists; a run whose every item is a task becomes a task list. */
-    private static int listRun(List<String> lines, int start, List<ObjectNode> out) {
-        List<Item> items = new ArrayList<>();
-        int i = start;
-        while (i < lines.size()) {
-            Matcher matcher = MD_LIST.matcher(lines.get(i));
-            if (!matcher.matches() || MD_RULE.matcher(lines.get(i)).matches()) {
-                break;
             }
-            int indent = width(matcher.group(1));
-            boolean ordered = Character.isDigit(matcher.group(2).charAt(0));
-            String text = matcher.group(3);
-            Matcher task = MD_TASK.matcher(text);
-            if (!ordered && task.matches()) {
-                items.add(new Item(indent, ListKind.TASK, !task.group(1).isBlank(), task.group(2)));
-            }
-            else {
-                items.add(new Item(indent, ordered ? ListKind.ORDERED : ListKind.BULLET, false, text));
-            }
-            i++;
-        }
-        boolean tasks = items.stream().allMatch(item -> item.kind() == ListKind.TASK);
-        List<Level> stack = new ArrayList<>();
-        for (Item item : items) {
-            ListKind kind = tasks ? ListKind.TASK : item.kind() == ListKind.TASK ? ListKind.BULLET : item.kind();
-            String text = tasks || item.kind() != ListKind.TASK ? item.text()
-                    : "[" + (item.done() ? "x" : " ") + "] " + item.text();
-            while (!stack.isEmpty() && stack.getLast().indent() > item.indent()) {
-                stack.removeLast();
-            }
-            Level top = stack.isEmpty() ? null : stack.getLast();
-            if (top != null && top.indent() == item.indent() && top.kind() != kind) {
-                // Another kind of item at the same depth starts a sibling list under the same parent.
-                stack.removeLast();
-                top = stack.isEmpty() ? null : stack.getLast();
-            }
-            if (top == null || top.indent() < item.indent()) {
-                ObjectNode list = newList(kind);
-                attach(top, list, out);
-                stack.add(new Level(item.indent(), kind, list, null));
-            }
-            Level level = stack.getLast();
-            ObjectNode node = kind == ListKind.TASK ? taskItem(item.done(), text) : listItem(text);
-            ((ArrayNode) level.list().get("content")).add(node);
-            stack.set(stack.size() - 1, new Level(level.indent(), level.kind(), level.list(), node));
-        }
-        return i;
-    }
-
-    /** A nested list goes into the parent's last item (a task list into the parent list), else to the blocks. */
-    private static void attach(@Nullable Level parent, ObjectNode list, List<ObjectNode> out) {
-        if (parent == null) {
-            out.add(list);
-        }
-        else if (parent.kind() == ListKind.TASK || parent.lastItem() == null) {
-            ((ArrayNode) parent.list().get("content")).add(list);
-        }
-        else {
-            ((ArrayNode) parent.lastItem().get("content")).add(list);
         }
     }
 
-    private static ObjectNode newList(ListKind kind) {
-        ObjectNode list = MAPPER.createObjectNode();
-        switch (kind) {
-            case ORDERED -> {
-                list.put("type", "orderedList");
-                list.putObject("attrs").put("order", 1);
-            }
-            case TASK -> {
-                list.put("type", "taskList");
-                list.putObject("attrs").put("localId", UUID.randomUUID().toString());
-            }
-            default -> list.put("type", "bulletList");
-        }
-        list.putArray("content");
-        return list;
+    private static String label(Node node, String fallback) {
+        String label = Markdown.plainText(node);
+        return label.isBlank() ? fallback : label;
     }
 
-    private static ObjectNode listItem(String text) {
-        ObjectNode item = MAPPER.createObjectNode().put("type", "listItem");
-        ObjectNode paragraph = MAPPER.createObjectNode().put("type", "paragraph");
-        paragraph.set("content", inlineNodes(text.strip(), List.of()));
-        item.putArray("content").add(paragraph);
-        return item;
+    private static ObjectNode node(String type) {
+        return node(type, List.of());
     }
 
-    private static ObjectNode taskItem(boolean done, String text) {
-        ObjectNode item = MAPPER.createObjectNode().put("type", "taskItem");
-        item.putObject("attrs").put("localId", UUID.randomUUID().toString()).put("state", done ? "DONE" : "TODO");
-        item.set("content", inlineNodes(text.strip(), List.of()));
-        return item;
-    }
-
-    /**
-     * The inline nodes of a Markdown text: code spans, images (as links), links, autolinks and bare URLs, bold,
-     * italic and strikethrough, nested; a backslash escapes the next Markdown character.
-     */
-    private static ArrayNode inlineNodes(String text, List<ObjectNode> marks) {
-        ArrayNode out = MAPPER.createArrayNode();
-        inline(text, marks, out);
-        return out;
-    }
-
-    private static void inline(String text, List<ObjectNode> marks, ArrayNode out) {
-        StringBuilder plain = new StringBuilder();
-        int i = 0;
-        int n = text.length();
-        while (i < n) {
-            char c = text.charAt(i);
-            Matcher m;
-            if (c == '`' && (m = at(MD_CODE, text, i)) != null) {
-                flush(plain, marks, out);
-                out.add(text(m.group(2).strip(), with(marks.stream().filter(mark -> "link".equals(type(mark)))
-                    .toList(), mark("code"))));
-                i = m.end();
-            }
-            else if (c == '!' && (m = at(MD_IMAGE, text, i)) != null) {
-                flush(plain, marks, out);
-                String url = m.group(2);
-                out.add(text(m.group(1).isBlank() ? url : m.group(1), with(marks, link(url))));
-                i = m.end();
-            }
-            else if (c == '[' && (m = at(MD_LINK, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, link(m.group(2))), out);
-                i = m.end();
-            }
-            else if (c == '<' && (m = at(MD_AUTOLINK, text, i)) != null) {
-                flush(plain, marks, out);
-                out.add(text(m.group(1), with(marks, link(m.group(1)))));
-                i = m.end();
-            }
-            else if ((c == 'h' || c == 'm') && (i == 0 || !Character.isLetterOrDigit(text.charAt(i - 1)))
-                    && (m = at(URL, text, i)) != null) {
-                flush(plain, marks, out);
-                out.add(text(m.group(), with(marks, link(m.group()))));
-                i = m.end();
-            }
-            else if (c == '*' && (m = at(MD_BOLD_ITALIC, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(with(marks, mark("strong")), mark("em")), out);
-                i = m.end();
-            }
-            else if (c == '*' && (m = at(MD_BOLD, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, mark("strong")), out);
-                i = m.end();
-            }
-            else if (c == '_' && (m = at(MD_BOLD_UNDERSCORE, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, mark("strong")), out);
-                i = m.end();
-            }
-            else if (c == '*' && (m = at(MD_ITALIC, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, mark("em")), out);
-                i = m.end();
-            }
-            else if (c == '_' && (m = at(MD_ITALIC_UNDERSCORE, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, mark("em")), out);
-                i = m.end();
-            }
-            else if (c == '~' && (m = at(MD_STRIKE, text, i)) != null) {
-                flush(plain, marks, out);
-                inline(m.group(1), with(marks, mark("strike")), out);
-                i = m.end();
-            }
-            else if (c == '\\' && i + 1 < n && ESCAPABLE.indexOf(text.charAt(i + 1)) >= 0) {
-                plain.append(text.charAt(i + 1));
-                i += 2;
-            }
-            else {
-                plain.append(c);
-                i++;
-            }
-        }
-        flush(plain, marks, out);
-    }
-
-    private static void flush(StringBuilder plain, List<ObjectNode> marks, ArrayNode out) {
-        if (!plain.isEmpty()) {
-            out.add(text(plain.toString(), marks));
-            plain.setLength(0);
-        }
-    }
-
-    /** The pattern matched at the position, looking behind it where the pattern asks; null when it does not match. */
-    private static @Nullable Matcher at(Pattern pattern, String text, int position) {
-        Matcher matcher = pattern.matcher(text);
-        matcher.region(position, text.length());
-        matcher.useTransparentBounds(true);
-        matcher.useAnchoringBounds(false);
-        return matcher.lookingAt() ? matcher : null;
+    private static ObjectNode node(String type, List<ObjectNode> content) {
+        ObjectNode node = MAPPER.createObjectNode().put("type", type);
+        node.putArray("content").addAll(content);
+        return node;
     }
 
     /** The marks with another, each type once. */
@@ -941,6 +712,10 @@ public final class Adf {
 
     private static ObjectNode mark(String type) {
         return MAPPER.createObjectNode().put("type", type);
+    }
+
+    private static boolean isLink(ObjectNode mark) {
+        return "link".equals(type(mark));
     }
 
     private static ObjectNode link(String href) {
@@ -1020,14 +795,5 @@ public final class Adf {
 
     private static List<String> lines(String text) {
         return new ArrayList<>(List.of(text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
-    }
-
-    /** The indentation of a list item, a tab counting as four spaces. */
-    private static int width(String indentation) {
-        int width = 0;
-        for (char c : indentation.toCharArray()) {
-            width += c == '\t' ? 4 : 1;
-        }
-        return width;
     }
 }
