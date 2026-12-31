@@ -11,6 +11,7 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 ### Fixed
 
 - A damaged sign-in link from a chat bot or from the Gmail add-on no longer asks about an earlier one. When a link was opened in a browser tab that still held the token of another, and its own token was cut or changed on the way, the page asked to confirm the earlier link. It now says that the link is incomplete.
+- **Lists keep their code blocks in Jira and Slack.** In what an agent posts there, a code block, a second paragraph or a blank line in a numbered list no longer ends the list, a code block may name more than its language (`` ```java title="A.java" ``), and a quote in a quote reaches Jira Cloud as one quote. Tinfirm now reads the Markdown it converts with commonmark-java ([ADR-0144](docs/adr/0144-commonmark-java-reads-our-markdown.md)). Bold text whose last mark has a colon before it and a letter right after it (`**Goal:**text`) is no Markdown and stays as written.
 
 ## [1.1.0] - unreleased
 

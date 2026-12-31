@@ -47,6 +47,8 @@
     <shedlock.version>7.13.0</shedlock.version>
     <uuid-creator.version>6.1.1</uuid-creator.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
+    <!-- The Markdown of agents and tools, read for Jira, Slack and Teams (ADR-0144). -->
+    <commonmark.version>0.33.0</commonmark.version>
     <wiremock.version>3.13.3</wiremock.version>
     <!-- MCP Security for Spring AI (ADR-0045): a community project at 0.1.x whose APIs may change. Pinned, in
          Dependabot's scope, and used only through its configurers, never its auto-configuration. -->
@@ -252,6 +254,21 @@
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>
       <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-strikethrough</artifactId>
+      <version>${commonmark.version}</version>
     </dependency>
     <dependency>
       <groupId>org.jspecify</groupId>

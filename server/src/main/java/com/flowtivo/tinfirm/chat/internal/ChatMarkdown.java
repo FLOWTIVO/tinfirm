@@ -2,17 +2,34 @@ package com.flowtivo.tinfirm.chat.internal;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
+import java.util.PrimitiveIterator;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import org.commonmark.ext.gfm.tables.TableBlock;
+import org.commonmark.node.AbstractVisitor;
+import org.commonmark.node.CustomBlock;
+import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.node.Heading;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.ListBlock;
+import org.commonmark.node.Node;
+import org.commonmark.node.OrderedList;
+
+import com.flowtivo.tinfirm.shared.text.Markdown;
+import com.flowtivo.tinfirm.shared.text.MarkdownText;
 
 /**
- * The agent's Markdown in each platform's text (the package 5 contract, §5.10, open point 12, C11).
+ * The agent's Markdown in each platform's text (the package 5 contract, §5.10, open point 12, C11; read by
+ * {@link Markdown}).
  * <ul>
  * <li>Slack mrkdwn: {@code **b**} {@code *b*}, {@code *i*} and {@code _i_} {@code _i_}, {@code ~~s~~} {@code ~s~},
  * {@code [t](u)} {@code <u|t>} for http(s) only (an image as its link), a heading a bold line, a list item
  * {@code •}, quotes and code as written, a fence without its language, a table a fenced block; {@code &}, {@code <}
- * and {@code >} escaped everywhere, so that {@code <!channel>}, {@code <!here>}, {@code <@U…>} and {@code <#C…>} stay
- * text and ping nobody.</li>
+ * and {@code >} escaped everywhere, so that {@code <!channel>}, {@code <!here>}, {@code <@U…>} and {@code <#C…>}
+ * stay text and ping nobody.</li>
  * <li>Teams Markdown: as written, a heading a bold line, a table a fenced block; {@code &} and {@code <} escaped, so
  * that {@code <at>} and HTML stay text.</li>
  * <li>{@link #split}: parts of at most a limit, cut at a blank line, else a line break, else hard; a fence open at a
@@ -33,19 +50,10 @@ final class ChatMarkdown {
 
     private static final Pattern HEADING = Pattern.compile("^\\s{0,3}#{1,6}\\s+(.*?)\\s*#*\\s*$");
 
-    private static final Pattern BULLET = Pattern.compile("^(\\s*)[-*+]\\s+(.*)$");
+    /** The break before a line that is not blank. */
+    private static final Pattern LINE_WITH_TEXT = Pattern.compile("\n(?!\n)");
 
-    private static final Pattern TABLE_ROW = Pattern.compile("^\\s*\\|.*\\|\\s*$");
-
-    private static final Pattern LINK = Pattern.compile("!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)");
-
-    private static final Pattern BOLD = Pattern.compile("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*");
-
-    private static final Pattern ITALIC = Pattern.compile("(?<![*\\w])\\*(?=\\S)([^*\\n]+?)(?<=\\S)\\*(?![*\\w])");
-
-    private static final Pattern STRIKE = Pattern.compile("~~(?=\\S)(.+?)(?<=\\S)~~");
-
-    private static final Pattern INLINE_CODE = Pattern.compile("`[^`\\n]+`");
+    private static final Pattern FENCE_LINE = Pattern.compile("(?:`{3,}|~{3,}).*$");
 
     private ChatMarkdown() {
     }
@@ -53,96 +61,87 @@ final class ChatMarkdown {
     // ---- Slack -----------------------------------------------------------------------------------------------------
 
     static String toSlack(String markdown) {
-        StringBuilder out = new StringBuilder();
-        boolean fenced = false;
-        boolean table = false;
-        for (String line : markdown.replace("\r\n", "\n").split("\n", -1)) {
-            Matcher fence = FENCE.matcher(line);
-            if (fence.matches()) {
-                if (table) {
-                    out.append("```\n");
-                    table = false;
-                }
-                out.append("```\n");
-                fenced = !fenced;
-                continue;
-            }
-            if (fenced) {
-                out.append(escapeSlack(line)).append('\n');
-                continue;
-            }
-            if (TABLE_ROW.matcher(line).matches()) {
-                if (!table) {
-                    out.append("```\n");
-                    table = true;
-                }
-                if (!line.replaceAll("[|:\\-\\s]", "").isEmpty()) {
-                    out.append(escapeSlack(line.strip())).append('\n');
-                }
-                continue;
-            }
-            if (table) {
-                out.append("```\n");
-                table = false;
-            }
-            Matcher heading = HEADING.matcher(line);
-            if (heading.matches()) {
-                out.append('*').append(inlineSlack(heading.group(1))).append("*\n");
-                continue;
-            }
-            Matcher bullet = BULLET.matcher(line);
-            if (bullet.matches()) {
-                out.append(bullet.group(1)).append("• ").append(inlineSlack(bullet.group(2))).append('\n');
-                continue;
-            }
-            out.append(inlineSlack(line)).append('\n');
-        }
-        if (table || fenced) {
-            out.append("```\n");
-        }
-        return trimEnd(out);
+        return new SlackText(markdown).write();
     }
 
-    /** One line outside code: escaped, then the inline marks and links in Slack's form; inline code kept. */
-    private static String inlineSlack(String line) {
-        StringBuilder out = new StringBuilder();
-        Matcher code = INLINE_CODE.matcher(line);
-        int at = 0;
-        while (code.find()) {
-            out.append(inlineSlackText(line.substring(at, code.start())));
-            out.append(escapeSlack(code.group()));
-            at = code.end();
+    private static final class SlackText extends MarkdownText {
+
+        SlackText(String markdown) {
+            super(markdown, new Marks("*", "_", "~", "---"));
         }
-        out.append(inlineSlackText(line.substring(at)));
-        return out.toString();
+
+        @Override
+        protected String heading(int level, String content) {
+            return "*" + content + "*";
+        }
+
+        @Override
+        protected String quote(String content) {
+            return content.lines().map(line -> ("&gt; " + line).stripTrailing()).collect(Collectors.joining("\n"));
+        }
+
+        @Override
+        protected String codeBlock(String language, String code) {
+            return fenced(escapeSlack(code));
+        }
+
+        /** A table as it was written, without the line under its header. */
+        @Override
+        protected String table(TableBlock table) {
+            List<String> rows = new ArrayList<>(Markdown.source(table, markdown).lines().map(String::strip).toList());
+            rows.remove(1);
+            return fenced(escapeSlack(String.join("\n", rows)));
+        }
+
+        @Override
+        protected String list(ListBlock list) {
+            if (list instanceof OrderedList numbered) {
+                PrimitiveIterator.OfInt numbers = IntStream.iterate(numbered.getMarkerStartNumber(), n -> n + 1)
+                    .iterator();
+                return join(list, item -> item(numbers.next() + numbered.getMarkerDelimiter() + " ", item));
+            }
+            return join(list, item -> item("• ", item));
+        }
+
+        private String item(String marker, Node item) {
+            return marker + LINE_WITH_TEXT.matcher(blocks(item)).replaceAll("\n" + " ".repeat(marker.length()));
+        }
+
+        @Override
+        protected String text(String text) {
+            return escapeSlack(text);
+        }
+
+        @Override
+        protected String code(String code) {
+            return "`" + escapeSlack(code) + "`";
+        }
+
+        @Override
+        protected String link(Link link) {
+            return link(link.getDestination(), Markdown.plainText(link));
+        }
+
+        @Override
+        protected String image(Image image) {
+            return link(image.getDestination(), Markdown.plainText(image));
+        }
+
+        /** Only http(s) links, and a URL without a label as itself: Slack makes it a link. */
+        private static String link(String url, String label) {
+            if (label.isBlank() || label.equals(url)) {
+                return escapeSlack(url);
+            }
+            if (!url.startsWith("https://") && !url.startsWith("http://")) {
+                return escapeSlack(label);
+            }
+            return "<" + url.replace("|", "%7C").replace(">", "%3E").replace("<", "%3C") + "|"
+                    + escapeSlack(label).replace("|", "¦") + ">";
+        }
     }
 
-    private static String inlineSlackText(String text) {
-        StringBuilder out = new StringBuilder();
-        Matcher link = LINK.matcher(text);
-        int at = 0;
-        while (link.find()) {
-            out.append(marksSlack(escapeSlack(text.substring(at, link.start()))));
-            String label = link.group(1).isBlank() ? link.group(2) : link.group(1);
-            String url = link.group(2);
-            if (url.startsWith("https://") || url.startsWith("http://")) {
-                out.append('<').append(url.replace("|", "%7C").replace(">", "%3E").replace("<", "%3C"))
-                    .append('|').append(escapeSlack(label).replace("|", "¦")).append('>');
-            }
-            else {
-                out.append(marksSlack(escapeSlack(label)));
-            }
-            at = link.end();
-        }
-        out.append(marksSlack(escapeSlack(text.substring(at))));
-        return out.toString();
-    }
-
-    private static String marksSlack(String text) {
-        String bold = BOLD.matcher(text).replaceAll("\u0001$1\u0001");
-        String italic = ITALIC.matcher(bold).replaceAll("_$1_");
-        String strike = STRIKE.matcher(italic).replaceAll("~$1~");
-        return strike.replace('\u0001', '*');
+    private static String fenced(String text) {
+        return "```\n" + text + "\n```";
     }
 
     /** Slack's three control characters as entities: nothing in the text can become a ping or a link (C11). */
@@ -153,46 +152,31 @@ final class ChatMarkdown {
     // ---- Teams -----------------------------------------------------------------------------------------------------
 
     static String toTeams(String markdown) {
-        StringBuilder out = new StringBuilder();
-        boolean fenced = false;
-        boolean table = false;
-        for (String line : markdown.replace("\r\n", "\n").split("\n", -1)) {
-            if (FENCE.matcher(line).matches()) {
-                if (table) {
-                    out.append("```\n");
-                    table = false;
-                }
-                out.append("```\n");
-                fenced = !fenced;
-                continue;
+        String[] lines = escapeTeams(markdown).lines().toArray(String[]::new);
+        Markdown.parse(markdown).accept(new AbstractVisitor() {
+
+            @Override
+            public void visit(Heading heading) {
+                int line = Markdown.firstLine(heading);
+                lines[line] = HEADING.matcher(lines[line]).replaceFirst("**$1**");
             }
-            if (fenced) {
-                out.append(escapeTeams(line)).append('\n');
-                continue;
+
+            @Override
+            public void visit(FencedCodeBlock code) {
+                int first = Markdown.firstLine(code);
+                int last = Markdown.lastLine(code);
+                lines[first] = FENCE_LINE.matcher(lines[first]).replaceFirst("```");
+                lines[last] = code.getClosingFenceLength() == null ? lines[last] + "\n```"
+                        : FENCE_LINE.matcher(lines[last]).replaceFirst("```");
             }
-            if (TABLE_ROW.matcher(line).matches()) {
-                if (!table) {
-                    out.append("```\n");
-                    table = true;
-                }
-                out.append(escapeTeams(line.strip())).append('\n');
-                continue;
+
+            @Override
+            public void visit(CustomBlock table) {
+                lines[Markdown.firstLine(table)] = "```\n" + lines[Markdown.firstLine(table)];
+                lines[Markdown.lastLine(table)] += "\n```";
             }
-            if (table) {
-                out.append("```\n");
-                table = false;
-            }
-            Matcher heading = HEADING.matcher(line);
-            if (heading.matches()) {
-                out.append("**").append(escapeTeams(heading.group(1))).append("**\n");
-                continue;
-            }
-            out.append(escapeTeams(line)).append('\n');
-        }
-        if (table || fenced) {
-            out.append("```\n");
-        }
-        return trimEnd(out);
+        });
+        return String.join("\n", lines).stripTrailing();
     }
 
     /** {@code <at>} and HTML stay text on Teams. */
@@ -240,13 +224,5 @@ final class ChatMarkdown {
             marked.add(parts.get(i) + "\n(" + (i + 1) + "/" + parts.size() + ")");
         }
         return marked;
-    }
-
-    private static String trimEnd(StringBuilder out) {
-        int end = out.length();
-        while (end > 0 && out.charAt(end - 1) == '\n') {
-            end--;
-        }
-        return out.substring(0, end);
     }
 }

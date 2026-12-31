@@ -25,6 +25,15 @@ class ChatMarkdownTest {
     }
 
     @Test
+    void keepsCodeInAListAndUrlsWholeInSlack() {
+        assertThat(ChatMarkdown.toSlack("3. Install:\n\n   ```bash\n   npm install\n   ```\n4. Run it"))
+            .isEqualTo("3. Install:\n\n   ```\n   npm install\n   ```\n4. Run it");
+        assertThat(ChatMarkdown.toSlack("https://example.test/src/__init__.py"))
+            .isEqualTo("https://example.test/src/__init__.py");
+        assertThat(ChatMarkdown.toSlack("> quoted\n> - item")).isEqualTo("&gt; quoted\n&gt; • item");
+    }
+
+    @Test
     void neverPingsOrLinksInSlack() {
         String slack = ChatMarkdown.toSlack("Hey <!channel> and <!here>, ask <@U123> in <#C123> or <https://x.test|y>");
         assertThat(slack).doesNotContain("<!").doesNotContain("<@").doesNotContain("<#").doesNotContain("<https")
@@ -37,6 +46,8 @@ class ChatMarkdownTest {
         assertThat(ChatMarkdown.toTeams("**bold** <at>Everyone</at> <b>x</b>"))
             .isEqualTo("**bold** &lt;at>Everyone&lt;/at> &lt;b>x&lt;/b>");
         assertThat(ChatMarkdown.toTeams("## Heading")).isEqualTo("**Heading**");
+        assertThat(ChatMarkdown.toTeams("| a | b |\n|---|---|\n| 1 | 2 |\n\n```java\n# a < b"))
+            .isEqualTo("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n\n```\n# a &lt; b\n```");
     }
 
     @Test

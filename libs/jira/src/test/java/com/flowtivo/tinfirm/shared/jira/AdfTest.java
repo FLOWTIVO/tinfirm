@@ -238,6 +238,34 @@ class AdfTest {
     }
 
     @Test
+    void aListItemKeepsItsCodeAndAQuoteInAQuoteIsOneQuote() {
+        JsonNode list = json(Adf.fromMarkdown("1. Install:\n\n   ```bash\n   npm install\n   ```\n\n2. Run it"))
+            .get("content");
+        assertThat(list).hasSize(1);
+        JsonNode items = list.get(0).get("content");
+        assertThat(items).hasSize(2);
+        assertThat(items.get(0).get("content")).extracting(node -> node.get("type").asString())
+            .containsExactly("paragraph", "codeBlock");
+        assertThat(items.get(0).get("content").get(1).get("content").get(0).get("text").asString())
+            .isEqualTo("npm install");
+
+        // Jira refuses a quote, a heading or a checklist inside a quote.
+        JsonNode quote = json(Adf.fromMarkdown("> > inner\n>\n> # Title\n>\n> - [ ] task")).get("content").get(0);
+        assertThat(quote.get("content")).extracting(node -> node.get("type").asString()).containsExactly("paragraph",
+                "paragraph", "bulletList");
+    }
+
+    @Test
+    void htmlLinkDefinitionsAndOtherTargetsStayAsText() {
+        String markdown = "<details>\n[Fix]: done\n\nSee [the file](docs/a.md)";
+        assertThat(Adf.toMarkdown(Adf.fromMarkdown(markdown))).isEqualTo(markdown);
+        assertThat(Adf.toMarkdown(Adf.fromMarkdown("[Fix]: done"))).isEqualTo("[Fix]: done");
+        assertThat(Adf.toMarkdown(Adf.fromMarkdown("![]() ![plan](plan.png)"))).isEqualTo("![]() ![plan](plan.png)");
+        assertThat(Adf.toMarkdown(Adf.fromMarkdown("https://example.test/src/__init__.py.")))
+            .isEqualTo("<https://example.test/src/__init__.py>.");
+    }
+
+    @Test
     void theCommonSubsetSurvivesARoundTrip() {
         String markdown = """
                 ## Result

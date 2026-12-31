@@ -92,7 +92,7 @@ class JiraMarkupTest {
             .isEqualTo("This is *bold*, _italic_, _also italic_, *bold* and -gone-.");
         assertThat(JiraMarkup.toWiki("Call `snake_case()` with `--force`."))
             .isEqualTo("Call {{snake_case()}} with {{\\-\\-force}}.");
-        assertThat(JiraMarkup.toWiki("***both***")).isEqualTo("*_both_*");
+        assertThat(JiraMarkup.toWiki("***both***")).isEqualTo("_*both*_");
     }
 
     @Test
@@ -111,6 +111,18 @@ class JiraMarkupTest {
     }
 
     @Test
+    void aNumberedListWithBlankLinesAndCodeStaysOneList() {
+        assertThat(JiraMarkup.toWiki("1. Install:\n\n   ```bash\n   npm install\n   ```\n\n2. Run it"))
+            .isEqualTo("# Install:\n{code:bash}\nnpm install\n{code}\n# Run it");
+    }
+
+    @Test
+    void whatMarkdownEscapesIsNoEffectInJira() {
+        assertThat(JiraMarkup.toWiki("\\*not bold\\* and \\_not italic\\_"))
+            .isEqualTo("\\*not bold\\* and \\_not italic\\_");
+    }
+
+    @Test
     void linksImagesAndUrlsBecomeWikiLinks() {
         assertThat(JiraMarkup.toWiki("See [the PR](https://github.com/acme/web/pull/42) and <https://example.com/a_b>."))
             .isEqualTo("See [the PR|https://github.com/acme/web/pull/42] and [https://example.com/a_b].");
@@ -126,6 +138,14 @@ class JiraMarkupTest {
         assertThat(JiraMarkup.toWiki("| Name | Value |\n| --- | :---: |\n| a | `x` |\n\nafter"))
             .isEqualTo("||Name||Value||\n|a|{{x}}|\n\nafter");
         assertThat(JiraMarkup.toWiki("above\n\n---\n\nbelow")).isEqualTo("above\n\n----\n\nbelow");
+        assertThat(JiraMarkup.toWiki("| Run |\n|---|\n| `a | b` |")).isEqualTo("||Run||\n|`a|b`|");
+        assertThat(JiraMarkup.toWiki("above\n---\n- - -\nbelow")).isEqualTo("above\n----\n----\nbelow");
+    }
+
+    @Test
+    void aTableOfMillionsOfCellsStaysText() {
+        String table = "|a".repeat(5_000) + "|\n" + "|-".repeat(5_000) + "|" + "\n|b".repeat(5_000);
+        assertThat(JiraMarkup.toWiki(table).equals(table)).isTrue();
     }
 
     @Test
