@@ -305,8 +305,8 @@ class InboxService {
     /**
      * The decision of a conversation that is not the caller's to read, for their inbox: without the conversation's
      * title and, of a call that needs two approvers, without what it would do, its arguments, the agent's reason and
-     * Tinfirm's warning ({@code contentWithheld}). Those are read with {@code GET /decisions/{id}}, which records the read (ADR-0124,
-     * decision 4).
+     * Tinfirm's warning ({@code contentWithheld}). Those are read with {@code GET /decisions/{id}}, which records the
+     * read (ADR-0124, decision 4).
      */
     private static Decision unread(Decision decision) {
         decision.conversationTitle(null);

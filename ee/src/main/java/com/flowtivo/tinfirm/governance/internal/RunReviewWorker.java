@@ -117,8 +117,8 @@ class RunReviewWorker {
         .newSingleThreadExecutor(Thread.ofVirtual().name("run-review-", 0).factory());
 
     RunReviewWorker(RunReviewStore store, RunReviewEvaluator evaluator, RunRules rules,
-            AccessRequestCheck requests, ObjectProvider<AuditRunEvents> events, SystemTransactions transactions, Licensing licensing,
-            TimeSource time, TinfirmProperties tinfirm) {
+            AccessRequestCheck requests, ObjectProvider<AuditRunEvents> events, SystemTransactions transactions,
+            Licensing licensing, TimeSource time, TinfirmProperties tinfirm) {
         this.store = store;
         this.evaluator = evaluator;
         this.rules = rules;

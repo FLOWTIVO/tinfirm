@@ -51,10 +51,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>{@code ALLOW}: a call that may change something is shown to the check of unusual calls ({@link UnusualCalls},
  * ADR-0142), which holds a suspicious one for a person's approval. Else the call is claimed in the journal
  * ({@link ToolJournal}, package R; {@code RUN_NOT_ACTIVE} for a run that ended meanwhile), runs ({@link ToolRunner},
- * purpose {@code run-tool:{runId}}) until shortly before the tool timeout, and its answer is the system's ({@code DONE}), or the
- * system module's refusal ({@code REJECTED}); a credential the system refused (a {@code 401}) turns the account
- * {@code RECONNECT}, the binding waits, and the call is parked. A token that cannot be got right now while the
- * binding holds (its endpoint down or busy) answers {@code TOOL_FAILED}: try again shortly. The answer is the
+ * purpose {@code run-tool:{runId}}) until shortly before the tool timeout, and its answer is the system's
+ * ({@code DONE}), or the system module's refusal ({@code REJECTED}); a credential the system refused (a {@code 401})
+ * turns the account {@code RECONNECT}, the binding waits, and the call is parked. A token that cannot be got right now
+ * while the binding holds (its endpoint down or busy) answers {@code TOOL_FAILED}: try again shortly. The answer is the
  * journal row's, written in the record's transaction after the account and the binding, before {@code tool.called}
  * (CONVENTIONS §10). A system paused after the check gives no token: {@code TOOL_DENIED}, never called. A row
  * settled while the call ran keeps its answer; a record that fails settles the call ({@code TOOL_INTERRUPTED} for an
