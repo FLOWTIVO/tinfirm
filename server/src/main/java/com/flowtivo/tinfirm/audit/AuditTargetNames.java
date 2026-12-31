@@ -1,12 +1,15 @@
 package com.flowtivo.tinfirm.audit;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Port: the names of the targets of audit events, resolved when a chain is read and never stored in it (CONVENTIONS
@@ -35,6 +38,34 @@ public interface AuditTargetNames {
             }
         }
         return uuids;
+    }
+
+    /**
+     * The names of the company's targets that the query finds by {@code :companyId} and {@code :ids}, by its {@code id};
+     * none in the instance chain. A row whose name is null, since the reader may not see it, is left out.
+     */
+    static Map<String, String> query(JdbcClient jdbc, Reader reader, Set<String> targetIds, String sql,
+            RowMapper<@Nullable String> name) {
+        Set<UUID> ids = uuids(targetIds);
+        Map<String, String> names = new HashMap<>();
+        if (reader.companyId() == null || ids.isEmpty()) {
+            return names;
+        }
+        jdbc.sql(sql).param("companyId", reader.companyId()).param("ids", ids).query(rs -> {
+            String shown = name.mapRow(rs, rs.getRow());
+            if (shown != null) {
+                names.put(rs.getObject("id", UUID.class).toString(), shown);
+            }
+        });
+        return names;
+    }
+
+    /** The {@code name} of a row that belongs to a person, its {@code owner_principal_id}, for that person only. */
+    static RowMapper<@Nullable String> nameForItsOwner(Reader reader) {
+        return (rs, row) -> {
+            UUID owner = rs.getObject("owner_principal_id", UUID.class);
+            return owner == null || owner.equals(reader.principalId()) ? rs.getString("name") : null;
+        };
     }
 
     /**

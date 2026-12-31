@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,32 +41,17 @@ class ConversationAuditNames implements AuditTargetNames, AuditConversationKeys 
 
     @Override
     public Map<String, String> names(Reader reader, String targetType, Set<String> targetIds) {
-        Set<UUID> ids = AuditTargetNames.uuids(targetIds);
-        Map<String, String> names = new HashMap<>();
-        if (reader.companyId() == null || ids.isEmpty()) {
-            return names;
-        }
-        jdbc.sql("SELECT id, key, title, person_principal_id, trigger_id FROM conversation"
-                + " WHERE company_id = :companyId AND id IN (:ids)")
-            .param("companyId", reader.companyId())
-            .param("ids", ids)
-            .query(rs -> {
-                String key = rs.getString("key");
-                String title = rs.getString("title");
-                UUID person = rs.getObject("person_principal_id", UUID.class);
-                boolean triggered = rs.getObject("trigger_id", UUID.class) != null;
-                boolean own = person != null && Objects.equals(person, reader.principalId());
-                String name = null;
-                if (triggered || own) {
-                    name = title != null && !title.isBlank() && !title.equals(key) ? key + " " + title : key;
-                }
-                else if (reader.owner()) {
-                    name = key;
-                }
-                if (name != null) {
-                    names.put(rs.getObject("id", UUID.class).toString(), name);
-                }
-            });
-        return names;
+        return AuditTargetNames.query(jdbc, reader, targetIds, "SELECT id, key, title, person_principal_id, trigger_id"
+                + " FROM conversation WHERE company_id = :companyId AND id IN (:ids)", (rs, row) -> {
+                    String key = rs.getString("key");
+                    String title = rs.getString("title");
+                    UUID person = rs.getObject("person_principal_id", UUID.class);
+                    boolean triggered = rs.getObject("trigger_id", UUID.class) != null;
+                    boolean own = person != null && Objects.equals(person, reader.principalId());
+                    if (triggered || own) {
+                        return title != null && !title.isBlank() && !title.equals(key) ? key + " " + title : key;
+                    }
+                    return reader.owner() ? key : null;
+                });
     }
 }
