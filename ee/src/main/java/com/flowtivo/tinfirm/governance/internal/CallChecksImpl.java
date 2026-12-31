@@ -21,7 +21,6 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.conversation.CallChecks;
 import com.flowtivo.tinfirm.conversation.ConversationWords;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewCallRule;
-import com.flowtivo.tinfirm.shared.api.model.RunReviewCheckTime;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
@@ -34,13 +33,13 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The checks of tool calls ({@code RUN_REVIEW}, ADR-0142), as the company set them ({@link RunReviewSettingsStore}):
  * <ol>
- * <li>The fixed rules ({@link CallRules}) and, if one is chosen, the model that looks at every call. A call none of them
- * flags runs. A credential in it needs no model: a person decides.</li>
- * <li>The model that judges flagged calls reads what flagged it and answers. The last model that answered decides; when
- * none did, the setting does.</li>
+ * <li>Before the call runs, which waits for it: the fixed rules ({@link CallRules}), and the model, if one is chosen, at
+ * every call or only at one that a rule flagged. A model has the last word on a rule's doubt. A credential needs no
+ * model: a person decides.</li>
+ * <li>After it, which nothing waits for: another model, if one is chosen, at every call that ran. Only the record says
+ * what it found.</li>
  * </ol>
- * Before a call runs it waits for this; with {@code AFTER_CALL} it does not, and only the record says what was found. A
- * check is recorded when something was flagged or could not be checked ({@code run_review.checked}): an everyday call
+ * A check is recorded when something was flagged or could not be checked ({@code run_review.checked}): an everyday call
  * leaves no event of its own beside {@code tool.called}.
  */
 @Component
@@ -48,19 +47,19 @@ class CallChecksImpl implements CallChecks {
 
     private static final Logger log = LoggerFactory.getLogger(CallChecksImpl.class);
 
-    /** How long a check waits for its models when no call waits for it. */
+    /** How long the check after a call waits for its model: nobody waits for it. */
     static final Duration UNHURRIED = Duration.ofSeconds(30);
 
-    /** How many checks that no call waits for are under way on this replica at most. */
+    /** How many checks after a call are under way on this replica at most. */
     static final int MOST_LATER = 100;
 
-    /** A model that did not answer a check of every call is left alone so long: the calls after it do not wait too. */
+    /** A model that did not answer about a call is left alone so long, unless a rule flags one: the next need not wait. */
     static final Duration PAUSE = Duration.ofSeconds(30);
 
     /** The code of a check nobody was asked about: the rules flagged the call, and no model is chosen. */
     static final String NO_MODEL = "NO_MODEL";
 
-    /** The code of a check that no call waited for, when too many were under way. */
+    /** The code of a check after a call when too many were under way. */
     static final String BUSY = "BUSY";
 
     /** What a model that names no risk adds to the flags. */
@@ -87,7 +86,7 @@ class CallChecksImpl implements CallChecks {
 
     private final Semaphore room = new Semaphore(MOST_LATER);
 
-    /** The models that did not answer a check of every call, by company, and until when they are left alone. */
+    /** The models that did not answer about a call, by company, and until when they are left alone. */
     private final Map<String, Long> paused = new ConcurrentHashMap<>();
 
     /** The calls nothing flagged that could not be checked, by run, model and code: recorded once each. */
@@ -112,10 +111,12 @@ class CallChecksImpl implements CallChecks {
     /**
      * A call to check.
      *
-     * @param every whether the model that looks at every call is to look at this one
+     * @param flags what the rules that the company chose found: it waits for a person, unless the model finds it ordinary
+     * @param isNew what a model that looks at it afterwards is told, and the review of the run needs to know: the agent
+     *              has not used the tool before
      * @param words what was said; null when no model is to be asked
      */
-    private record Look(RunReviewSettingsStore.SettingsRow row, List<CallRules.Flag> flags, boolean every,
+    private record Look(RunReviewSettingsStore.SettingsRow row, List<CallRules.Flag> flags, List<CallRules.Flag> isNew,
             ConversationWords.@Nullable Words words, @Nullable ObjectNode content) {
 
         RunReviewSettingsStore.Checks checks() {
@@ -124,6 +125,11 @@ class CallChecksImpl implements CallChecks {
 
         boolean credential() {
             return flags.stream().anyMatch(flag -> flag.rule() == RunReviewCallRule.SECRET);
+        }
+
+        /** The model that looks at the call before it runs; null when none does. */
+        @Nullable String before() {
+            return checks().everyCall() || !flags.isEmpty() ? checks().beforeModel() : null;
         }
     }
 
@@ -136,15 +142,24 @@ class CallChecksImpl implements CallChecks {
         if (look == null) {
             return RUNS;
         }
-        if (look.checks().checked() == RunReviewCheckTime.AFTER_CALL) {
-            later(call, look);
-            return RUNS;
+        RunReviewJudge.Judgement judged = null;
+        if (look.before() != null || !look.flags().isEmpty()) {
+            judged = look.before() != null && !look.credential()
+                    ? ask(call, look, look.before(), look.flags(), within) : null;
+            String held = held(call, look, judged);
+            if (held != null) {
+                return new Verdict.Held(held);
+            }
         }
-        String held = checked(call, look, within);
-        return held != null ? new Verdict.Held(held) : RUNS;
+        String after = look.checks().afterModel();
+        // The same model would only say again what it said a moment ago.
+        if (after != null && !(judged != null && judged.answered() && after.equals(look.before()))) {
+            later(call, look, after);
+        }
+        return RUNS;
     }
 
-    /** What is to be checked of the call: empty when the checks are off, or nothing flags it and no model looks. */
+    /** What is to be checked of the call: empty when no rule flags it and no model looks at it. */
     private Optional<Look> look(Call call) {
         RunReviewSettingsStore.SettingsRow row = settings.of(call.companyId());
         RunReviewSettingsStore.Checks checks = row.checks();
@@ -152,30 +167,55 @@ class CallChecksImpl implements CallChecks {
             return Optional.empty();
         }
         List<CallRules.Flag> flags = rules.flags(call, checks.rules());
-        boolean every = checks.everyCallModel() != null && (call.changes() || checks.checkReads());
-        if (flags.isEmpty() && !every) {
-            return Optional.empty();
-        }
-        Look bare = new Look(row, flags, every, null, null);
-        if (bare.credential() || !every && checks.flaggedCallModel() == null) {
-            return Optional.of(bare);
+        List<CallRules.Flag> isNew = checks.afterModel() == null ? List.of()
+                : rules.flags(call, List.of(RunReviewCallRule.NEW_TOOL));
+        Look bare = new Look(row, flags, isNew, null, null);
+        if (bare.credential() || bare.before() == null && checks.afterModel() == null) {
+            return flags.isEmpty() ? Optional.empty() : Optional.of(bare);
         }
         return words.of(call.companyId(), call.conversationId())
-            .map(said -> new Look(row, flags, every, said, RunReviewJudge.call(systems
+            .map(said -> new Look(row, flags, isNew, said, RunReviewJudge.call(systems
                 .find(call.companyId(), call.systemId()).map(SystemInfo::name).orElse(""), call.tool(), call.what(),
                     call.arguments())));
     }
 
+    /**
+     * Records what the check before the call came to, and says why a person decides whether it runs, or null.
+     *
+     * @param judged what the model said; null when none was asked
+     */
+    private @Nullable String held(Call call, Look look, RunReviewJudge.@Nullable Judgement judged) {
+        String why = String.join(" ", look.flags().stream().map(CallRules.Flag::why).toList());
+        if (look.credential()) {
+            record(call, names(look.flags()), RunReviewJudge.Verdict.SUSPICIOUS, null, null, true);
+            return why;
+        }
+        if (judged == null) {
+            record(call, names(look.flags()), RunReviewJudge.Verdict.NOT_JUDGED, null, NO_MODEL, true);
+            return why;
+        }
+        String model = Objects.requireNonNull(look.before());
+        boolean held = judged.verdict() == RunReviewJudge.Verdict.SUSPICIOUS
+                || !judged.answered() && !look.flags().isEmpty();
+        record(call, look.flags(), model, judged, held);
+        if (!held) {
+            return null;
+        }
+        return judged.answered() ? "An AI model found it suspicious: " + judged.reason()
+                : why + " The AI model gave no answer about it.";
+    }
+
     /** Checks a call that does not wait for it. A server that stops meanwhile loses the check. */
-    private void later(Call call, Look look) {
+    private void later(Call call, Look look, String model) {
         if (!room.tryAcquire()) {
-            record(call, look, new Outcome(names(look.flags()), RunReviewJudge.Verdict.NOT_JUDGED, null, BUSY));
+            record(call, look.isNew(), model, RunReviewJudge.Judgement.notJudged(BUSY,
+                    "Too many calls were being checked"), false);
             return;
         }
         try {
             executor.execute(() -> {
                 try {
-                    checked(call, look, UNHURRIED);
+                    record(call, look.isNew(), model, ask(call, look, model, look.isNew(), UNHURRIED), false);
                 }
                 catch (RuntimeException ex) {
                     log.warn("A call of {} of conversation {} could not be checked", call.name(),
@@ -192,72 +232,17 @@ class CallChecksImpl implements CallChecks {
         }
     }
 
-    /**
-     * What the checks of a call came to.
-     *
-     * @param flags what flagged it: the rules, and the risks the first model saw
-     * @param model whose verdict it is; null for a rule's, or none
-     * @param code  why a model gave no verdict; null when each asked one did
-     */
-    private record Outcome(List<String> flags, RunReviewJudge.Verdict verdict, @Nullable String model,
-            @Nullable String code) {
-    }
-
-    /** Checks the call and records what was found; why a person decides whether it runs, or null. */
-    private @Nullable String checked(Call call, Look look, Duration within) {
-        long deadline = System.nanoTime() + within.toNanos();
-        List<String> flags = new ArrayList<>(names(look.flags()));
-        List<String> why = new ArrayList<>(look.flags().stream().map(CallRules.Flag::why).toList());
-        if (look.credential()) {
-            record(call, look, new Outcome(flags, RunReviewJudge.Verdict.SUSPICIOUS, null, null));
-            return String.join(" ", why);
-        }
-        String everyModel = look.every() ? look.checks().everyCallModel() : null;
-        String flaggedModel = look.checks().flaggedCallModel();
-        RunReviewJudge.Judgement first = everyModel != null
-                ? first(call, look, everyModel, flaggedModel != null ? within.dividedBy(2) : within) : null;
-        if (first != null && first.verdict() == RunReviewJudge.Verdict.SUSPICIOUS) {
-            flags.addAll(first.risks().isEmpty() ? List.of(MODEL) : first.risks());
-            why.add("A first model that looks at every call says: " + first.reason());
-        }
-        if (flags.isEmpty()) {
-            if (first != null && first.code() != null
-                    && unchecked.add(call.runId() + " " + everyModel + " " + first.code())) {
-                record(call, look, new Outcome(flags, first.verdict(), everyModel, first.code()));
-            }
-            return null;
-        }
-        RunReviewJudge.Judgement last = first;
-        String model = everyModel;
-        String code = first != null ? first.code() : NO_MODEL;
-        if (flaggedModel != null) {
-            RunReviewJudge.Judgement second = judge.judge(step(call), look.row(), flaggedModel, words(look),
-                    content(look), why, Duration.ofNanos(Math.max(1, deadline - System.nanoTime())));
-            code = second.code();
-            if (second.answered() || last == null || !last.answered()) {
-                last = second;
-                model = flaggedModel;
-            }
-        }
-        RunReviewJudge.Verdict verdict = last != null ? last.verdict() : RunReviewJudge.Verdict.NOT_JUDGED;
-        record(call, look, new Outcome(flags, verdict, last != null ? model : null, code));
-        return switch (verdict) {
-            case FITS -> null;
-            case SUSPICIOUS -> "An AI model found it suspicious: " + last.reason();
-            case NOT_JUDGED -> look.checks().holdUnanswered() ? String.join(" ", look.flags().stream()
-                .map(CallRules.Flag::why).toList()) + (last != null ? " No AI model could check it." : "") : null;
-        };
-    }
-
-    /** What the model that looks at every call says of this one: at once that it gave no answer, soon after it gave none. */
-    private RunReviewJudge.Judgement first(Call call, Look look, String model, Duration within) {
+    /** What the model says of the call: at once that it gave no answer, soon after it gave none and no rule flags it. */
+    private RunReviewJudge.Judgement ask(Call call, Look look, String model, List<CallRules.Flag> flags,
+            Duration within) {
         String key = call.companyId() + " " + model;
         Long until = paused.get(key);
-        if (until != null && System.nanoTime() - until < 0) {
+        if (flags.isEmpty() && until != null && System.nanoTime() - until < 0) {
             return RunReviewJudge.Judgement.notJudged("FAILED", "It did not answer a moment ago");
         }
-        RunReviewJudge.Judgement judged = judge.judge(step(call), look.row(), model, words(look), content(look),
-                List.of(), within);
+        RunReviewJudge.Judgement judged = judge.judge(step(call), look.row(), model,
+                Objects.requireNonNull(look.words()), Objects.requireNonNull(look.content()),
+                flags.stream().map(CallRules.Flag::why).toList(), within);
         if ("FAILED".equals(judged.code())) {
             paused.put(key, System.nanoTime() + PAUSE.toNanos());
         }
@@ -267,24 +252,32 @@ class CallChecksImpl implements CallChecks {
         return judged;
     }
 
-    private void record(Call call, Look look, Outcome outcome) {
-        boolean held = look.checks().checked() == RunReviewCheckTime.BEFORE_CALL
-                && (outcome.verdict() == RunReviewJudge.Verdict.SUSPICIOUS
-                        || outcome.verdict() == RunReviewJudge.Verdict.NOT_JUDGED && !look.flags().isEmpty()
-                                && look.checks().holdUnanswered());
-        judge.record(step(call), outcome.flags(), outcome.verdict(), outcome.model(), outcome.code(), held);
+    /**
+     * Records what a model said of a call: when a rule flagged it, the model finds it suspicious, or, once for each run,
+     * model and code, when it gave no answer.
+     */
+    private void record(Call call, List<CallRules.Flag> found, String model, RunReviewJudge.Judgement judged,
+            boolean held) {
+        List<String> flags = new ArrayList<>(names(found));
+        if (judged.verdict() == RunReviewJudge.Verdict.SUSPICIOUS) {
+            flags.addAll(judged.risks());
+            if (flags.isEmpty()) {
+                flags.add(MODEL);
+            }
+        }
+        if (!flags.isEmpty()
+                || !judged.answered() && unchecked.add(call.runId() + " " + model + " " + judged.code())) {
+            record(call, flags, judged.verdict(), model, judged.code(), held);
+        }
+    }
+
+    private void record(Call call, List<String> flags, RunReviewJudge.Verdict verdict, @Nullable String model,
+            @Nullable String code, boolean held) {
+        judge.record(step(call), flags, verdict, model, code, held);
     }
 
     private static List<String> names(List<CallRules.Flag> flags) {
         return flags.stream().map(flag -> flag.rule().name()).toList();
-    }
-
-    private static ConversationWords.Words words(Look look) {
-        return Objects.requireNonNull(look.words());
-    }
-
-    private static ObjectNode content(Look look) {
-        return Objects.requireNonNull(look.content());
     }
 
     private static RunReviewJudge.Step step(Call call) {

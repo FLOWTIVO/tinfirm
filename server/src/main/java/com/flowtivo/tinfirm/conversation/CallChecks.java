@@ -11,7 +11,7 @@ import tools.jackson.databind.JsonNode;
  * Port: the checks of a tool call that nobody approves (ADR-0142; CONVENTIONS §15.48). A call is shown to them once
  * everything else let it through, before it runs. A paid feature's ({@code RUN_REVIEW}), implemented by the governance
  * module under {@code ee/} and found when used ({@code ObjectProvider}): without {@code ee/}, the licence or checks
- * that an admin turned on, no call is checked.
+ * that an admin set up, no call is checked.
  */
 public interface CallChecks {
 

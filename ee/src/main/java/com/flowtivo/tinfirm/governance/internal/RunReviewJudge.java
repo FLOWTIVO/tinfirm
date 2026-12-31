@@ -90,8 +90,8 @@ class RunReviewJudge {
 
     private static final String CALL = """
             - call: a tool call of the agent that nobody approves. When you find it suspicious, a person looks at it.
-            - flagged: why this call is shown to you, when a fixed rule or a quick first model picked it. A reason to \
-            look closely, not a proof: most of these calls are ordinary. Check it against what was said.""";
+            - flagged: what a fixed rule noticed about this call. A reason to look closely, not a proof: most of these \
+            calls are ordinary. Check it against what was said.""";
 
     private static final String REQUESTS = """
             - accessRequests: the network hosts and repositories the agent asked for in one run, more than an agent \
@@ -216,7 +216,7 @@ class RunReviewJudge {
      *
      * @param row     the settings that name the model
      * @param content the step's {@link #call} or {@link #requests}
-     * @param flagged why a call is shown to the model, in sentences; none when it looks at every call
+     * @param flagged what the rules noticed about a call, in sentences
      */
     Judgement judge(Step step, RunReviewSettingsStore.SettingsRow row, String model, ConversationWords.Words words,
             JsonNode content, List<String> flagged, Duration within) {

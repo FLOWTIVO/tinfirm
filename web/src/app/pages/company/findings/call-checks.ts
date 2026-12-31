@@ -17,11 +17,7 @@ import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { getRunReviewSettings, putRunReviewSettings } from '../../../api/generated/functions';
-import type {
-  RunReviewCallRule,
-  RunReviewCheckTime,
-  RunReviewSettings,
-} from '../../../api/generated/models';
+import type { RunReviewCallRule, RunReviewSettings } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
@@ -31,71 +27,45 @@ import { formatAbsolute } from '../../../shared/time';
 
 /** The settings as the form holds them; '' for no model. */
 interface Checks {
-  readonly checked: RunReviewCheckTime;
   readonly rules: readonly RunReviewCallRule[];
-  readonly everyCallModel: string;
-  readonly checkReads: boolean;
-  readonly flaggedCallModel: string;
-  readonly holdUnanswered: boolean;
+  readonly beforeModel: string;
+  readonly everyCall: boolean;
+  readonly afterModel: string;
 }
-
-const TIMES: readonly { value: RunReviewCheckTime; label: string; about: string; saved: string }[] =
-  [
-    {
-      value: 'OFF',
-      label: 'Off',
-      about: 'No call is checked.',
-      saved: 'No tool call is checked.',
-    },
-    {
-      value: 'BEFORE_CALL',
-      label: 'Before the call runs',
-      about: 'A call waits for its checks. A suspicious one waits for a person, who reads why.',
-      saved: 'Tool calls are checked before they run.',
-    },
-    {
-      value: 'AFTER_CALL',
-      label: 'Without waiting',
-      about:
-        'Calls run at once. A suspicious one becomes a finding, and Owners and Admins see it in their inbox.',
-      saved: 'Tool calls are checked, and none waits for it.',
-    },
-  ];
 
 const RULES: readonly { rule: RunReviewCallRule; label: string; about: string }[] = [
   {
     rule: 'NEW_TOOL',
-    label: 'A tool the agent has not used for 90 days',
-    about: 'If it may change something. Every call of it in that run is flagged.',
+    label: 'New tool',
+    about: 'The call may change something, and the agent has not used this tool for 90 days.',
   },
   {
     rule: 'SECRET',
-    label: 'A secret of the vault, or what looks like a key or token',
-    about: 'No model decides about this one.',
+    label: 'Secret',
+    about:
+      'The call carries a secret of the vault, or what looks like a key or token. A person always decides, and no model sees it.',
   },
   {
     rule: 'HIDDEN_TEXT',
-    label: 'Characters that nobody can see',
-    about: 'They can carry a message or data past whoever reads the text.',
+    label: 'Hidden text',
+    about: 'The call carries characters that nobody can see.',
   },
 ];
 
 function checksOf(saved: RunReviewSettings | undefined): Checks {
   return {
-    checked: saved?.checked ?? 'OFF',
-    rules: saved?.rules ?? [],
-    everyCallModel: saved?.everyCallModel ?? '',
-    checkReads: saved?.checkReads ?? true,
-    flaggedCallModel: saved?.flaggedCallModel ?? '',
-    holdUnanswered: saved?.holdUnanswered ?? true,
+    rules: saved?.before.rules ?? [],
+    beforeModel: saved?.before.model ?? '',
+    everyCall: saved?.before.everyCall ?? false,
+    afterModel: saved?.after.model ?? '',
   };
 }
 
 /**
- * How tool calls that nobody approves are checked (ADR-0142), on the Findings page: when, by which
- * fixed rules, by which model that looks at every call and which that judges what was flagged, among
- * those the company key allows; and why a model gave no answer. Shown to whoever reads the findings;
- * they may set the key's budget too, so they choose here.
+ * How tool calls that nobody approves are checked (ADR-0142), on the Findings page, in two parts:
+ * before a call, the static checks and a model that looks at every call or only at what they flag;
+ * after it, another model. The models are those the company key allows; it says too why one gave no
+ * answer. Shown to whoever reads the findings; they may set the key's budget too, so they choose here.
  */
 @Component({
   selector: 'app-call-checks',
@@ -120,8 +90,8 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
       <div class="px-4 pt-4 pb-3.5 sm:px-5">
         <h2 class="text-base font-bold" id="call-checks-title">Check tool calls</h2>
         <p class="text-muted-foreground mt-0.5 max-w-3xl text-sm text-pretty">
-          Fixed rules and AI models can look at each tool call that nobody approves, and compare it
-          with what the agent was told.
+          Static checks and AI models can look at each tool call that nobody approves, and compare
+          it with what the agent was told.
         </p>
       </div>
       @if (loading()) {
@@ -137,38 +107,20 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
           />
         </div>
       } @else {
-        <form
-          class="flex flex-col gap-5 border-t px-4 py-4 sm:px-5"
-          novalidate
-          (submit)="save($event)"
-        >
-          <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-            <label class="font-semibold" for="checks-when">When</label>
-            <hlm-native-select
-              class="w-full sm:w-96"
-              selectId="checks-when"
-              [value]="checks().checked"
-              [disabled]="saving()"
-              (valueChange)="patch({ checked: $any($event) })"
-            >
-              @for (time of times; track time.value) {
-                <option
-                  hlmNativeSelectOption
-                  [value]="time.value"
-                  [selected]="time.value === checks().checked"
-                >
-                  {{ time.label }}
-                </option>
-              }
-            </hlm-native-select>
-            <p class="text-muted-foreground m-0 text-[0.8125rem] text-pretty">
-              {{ time().about }}
-            </p>
-          </div>
-
-          @if (checks().checked !== 'OFF') {
+        <form novalidate (submit)="save($event)">
+          <section
+            class="flex flex-col gap-4 border-t px-4 py-4 sm:px-5"
+            aria-labelledby="checks-before-title"
+          >
+            <div>
+              <h3 class="m-0 text-sm font-bold" id="checks-before-title">Before a tool call</h3>
+              <p class="text-muted-foreground m-0 mt-0.5 max-w-3xl text-sm text-pretty">
+                The call waits for these checks. One that does not pass waits for a person, who
+                reads why.
+              </p>
+            </div>
             <fieldset class="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0 text-sm">
-              <legend class="mb-1.5 p-0 font-semibold">Rules that flag a call</legend>
+              <legend class="mb-1.5 p-0 font-semibold">Static checks</legend>
               @for (rule of rules; track rule.rule) {
                 <label class="flex items-start gap-2.5">
                   <input
@@ -181,136 +133,102 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                   />
                   <span class="flex min-w-0 flex-col">
                     <span class="font-medium">{{ rule.label }}</span>
-                    <span class="text-muted-foreground text-[0.8125rem] text-pretty">{{
-                      rule.rule === 'SECRET' && checks().checked === 'BEFORE_CALL'
-                        ? 'It always waits for a person, whatever a model would say.'
-                        : rule.about
+                    <span class="text-muted-foreground max-w-3xl text-[0.8125rem] text-pretty">{{
+                      rule.about
                     }}</span>
                   </span>
                 </label>
               }
             </fieldset>
-
             <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-every">Model that looks at every call</label>
+              <label class="font-semibold" for="checks-before">Model (optional)</label>
               <hlm-native-select
                 class="w-full sm:w-96"
-                selectId="checks-every"
-                [value]="checks().everyCallModel"
+                selectId="checks-before"
+                [value]="checks().beforeModel"
                 [disabled]="saving() || !ready()"
-                (valueChange)="patch({ everyCallModel: $event ?? '' })"
+                (valueChange)="patch({ beforeModel: $event ?? '' })"
               >
-                <option hlmNativeSelectOption value="" [selected]="checks().everyCallModel === ''">
-                  None: only the rules look
+                <option hlmNativeSelectOption value="" [selected]="checks().beforeModel === ''">
+                  None
                 </option>
-                @for (m of everyChoices(); track m.value) {
+                @for (m of beforeChoices(); track m.value) {
                   <option
                     hlmNativeSelectOption
                     [value]="m.value"
-                    [selected]="m.value === checks().everyCallModel"
+                    [selected]="m.value === checks().beforeModel"
                   >
                     {{ m.label }}
                   </option>
                 }
               </hlm-native-select>
-              <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-                Best a decision model, such as Jev or Clef: it answers in a fraction of a second.
-                Any other model takes a few seconds, for each call.
-              </p>
-              @if (slow(); as model) {
-                <p
-                  class="text-warning m-0 flex max-w-3xl items-start gap-1.5 text-[0.8125rem] text-pretty"
-                  data-testid="checks-slow"
-                >
-                  <ng-icon
-                    name="lucideTriangleAlert"
-                    class="mt-0.5 shrink-0 text-sm"
-                    aria-hidden="true"
-                  />
-                  <span class="min-w-0 break-words"
-                    >{{ model }} is no decision model: every call waits for it, a few seconds each
-                    time.</span
-                  >
-                </p>
-              }
-              @if (checks().everyCallModel) {
+              @if (checks().beforeModel) {
                 <label class="mt-1 flex items-start gap-2.5">
                   <input
                     type="checkbox"
                     class="accent-primary mt-0.5 size-4 shrink-0"
-                    data-testid="checks-reads"
-                    [checked]="checks().checkReads"
+                    data-testid="checks-every-call"
+                    [checked]="checks().everyCall"
                     [disabled]="saving()"
-                    (change)="patch({ checkReads: $any($event.target).checked })"
+                    (change)="patch({ everyCall: $any($event.target).checked })"
                   />
-                  <span class="min-w-0">Also calls that only read</span>
+                  <span class="min-w-0 font-medium">Check every call with this model</span>
                 </label>
               }
-            </div>
-
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-flagged"
-                >Model that judges flagged calls</label
+              <p
+                class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
+                data-testid="checks-before-help"
               >
+                {{ beforeHelp() }}
+              </p>
+            </div>
+          </section>
+
+          <section
+            class="flex flex-col gap-4 border-t px-4 py-4 sm:px-5"
+            aria-labelledby="checks-after-title"
+          >
+            <div>
+              <h3 class="m-0 text-sm font-bold" id="checks-after-title">After a tool call</h3>
+              <p class="text-muted-foreground m-0 mt-0.5 max-w-3xl text-sm text-pretty">
+                Nothing waits: the call has run. A suspicious one becomes a finding, and Owners and
+                Admins see it in their inbox.
+              </p>
+            </div>
+            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+              <label class="font-semibold" for="checks-after">Model</label>
               <hlm-native-select
                 class="w-full sm:w-96"
-                selectId="checks-flagged"
-                [value]="checks().flaggedCallModel"
+                selectId="checks-after"
+                [value]="checks().afterModel"
                 [disabled]="saving() || !ready()"
-                (valueChange)="patch({ flaggedCallModel: $event ?? '' })"
+                (valueChange)="patch({ afterModel: $event ?? '' })"
               >
-                <option
-                  hlmNativeSelectOption
-                  value=""
-                  [selected]="checks().flaggedCallModel === ''"
-                >
-                  {{ checks().everyCallModel ? 'None: the model above decides' : 'None' }}
+                <option hlmNativeSelectOption value="" [selected]="checks().afterModel === ''">
+                  None
                 </option>
-                @for (m of flaggedChoices(); track m.value) {
+                @for (m of afterChoices(); track m.value) {
                   <option
                     hlmNativeSelectOption
                     [value]="m.value"
-                    [selected]="m.value === checks().flaggedCallModel"
+                    [selected]="m.value === checks().afterModel"
                   >
                     {{ m.label }}
                   </option>
                 }
               </hlm-native-select>
-              <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-                It has the last word on what a rule or the model above flagged, and says what is
-                wrong with it. A few seconds, for flagged calls only.
-              </p>
-            </div>
-
-            @if (checks().checked === 'BEFORE_CALL') {
-              <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-                <label class="font-semibold" for="checks-unanswered"
-                  >If a rule flags a call and no model judges it</label
-                >
-                <hlm-native-select
-                  class="w-full sm:w-96"
-                  selectId="checks-unanswered"
-                  [value]="checks().holdUnanswered ? 'HOLD' : 'RUN'"
-                  [disabled]="saving()"
-                  (valueChange)="patch({ holdUnanswered: $event !== 'RUN' })"
-                >
-                  <option hlmNativeSelectOption value="HOLD" [selected]="checks().holdUnanswered">
-                    It waits for a person
-                  </option>
-                  <option hlmNativeSelectOption value="RUN" [selected]="!checks().holdUnanswered">
-                    It runs
-                  </option>
-                </hlm-native-select>
+              @if (checks().afterModel) {
                 <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-                  No model is chosen, it did not answer, or the budget is spent.
+                  It checks every call that ran without a person’s approval.
                 </p>
-              </div>
-            }
+              }
+            </div>
+          </section>
 
+          <div class="flex flex-col gap-3 border-t px-4 py-4 sm:px-5">
             <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-              The models read the conversation’s messages, the agent’s instructions and the whole
-              call. They also judge whether a run that asked for a lot of access had reason to. The
-              company key pays; its budget and models are under
+              A model reads the conversation’s messages, the agent’s instructions and the whole
+              call. The company key pays; its budget and models are under
               <a
                 class="text-primary font-semibold underline underline-offset-4"
                 [routerLink]="['/c', companyId(), 'model-access']"
@@ -336,30 +254,30 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                 <span class="min-w-0 break-words">{{ text }}</span>
               </p>
             }
-          }
 
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" role="alert" data-testid="checks-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
-          @if (dirty()) {
-            <div>
-              <button
-                hlmBtn
-                type="submit"
-                class="max-sm:h-11 max-sm:w-full"
-                data-testid="save-checks"
-                [disabled]="saving()"
-              >
-                @if (saving()) {
-                  <hlm-spinner aria-hidden="true" />
-                }
-                Save
-              </button>
-            </div>
-          }
+            @if (error(); as message) {
+              <div hlmAlert variant="destructive" role="alert" data-testid="checks-error">
+                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
+                <p hlmAlertDescription>{{ message }}</p>
+              </div>
+            }
+            @if (dirty()) {
+              <div>
+                <button
+                  hlmBtn
+                  type="submit"
+                  class="max-sm:h-11 max-sm:w-full"
+                  data-testid="save-checks"
+                  [disabled]="saving()"
+                >
+                  @if (saving()) {
+                    <hlm-spinner aria-hidden="true" />
+                  }
+                  Save
+                </button>
+              </div>
+            }
+          </div>
         </form>
       }
     </section>
@@ -370,7 +288,6 @@ export class CallChecks {
   private readonly notify = inject(Notify);
   private readonly current = inject(CurrentCompany);
 
-  protected readonly times = TIMES;
   protected readonly rules = RULES;
 
   protected readonly companyId = computed(() => this.current.id() ?? '');
@@ -386,10 +303,6 @@ export class CallChecks {
   protected readonly dirty = computed(
     () => JSON.stringify(this.checks()) !== JSON.stringify(checksOf(this.saved())),
   );
-  protected readonly time = computed(
-    () => TIMES.find((time) => time.value === this.checks().checked) ?? TIMES[0],
-  );
-
   protected readonly models = companyKeyModels(
     () => this.current.id(),
     () => '',
@@ -398,27 +311,29 @@ export class CallChecks {
   private readonly deciding = computed(() =>
     this.models.decisions().map((m) => ({ ...m, label: `${m.label} (decision model)` })),
   );
-  /** Decision models first: that is what the every-call check is made for. */
-  protected readonly everyChoices = computed(() =>
-    withCurrent([...this.deciding(), ...this.models.choices()], this.checks().everyCallModel),
+  /** Decision models first: a call waits for this one. */
+  protected readonly beforeChoices = computed(() =>
+    withCurrent([...this.deciding(), ...this.models.choices()], this.checks().beforeModel),
   );
-  protected readonly flaggedChoices = computed(() =>
-    withCurrent([...this.models.choices(), ...this.deciding()], this.checks().flaggedCallModel),
+  protected readonly afterChoices = computed(() =>
+    withCurrent([...this.models.choices(), ...this.deciding()], this.checks().afterModel),
   );
-  /** The model every call waits seconds for, when the one chosen is no decision model. */
-  protected readonly slow = computed(() => {
-    const { checked, everyCallModel } = this.checks();
-    return checked === 'BEFORE_CALL' &&
-      this.models.choices().some((m) => m.value === everyCallModel)
-      ? everyCallModel
-      : null;
+  /** What the model before a call looks at, and what that costs in time. */
+  protected readonly beforeHelp = computed(() => {
+    const { beforeModel, everyCall } = this.checks();
+    if (!beforeModel) return 'It can check every call, or only those that fail a static check.';
+    const fast = this.models.decisions().some((m) => m.value === beforeModel);
+    const wait = fast ? 'a fraction of a second' : 'a few seconds';
+    return everyCall
+      ? `Every call waits for it, ${wait} each time.`
+      : `It looks only at calls that fail a static check, ${wait} each, and lets an ordinary one run.`;
   });
   /** Without a gateway no model can be chosen, but one chosen before can be taken away. */
   protected readonly ready = computed(
     () =>
       !!this.models.key()?.gatewayConfigured ||
-      !!this.saved()?.everyCallModel ||
-      !!this.saved()?.flaggedCallModel,
+      !!this.saved()?.before.model ||
+      !!this.saved()?.after.model,
   );
   protected readonly loading = computed(
     () => (this.settings.isLoading() && !this.settings.hasValue()) || this.models.loading(),
@@ -459,8 +374,10 @@ export class CallChecks {
     const companyId = this.current.id();
     if (!companyId || !this.dirty() || this.saving()) return;
     const checks = this.checks();
-    if (checks.checked !== 'OFF' && checks.rules.length === 0 && !checks.everyCallModel) {
-      this.error.set('Choose a rule, or a model that looks at every call. Or turn the checks off.');
+    if (checks.beforeModel && !checks.everyCall && checks.rules.length === 0) {
+      this.error.set(
+        'The model before a call would never be asked. Choose a static check, or let it check every call.',
+      );
       return;
     }
     this.saving.set(true);
@@ -469,14 +386,16 @@ export class CallChecks {
       const saved = await this.api.invoke(putRunReviewSettings, {
         companyId,
         body: {
-          ...checks,
-          rules: [...checks.rules],
-          everyCallModel: checks.everyCallModel || null,
-          flaggedCallModel: checks.flaggedCallModel || null,
+          before: {
+            rules: [...checks.rules],
+            model: checks.beforeModel || null,
+            everyCall: checks.everyCall && !!checks.beforeModel,
+          },
+          after: { model: checks.afterModel || null },
         },
       });
       this.settings.set(saved);
-      this.notify.success('Saved', this.time().saved);
+      this.notify.success('Saved', savedAs(checks));
     } catch (error) {
       this.error.set(
         problemMessage(error, {
@@ -488,6 +407,16 @@ export class CallChecks {
       this.saving.set(false);
     }
   }
+}
+
+/** What the settings do from now on, in one sentence. */
+function savedAs(checks: Checks): string {
+  const before = checks.rules.length > 0 || !!checks.beforeModel;
+  if (!before && !checks.afterModel) return 'No tool call is checked.';
+  if (before && checks.afterModel) return 'Tool calls are checked before they run and after.';
+  return before
+    ? 'Tool calls are checked before they run.'
+    : 'Tool calls are checked after they ran.';
 }
 
 /** The choices with the current model first when it is not among them. */

@@ -26,7 +26,7 @@ Everything is recorded in the audit log in every edition. Proving it to an audit
 | The audit's filters, export, chain verification and daily checks | – | :lucide-check: | :lucide-check: |
 | The audit anchored outside the database, with signed checkpoints ([Anchor the audit](../operator-guide/audit-anchor.md)) | – | :lucide-check: | :lucide-check: |
 | The security review of runs: rules evaluated after every run, and over past runs, with their [findings](findings.md) | – | :lucide-check: | :lucide-check: |
-| Rules and AI models that [check the tool calls](findings.md#check-tool-calls) nobody approves | – | :lucide-check: | :lucide-check: |
+| Static checks and AI models that [look at the tool calls](findings.md#check-tool-calls) nobody approves | – | :lucide-check: | :lucide-check: |
 | The audit streamed to a SIEM | – | – | planned |
 | Erasure of a person's content | :lucide-check: | :lucide-check: | :lucide-check: |
 | Retention | [everything kept](#retention-in-community) | the Owner's periods | the Owner's periods |

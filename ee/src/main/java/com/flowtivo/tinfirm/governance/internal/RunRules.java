@@ -446,14 +446,14 @@ class RunRules {
 
         @Override
         public String title() {
-            return "A tool call that looked suspicious was not held";
+            return "A tool call that ran looked suspicious";
         }
 
         @Override
         public String description() {
-            return "The checks of tool calls found a call of the run suspicious: a model says that it does not fit what "
-                    + "the agent was told or looks like an attack, or it carries a credential. Nobody decided about it, "
-                    + "since the company checks calls without holding them up. Look at what it did.";
+            return "The check after a tool call found one of the run suspicious: a model says that it does not fit what "
+                    + "the agent was told, or looks like an attack. It had run by then, and nobody decided about it. "
+                    + "Look at what it did.";
         }
 
         @Override

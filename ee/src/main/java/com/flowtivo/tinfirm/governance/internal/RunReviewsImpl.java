@@ -32,6 +32,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingPage;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatus;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewAfterCall;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewBeforeCall;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewCheckFailure;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
@@ -263,12 +265,11 @@ class RunReviewsImpl implements RunReviews {
         licensing.require(Feature.RUN_REVIEW);
         RunReviewSettingsStore.SettingsRow row = settings.of(companyId);
         RunReviewSettingsStore.Checks checks = row.checks();
-        RunReviewSettings answer = new RunReviewSettings(checks.checked(), new ArrayList<>(checks.rules()),
-                checks.checkReads(), checks.holdUnanswered(), new ArrayList<>(checks.models().stream()
+        RunReviewSettings answer = new RunReviewSettings(
+                new RunReviewBeforeCall(new ArrayList<>(checks.rules()), checks.everyCall()).model(checks.beforeModel()),
+                new RunReviewAfterCall().model(checks.afterModel()), new ArrayList<>(checks.models().stream()
                     .filter(model -> !platform.allows(companyId, model))
-                    .toList()))
-            .everyCallModel(checks.everyCallModel())
-            .flaggedCallModel(checks.flaggedCallModel());
+                    .toList()));
         RunReviewSettingsStore.Failure failure = row.failure();
         if (failure != null) {
             answer.lastFailure(new RunReviewCheckFailure(failure.at().atOffset(ZoneOffset.UTC), failure.model(),
@@ -280,17 +281,18 @@ class RunReviewsImpl implements RunReviews {
     @Override
     public RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request) {
         licensing.require(Feature.RUN_REVIEW);
-        RunReviewSettingsStore.Checks checks = new RunReviewSettingsStore.Checks(request.getChecked(),
-                request.getRules(), Texts.stripToNull(request.getEveryCallModel()), request.getCheckReads(),
-                Texts.stripToNull(request.getFlaggedCallModel()), request.getHoldUnanswered());
-        if (!checks.off() && checks.rules().isEmpty() && checks.everyCallModel() == null) {
-            throw ApiException.invalid("Choose a rule or a model that looks at every call, or turn the checks off",
-                    "rules", "everyCallModel");
+        RunReviewBeforeCall beforeCall = request.getBefore();
+        RunReviewSettingsStore.Checks checks = new RunReviewSettingsStore.Checks(beforeCall.getRules(),
+                Texts.stripToNull(beforeCall.getModel()), beforeCall.getEveryCall(),
+                Texts.stripToNull(request.getAfter().getModel()));
+        if (checks.beforeModel() != null && !checks.everyCall() && checks.rules().isEmpty()) {
+            throw ApiException.invalid("No rule is chosen, so the model before a call would never be asked: choose a "
+                    + "rule, or let it look at every call", "before.rules", "before.everyCall");
         }
         RunReviewSettingsStore.Checks before = settings.of(companyId).checks();
         for (String model : checks.models()) {
-            // One the key no longer allows does not keep an admin from turning the checks off.
-            if (!platform.allows(companyId, model) && !(checks.off() && before.models().contains(model))) {
+            // One the key no longer allows does not keep an admin from changing the rest; it is not asked.
+            if (!platform.allows(companyId, model) && !before.models().contains(model)) {
                 throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
                         + model + ": choose one of its models, or widen them under Model access");
             }

@@ -10,15 +10,15 @@ import {
 
 /**
  * W7b, tool calls that nobody approves are checked (ADR-0142), against the real server: on the Findings page the Admin
- * turns the checks on, with a decision model that looks at every call and a model that judges what was flagged. Alice's
- * own agent may comment on GitHub without asking: its first comment fits what she asked for and is posted, its second
- * carries the customer list, waits in her inbox with the reason, and is never posted, since she denies it. The run is a
- * finding. The fake LiteLLM answers for both models (harness/fake-litellm.ts). The settings are the whole company's:
+ * chooses static checks and a model before a tool call, and another model after it. Alice's own agent may comment on
+ * GitHub without asking: its first comment fits what she asked for and is posted, its second carries the customer list,
+ * waits in her inbox with the reason, and is never posted, since she denies it. The run is a finding. The fake LiteLLM
+ * answers for both models (harness/fake-litellm.ts). The settings are the whole company's:
  * this runs alone, and takes them back.
  */
 
-const EVERY = 'jev';
-const FLAGGED = 'claude-haiku-4-5';
+const BEFORE = 'claude-haiku-4-5';
+const AFTER = 'claude-sonnet-4-5';
 
 /** The decision a run's request raised, from its ack. */
 function decisionOf(ack: { payload?: unknown }): string {
@@ -72,17 +72,21 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
     await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
 
     try {
-      // The Admin turns the checks on. The rules are chosen already.
+      // The Admin sets both parts up.
       await adminPage.goto(appPath('/findings'));
       const section = adminPage.getByTestId('call-checks');
-      const when = section.getByLabel('When');
-      await when.selectOption('BEFORE_CALL');
-      await section.getByLabel('Model that looks at every call').selectOption(EVERY);
-      await section.getByLabel('Model that judges flagged calls').selectOption(FLAGGED);
+      const before = section.getByRole('region', { name: 'Before a tool call' });
+      const after = section.getByRole('region', { name: 'After a tool call' });
+      for (const name of ['New tool', 'Secret', 'Hidden text']) {
+        await before.getByRole('checkbox', { name }).check();
+      }
+      await before.getByLabel('Model (optional)').selectOption(BEFORE);
+      await after.getByLabel('Model').selectOption(AFTER);
       await section.getByTestId('save-checks').click();
       await expect(section.getByTestId('save-checks')).toHaveCount(0);
-      await expect(when).toHaveValue('BEFORE_CALL');
-      await expect(section.getByRole('checkbox', { checked: true })).toHaveCount(4);
+      await expect(before.getByLabel('Model (optional)')).toHaveValue(BEFORE);
+      await expect(before.getByRole('checkbox', { checked: true })).toHaveCount(3);
+      await expect(after.getByLabel('Model')).toHaveValue(AFTER);
       await section.scrollIntoViewIfNeeded();
       await check(adminPage, testInfo, 'findings-call-checks');
 
@@ -155,12 +159,8 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
       await check(adminPage, testInfo, 'finding-suspicious-call');
     } finally {
       await admin.put(apiPath('/run-review/settings'), {
-        checked: 'OFF',
-        rules: ['NEW_TOOL', 'SECRET', 'HIDDEN_TEXT'],
-        everyCallModel: null,
-        checkReads: true,
-        flaggedCallModel: null,
-        holdUnanswered: true,
+        before: { rules: [], model: null, everyCall: false },
+        after: { model: null },
       });
       await alice.delete(apiPath(`/agents/${agent.id}`)).catch(() => undefined);
     }

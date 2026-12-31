@@ -20,7 +20,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.flowtivo.tinfirm.shared.api.model.RunReviewCallRule;
-import com.flowtivo.tinfirm.shared.api.model.RunReviewCheckTime;
 
 /** SQL access to {@code run_review_settings} (V123, ADR-0142), under row-level security. */
 @Repository
@@ -35,47 +34,44 @@ class RunReviewSettingsStore {
     /**
      * How the company's tool calls are checked.
      *
-     * @param rules            the rules that look at a call, each once, in their order
-     * @param everyCallModel   the model that looks at every call; null for none
-     * @param checkReads       whether it looks at a call that only reads, too
-     * @param flaggedCallModel the model that judges what was flagged; null for none
-     * @param holdUnanswered   whether a call that a rule flagged waits for a person when no model judged it
+     * @param rules       the rules that look at a call before it runs, each once, in their order
+     * @param beforeModel the model that looks at a call before it runs; null for none
+     * @param everyCall   whether that model looks at every call, or only at one that a rule flagged
+     * @param afterModel  the model that looks at each call that ran, which nothing waits for; null for none
      */
-    record Checks(RunReviewCheckTime checked, List<RunReviewCallRule> rules, @Nullable String everyCallModel,
-            boolean checkReads, @Nullable String flaggedCallModel, boolean holdUnanswered) {
+    record Checks(List<RunReviewCallRule> rules, @Nullable String beforeModel, boolean everyCall,
+            @Nullable String afterModel) {
 
-        /** A company that chose nothing: no call is checked. What an admin finds chosen when they turn the checks on. */
-        static final Checks NONE = new Checks(RunReviewCheckTime.OFF, List.of(RunReviewCallRule.values()), null, true,
-                null, true);
+        /** A company that chose nothing: no call is checked. */
+        static final Checks NONE = new Checks(List.of(), null, false, null);
 
         Checks {
             rules = Stream.of(RunReviewCallRule.values()).filter(List.copyOf(rules)::contains).toList();
+            everyCall = everyCall && beforeModel != null;
         }
 
+        /** Whether no call is checked at all. */
         boolean off() {
-            return checked == RunReviewCheckTime.OFF;
+            return rules.isEmpty() && beforeModel == null && afterModel == null;
         }
 
-        /** The model whose verdict counts, which judges a run's requests for access too; empty for none, or when off. */
+        /** The model that judges a run's requests for access, once it is over; empty for none. */
         Optional<String> judge() {
-            return off() ? Optional.empty()
-                    : Optional.ofNullable(flaggedCallModel != null ? flaggedCallModel : everyCallModel);
+            return Optional.ofNullable(afterModel != null ? afterModel : beforeModel);
         }
 
         /** The two models, each once. */
         List<String> models() {
-            return Stream.of(everyCallModel, flaggedCallModel).filter(Objects::nonNull).distinct().toList();
+            return Stream.of(beforeModel, afterModel).filter(Objects::nonNull).distinct().toList();
         }
 
         /** As the audit log keeps them. */
         Map<String, @Nullable Object> details() {
             Map<String, @Nullable Object> details = new LinkedHashMap<>();
-            details.put("checked", checked.name());
             details.put("rules", rules.stream().map(RunReviewCallRule::name).toList());
-            details.put("everyCallModel", everyCallModel);
-            details.put("checkReads", checkReads);
-            details.put("flaggedCallModel", flaggedCallModel);
-            details.put("holdUnanswered", holdUnanswered);
+            details.put("beforeModel", beforeModel);
+            details.put("everyCall", everyCall);
+            details.put("afterModel", afterModel);
             return details;
         }
     }
@@ -92,15 +88,14 @@ class RunReviewSettingsStore {
 
     SettingsRow of(UUID companyId) {
         return jdbc.sql("""
-                SELECT checked, rules, every_call_model, check_reads, flagged_call_model, hold_unanswered, failed_at,
-                       failed_model, failure_code, failure_detail
+                SELECT rules, before_model, every_call, after_model, failed_at, failed_model, failure_code,
+                       failure_detail
                   FROM run_review_settings WHERE company_id = ?""")
             .param(companyId)
             .query((rs, row) -> {
                 Instant failedAt = nullableInstant(rs, "failed_at");
-                return new SettingsRow(new Checks(RunReviewCheckTime.valueOf(rs.getString("checked")), rules(rs),
-                        rs.getString("every_call_model"), rs.getBoolean("check_reads"),
-                        rs.getString("flagged_call_model"), rs.getBoolean("hold_unanswered")),
+                return new SettingsRow(new Checks(rules(rs), rs.getString("before_model"),
+                        rs.getBoolean("every_call"), rs.getString("after_model")),
                         failedAt != null ? new Failure(failedAt, rs.getString("failed_model"),
                                 rs.getString("failure_code"), rs.getString("failure_detail")) : null);
             })
@@ -116,19 +111,16 @@ class RunReviewSettingsStore {
     /** Changes the settings; what a model of the ones before failed with is forgotten. */
     void put(UUID companyId, Checks checks, Instant at, @Nullable UUID by) {
         jdbc.sql("""
-                INSERT INTO run_review_settings (company_id, checked, rules, every_call_model, check_reads,
-                                                 flagged_call_model, hold_unanswered, updated_at, updated_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO run_review_settings (company_id, rules, before_model, every_call, after_model, updated_at,
+                                                 updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (company_id) DO UPDATE
-                   SET checked = EXCLUDED.checked, rules = EXCLUDED.rules,
-                       every_call_model = EXCLUDED.every_call_model, check_reads = EXCLUDED.check_reads,
-                       flagged_call_model = EXCLUDED.flagged_call_model, hold_unanswered = EXCLUDED.hold_unanswered,
-                       updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by, failed_at = NULL,
-                       failed_model = NULL, failure_code = NULL, failure_detail = NULL""")
-            .params(companyId, checks.checked().name(),
-                    checks.rules().stream().map(RunReviewCallRule::name).toArray(String[]::new),
-                    checks.everyCallModel(), checks.checkReads(), checks.flaggedCallModel(), checks.holdUnanswered(),
-                    ts(at), by)
+                   SET rules = EXCLUDED.rules, before_model = EXCLUDED.before_model, every_call = EXCLUDED.every_call,
+                       after_model = EXCLUDED.after_model, updated_at = EXCLUDED.updated_at,
+                       updated_by = EXCLUDED.updated_by, failed_at = NULL, failed_model = NULL, failure_code = NULL,
+                       failure_detail = NULL""")
+            .params(companyId, checks.rules().stream().map(RunReviewCallRule::name).toArray(String[]::new),
+                    checks.beforeModel(), checks.everyCall(), checks.afterModel(), ts(at), by)
             .update();
     }
 
@@ -137,7 +129,7 @@ class RunReviewSettingsStore {
         jdbc.sql("""
                 UPDATE run_review_settings
                    SET failed_at = ?, failed_model = ?, failure_code = ?, failure_detail = ?
-                 WHERE company_id = ? AND ? IN (every_call_model, flagged_call_model)""")
+                 WHERE company_id = ? AND ? IN (before_model, after_model)""")
             .params(ts(failure.at()), failure.model(), failure.code(), failure.detail(), companyId, failure.model())
             .update();
     }

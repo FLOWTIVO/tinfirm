@@ -27,7 +27,7 @@ The audit already holds what a review needs, with ids and names only, never argu
 
 ## Decision
 
-_Amended by [ADR-0142](0142-checks-of-tool-calls.md) (2026-12-31): a company may have the tool calls that nobody approves checked by fixed rules and by models, before they run or beside them, and a run's many requests for access by a model after it. What was found is an event of the chain, which the rules below read. They still ask no model themselves, and while the checks are off everything below holds as written._
+_Amended by [ADR-0142](0142-checks-of-tool-calls.md) (2026-12-31): a company may have the tool calls that nobody approves checked, before they run by static checks and a model and after it by a model, and a run's many requests for access by a model after the run. What was found is an event of the chain, which the rules below read. They still ask no model themselves, and while nothing is chosen everything below holds as written._
 
 **A set of deterministic rules, with no model, is evaluated over the audit chain for every run that ends, by a worker outside the run's own path. A rule that matches raises a finding, which holds ids and minimal facts. An admin can run a rule over past runs. Those who read the audit log read and triage the findings.**
 

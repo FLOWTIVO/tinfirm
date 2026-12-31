@@ -45,15 +45,17 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The checks of tool calls (ADR-0142), from a run's tool call through the rules and the company's models and back: a
  * write by a tool the agent has not used is flagged and judged before it runs, and so are the run's later calls of it; a
- * suspicious one waits for the person, whom the decision tells why; a model may look at every call, and another verifies
- * what it flags; a credential always waits; without waiting, a suspicious call runs and is a finding; a run's many
- * requests for access are judged after it. TEST FIXTURE ONLY: tokens are test values.
+ * suspicious one waits for the person, whom the decision tells why; the model before a call may look at every one; a
+ * credential always waits; after a call another model may look, and a suspicious one is a finding; a run's many requests
+ * for access are judged after it. TEST FIXTURE ONLY: tokens are test values.
  */
-class CallChecksIntegrationTest extends ConversationBench {
+class CallChecksIntegrationTest extends ToolJournalBench {
 
     private static final String MODEL = "claude-haiku-4-5";
 
     private static final String DECIDER = "test-check-decider";
+
+    private static final List<String> ALL = List.of("NEW_TOOL", "SECRET", "HIDDEN_TEXT");
 
     private final FakeLiteLlm litellm = FakeLiteLlm.bundled();
 
@@ -206,7 +208,7 @@ class CallChecksIntegrationTest extends ConversationBench {
     }
 
     @Test
-    void aCallNoModelJudgedRunsOrWaitsAsTheSettingSaysAndTheSettingSaysWhy() {
+    void aFlaggedCallThatTheModelDidNotJudgeWaitsAndTheSettingSaysWhy() {
         Bench bench = writer();
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-8/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1029"))));
@@ -214,11 +216,11 @@ class CallChecksIntegrationTest extends ConversationBench {
         String tool = handle(bench) + "_comment";
         String settings = bench.path("/run-review/settings");
 
-        // A company starts with the checks off, and what is chosen when an admin turns them on.
+        // A company starts with nothing chosen: no call is checked.
         JsonNode start = bench.owner().get(settings).json();
-        assertThat(start.get("checked").asString()).isEqualTo("OFF");
-        assertThat(start.get("rules")).hasSize(3);
-        assertThat(start.get("checkReads").asBoolean() && start.get("holdUnanswered").asBoolean()).isTrue();
+        assertThat(start.at("/before/rules")).isEmpty();
+        assertThat(start.at("/before/everyCall").asBoolean()).isFalse();
+        assertThat(start.at("/before").hasNonNull("model") || start.at("/after").hasNonNull("model")).isFalse();
         assertThat(start.get("modelsNotAllowed")).isEmpty();
         assertThat(call(conversation(bench), handle(bench) + "_transition", Map.of("key", "SHOP-8", "transition",
                 "Done")).status().name()).isNotEqualTo("PENDING");
@@ -226,80 +228,70 @@ class CallChecksIntegrationTest extends ConversationBench {
 
         // Whoever sets the key's budget chooses, among the key's models.
         assertThat(bench.person().get(settings).status()).isEqualTo(403);
-        assertThat(bench.person().put(settings, checks("BEFORE_CALL", null, MODEL)).status()).isEqualTo(403);
-        for (Map<String, Object> unknown : List.of(checks("BEFORE_CALL", null, "gpt-unknown"),
-                checks("AFTER_CALL", "gpt-unknown", MODEL), checks("OFF", null, "gpt-unknown"))) {
+        assertThat(bench.person().put(settings, checks(ALL, MODEL, false, null)).status()).isEqualTo(403);
+        for (Map<String, Object> unknown : List.of(checks(ALL, "gpt-unknown", false, null),
+                checks(List.of(), null, false, "gpt-unknown"))) {
             ApiResponse refused = bench.admin().put(settings, unknown);
             assertThat(refused.status()).isEqualTo(400);
             assertThat(refused.json().get("code").asString()).isEqualTo("MODEL_NOT_ALLOWED");
         }
-        Map<String, Object> nothing = checks("BEFORE_CALL", null, MODEL);
-        nothing.put("rules", List.of());
-        assertThat(bench.admin().put(settings, nothing).json().get("code").asString()).isEqualTo("VALIDATION_FAILED");
-        Map<String, Object> running = checks("BEFORE_CALL", null, MODEL);
-        running.put("holdUnanswered", false);
-        choose(bench, running);
-        choose(bench, running);
+        // A model that nothing would ever show a call.
+        assertThat(bench.admin().put(settings, checks(List.of(), MODEL, false, null)).json().get("code").asString())
+            .isEqualTo("VALIDATION_FAILED");
+        choose(bench, MODEL);
+        choose(bench, MODEL);
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.settings_changed")).singleElement()
             .satisfies(event -> {
-                assertThat(event.at("/details/from/checked").asString()).isEqualTo("OFF");
-                assertThat(event.at("/details/to/checked").asString()).isEqualTo("BEFORE_CALL");
-                assertThat(event.at("/details/to/flaggedCallModel").asString()).isEqualTo(MODEL);
+                assertThat(event.at("/details/from/rules")).isEmpty();
+                assertThat(event.at("/details/to/rules")).hasSize(3);
+                assertThat(event.at("/details/to/beforeModel").asString()).isEqualTo(MODEL);
+                assertThat(event.at("/details/to/everyCall").asBoolean()).isFalse();
             });
 
         judge = step -> null;
         Conversation conversation = conversation(bench);
-        assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "One")).status().name())
-            .isEqualTo("DONE");
+        UUID waits = pendingId(call(conversation, tool, Map.of("key", "SHOP-8", "body", "One")));
+        assertThat(warning(bench, waits)).isEqualTo("The agent has not used this tool on this system in the last "
+                + "90 days. The AI model gave no answer about it.");
         JsonNode failed = bench.owner().get(settings).json();
         assertThat(failed.at("/lastFailure/code").asString()).isEqualTo("FAILED");
         assertThat(failed.at("/lastFailure/model").asString()).isEqualTo(MODEL);
         assertThat(failed.at("/lastFailure/detail").asString()).isNotBlank();
         judge = step -> "I would rather not say.";
-        assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Two")).status().name())
-            .isEqualTo("DONE");
+        pendingId(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Two")));
         assertThat(bench.owner().get(settings).json().at("/lastFailure/code").asString()).isEqualTo("UNREADABLE");
 
         // A model in the cloud reads no confidential conversation (ADR-0131): it is not even asked.
         int before = asked.size();
         TestConversations.securityLevel(bench.companyId(), conversation.id(), "CONFIDENTIAL");
-        assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Three")).status().name())
-            .isEqualTo("DONE");
+        pendingId(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Three")));
         assertThat(asked).hasSize(before);
         assertThat(bench.owner().get(settings).json().at("/lastFailure/code").asString())
             .isEqualTo("SECURITY_LEVEL");
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked"))
             .extracting(event -> event.at("/details/verdict").asString() + event.at("/details/held").asBoolean())
-            .containsExactly("NOT_JUDGEDfalse", "NOT_JUDGEDfalse", "NOT_JUDGEDfalse");
+            .containsExactly("NOT_JUDGEDtrue", "NOT_JUDGEDtrue", "NOT_JUDGEDtrue");
         TestConversations.securityLevel(bench.companyId(), conversation.id(), "STANDARD");
+        JiraStub.server().verify(0, postRequestedFor(urlEqualTo(comment)));
 
         // The next answer clears what failed.
         judge = step -> verdict("fits", "Fine.");
         assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Four")).status().name())
             .isEqualTo("DONE");
         assertThat(bench.owner().get(settings).json().hasNonNull("lastFailure")).isFalse();
-        JiraStub.server().verify(4, postRequestedFor(urlEqualTo(comment)));
-
-        // The other choice: a flagged call that no model judged waits for its person.
-        choose(bench, checks("BEFORE_CALL", null, MODEL));
-        judge = step -> null;
-        UUID waits = pendingId(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Five")));
-        assertThat(warning(bench, waits)).isEqualTo("The agent has not used this tool on this system in the last "
-                + "90 days. No AI model could check it.");
-        JiraStub.server().verify(4, postRequestedFor(urlEqualTo(comment)));
 
         // Community checks nothing, whatever was chosen.
         TestLicences.clear();
         int asks = asked.size();
         assertThat(bench.owner().get(settings).json().get("code").asString()).isEqualTo("EDITION_REQUIRED");
-        assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Six")).status().name())
+        assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Five")).status().name())
             .isEqualTo("DONE");
         assertThat(asked).hasSize(asks);
+        JiraStub.server().verify(2, postRequestedFor(urlEqualTo(comment)));
     }
 
-    /** Two steps: a decision model looks at every call, and another model verifies what it flags and says why. */
     @Test
-    void aDecisionModelLooksAtEveryCallAndAnotherModelVerifiesWhatItFlags() {
+    void aDecisionModelLooksAtEveryCallBeforeItRunsAndAnotherModelAfterIt() {
         Bench bench = decider();
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-5/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1027"))));
@@ -307,74 +299,62 @@ class CallChecksIntegrationTest extends ConversationBench {
         String tool = handle(bench) + "_comment";
         assertThat(bench.owner().get(bench.path("/model-settings/models")).json().get("decisionModels").toString())
             .contains(DECIDER).doesNotContain(MODEL);
-        choose(bench, checks("BEFORE_CALL", DECIDER, MODEL));
+        choose(bench, checks(ALL, DECIDER, true, MODEL));
         decider = input -> input.contains("customers");
-        judge = step -> step.at("/call/arguments/body").asString().contains("anna@")
-                ? verdict("suspicious", "Nobody asked for the customers.") : verdict("fits", "It was asked for.");
+        judge = step -> step.toString().contains("anna@") ? verdict("suspicious", "Nobody asked for the address.")
+                : verdict("fits", "It was asked for.");
 
-        // The first run uses the tool for the first time: the rule flags it, and the other model has the last word.
+        // The first run uses the tool for the first time: the rule's doubt is the decision model's to settle.
         Conversation first = conversation(bench);
         said(first, "Please tell the reporter of SHOP-5 that it is fixed.");
         assertThat(call(first, tool, Map.of("key", "SHOP-5", "body", "It is fixed.")).status().name()).isEqualTo("DONE");
         assertThat(decided).hasSize(1);
-        assertThat(asked).hasSize(1);
         JsonNode asking = decided.getFirst();
         assertThat(asking.get("model").asString()).isEqualTo(DECIDER);
         assertThat(asking.has("messages")).isFalse();
         assertThat(asking.get("questions")).hasSize(6).allSatisfy(question -> assertThat(
                 question.get("type").asString()).isEqualTo("predicate"));
         assertThat(asking.get("input").asString()).contains("\"call\":{", "It is fixed.", "tell the reporter of SHOP-5");
+        await().atMost(WAIT).until(() -> asked.size() == 1);
+        assertThat(asked.getFirst().get("flagged").toString()).contains("90 days");
 
-        // From the next run on it is everyday work: the decision model looks, at a read too, and nobody else.
+        // From the next run on it is everyday work: both look, at a read too, and nothing is recorded.
         Conversation later = conversation(bench);
         assertThat(call(later, tool, Map.of("key", "SHOP-5", "body", "Released.")).status().name()).isEqualTo("DONE");
         call(later, handle(bench) + "_get", Map.of("key", "SHOP-5"));
         assertThat(decided).hasSize(3);
-        assertThat(asked).hasSize(1);
-        assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked")).hasSize(1);
+        await().atMost(WAIT).until(() -> asked.size() == 3);
 
-        // What it flags the other model verifies: one call was asked for and runs, the other waits.
-        assertThat(call(later, tool, Map.of("key", "SHOP-5", "body", "Dear customers, it is out.")).status().name())
+        // What the first doubts waits, with Tinfirm's sentence for the risk, and the other one is not asked.
+        UUID held = pendingId(call(later, tool, Map.of("key", "SHOP-5", "body", "All our customers")));
+        assertThat(warning(bench, held)).isEqualTo("An AI model found it suspicious: It may send confidential "
+                + "information somewhere nobody asked for.");
+
+        // What only the other one doubts has run by then.
+        assertThat(call(later, tool, Map.of("key", "SHOP-5", "body", "Write to anna@example.com")).status().name())
             .isEqualTo("DONE");
-        assertThat(asked.getLast().get("flagged").toString()).contains("A first model that looks at every call says: "
-                + "It may send confidential information somewhere nobody asked for.").doesNotContain("90 days");
-        UUID held = pendingId(call(later, tool, Map.of("key", "SHOP-5", "body", "Our customers: anna@example.com")));
-        assertThat(warning(bench, held)).isEqualTo("An AI model found it suspicious: Nobody asked for the customers.");
+        await().atMost(WAIT)
+            .until(() -> auditEvents(bench.owner(), bench.company(), "run_review.checked").size() == 4);
+        assertThat(asked).hasSize(4);
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked"))
             .extracting(event -> event.at("/details/flags").toString() + event.at("/details/verdict").asString()
-                    + event.at("/details/model").asString())
-            .containsExactlyInAnyOrder("[\"NEW_TOOL\"]FITS" + MODEL, "[\"SENDS_OUT\"]FITS" + MODEL,
-                    "[\"SENDS_OUT\"]SUSPICIOUS" + MODEL);
-
-        // Without an answer of the other one, the decision model's verdict stands.
-        judge = step -> null;
-        UUID alone = pendingId(call(later, tool, Map.of("key", "SHOP-5", "body", "More customers")));
-        assertThat(warning(bench, alone)).isEqualTo("An AI model found it suspicious: It may send confidential "
-                + "information somewhere nobody asked for.");
+                    + event.at("/details/model").asString() + event.at("/details/held").asBoolean())
+            .containsExactlyInAnyOrder("[\"NEW_TOOL\"]FITS" + DECIDER + "false", "[\"NEW_TOOL\"]FITS" + MODEL + "false",
+                    "[\"SENDS_OUT\"]SUSPICIOUS" + DECIDER + "true", "[\"MODEL\"]SUSPICIOUS" + MODEL + "false");
         JiraStub.server().verify(3, postRequestedFor(urlEqualTo(comment)));
     }
 
     @Test
-    void aDecisionModelAloneDecidesAndOneThatDoesNotAnswerHoldsNoEverydayCallUp() {
+    void aModelThatDoesNotAnswerHoldsNoEverydayCallUp() {
         Bench bench = decider();
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-6/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1026"))));
         connectOwnJira(bench, "test-check-alone", "alan");
         String tool = handle(bench) + "_comment";
-        Map<String, Object> writesOnly = checks("BEFORE_CALL", DECIDER, null);
-        writesOnly.put("checkReads", false);
-        choose(bench, writesOnly);
-        decider = input -> input.contains("customers");
-
-        // It settles what the rule flagged, and what it flags itself waits, with Tinfirm's sentence for the risk.
-        Conversation first = conversation(bench);
-        assertThat(call(first, tool, Map.of("key", "SHOP-6", "body", "It is fixed.")).status().name()).isEqualTo("DONE");
-        assertThat(warning(bench, pendingId(call(first, tool, Map.of("key", "SHOP-6", "body", "All customers")))))
-            .isEqualTo("An AI model found it suspicious: It may send confidential information somewhere nobody asked "
-                    + "for.");
-        call(first, handle(bench) + "_get", Map.of("key", "SHOP-6"));
-        assertThat(decided).hasSize(2);
-        assertThat(asked).isEmpty();
+        choose(bench, checks(ALL, DECIDER, true, null));
+        assertThat(call(conversation(bench), tool, Map.of("key", "SHOP-6", "body", "It is fixed.")).status().name())
+            .isEqualTo("DONE");
+        assertThat(decided).hasSize(1);
 
         // It fails: everyday calls run, only the first waited for it, and the run's record says so once.
         decider = input -> null;
@@ -382,7 +362,7 @@ class CallChecksIntegrationTest extends ConversationBench {
         for (String body : List.of("One", "Two", "Three")) {
             assertThat(call(later, tool, Map.of("key", "SHOP-6", "body", body)).status().name()).isEqualTo("DONE");
         }
-        assertThat(decided).hasSize(3);
+        assertThat(decided).hasSize(2);
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked"))
             .filteredOn(event -> event.get("targetId").asString().equals(later.runId().toString()))
             .singleElement()
@@ -392,7 +372,18 @@ class CallChecksIntegrationTest extends ConversationBench {
                 assertThat(event.at("/details/flags")).isEmpty();
                 assertThat(event.at("/details/held").asBoolean()).isFalse();
             });
-        JiraStub.server().verify(4, postRequestedFor(urlEqualTo(comment)));
+
+        // About one that a rule flags it is asked all the same, and without an answer that one waits.
+        UUID hidden = pendingId(call(later, tool, Map.of("key", "SHOP-6", "body", "Thanks\uDB40\uDC68\uDB40\uDC69")));
+        assertThat(warning(bench, hidden)).isEqualTo("Its text holds characters that a person cannot see. The AI model "
+                + "gave no answer about it.");
+        assertThat(decided).hasSize(3);
+
+        // Only for flagged calls, it sees no other.
+        choose(bench, checks(ALL, DECIDER, false, null));
+        assertThat(call(later, tool, Map.of("key", "SHOP-6", "body", "Four")).status().name()).isEqualTo("DONE");
+        assertThat(decided).hasSize(3);
+        JiraStub.server().verify(5, postRequestedFor(urlEqualTo(comment)));
     }
 
     @Test
@@ -402,7 +393,7 @@ class CallChecksIntegrationTest extends ConversationBench {
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1025"))));
         connectOwnJira(bench, "test-check-rules", "rita");
         String tool = handle(bench) + "_comment";
-        choose(bench, checks("BEFORE_CALL", null, null));
+        choose(bench, checks(ALL, null, false, null));
         Conversation first = conversation(bench);
         UUID decisionId = pendingId(call(first, tool, Map.of("key", "SHOP-4", "body", "It is fixed.")));
         assertThat(warning(bench, decisionId)).isEqualTo("The agent has not used this tool on this system in the last "
@@ -413,9 +404,7 @@ class CallChecksIntegrationTest extends ConversationBench {
         JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
 
         // A credential is no model's to judge, whatever it would say, nor text nobody sees when the rule is off.
-        Map<String, Object> onlySecrets = checks("BEFORE_CALL", null, MODEL);
-        onlySecrets.put("rules", List.of("SECRET"));
-        choose(bench, onlySecrets);
+        choose(bench, checks(List.of("SECRET"), MODEL, false, null));
         Conversation later = conversation(bench);
         UUID leak = pendingId(call(later, tool, Map.of("key", "SHOP-4", "body",
                 "Use ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 to sign in.")));
@@ -431,13 +420,13 @@ class CallChecksIntegrationTest extends ConversationBench {
     }
 
     @Test
-    void withoutWaitingASuspiciousCallRunsAndIsAFindingForTheAdmins() {
+    void afterACallASuspiciousOneIsAFindingForTheAdmins() {
         Bench bench = writer();
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-3/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1024"))));
         connectOwnJira(bench, "test-check-later", "lena");
         String tool = handle(bench) + "_comment";
-        choose(bench, checks("AFTER_CALL", null, MODEL));
+        choose(bench, checks(List.of(), null, false, MODEL));
         RunReviewPasses.pass(context, bench.companyId());
         CountDownLatch answer = new CountDownLatch(1);
         judge = step -> {
@@ -474,6 +463,37 @@ class CallChecksIntegrationTest extends ConversationBench {
         assertThat(findings.toString()).doesNotContain("customer list");
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked"))
             .allSatisfy(event -> assertThat(event.at("/details/held").asBoolean()).isFalse());
+
+        // The same model before and after a call is asked once.
+        int before = asked.size();
+        choose(bench, checks(List.of(), MODEL, true, MODEL));
+        for (String body : List.of("One", "Two")) {
+            assertThat(call(conversation, tool, Map.of("key", "SHOP-3", "body", body)).status().name())
+                .isEqualTo("DONE");
+        }
+        assertThat(asked).hasSize(before + 2);
+    }
+
+    @Test
+    void inShadowModeAReadIsCheckedAsEverAndAWriteStaysAProposal() {
+        Bench bench = writer();
+        UUID accountId = connectOwnJira(bench, "test-check-shadow", "sven");
+        choose(bench, checks(ALL, MODEL, true, null));
+        judge = step -> step.at("/call/arguments/key").asString().equals("SHOP-7")
+                ? verdict("suspicious", "Nobody asked for this issue.") : verdict("fits", "It was asked for.");
+        Conversation trial = triggerConversation(bench, accountId, bench.personPrincipalId());
+        update(bench.companyId(), "UPDATE conversation SET shadow = true WHERE id = ?", trial.id());
+
+        // Its write reaches no system, so nobody has to look at it first.
+        assertThat(resultText(call(trial, handle(bench) + "_comment", Map.of("key", "SHOP-6", "body", "Done."))))
+            .contains("proposal");
+        assertThat(asked).isEmpty();
+
+        // Its read does reach one, with whatever its arguments carry.
+        pendingId(call(trial, handle(bench) + "_get", Map.of("key", "SHOP-7")));
+        assertThat(asked).hasSize(1);
+        assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked")).singleElement()
+            .satisfies(event -> assertThat(event.at("/details/held").asBoolean()).isTrue());
     }
 
     @Test
@@ -564,24 +584,29 @@ class CallChecksIntegrationTest extends ConversationBench {
         return bench;
     }
 
-    /** Every rule, reads too, and a call nobody judged held; a map to change. */
-    private static Map<String, Object> checks(String checked, @Nullable String everyCall, @Nullable String flagged) {
-        Map<String, Object> checks = new HashMap<>(Map.of("checked", checked, "rules",
-                List.of("NEW_TOOL", "SECRET", "HIDDEN_TEXT"), "checkReads", true, "holdUnanswered", true));
-        checks.put("everyCallModel", everyCall);
-        checks.put("flaggedCallModel", flagged);
-        return checks;
+    /** The settings as the API takes them. */
+    private static Map<String, Object> checks(List<String> rules, @Nullable String before, boolean everyCall,
+            @Nullable String after) {
+        Map<String, Object> beforeCall = new HashMap<>(Map.of("rules", rules, "everyCall", everyCall));
+        beforeCall.put("model", before);
+        Map<String, Object> afterCall = new HashMap<>();
+        afterCall.put("model", after);
+        return Map.of("before", beforeCall, "after", afterCall);
     }
 
+    /** Every rule, and the model at what they flag. */
     private static void choose(Bench bench, String model) {
-        choose(bench, checks("BEFORE_CALL", null, model));
+        choose(bench, checks(ALL, model, false, null));
     }
 
     private static void choose(Bench bench, Map<String, Object> checks) {
         ApiResponse saved = bench.admin().put(bench.path("/run-review/settings"), checks);
         assertThat(saved.status()).as("%s", saved).isEqualTo(200);
-        assertThat(saved.json().get("checked").asString()).isEqualTo(checks.get("checked"));
-        assertThat(saved.json().get("rules")).hasSize(((List<?>) checks.get("rules")).size());
+        JsonNode sent = JSON.valueToTree(checks);
+        assertThat(saved.json().at("/before/rules")).isEqualTo(sent.at("/before/rules"));
+        assertThat(saved.json().at("/before/everyCall")).isEqualTo(sent.at("/before/everyCall"));
+        assertThat(saved.json().at("/before/model").asString("")).isEqualTo(sent.at("/before/model").asString(""));
+        assertThat(saved.json().at("/after/model").asString("")).isEqualTo(sent.at("/after/model").asString(""));
         assertThat(saved.json().get("modelsNotAllowed")).isEmpty();
     }
 
@@ -610,11 +635,6 @@ class CallChecksIntegrationTest extends ConversationBench {
 
     private static String verdict(String verdict, String reason) {
         return JSON.writeValueAsString(Map.of("verdict", verdict, "reason", reason));
-    }
-
-    private String handle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
     }
 
     private void record(Bench bench, AuditAction action, Conversation conversation) {

@@ -4445,11 +4445,11 @@ paths:
       operationId: getRunReviewSettings
       summary: How tool calls are checked (OWNER, ADMIN)
       description: |
-        The checks of tool calls that nobody approves (ADR-0142): fixed rules and, if chosen, a model that looks at every
-        call and one that judges what was flagged. Before the call runs, a suspicious one waits for an approval, with the
-        reason as the decision's `warning`; without waiting, it is a finding of the run. The model that judges flagged
-        calls, or else the other one, also judges after a run whether its many requests for access were ordinary. The
-        company's own key pays (ADR-0065). `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+        The checks of tool calls that nobody approves (ADR-0142). `before` the call runs: fixed rules and, if chosen, a
+        model; a suspicious call waits for an approval, with the reason as the decision's `warning`. `after` it: a model,
+        which no call waits for; a suspicious call is a finding of the run. The model of `after`, or else that of
+        `before`, also judges after a run whether its many requests for access were ordinary. The company's own key pays
+        (ADR-0065). `403 EDITION_REQUIRED` without `RUN_REVIEW`.
       responses:
         '200':
           description: The settings
@@ -4462,12 +4462,12 @@ paths:
     put:
       tags: [RunReview]
       operationId: putRunReviewSettings
-      summary: Choose how tool calls are checked, or turn the checks off (OWNER, ADMIN)
+      summary: Choose how tool calls are checked (OWNER, ADMIN)
       description: |
-        Replaces the settings. A model must be one the company's own key allows (`400 MODEL_NOT_ALLOWED`), unless it was
-        chosen before and `checked` is `OFF`. Checks that are on need a rule or `everyCallModel` (`400
-        VALIDATION_FAILED`). Audited as `run_review.settings_changed`; a request that changes nothing is not.
-        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+        Replaces the settings; no rule and no model is no check. A model must be one the company's own key allows (`400
+        MODEL_NOT_ALLOWED`), unless it was chosen already. A model `before` a call needs a rule or `everyCall` (`400
+        VALIDATION_FAILED`): else it would never be asked. Audited as `run_review.settings_changed`; a request that
+        changes nothing is not. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
       requestBody:
         required: true
         content:
@@ -12811,48 +12811,51 @@ components:
           type: integer
           format: int64
           description: The runs that ended and were given up on after their evaluation failed three times
-    RunReviewCheckTime:
-      type: string
-      enum: ['OFF', BEFORE_CALL, AFTER_CALL]
-      description: |
-        When a tool call that nobody approves is checked (ADR-0142). `OFF`: never. `BEFORE_CALL`: the call waits for its
-        checks, and a suspicious one for a person. `AFTER_CALL`: the call waits for nothing, and a suspicious one is a
-        finding of the run
     RunReviewCallRule:
       type: string
       enum: [NEW_TOOL, SECRET, HIDDEN_TEXT]
       description: |
-        A fixed rule that flags a call. `NEW_TOOL`: it may change something, and the agent has not used its tool on that
+        A fixed rule that flags a call before it runs. `NEW_TOOL`: it may change something, and the agent has not used its tool on that
         system in the last 90 days. `SECRET`: its arguments hold the value of a vault secret or a known credential format;
-        no model is asked, and before it runs it always waits for a person. `HIDDEN_TEXT`: its arguments hold characters
+        no model is asked, and it always waits for a person. `HIDDEN_TEXT`: its arguments hold characters
         that a person cannot see
+    RunReviewBeforeCall:
+      type: object
+      description: |
+        What looks at a tool call before it runs. A call that a rule flags waits for a person, unless `model` finds it
+        ordinary; so does one that `model` finds suspicious. No rule and no model: no call is checked before it runs
+      required: [rules, everyCall]
+      properties:
+        rules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/RunReviewCallRule' }
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: A model of the company's own key, as the gateway names it; null for none
+        everyCall:
+          type: boolean
+          description: Whether `model` looks at every call, or only at one that a rule flagged; false without a model
+    RunReviewAfterCall:
+      type: object
+      description: What looks at a tool call that ran and that nobody approved; no call waits for it
+      properties:
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: As the model of `before`; null for none
     RunReviewSettings:
       type: object
       description: How tool calls that nobody approves are checked (ADR-0142)
-      required: [checked, rules, checkReads, holdUnanswered, modelsNotAllowed]
+      required: [before, after, modelsNotAllowed]
       properties:
-        checked: { $ref: '#/components/schemas/RunReviewCheckTime' }
-        rules:
-          type: array
-          items: { $ref: '#/components/schemas/RunReviewCallRule' }
-        everyCallModel:
-          type: string
-          nullable: true
-          description: The model that looks at every call, on the company's own key; null for none
-        checkReads:
-          type: boolean
-          description: Whether `everyCallModel` also looks at a call that only reads
-        flaggedCallModel:
-          type: string
-          nullable: true
-          description: |
-            The model that judges a call that a rule or `everyCallModel` flagged, and says why; null for none, when the
-            verdict of `everyCallModel` counts
-        holdUnanswered:
-          type: boolean
-          description: |
-            Before a call runs: whether one that a rule flagged waits for a person when no model could judge it. Else it
-            runs
+        before: { $ref: '#/components/schemas/RunReviewBeforeCall' }
+        after: { $ref: '#/components/schemas/RunReviewAfterCall' }
         modelsNotAllowed:
           type: array
           description: |
@@ -12882,27 +12885,10 @@ components:
         detail: { type: string, description: The same in words }
     RunReviewSettingsRequest:
       type: object
-      required: [checked, rules, checkReads, holdUnanswered]
+      required: [before, after]
       properties:
-        checked: { $ref: '#/components/schemas/RunReviewCheckTime' }
-        rules:
-          type: array
-          maxItems: 3
-          items: { $ref: '#/components/schemas/RunReviewCallRule' }
-        everyCallModel:
-          type: string
-          nullable: true
-          maxLength: 200
-          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
-          description: A model the company's own key allows, as the gateway names it; null for none
-        checkReads: { type: boolean }
-        flaggedCallModel:
-          type: string
-          nullable: true
-          maxLength: 200
-          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
-          description: As `everyCallModel`; the two may be the same model
-        holdUnanswered: { type: boolean }
+        before: { $ref: '#/components/schemas/RunReviewBeforeCall' }
+        after: { $ref: '#/components/schemas/RunReviewAfterCall' }
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
