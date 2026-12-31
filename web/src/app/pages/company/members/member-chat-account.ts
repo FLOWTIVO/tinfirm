@@ -1,16 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideUnlink } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideUnlink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { removeMemberChatAccount } from '../../../api/generated/functions';
 import type { MemberAccount } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 
 /**
  * An admin removes a member's account on a chat system, their link or their Slack sign-in (package
@@ -20,8 +18,8 @@ import { Notify } from '../../../core/notify';
  */
 @Component({
   selector: 'app-member-chat-account',
-  imports: [NgIcon, HlmAlertImports, HlmAlertDialogImports, HlmButton, HlmSpinner],
-  providers: [provideIcons({ lucideCircleAlert, lucideUnlink })],
+  imports: [ConfirmDialog, NgIcon, HlmButton],
+  providers: [provideIcons({ lucideUnlink })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex' },
   template: `
@@ -39,39 +37,20 @@ import { Notify } from '../../../core/notify';
       Remove link<span class="sr-only"> on {{ account().systemName }}</span>
     </button>
 
-    <hlm-alert-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove the {{ account().systemName }} link of {{ name() }}?</h2>
-          <p hlmAlertDialogDescription>
-            For a chat account that is not {{ name() }}'s any more, or was taken over. The bot
-            refuses its direct messages until {{ name() }} links again; their open direct-message
-            conversations stay, readable in the app. The audit log records that you removed it.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-member-chat-account"
-            [disabled]="busy()"
-            (click)="remove()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove the link
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="open()"
+      heading="Remove the {{ account().systemName }} link of {{ name() }}?"
+      confirmLabel="Remove the link"
+      [busy]="busy()"
+      [error]="error()"
+      confirmTestId="confirm-remove-member-chat-account"
+      (confirm)="remove()"
+      (closed)="open.set(false)"
+    >
+      For a chat account that is not {{ name() }}'s any more, or was taken over. The bot refuses its
+      direct messages until {{ name() }} links again; their open direct-message conversations stay,
+      readable in the app. The audit log records that you removed it.
+    </app-confirm-dialog>
   `,
 })
 export class MemberChatAccount {

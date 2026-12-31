@@ -13,7 +13,6 @@ import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBot, lucideCircleAlert, lucideKeyRound, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -29,6 +28,7 @@ import {
 import type { ExternalSystem, ServiceIdentity } from '../../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
+import { ConfirmDialog } from '../../../../shared/confirm-dialog';
 import { firstError } from '../../../../shared/forms';
 import { refusalReason } from '../../../../shared/token-hints';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
@@ -69,11 +69,11 @@ export interface BotHolder {
 @Component({
   selector: 'app-chat-bot',
   imports: [
+    ConfirmDialog,
     FormField,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -315,39 +315,20 @@ export interface BotHolder {
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove the bot of {{ s.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its {{ tokenWord() }} is deleted. Until a bot is set again, what people write to Tinfirm
-            in {{ platform() }} is checked and dropped, and never answered later. Open conversations
-            stay, readable in the app.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-bot"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove the bot
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removeOpen()"
+      heading="Remove the bot of {{ s.name }}?"
+      confirmLabel="Remove the bot"
+      [busy]="removeBusy()"
+      [error]="removeError()"
+      confirmTestId="confirm-remove-bot"
+      (confirm)="confirmRemove()"
+      (closed)="removeOpen.set(false)"
+    >
+      Its {{ tokenWord() }} is deleted. Until a bot is set again, what people write to Tinfirm in
+      {{ platform() }} is checked and dropped, and never answered later. Open conversations stay,
+      readable in the app.
+    </app-confirm-dialog>
   `,
 })
 export class ChatBot {

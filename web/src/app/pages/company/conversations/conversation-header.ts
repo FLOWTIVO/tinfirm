@@ -16,7 +16,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideCheck,
-  lucideCircleAlert,
   lucideEllipsis,
   lucideExternalLink,
   lucideFlaskConical,
@@ -26,8 +25,6 @@ import {
   lucideSquare,
   lucideSquareCheck,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -38,6 +35,7 @@ import { Notify } from '../../../core/notify';
 import { initials } from '../../../shared/forms';
 import { ChatPlace } from '../../../shared/chat/chat-place';
 import { ClientBadge } from '../../../shared/client-badge';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { SecurityLevelChip } from '../../../shared/security-level-chip';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { LiveDot, stoppedAtTimeLimit } from '../../../shared/run-status';
@@ -170,10 +168,9 @@ export class ConversationMeta {
 @Component({
   selector: 'app-conversation-header',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDropdownMenuImports,
     HlmInput,
@@ -186,7 +183,6 @@ export class ConversationMeta {
     provideIcons({
       lucideArrowLeft,
       lucideCheck,
-      lucideCircleAlert,
       lucideEllipsis,
       lucideFlaskConical,
       lucidePanelRight,
@@ -421,39 +417,21 @@ export class ConversationMeta {
       (closed)="savingCase.set(null)"
     />
 
-    <hlm-alert-dialog [state]="endOpen() ? 'open' : 'closed'" (closed)="endOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>End this conversation?</h2>
-          <p hlmAlertDialogDescription>
-            It takes nothing more: no message, no turn. A turn that runs finishes and its result is
-            kept; open questions and approvals are cancelled. Its outputs and files stay. You can’t
-            undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (endError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="end-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy() === 'end'">Keep it open</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-end"
-            [disabled]="busy() === 'end'"
-            (click)="end()"
-          >
-            @if (busy() === 'end') {
-              <hlm-spinner aria-hidden="true" />
-            }
-            End conversation
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="endOpen()"
+      heading="End this conversation?"
+      confirmLabel="End conversation"
+      cancelLabel="Keep it open"
+      [busy]="busy() === 'end'"
+      [error]="endError()"
+      confirmTestId="confirm-end"
+      errorTestId="end-error"
+      (confirm)="end()"
+      (closed)="endOpen.set(false)"
+    >
+      It takes nothing more: no message, no turn. A turn that runs finishes and its result is kept;
+      open questions and approvals are cancelled. Its outputs and files stay. You can’t undo this.
+    </app-confirm-dialog>
   `,
 })
 export class ConversationHeader {

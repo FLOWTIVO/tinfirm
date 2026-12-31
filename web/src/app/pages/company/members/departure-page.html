@@ -283,31 +283,19 @@
   }
 </div>
 
-<hlm-alert-dialog [state]="forceOpen() ? 'open' : 'closed'" (closed)="forceOpen.set(false)">
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="force-dialog">
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Close it with items open?</h2>
-      <p hlmAlertDialogDescription>
-        {{ plural(openItems(), 'item') }} still {{ openItems() === 1 ? 'needs' : 'need' }}
-        someone: paused triggers, groups without members or accounts they connected. Closing it
-        anyway ends the admins’ inbox item and leaves them as they are; the audit log records that
-        you accepted it.
-      </p>
-    </hlm-alert-dialog-header>
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="closeBusy()">Keep it open</button>
-      <button
-        hlmAlertDialogAction
-        variant="destructive"
-        data-testid="confirm-force"
-        [disabled]="closeBusy()"
-        (click)="close(true)"
-      >
-        @if (closeBusy()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Close anyway
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+<app-confirm-dialog
+  [open]="forceOpen()"
+  heading="Close it with items open?"
+  confirmLabel="Close anyway"
+  cancelLabel="Keep it open"
+  [busy]="closeBusy()"
+  testId="force-dialog"
+  confirmTestId="confirm-force"
+  (confirm)="close(true)"
+  (closed)="forceOpen.set(false)"
+>
+  {{ plural(openItems(), 'item') }} still {{ openItems() === 1 ? 'needs' : 'need' }}
+  someone: paused triggers, groups without members or accounts they connected. Closing it anyway
+  ends the admins’ inbox item and leaves them as they are; the audit log records that you accepted
+  it.
+</app-confirm-dialog>

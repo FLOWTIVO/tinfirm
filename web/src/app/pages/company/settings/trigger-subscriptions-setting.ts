@@ -9,7 +9,6 @@ import {
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
@@ -18,6 +17,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 
@@ -32,9 +32,9 @@ import { SettingRow } from './setting-row';
 @Component({
   selector: 'app-trigger-subscriptions-setting',
   imports: [
+    ConfirmDialog,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmSkeleton,
     HlmSwitchImports,
     ErrorState,
@@ -105,23 +105,19 @@ import { SettingRow } from './setting-row';
       }
     </section>
 
-    <hlm-alert-dialog [state]="confirmOn() ? 'open' : 'closed'" (closed)="cancelOn()">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Let triggers pay with their author’s subscription?</h2>
-          <p hlmAlertDialogDescription>
-            A trigger fires with nobody signed in and its work goes to its audience. Anthropic’s and
-            OpenAI’s terms for a personal plan cover a person’s own use; whether they cover this is
-            the company’s call, not Tinfirm’s. The author still chooses it per trigger, and only for
-            triggers they pay for themselves.
-          </p>
-        </hlm-alert-dialog-header>
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel>Cancel</button>
-          <button hlmAlertDialogAction (click)="turnOn()">Turn on</button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="confirmOn()"
+      heading="Let triggers pay with their author’s subscription?"
+      confirmLabel="Turn on"
+      [destructive]="false"
+      (confirm)="turnOn()"
+      (closed)="cancelOn()"
+    >
+      A trigger fires with nobody signed in and its work goes to its audience. Anthropic’s and
+      OpenAI’s terms for a personal plan cover a person’s own use; whether they cover this is the
+      company’s call, not Tinfirm’s. The author still chooses it per trigger, and only for triggers
+      they pay for themselves.
+    </app-confirm-dialog>
   `,
 })
 export class TriggerSubscriptionsSetting {

@@ -1,18 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideAppWindow, lucideCircleAlert, lucideUnplug } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideAppWindow, lucideUnplug } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
 import { listOAuthGrants, revokeOAuthGrant } from '../../api/generated/functions';
 import type { OAuthGrant, OAuthScopeName } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
 import { Notify } from '../../core/notify';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
 import { Time } from '../../shared/time';
 
@@ -37,18 +35,16 @@ export function grantLevel(grant: OAuthGrant): string {
 @Component({
   selector: 'app-connected-apps',
   imports: [
+    ConfirmDialog,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmBadge,
     HlmButton,
     HlmCardImports,
     HlmSkeleton,
-    HlmSpinner,
     ErrorState,
     Time,
   ],
-  providers: [provideIcons({ lucideAppWindow, lucideCircleAlert, lucideUnplug })],
+  providers: [provideIcons({ lucideAppWindow, lucideUnplug })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section hlmCard aria-labelledby="apps-title">
@@ -128,38 +124,17 @@ export function grantLevel(grant: OAuthGrant): string {
       </div>
     </section>
 
-    <hlm-alert-dialog [state]="revokeOpen() ? 'open' : 'closed'" (closed)="revokeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>
-            Disconnect {{ revoking()?.client?.name }} from {{ revoking()?.companyName }}?
-          </h2>
-          <p hlmAlertDialogDescription>
-            It stops working there at once. To use it again, connect it again from the app.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (revokeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="revokeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="revokeBusy()"
-            (click)="confirmRevoke()"
-          >
-            @if (revokeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Disconnect
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="revokeOpen()"
+      heading="Disconnect {{ revoking()?.client?.name }} from {{ revoking()?.companyName }}?"
+      confirmLabel="Disconnect"
+      [busy]="revokeBusy()"
+      [error]="revokeError()"
+      (confirm)="confirmRevoke()"
+      (closed)="revokeOpen.set(false)"
+    >
+      It stops working there at once. To use it again, connect it again from the app.
+    </app-confirm-dialog>
   `,
 })
 export class ConnectedApps {

@@ -30,7 +30,6 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
@@ -60,6 +59,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { plural } from '../../../shared/labels';
 import { Segmented } from '../../../shared/segmented';
@@ -177,10 +177,10 @@ export function withdrawalText(
 @Component({
   selector: 'app-system-credentials',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmDropdownMenuImports,
@@ -796,81 +796,44 @@ export function withdrawalText(
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content
-        *hlmAlertDialogPortal="let ctx"
-        data-testid="remove-credential-dialog"
+    <app-confirm-dialog
+      [open]="removeOpen()"
+      heading="Remove {{ removing()?.name }}?"
+      confirmLabel="Remove {{ removing()?.name }}"
+      [busy]="removeBusy()"
+      [error]="removeError()"
+      testId="remove-credential-dialog"
+      confirmTestId="confirm-remove-credential"
+      (confirm)="confirmRemove()"
+      (closed)="removeOpen.set(false)"
+    >
+      This cannot be undone.
+      <ul
+        confirmDetails
+        class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
+        data-testid="remove-credential-effects"
       >
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.name }}?</h2>
-          <p hlmAlertDialogDescription>This cannot be undone.</p>
-        </hlm-alert-dialog-header>
-        <ul
-          class="flex list-disc flex-col gap-1.5 rounded-lg border py-3 ps-8 pe-3.5 text-sm text-pretty"
-          data-testid="remove-credential-effects"
-        >
-          @for (line of removeLines(); track $index) {
-            <li>{{ line }}</li>
-          }
-        </ul>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
+        @for (line of removeLines(); track $index) {
+          <li>{{ line }}</li>
         }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-credential"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove {{ removing()?.name }}
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+      </ul>
+    </app-confirm-dialog>
 
-    <hlm-alert-dialog
-      [state]="withdrawOpen() ? 'open' : 'closed'"
+    <app-confirm-dialog
+      [open]="withdrawOpen()"
+      heading="Withdraw {{ withdrawing()?.credential?.name }} from {{
+        withdrawing()?.lending?.name
+      }}?"
+      confirmLabel="Withdraw"
+      [busy]="withdrawBusy()"
+      [error]="withdrawError()"
+      testId="withdraw-dialog"
+      confirmTestId="confirm-withdraw"
+      (confirm)="confirmWithdraw()"
       (closed)="withdrawOpen.set(false)"
     >
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="withdraw-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>
-            Withdraw {{ withdrawing()?.credential?.name }} from {{ withdrawing()?.lending?.name }}?
-          </h2>
-          <p hlmAlertDialogDescription data-testid="withdraw-effects">{{ withdrawText() }}</p>
-        </hlm-alert-dialog-header>
-        @if (withdrawError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="withdrawBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-withdraw"
-            [disabled]="withdrawBusy()"
-            (click)="confirmWithdraw()"
-          >
-            @if (withdrawBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Withdraw
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+      <span data-testid="withdraw-effects">{{ withdrawText() }}</span>
+    </app-confirm-dialog>
   `,
 })
 export class SystemCredentials {

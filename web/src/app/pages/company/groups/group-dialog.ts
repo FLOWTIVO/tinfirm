@@ -22,7 +22,6 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -45,6 +44,7 @@ import { mapSubmissionError, problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError, initials } from '../../../shared/forms';
 import { MembersData } from '../members/members-data';
@@ -75,11 +75,11 @@ export type GroupTarget = GroupSummary | 'new';
 @Component({
   selector: 'app-group-dialog',
   imports: [
+    ConfirmDialog,
     FormField,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -488,38 +488,20 @@ export type GroupTarget = GroupSummary | 'new';
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Delete {{ deleting()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            What it was given goes with it: its members no longer use the agents shared with it, its
-            the credentials lent to it or the service accounts it may use. They stay members of the
-            company. You can't undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="deleteBusy()"
-            (click)="confirmDelete()"
-          >
-            @if (deleteBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete group
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="deleteOpen()"
+      heading="Delete {{ deleting()?.name }}?"
+      confirmLabel="Delete group"
+      [busy]="deleteBusy()"
+      [error]="deleteError()"
+      errorTestId="delete-error"
+      (confirm)="confirmDelete()"
+      (closed)="deleteOpen.set(false)"
+    >
+      What it was given goes with it: its members no longer use the agents shared with it, its the
+      credentials lent to it or the service accounts it may use. They stay members of the company.
+      You can't undo this.
+    </app-confirm-dialog>
   `,
 })
 export class GroupDialog {

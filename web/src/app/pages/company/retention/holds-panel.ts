@@ -10,26 +10,23 @@ import {
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
   lucideEyeOff,
   lucideLock,
   lucideLockOpen,
   lucideMessageSquare,
   lucideUser,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { createHold, findHoldConversation, liftHold } from '../../../api/generated/functions';
 import type { LegalHold } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { conversationIdOf } from '../../../shared/governance-labels';
 import { EditionBadge } from '../../../shared/edition-badge';
 import { ReasonDialog } from '../../../shared/reason-dialog';
@@ -77,22 +74,19 @@ function initialsOf(name: string): string {
 @Component({
   selector: 'app-holds-panel',
   imports: [
+    ConfirmDialog,
     NgIcon,
     RouterLink,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmFieldImports,
     HlmInput,
     HlmNativeSelectImports,
-    HlmSpinner,
     EditionBadge,
     ReasonDialog,
     Segmented,
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideEyeOff,
       lucideLock,
       lucideLockOpen,
@@ -319,38 +313,20 @@ function initialsOf(name: string): string {
       </p>
     </app-reason-dialog>
 
-    <hlm-alert-dialog [state]="liftOpen() ? 'open' : 'closed'" (closed)="liftOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="lift-hold-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Lift the hold on {{ lifting() ? target(lifting()!) : '' }}?</h2>
-          <p hlmAlertDialogDescription>
-            What it held is removed by retention and may be erased again, as anything else. Nobody
-            is told.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (liftError(); as message) {
-          <div hlmAlert variant="destructive" role="alert">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="liftBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-lift-hold"
-            [disabled]="liftBusy()"
-            (click)="lift()"
-          >
-            @if (liftBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Lift the hold
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="liftOpen()"
+      heading="Lift the hold on {{ lifting() ? target(lifting()!) : '' }}?"
+      confirmLabel="Lift the hold"
+      [busy]="liftBusy()"
+      [error]="liftError()"
+      testId="lift-hold-dialog"
+      confirmTestId="confirm-lift-hold"
+      (confirm)="lift()"
+      (closed)="liftOpen.set(false)"
+    >
+      What it held is removed by retention and may be erased again, as anything else. Nobody is
+      told.
+    </app-confirm-dialog>
   `,
 })
 export class HoldsPanel {

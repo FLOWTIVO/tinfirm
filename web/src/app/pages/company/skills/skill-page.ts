@@ -12,15 +12,12 @@ import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
-  lucideCircleAlert,
   lucideDownload,
   lucideEye,
   lucideFile,
   lucideTrash2,
   lucideUpload,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -34,6 +31,7 @@ import type { Skill, SkillVersionSummary } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { fileSize } from '../../../shared/files/file-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
@@ -70,10 +68,9 @@ const NOT_EDITABLE = {
 @Component({
   selector: 'app-skill-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     ErrorState,
@@ -86,7 +83,6 @@ const NOT_EDITABLE = {
   providers: [
     provideIcons({
       lucideArrowLeft,
-      lucideCircleAlert,
       lucideDownload,
       lucideEye,
       lucideFile,
@@ -394,54 +390,39 @@ const NOT_EDITABLE = {
       </div>
     }
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="delete-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle class="break-all">Delete {{ skill()?.name }}?</h2>
-          <p hlmAlertDialogDescription data-testid="delete-consequence">{{ deleteText() }}</p>
-        </hlm-alert-dialog-header>
-        @if (skill()?.agentCount !== 0) {
-          <label class="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="accent-primary mt-0.5 size-4 shrink-0"
-              data-testid="remove-from-agents"
-              [checked]="removeFromAgents()"
-              [disabled]="deleting()"
-              (change)="removeFromAgents.set($any($event.target).checked)"
-            />
-            <span>
-              Also remove it from {{ pinningAgents() }}
-              <span class="text-muted-foreground block text-xs"
-                >Their next turns run without it, agents you don’t edit included. Each agent’s
-                change is recorded in its history and the audit log.</span
-              >
-            </span>
-          </label>
-        }
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="deleting()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete"
+    <app-confirm-dialog
+      [open]="deleteOpen()"
+      heading="Delete {{ skill()?.name }}?"
+      confirmLabel="Delete skill"
+      [busy]="deleting()"
+      [error]="deleteError()"
+      testId="delete-dialog"
+      confirmTestId="confirm-delete"
+      errorTestId="delete-error"
+      (confirm)="remove()"
+      (closed)="deleteOpen.set(false)"
+    >
+      <span data-testid="delete-consequence">{{ deleteText() }}</span>
+      @if (skill()?.agentCount !== 0) {
+        <label confirmDetails class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            class="accent-primary mt-0.5 size-4 shrink-0"
+            data-testid="remove-from-agents"
+            [checked]="removeFromAgents()"
             [disabled]="deleting()"
-            (click)="remove()"
-          >
-            @if (deleting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete skill
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+            (change)="removeFromAgents.set($any($event.target).checked)"
+          />
+          <span>
+            Also remove it from {{ pinningAgents() }}
+            <span class="text-muted-foreground block text-xs"
+              >Their next turns run without it, agents you don’t edit included. Each agent’s change
+              is recorded in its history and the audit log.</span
+            >
+          </span>
+        </label>
+      }
+    </app-confirm-dialog>
   `,
 })
 export class SkillPage {

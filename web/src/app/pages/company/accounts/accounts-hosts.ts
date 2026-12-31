@@ -1,10 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideInfo, lucideLaptop, lucidePlus } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideInfo, lucideLaptop, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   deleteRunnerHost,
@@ -18,6 +15,7 @@ import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { pollWhileVisible } from '../../../core/polling';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
@@ -40,17 +38,15 @@ const CAPACITY_ERRORS = {
 @Component({
   selector: 'app-accounts-hosts',
   imports: [
+    ConfirmDialog,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
-    HlmSpinner,
     ErrorState,
     ListSkeleton,
     RegisterRunnerHostDialog,
     RunnerHostCard,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideInfo, lucideLaptop, lucidePlus })],
+  providers: [provideIcons({ lucideInfo, lucideLaptop, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-5' },
   template: `
@@ -147,39 +143,21 @@ const CAPACITY_ERRORS = {
       />
     }
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ removing()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its token stops working at once, in every company you belong to, and your conversations
-            paid by its subscriptions wait until another host of yours can run them. You can register
-            it again later.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="remove-host-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-remove-host"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove runner host
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removeOpen()"
+      heading="Remove {{ removing()?.name }}?"
+      confirmLabel="Remove runner host"
+      [busy]="removeBusy()"
+      [error]="removeError()"
+      confirmTestId="confirm-remove-host"
+      errorTestId="remove-host-error"
+      (confirm)="confirmRemove()"
+      (closed)="removeOpen.set(false)"
+    >
+      Its token stops working at once, in every company you belong to, and your conversations paid
+      by its subscriptions wait until another host of yours can run them. You can register it again
+      later.
+    </app-confirm-dialog>
   `,
 })
 export class AccountsHosts {
