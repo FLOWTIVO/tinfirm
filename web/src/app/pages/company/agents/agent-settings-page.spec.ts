@@ -54,7 +54,13 @@ describe('AgentSettingsPage', () => {
     http.expectOne(AGENT).flush(agent);
     http.expectOne(SETTINGS).flush(settings);
     const gateway = http.expectOne(`${API}/model-settings/models`);
-    if (models === 'ok') gateway.flush({ models: ['claude-sonnet', 'claude-opus'] });
+    if (models === 'ok')
+      gateway.flush({
+        models: ['claude-sonnet', 'claude-opus'],
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: false,
+      });
     else {
       gateway.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), {
         status: 409,

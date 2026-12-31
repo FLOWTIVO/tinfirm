@@ -319,6 +319,25 @@ class RunDispatchIntegrationTest extends RunTestBench {
         }
     }
 
+    @Test
+    void aTurnWhoseModelHasNoPriceFailsSayingSo() {
+        Bench bench = bench(true);
+        try (FakeRunner runner = companyHost(bench, RUNNER_VERSION, 4)) {
+            // The relay refused a request of the run for a model the gateway has no price for (ModelRelayTest).
+            Turn turn = running(bench, runner);
+            update(bench.companyId(), "UPDATE run_model_token SET model_without_price = ? WHERE run_id = ?",
+                    "llama-3", turn.runId());
+            runner.send(Map.of("type", "run.finished", "runId", turn.runId().toString(), "epoch", 1, "outcome",
+                    "FAILED", "lastSeq", 0, "failureClass", "PROTOCOL_ERROR", "failureMessage", "Prompt: 400 {}"));
+            awaitRun(bench, turn.runId(), "FAILED");
+            assertThat(getRun(bench, turn.runId()).get("failureClass").asString()).isEqualTo("MODEL_PRICE_MISSING");
+            assertThat(TestTurns.conversation(turn.conversationId()).ends).singleElement()
+                .satisfies(end -> assertThat(end.failureMessage())
+                    .startsWith("The model llama-3 has no price in the company's model gateway"));
+            runner.assertFramesValid();
+        }
+    }
+
     /** What the relay notes of a run when LiteLLM answers that it does not serve the model it asked for. */
     private static void notServed(Bench bench, Turn turn, String model) {
         update(bench.companyId(), "UPDATE run_model_token SET model_not_served = ? WHERE run_id = ?", model,

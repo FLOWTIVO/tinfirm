@@ -43,6 +43,7 @@ describe('ModelAccess', () => {
     options: {
       tab?: string;
       served?: string[] | 'unconfigured';
+      withoutPrice?: string[];
       members?: Member[];
       identities?: ServiceIdentity[];
       access?: (id: string) => ModelAccessView;
@@ -72,7 +73,7 @@ describe('ModelAccess', () => {
     answerCompanyKey(options.companyKey);
     await answerBudgets(options.members ?? [], options.identities ?? [], options.access);
     await settle();
-    answerServed(options.served ?? SERVED);
+    answerServed(options.served ?? SERVED, options.withoutPrice, settings.allowModelsWithoutPrice);
     await settle();
     await fixture.whenStable();
   }
@@ -113,12 +114,16 @@ describe('ModelAccess', () => {
     await settle();
   }
 
-  function answerServed(served: string[] | 'unconfigured') {
+  function answerServed(
+    served: string[] | 'unconfigured',
+    withoutPrice: string[] = [],
+    withoutPriceAllowed = false,
+  ) {
     const req: TestRequest = http.expectOne(`${BASE}/model-settings/models`);
     if (served === 'unconfigured') {
       req.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
-      req.flush({ models: served });
+      req.flush({ models: served, hosting: [], withoutPrice, withoutPriceAllowed });
     }
   }
 
@@ -202,6 +207,72 @@ describe('ModelAccess', () => {
         Array.from(q('gateway-steps')!.querySelectorAll('li')).map((li) => li.dataset['step']),
       ).toHaveLength(3);
     }
+  });
+
+  it('names the models without a price, which no budget pays for, and how to add one', async () => {
+    await open(aModelSettings(), { withoutPrice: ['gpt-5.4'] });
+    const notice = q('without-price')!;
+    expect(notice.querySelector('h2')!.textContent!.trim()).toBe('One model has no price');
+    expect(text(notice)).toContain('Tinfirm refuses it on every budget');
+    expect(text(notice)).toContain('or a price of 0 if you host it yourself');
+    expect(Array.from(notice.querySelectorAll('li')).map((li) => li.textContent!.trim())).toEqual([
+      'gpt-5.4',
+    ]);
+    expect(notice.querySelector('a')!.getAttribute('href')).toContain('#prices-and-provider-keys');
+    expect(q('without-price-more')).toBeNull();
+  });
+
+  it('allows models without a price with a switch, and says no budget limits them then', async () => {
+    await open(aModelSettings(), { tab: 'defaults', withoutPrice: ['gpt-5.4'] });
+    const toggle = () => el.querySelector<HTMLButtonElement>('#allow-without-price-switch')!;
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    expect(q('allow-without-price-note')).toBeNull();
+    toggle().click();
+    await render();
+    expect(text(q('allow-without-price-note'))).toBe(
+      'Allowed: no budget limits what agents spend on them.',
+    );
+    expect(text(q('unsaved-names'))).toBe('Models without a price');
+    expect(text(panel('defaults').querySelector('[data-testid=was]'))).toBe('was refused');
+
+    submitForm(el.querySelector('#model-settings-form'));
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url: `${BASE}/model-settings` });
+    expect(put.request.body).toEqual({
+      gateway: 'BUNDLED',
+      defaultBudgetUsd: 50,
+      budgetPeriod: '30d',
+      defaultModels: [],
+      allowModelsWithoutPrice: true,
+    });
+    put.flush(aModelSettings({ allowModelsWithoutPrice: true }));
+    await settle();
+    await answerBudgets([], []);
+    await render();
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+    // The notice of the Gateway section says so too, from what was saved.
+    expect(text(q('without-price'))).toContain(
+      'this company allows it, and what agents spend on it has no limit',
+    );
+    expect(q('without-price-switch-link')!.getAttribute('href')).toContain('tab=defaults');
+  });
+
+  it('says nothing of prices while every model has one', async () => {
+    await open(aModelSettings());
+    expect(q('without-price')).toBeNull();
+  });
+
+  it('names the first twelve of many models without a price, then all of them', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => `openai/new-${i}`);
+    await open(aModelSettings(), { served: many, withoutPrice: many });
+    const notice = q('without-price')!;
+    expect(notice.querySelector('h2')!.textContent!.trim()).toBe('30 models have no price');
+    expect(notice.querySelectorAll('li')).toHaveLength(12);
+    expect(text(q('without-price-more'))).toBe('Show 18 more');
+    q('without-price-more')!.click();
+    await render();
+    expect(notice.querySelectorAll('li')).toHaveLength(30);
+    expect(q('without-price-more')).toBeNull();
   });
 
   it('names no models at a gateway whose team provides the keys: each key has its own', async () => {

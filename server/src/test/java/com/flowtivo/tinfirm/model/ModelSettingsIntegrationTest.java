@@ -79,6 +79,23 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
         ApiResponse models = member.get(company.path("/model-settings/models"));
         assertThat(models.status()).isEqualTo(200);
         assertThat(models.json().get("models")).hasSize(3);
+        assertThat(models.json().get("withoutPrice")).isEmpty();
+        assertThat(models.json().get("withoutPriceAllowed").asBoolean()).isFalse();
+
+        // Models without a price are refused until an admin allows them (ADR-0135): the relay stays on, every member's
+        // list says so, and the audit names the new value.
+        assertThat(settings.get("allowModelsWithoutPrice").asBoolean()).isFalse();
+        ApiResponse allowed = admin.put(company.path("/model-settings"), Map.of("gateway", "BUNDLED",
+                "defaultBudgetUsd", 12.5, "allowModelsWithoutPrice", true));
+        assertThat(allowed.json().get("allowModelsWithoutPrice").asBoolean()).isTrue();
+        assertThat(allowed.json().get("relayEnabled").asBoolean()).isTrue();
+        assertThat(member.get(company.path("/model-settings/models")).json().get("withoutPriceAllowed").asBoolean())
+            .isTrue();
+        assertThat(member.put(company.path("/model-settings"), Map.of("gateway", "BUNDLED", "defaultBudgetUsd", 12.5,
+                "allowModelsWithoutPrice", false)).status()).isEqualTo(403);
+        JsonNode allowance = auditEvents(owner, company, "model_settings.changed").getFirst().get("details");
+        assertThat(allowance.get("changed")).extracting(JsonNode::asString).containsExactly("allowModelsWithoutPrice");
+        assertThat(allowance.get("allowModelsWithoutPrice").asBoolean()).isTrue();
 
         // Invalid values.
         for (Map<String, Object> bad : List.of(Map.<String, Object>of("gateway", "BUNDLED", "defaultBudgetUsd", -1),
@@ -98,7 +115,7 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
         JsonNode first = changes.getLast().get("details");
         assertThat(first.get("changed")).extracting(JsonNode::asString)
             .contains("gateway", "defaultBudgetUsd", "budgetPeriod", "defaultModels");
-        JsonNode test = changes.getFirst().get("details");
+        JsonNode test = changes.get(1).get("details");
         assertThat(test.get("tested").asBoolean()).isTrue();
         assertThat(test.get("ok").asBoolean()).isTrue();
     }
@@ -159,6 +176,12 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
             FakeLiteLlm.Key ownKey = ModelGateways.awaitKey(own, company, member);
             assertThat(ownKey.teamId).isEqualTo("tinfirm-" + company.id());
             ModelGateways.awaitStatus(owner, company, member, "OK");
+            // Every member's list names the served models without a price (ADR-0135); one of 0 is a price.
+            own.price("claude-sonnet-4-5", 0, 0);
+            own.deployment("gpt-5.4", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+            own.deployment("not-served", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+            assertThat(loginAs(company.email("MEMBER")).get(company.path("/model-settings/models")).json()
+                .get("withoutPrice")).extracting(JsonNode::asString).containsExactly("gpt-5.4");
             // The admin key is a company secret that the audit and the settings never show.
             ApiResponse secrets = owner.get(company.path("/secrets"));
             assertThat(secrets.body()).contains("MODEL_GATEWAY_ADMIN_KEY").doesNotContain(externalKey);

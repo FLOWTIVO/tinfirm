@@ -2,7 +2,7 @@
  * A LiteLLM for the e2e runs: a Node port of the server's test fake (server/src/test/java/.../support/FakeLiteLlm.java).
  * It serves the admin API Tinfirm uses as LiteLLM v1.105.1 does (`/key/generate`, `/key/update`, `/key/block`,
  * `/key/unblock`, `/key/delete`, `/key/info`, `/key/list`, `/team/info`, `/team/new`, `/team/update`, `/v1/models`,
- * `/model/info`: each model's deployment, without prices, from which Tinfirm suggests where it runs, ADR-0131)
+ * `/model/info`: each model's deployment, from which Tinfirm suggests where it runs, ADR-0131, and its prices)
  * with its master key, keeps the keys and teams it was asked for, and records every request. The model routes
  * (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, ...) take a virtual key, refuse a blocked one (401), a
  * spent budget (429 `budget_exceeded`) and a model the key does not allow (401), answer a canned completion, and add
@@ -40,6 +40,12 @@ export interface RecordedRequest {
 }
 
 const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder'];
+
+/** Each model's prices in USD per token; the model of the company's own server has none, so no budget pays for it. */
+const PRICES: Record<string, { input_cost_per_token: number; output_cost_per_token: number }> = {
+  'claude-sonnet-4-5': { input_cost_per_token: 0.000003, output_cost_per_token: 0.000015 },
+  'claude-haiku-4-5': { input_cost_per_token: 0.000001, output_cost_per_token: 0.000005 },
+};
 
 /** Each model's deployment as `/model/info` lists it: two in Anthropic's cloud, one on a server of the company's own. */
 const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
@@ -318,7 +324,10 @@ export class FakeLiteLlm {
           data: MODELS.map((id) => ({
             model_name: id,
             litellm_params: DEPLOYMENTS[id],
-            model_info: {},
+            model_info: PRICES[id] ?? {
+              input_cost_per_token: null,
+              output_cost_per_token: null,
+            },
           })),
         });
       default:

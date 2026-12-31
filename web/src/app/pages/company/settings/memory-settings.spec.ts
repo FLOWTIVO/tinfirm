@@ -60,7 +60,12 @@ describe('MemorySettingsSection', () => {
     if (options.served === 'unconfigured') {
       served.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
-      served.flush({ models: options.served ?? SERVED });
+      served.flush({
+        models: options.served ?? SERVED,
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: false,
+      });
     }
     await settle();
     await fixture.whenStable();

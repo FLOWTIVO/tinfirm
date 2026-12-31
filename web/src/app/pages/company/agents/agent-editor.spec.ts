@@ -131,7 +131,13 @@ describe('AgentEditor', () => {
       http.expectOne(`${API}/agents/${agent.id}`).flush(agent);
     } else {
       const models = http.expectOne(`${API}/model-settings/models`);
-      if (access.models) models.flush({ models: access.models });
+      if (access.models)
+        models.flush({
+          models: access.models,
+          hosting: [],
+          withoutPrice: [],
+          withoutPriceAllowed: false,
+        });
       else models.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'No' });
       http
         .expectOne(`${API}/me/model-access`)

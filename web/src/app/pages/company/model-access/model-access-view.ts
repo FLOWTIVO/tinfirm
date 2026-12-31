@@ -242,6 +242,8 @@ export interface SettingsForm {
   /** Only the models picked; off, every model the gateway serves. */
   modelsLimited: boolean;
   models: string[];
+  /** Requests for models without a price pass, which no budget limits (ADR-0135). */
+  allowWithoutPrice: boolean;
   /** The budget alerts' percentages as typed, "80, 100" (package 6, §5.3). */
   thresholds: string;
   /** The company's monthly alert amount as typed; empty for none. */
@@ -262,6 +264,7 @@ export function settingsForm(settings: ModelSettings): SettingsForm {
     periodUnit: period.unit,
     modelsLimited: settings.defaultModels.length > 0,
     models: [...settings.defaultModels],
+    allowWithoutPrice: settings.allowModelsWithoutPrice,
     thresholds: (settings.budgetAlertThresholds ?? [80, 100]).join(', '),
     monthlyAlert:
       settings.monthlyAlertUsd === null || settings.monthlyAlertUsd === undefined
@@ -364,6 +367,12 @@ export function settingsRequest(form: SettingsForm, stored?: ModelSettings): Mod
     budgetPeriod: `${Number(form.periodCount)}${form.periodUnit}`,
     defaultModels: form.modelsLimited ? [...form.models] : [],
   };
+  if (
+    form.gateway !== 'PROVIDED' &&
+    form.allowWithoutPrice !== (stored?.allowModelsWithoutPrice ?? false)
+  ) {
+    request.allowModelsWithoutPrice = form.allowWithoutPrice;
+  }
   const thresholds = parseThresholds(form.thresholds);
   const storedThresholds = stored?.budgetAlertThresholds ?? [80, 100];
   if (thresholds && (!stored || thresholds.join() !== storedThresholds.join())) {
@@ -398,6 +407,7 @@ export type SettingsChange =
   | 'budget'
   | 'period'
   | 'models'
+  | 'allowWithoutPrice'
   | 'thresholds'
   | 'monthlyAlert';
 
@@ -412,6 +422,7 @@ export const CHANGE_NAMES: Record<SettingsChange, string> = {
   budget: 'Default budget',
   period: 'Budget period',
   models: 'Default models',
+  allowWithoutPrice: 'Models without a price',
   thresholds: 'Alert thresholds',
   monthlyAlert: 'Monthly alert',
 };
@@ -450,6 +461,7 @@ export function settingsChanges(form: SettingsForm, settings: ModelSettings): Se
       budget === null ? form.budget.trim() !== stored.budget : budget !== settings.defaultBudgetUsd,
     period: !/^[1-9][0-9]{0,3}$/.test(form.periodCount.trim()) || period !== settings.budgetPeriod,
     models: !sameModels,
+    allowWithoutPrice: !provided && form.allowWithoutPrice !== stored.allowWithoutPrice,
     thresholds:
       thresholds === null
         ? form.thresholds.trim() !== stored.thresholds
@@ -494,6 +506,9 @@ export function settingsWas(
         was.models = settings.defaultModels.length
           ? settings.defaultModels.join(', ')
           : 'every model';
+        break;
+      case 'allowWithoutPrice':
+        was.allowWithoutPrice = settings.allowModelsWithoutPrice ? 'allowed' : 'refused';
         break;
       case 'thresholds':
         was.thresholds = (settings.budgetAlertThresholds ?? [80, 100]).join(', ');

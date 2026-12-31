@@ -64,9 +64,12 @@ describe('AssistantSettingsSection', () => {
     for (const req of http.match(`${BASE}/notifications/settings`)) req.flush(null);
     http.expectOne(`${BASE}/assistant`).flush(assistant);
     http.expectOne(`${BASE}/model-access/company-key`).flush(companyKey());
-    http
-      .expectOne(`${BASE}/model-settings/models`)
-      .flush({ models: ['claude-haiku-4-5', 'gpt-5.4'] });
+    http.expectOne(`${BASE}/model-settings/models`).flush({
+      models: ['claude-haiku-4-5', 'gpt-5.4'],
+      hosting: [],
+      withoutPrice: [],
+      withoutPriceAllowed: false,
+    });
     await settle();
     await fixture.whenStable();
   }

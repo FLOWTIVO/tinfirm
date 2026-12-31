@@ -137,8 +137,13 @@ function sectionOf(tab: string | undefined): SectionId {
 /** The gateway's models, or why there are none to pick from yet. */
 interface Served {
   readonly models: readonly string[];
+  /** The models no budget pays for, having no price (ADR-0135). */
+  readonly withoutPrice: readonly string[];
   readonly unavailable: string | null;
 }
+
+/** How many models without a price the notice names before "Show all". */
+const WITHOUT_PRICE_SHOWN = 12;
 
 /** A service account with its model access, or the reason it could not be read. */
 interface IdentityBudget {
@@ -272,21 +277,38 @@ export class ModelAccess {
       const companyId = params.split('|')[0];
       try {
         const list = await this.api.invoke(listGatewayModels, { companyId });
-        return { models: list.models, unavailable: null };
+        return { models: list.models, withoutPrice: list.withoutPrice, unavailable: null };
       } catch (error) {
         if (isStatus(error, 409)) {
           return {
             models: [],
+            withoutPrice: [],
             unavailable: 'The gateway lists its models once it passes its test.',
           };
         }
-        return { models: [], unavailable: problemMessage(error) };
+        return { models: [], withoutPrice: [], unavailable: problemMessage(error) };
       }
     },
   });
   protected readonly servedModels = computed(() =>
     this.served.hasValue() ? (this.served.value()?.models ?? []) : [],
   );
+  /** The models a budget does not pay for (ADR-0135): the relay refuses them until they have a price. */
+  protected readonly withoutPrice = computed(() =>
+    this.served.hasValue() ? (this.served.value()?.withoutPrice ?? []) : [],
+  );
+  private readonly allWithoutPrice = signal(false);
+  protected readonly withoutPriceShown = computed(() =>
+    this.allWithoutPrice()
+      ? this.withoutPrice()
+      : this.withoutPrice().slice(0, WITHOUT_PRICE_SHOWN),
+  );
+  protected readonly withoutPriceMore = computed(
+    () => this.withoutPrice().length - this.withoutPriceShown().length,
+  );
+  protected showAllWithoutPrice(): void {
+    this.allWithoutPrice.set(true);
+  }
   protected readonly servedNote = computed(() => {
     // A gateway whose team makes the keys lists no models of its own (ADR-0094).
     if (this.loaded()?.gateway === 'PROVIDED')

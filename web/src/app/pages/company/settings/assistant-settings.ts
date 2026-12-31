@@ -25,7 +25,7 @@ import type { AssistantSettings } from '../../../api/generated/models';
 import { isStatus, problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { modelChoices } from '../../../shared/agent-settings-model';
+import { ALL_PRICED, modelChoices, withoutPriceOf } from '../../../shared/agent-settings-model';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
@@ -224,18 +224,21 @@ export class AssistantSettingsSection {
     params: () => this.current.id(),
     loader: async ({ params: companyId }) => {
       try {
-        return {
-          models: (await this.api.invoke(listGatewayModels, { companyId })).models,
-          note: null,
-        };
+        const list = await this.api.invoke(listGatewayModels, { companyId });
+        return { models: list.models, withoutPrice: withoutPriceOf(list), note: null };
       } catch (error) {
         if (isStatus(error, 409)) {
           return {
             models: [] as string[],
+            withoutPrice: ALL_PRICED,
             note: 'Set up the model gateway under Model access to choose a model.',
           };
         }
-        return { models: [] as string[], note: problemMessage(error) };
+        return {
+          models: [] as string[],
+          withoutPrice: ALL_PRICED,
+          note: problemMessage(error),
+        };
       }
     },
   });
@@ -275,6 +278,9 @@ export class AssistantSettingsSection {
       this.served.hasValue() ? (this.served.value()?.models ?? []) : [],
       this.key.hasValue() ? (this.key.value()?.models ?? []) : [],
       this.model(),
+      {},
+      'STANDARD',
+      this.served.hasValue() ? (this.served.value()?.withoutPrice ?? ALL_PRICED) : ALL_PRICED,
     ),
   );
 

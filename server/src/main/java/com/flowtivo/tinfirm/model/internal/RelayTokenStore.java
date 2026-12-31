@@ -180,6 +180,24 @@ class RelayTokenStore {
             .optional();
     }
 
+    /** Notes the model the relay refused because the gateway has no price for it (ADR-0135). */
+    void withoutPrice(UUID companyId, String tokenHash, String model) {
+        jdbc.sql("UPDATE run_model_token SET model_without_price = ? WHERE company_id = ? AND token_hash = ?")
+            .params(model, companyId, tokenHash)
+            .update();
+    }
+
+    /** The model the relay last refused for its missing price for the run's epoch, over its tokens, newest first. */
+    Optional<String> modelWithoutPrice(UUID companyId, UUID runId, long epoch) {
+        return jdbc.sql("""
+                SELECT model_without_price FROM run_model_token
+                 WHERE company_id = ? AND run_id = ? AND epoch = ? AND model_without_price IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1""")
+            .params(companyId, runId, epoch)
+            .query(String.class)
+            .optional();
+    }
+
     /** The model the gateway last answered it does not serve for the run's epoch, over its tokens, the newest first. */
     Optional<String> modelNotServed(UUID companyId, UUID runId, long epoch) {
         return jdbc.sql("""

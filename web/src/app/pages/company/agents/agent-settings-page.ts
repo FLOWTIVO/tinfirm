@@ -52,6 +52,7 @@ import {
   type SettingsErrors,
   settingsFailure,
   settingsRequest,
+  withoutPriceOf,
 } from '../../../shared/agent-settings-model';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
@@ -315,6 +316,7 @@ const GATEWAY_REASONS: Record<string, string> = {
                 [budgetUnavailable]="budgetUnavailable()"
                 [gatewayModels]="gatewayModels()"
                 [modelHosting]="modelHosting()"
+                [modelsWithoutPrice]="modelsWithoutPrice()"
                 [modelsUnavailable]="modelsUnavailable()"
                 [ownServers]="ownServers()"
                 [accountsLink]="companyId ? ['/c', companyId, 'accounts'] : null"
@@ -440,6 +442,10 @@ export class AgentSettingsPage {
   /** Where each model runs (ADR-0131), for the model picker's marks. */
   protected readonly modelHosting = computed(() =>
     modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
+  );
+  /** The models without a price (ADR-0135), for the same picker. */
+  protected readonly modelsWithoutPrice = computed(() =>
+    withoutPriceOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
   );
   private readonly gatewayProblem = computed(() => {
     const error = this.modelsRes.error();

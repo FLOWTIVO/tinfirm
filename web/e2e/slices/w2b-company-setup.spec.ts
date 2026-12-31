@@ -117,7 +117,31 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
       'The gateway answered and serves 3 models',
     );
     await expect(page.getByTestId('served')).toContainText('claude-sonnet-4-5');
+    // The gateway has no price for the self-hosted model, so no budget pays for it (ADR-0135).
+    const withoutPrice = page.getByTestId('without-price');
+    await expect(withoutPrice.getByRole('heading')).toHaveText('One model has no price');
+    await expect(withoutPrice.getByRole('listitem')).toHaveText(['qwen3-coder']);
+    await expect(withoutPrice).toContainText('Tinfirm refuses it on every budget.');
     await check(page, testInfo, 'model-access');
+
+    // The company may allow such models with a switch, and the page says that no budget limits them.
+    const allowWithoutPrice = page.getByRole('switch', { name: 'Allow models without a price' });
+    const switchAndSave = async (allowed: boolean) => {
+      await page.getByTestId('without-price-switch-link').click();
+      await expect(allowWithoutPrice).toBeChecked({ checked: !allowed });
+      await allowWithoutPrice.click();
+      await expect(page.getByTestId('unsaved-names')).toHaveText('Models without a price');
+      if (allowed) await check(page, testInfo, 'model-access-allow-without-price');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByTestId('unsaved-names')).toHaveCount(0);
+      await expect(allowWithoutPrice).toBeChecked({ checked: allowed });
+      await sections.locator('[data-section="gateway"]').click();
+    };
+    await switchAndSave(true);
+    await expect(withoutPrice).toContainText('this company allows it');
+    await check(page, testInfo, 'model-access-allowed-without-price');
+    await switchAndSave(false);
+    await expect(withoutPrice).toContainText('Tinfirm refuses it on every budget.');
 
     // With LiteLLM down the test fails in words, and the relay is off until a test passes.
     await setLiteLlmDown(true);

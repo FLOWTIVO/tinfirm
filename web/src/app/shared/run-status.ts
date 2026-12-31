@@ -69,6 +69,7 @@ export const FAILURE_CLASS_LABELS: Record<RunFailureClass, string> = {
   MODEL_NOT_ALLOWED: 'The model is no longer allowed',
   MODEL_REQUIRED: 'No model chosen',
   MODEL_NOT_SERVED: 'The gateway does not serve the model',
+  MODEL_PRICE_MISSING: 'The model has no price',
 };
 
 /**

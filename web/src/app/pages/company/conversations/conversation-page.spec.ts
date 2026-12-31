@@ -962,6 +962,7 @@ describe('ConversationPage', () => {
     ['MODEL_NOT_ALLOWED', 'My settings', `/c/c1/agents/${IDS.agent}/settings`, true],
     ['MODEL_REQUIRED', 'My settings', `/c/c1/agents/${IDS.agent}/settings`, true],
     ['MODEL_NOT_SERVED', 'My settings', `/c/c1/agents/${IDS.agent}/settings`, true],
+    ['MODEL_PRICE_MISSING', 'My settings', `/c/c1/agents/${IDS.agent}/settings`, true],
   ])('links a %s failure to its fix', async (failureClass, label, href, retry) => {
     await open(aConversationIn('failed', { failureClass, failureCause: null }));
     const fix = el.querySelector('[data-testid=failure-fix]')!;

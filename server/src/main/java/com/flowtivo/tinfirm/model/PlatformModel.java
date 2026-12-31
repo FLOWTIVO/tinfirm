@@ -32,8 +32,9 @@ public interface PlatformModel {
 
         /**
          * No answer: {@code GATEWAY_NOT_CONFIGURED}, {@code KEY_ERROR} (the key is not created yet, or LiteLLM refuses
-         * it), {@code BUDGET_SPENT}, {@code MODEL_NOT_ALLOWED} (the key does not allow the model), {@code FAILED}
-         * (LiteLLM refused or did not answer, with its redacted reason).
+         * it), {@code BUDGET_SPENT}, {@code MODEL_NOT_ALLOWED} (the key does not allow the model),
+         * {@code MODEL_PRICE_MISSING} (the model has no price, so the key's budget could not limit it, ADR-0135),
+         * {@code FAILED} (LiteLLM refused or did not answer, with its redacted reason).
          */
         record Unavailable(String reason, String detail) implements Completion {
         }

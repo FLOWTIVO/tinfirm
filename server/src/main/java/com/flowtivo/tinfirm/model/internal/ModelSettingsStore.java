@@ -25,7 +25,8 @@ class ModelSettingsStore {
 
     private static final String COLUMNS = """
             company_id, gateway, vendor, admin_url, model_url, member_keys, admin_key_secret_id, relay_enabled,
-            default_budget_usd, budget_period, default_models, tested_at, last_error, updated_at, updated_by""";
+            default_budget_usd, budget_period, default_models, allow_without_price, tested_at, last_error, updated_at,
+            updated_by""";
 
     private final JdbcClient jdbc;
 
@@ -44,12 +45,14 @@ class ModelSettingsStore {
     /**
      * A company's settings; {@code vendor} the product its gateway is (V081, ADR-0094), {@code modelUrl} a
      * {@code PROVIDED} gateway's root for model requests and {@code memberKeys} whether its members enter their own key
-     * (V082).
+     * (V082); {@code allowWithoutPrice} whether requests for a model without a price pass, which no budget limits
+     * (V109, ADR-0135).
      */
     record SettingsRow(UUID companyId, GatewayKind gateway, GatewayVendor vendor, @Nullable String adminUrl,
             @Nullable String modelUrl, boolean memberKeys, @Nullable UUID adminKeySecretId,
             boolean relayEnabled, BigDecimal defaultBudgetUsd, String budgetPeriod, List<String> defaultModels,
-            @Nullable Instant testedAt, @Nullable String lastError, Instant updatedAt, @Nullable UUID updatedBy) {
+            boolean allowWithoutPrice, @Nullable Instant testedAt, @Nullable String lastError, Instant updatedAt,
+            @Nullable UUID updatedBy) {
 
         SettingsRow {
             defaultModels = List.copyOf(defaultModels);
@@ -74,20 +77,28 @@ class ModelSettingsStore {
         jdbc.sql("""
                 INSERT INTO model_settings (company_id, gateway, vendor, admin_url, model_url, member_keys,
                                             admin_key_secret_id, relay_enabled, default_budget_usd, budget_period,
-                                            default_models, tested_at, last_error, updated_at, updated_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)
+                                            default_models, allow_without_price, tested_at, last_error, updated_at,
+                                            updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?)
                 ON CONFLICT (company_id) DO UPDATE
                    SET gateway = EXCLUDED.gateway, vendor = EXCLUDED.vendor, admin_url = EXCLUDED.admin_url,
                        model_url = EXCLUDED.model_url, member_keys = EXCLUDED.member_keys,
                        admin_key_secret_id = EXCLUDED.admin_key_secret_id, relay_enabled = EXCLUDED.relay_enabled,
                        default_budget_usd = EXCLUDED.default_budget_usd, budget_period = EXCLUDED.budget_period,
-                       default_models = EXCLUDED.default_models, tested_at = EXCLUDED.tested_at,
-                       last_error = EXCLUDED.last_error, updated_at = EXCLUDED.updated_at,
-                       updated_by = EXCLUDED.updated_by""")
+                       default_models = EXCLUDED.default_models, allow_without_price = EXCLUDED.allow_without_price,
+                       tested_at = EXCLUDED.tested_at, last_error = EXCLUDED.last_error,
+                       updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by""")
             .params(row.companyId(), row.gateway().name(), row.vendor().name(), row.adminUrl(), row.modelUrl(),
                     row.memberKeys(), row.adminKeySecretId(), row.relayEnabled(), row.defaultBudgetUsd(),
-                    row.budgetPeriod(), ModelJson.write(row.defaultModels()), ts(row.testedAt()), row.lastError(),
-                    ts(row.updatedAt()), row.updatedBy())
+                    row.budgetPeriod(), ModelJson.write(row.defaultModels()), row.allowWithoutPrice(),
+                    ts(row.testedAt()), row.lastError(), ts(row.updatedAt()), row.updatedBy())
+            .update();
+    }
+
+    /** Allows requests for models without a price, or refuses them again (ADR-0135). */
+    void allowWithoutPrice(UUID companyId, boolean allow) {
+        jdbc.sql("UPDATE model_settings SET allow_without_price = ? WHERE company_id = ?")
+            .params(allow, companyId)
             .update();
     }
 
@@ -120,8 +131,8 @@ class ModelSettingsStore {
                 rs.getString("admin_url"), rs.getString("model_url"), rs.getBoolean("member_keys"),
                 rs.getObject("admin_key_secret_id", UUID.class), rs.getBoolean("relay_enabled"),
                 rs.getBigDecimal("default_budget_usd"), rs.getString("budget_period"),
-                ModelJson.strings(rs.getString("default_models")), nullableInstant(rs, "tested_at"),
-                rs.getString("last_error"),
-                instant(rs, "updated_at"), rs.getObject("updated_by", UUID.class));
+                ModelJson.strings(rs.getString("default_models")), rs.getBoolean("allow_without_price"),
+                nullableInstant(rs, "tested_at"), rs.getString("last_error"), instant(rs, "updated_at"),
+                rs.getObject("updated_by", UUID.class));
     }
 }

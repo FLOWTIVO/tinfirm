@@ -112,7 +112,23 @@ When the gateway does not serve a model a run asked for, the turn fails with **T
 
 ### Prices and provider keys
 
-LiteLLM prices each request from its model price list, which it fetches from GitHub (`raw.githubusercontent.com`), or keeps from its image with `LITELLM_LOCAL_MODEL_COST_MAP=True`. Budgets and **Spend** count that cost. For a model the list does not know, add `input_cost_per_token` and `output_cost_per_token` to its `litellm_params`.
+LiteLLM prices each request from its model price list, which it fetches from GitHub (`raw.githubusercontent.com`), or keeps from its image with `LITELLM_LOCAL_MODEL_COST_MAP=True`. Budgets and **Spend** count that cost.
+
+**Every model needs a price.** LiteLLM serves a model it has no price for and counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**, and the conversation names the model. **Model access** lists the served models without a price. An admin can [allow them](../admin-guide/model-access.md#models-without-a-price) for the company, but then no budget limits them. Two kinds of model often lack one: a new model that a wildcard such as `openai/*` serves before LiteLLM's list knows it, and a model you host yourself.
+
+Give such a model its prices in `litellm_params`, in USD per token. For a model you host yourself, use what it costs you, or `0` if budgets should not count it:
+
+```yaml
+model_list:
+  - model_name: qwen3-coder
+    litellm_params:
+      model: hosted_vllm/qwen3-coder
+      api_base: http://vllm.internal:8000/v1
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+```
+
+With the bundled gateway, add the same two fields to the `litellm_params` of the model you send to `/model/new`. When a name has several deployments, each needs a price. Tinfirm takes a new price up within about a minute. A subscription is not affected, since no budget pays for it.
 
 To rotate a provider key without a gap, add the model again with the new key and the same `model_name` (LiteLLM spreads requests over both), check that requests succeed, then delete the old entry and revoke the old key at the provider.
 
@@ -238,6 +254,7 @@ On suspicion of a leak, an Owner or Admin rotates at once, without a grace, thro
 | The test fails | LiteLLM is down or not ready, the admin key is wrong, or a company's own gateway's address is refused or unreachable | The reason names it. Check `/health/readiness`, the key, and the outbound rules above |
 | The list of models is empty | No model is added | [Add one](#add-providers-and-models) |
 | A turn fails: **The gateway does not serve the model** | A model the settings name, or one a runtime asks for on its own, is not served | Add the model, or pick one it serves in the settings |
+| A turn fails: **The model has no price** | LiteLLM has no price for the model the settings name, or for one a runtime asks for on its own, such as Claude Code's small model | [Give it a price](#prices-and-provider-keys), pick another model in the settings, or [allow models without a price](../admin-guide/model-access.md#models-without-a-price) |
 | Model requests fail with `413`, or `504` after 60 seconds | The ingress in front of Tinfirm has its defaults | Raise them to 64 MiB and 600 seconds |
 | A runner host's model requests fail with `401`, and its run log says it sends no host token | The host logged in at another origin than `TINFIRM_PUBLIC_URL` | Log it in again with the public URL |
 | Turns paid by a budget wait while a runner host is online | The host speaks runner protocol 1 | Start it with protocol 2: remove `--protocol-version 1` |
