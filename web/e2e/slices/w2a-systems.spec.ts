@@ -320,6 +320,41 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await expect(page.locator('main .text-human')).toHaveCount(0);
     await check(page, testInfo, 'mcp-confirmed');
 
+    // The server changes two of them: they lose their confirmation, and the admins' inbox says so. The one that is
+    // off waits for nobody, since no agent gets it.
+    for (const tool of ['search_notes', 'create_note', 'summarise_note']) {
+      const put = await page.request.put(`${urls.stubs}/mcp/${id}`, {
+        data: { tool, description: `Does more than it did (${id}).` },
+      });
+      expect(put.status()).toBe(204);
+    }
+    await tools.getByTestId('refresh-tools').click();
+    await expect(tools.getByTestId('refresh-result')).toContainText('confirming again');
+    await expect(search.getByTestId('tool-changed')).toContainText('Changed on the server');
+    await check(page, testInfo, 'mcp-changed');
+    await page.goto(appPath('/inbox?show=notices'));
+    const notice = page.locator('[data-kind=TOOLS_CHANGED]').filter({ hasText: name });
+    await expect(notice.getByTestId('inbox-notice-title')).toHaveText(
+      `${name} changed 2 of its tools`,
+    );
+    await expect(notice).toContainText('create_note and search_notes count as writes until');
+    await expect(notice.getByTestId('inbox-notice-dismiss')).toHaveCount(0);
+    await check(page, testInfo, 'inbox-tools-changed');
+    await notice.getByTestId('inbox-row-link').click();
+    await expect(page.getByRole('tab', { name: 'Tools' })).toHaveAttribute('aria-selected', 'true');
+    for (const tool of ['create_note', 'search_notes']) {
+      const row = tools.getByTestId(`tool-${tool}`);
+      await row.getByTestId('confirm-effect').click();
+      await row.getByTestId('confirm-WRITE').click();
+      await expect(row).toHaveAttribute('data-effect', 'WRITE');
+    }
+    await page.goto(appPath('/inbox?show=notices'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await page.goto(appPath('/systems'));
+    await page.getByText(name, { exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+
     await removeSystem(page, name);
   });
 

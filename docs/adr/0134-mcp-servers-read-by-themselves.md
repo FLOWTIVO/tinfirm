@@ -2,9 +2,9 @@
 
 - Status: Proposed
 - Date: 2026-12-30
-- Decided by: the owner asked on 2026-12-30 to "improve this MCP servers adding. We should be able to set that it does not need auth during creation also these tools refreshes should be automatic". The points under "For the owner to confirm" are the author's choices until the owner accepts it
+- Decided by: the owner asked on 2026-12-30 to "improve this MCP servers adding. We should be able to set that it does not need auth during creation also these tools refreshes should be automatic". The points under "For the owner to confirm" are the author's choices until the owner accepts it; the owner chose decision 9 the same day, after this record was first merged
 - Sources: [ADR-0071](0071-mcp-servers-without-accounts.md) (a server that needs no account), [ADR-0072](0072-system-credentials-lent-to-groups-and-service-accounts.md) (the company's credentials on a system), [ADR-0079](0079-an-mcp-servers-endpoint-changes.md) (a server that moves), [ADR-0122](0122-networks-of-mcp-servers.md) (networks); the [threat model](../threat-model.md) Q36 (a changed tool loses its confirmation), 8.50, R74; [CONVENTIONS](../CONVENTIONS.md) §10, §15.2, §15.40
-- Changes: V107 (`catalogue_read`, `catalogue_read_due`); the system module (`CatalogueReads`, `CatalogueWriter`, the port `SystemCatalogues`) and the account module's listener (`CataloguesOfAccounts`); the API (`SystemCreateRequest.accountsRequired`, `ExternalSystem.toolsToConfirm`, `SystemToolList.readAt`, `nextReadAt`, `readPending`, `readError`); the audit detail `automatic`; the variable `TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL`; the web app's two add dialogs, the Tools tab and the Systems list; the docs site
+- Changes: V107 (`catalogue_read`, `catalogue_read_due`); V124 (`system_tool.confirmation_lost_at`); the system module (`CatalogueReads`, `CatalogueWriter`, the port `SystemCatalogues`) and the account module's listener (`CataloguesOfAccounts`); the API (`SystemCreateRequest.accountsRequired`, `ExternalSystem.toolsToConfirm`, `SystemToolList.readAt`, `nextReadAt`, `readPending`, `readError`); the audit detail `automatic`; the variable `TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL`; the web app's two add dialogs, the Tools tab and the Systems list; the docs site
 
 ## Context
 
@@ -28,12 +28,13 @@ The refresh was also the only way a change on the server reached Tinfirm. A tool
 6. **People see it.** The Tools tab says when the tools were last read, when they are read next, what is missing for it and why the last read failed. While a read is due it follows it. The Systems list shows on each server how many tools wait for a decision, so that a tool found overnight does not stay unseen.
 7. **It is polite to the server.** One read at a time per server over all replicas, eight servers at once per replica, the caps of a refresh (500 tools, 2 MiB). A failure waits 5 minutes, and twice as long after each further one, at most the interval, or as long as the server asks (`Retry-After`). A paused system is not read.
 8. **It is recorded as a refresh is.** `system.tools_refreshed`, by SYSTEM with `automatic`, when the catalogue changed. A credential it uses is revealed with the purpose of a refresh (`system-tools:{systemId}`).
+9. **Whoever confirmed a tool hears that it changed.** Losing a confirmation can stop work: an agent asks where it did not, a trigger that may only read no longer calls the tool. So the inbox has an item for each server with such tools (`TOOLS_CHANGED`), for the company's OWNERs and ADMINs, or for the owner of a personal server. It names the first tools, opens the server on them, and stays until each is confirmed again, switched off or gone. The reader is the one to act, so it is not dismissible. New tools raise none: no agent gets one by itself, and the count of decision 6 shows them.
 
 ## For the owner to confirm
 
 1. **Six hours** between two reads. A shorter time finds a change sooner and asks every server more often.
-2. **A changed tool loses its confirmation without anybody present.** It counts as a write from then on: an agent that called it freely asks first, and a trigger that may only read stops calling it, until an admin confirms the tool again. This is what a refresh did; it now happens on the server's change, at night too. The other way, keeping the confirmation, would let a server change what a tool does after a person judged it.
-3. **Nobody is notified** beyond the orange count in the Systems list and on the tab. An inbox item for the admins is a possible next step.
+2. **A changed tool loses its confirmation without anybody present** (confirmed by the owner on 2026-12-30, with the inbox item of decision 9). It counts as a write from then on: an agent that called it freely asks first, and a trigger that may only read stops calling it, until an admin confirms the tool again. This is what a refresh did; it now happens on the server's change, at night too. The other way, keeping the confirmation, would let a server change what a tool does after a person judged it.
+3. **Nobody is notified of new tools** beyond the orange count in the Systems list and on the tab. (That nobody was notified of a changed tool either was the author's first choice; the owner chose the inbox item on 2026-12-30.)
 4. **After the upgrade every MCP server is read once**, those that were not refreshed for long included.
 
 ## Consequences

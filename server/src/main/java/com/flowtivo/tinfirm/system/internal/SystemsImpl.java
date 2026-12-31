@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.system.ChangedTools;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
@@ -79,6 +80,15 @@ class SystemsImpl implements Systems {
                         tool.effect(), tool.enabled(), false))
                 .toList();
         }).orElse(List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ChangedTools> changedTools(UUID companyId, boolean companys, @Nullable UUID memberPrincipalId,
+            int limit) {
+        UUID owner = memberPrincipalId != null && store.personalSystemsOn(companyId) ? memberPrincipalId : null;
+        return companys || owner != null
+                ? catalogue.changed(companyId, companys, owner, ChangedTools.NAMES, limit) : List.of();
     }
 
     @Override

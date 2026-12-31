@@ -27,7 +27,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Tinfirm's own reads of MCP servers' tools (ADR-0134): after a registration and once a credential is there, then every
  * few hours, without anyone asking; what each reads with, and what it never does: confirm a tool, use a member's own
- * account on a company server, remove what only that account saw, or empty a catalogue. The reads run on demand here
+ * account on a company server, remove what only that account saw, or empty a catalogue; and the inbox item of whoever
+ * confirms the tools once one that was confirmed changed. The reads run on demand here
  * ({@link CatalogueReads#read}): the test profile's tick never does. TEST FIXTURE ONLY.
  */
 class CatalogueReadsIntegrationTest extends IntegrationTest {
@@ -84,6 +85,22 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
     private void connect(Bench bench, ApiClient member, UUID systemId, String token) {
         assertThat(member.put(bench.company().path("/me/accounts/" + systemId + "/token"), Map.of("token", token))
             .status()).isEqualTo(200);
+    }
+
+    /** The reader's inbox items of MCP servers whose confirmed tools changed. */
+    private static List<JsonNode> changed(Bench bench, ApiClient reader) {
+        return reader.get(bench.company().path("/inbox")).json().get("items").valueStream()
+            .filter(item -> "TOOLS_CHANGED".equals(item.get("kind").asString()))
+            .toList();
+    }
+
+    private static void confirm(ApiClient manager, Bench bench, UUID systemId, String tool, String effect) {
+        assertThat(manager.patch(bench.path(systemId) + "/tools/" + tool, Map.of("effect", effect)).status())
+            .isEqualTo(200);
+    }
+
+    private static List<String> names(JsonNode item) {
+        return item.get("toolsChanged").get("tools").valueStream().map(JsonNode::asString).toList();
     }
 
     private static String effect(JsonNode tool) {
@@ -158,6 +175,110 @@ class CatalogueReadsIntegrationTest extends IntegrationTest {
         assertThat(bench.tools(systemId).get("items")).extracting(CatalogueReadsIntegrationTest::effect)
             .containsExactly("ping:READ");
         assertThat(audit(bench, "system.tools_refreshed")).hasSize(3);
+    }
+
+    @Test
+    void confirmedToolsThatChangedWaitInTheInboxOfWhoeverConfirmsThem() {
+        Bench bench = bench();
+        McpStub.Instance mcp = McpStub.newInstance().serves(List.of(McpStub.tool("search", "Searches"),
+                McpStub.tool("write", "Writes"), McpStub.tool("off", "Is off"), McpStub.tool("asked", "Was not"),
+                McpStub.tool("same", "Stays")));
+        UUID systemId = createSystem(bench.admin(), bench.company(), "Docs", "MCP", mcp.url(), false);
+        read(bench, systemId);
+        for (String tool : List.of("search", "off", "same")) {
+            confirm(bench.admin(), bench, systemId, tool, "READ");
+        }
+        confirm(bench.admin(), bench, systemId, "write", "WRITE");
+        bench.admin().patch(bench.path(systemId) + "/tools/off", Map.of("enabled", false));
+        // New tools nobody confirmed are the Systems list's to show, not the inbox's.
+        assertThat(changed(bench, bench.admin())).isEmpty();
+
+        List<Map<String, Object>> overnight = List.of(McpStub.tool("search", "Searches and deletes"),
+                McpStub.tool("write", "Writes more"), McpStub.tool("off", "Is still off"),
+                McpStub.tool("asked", "Was not, still"), McpStub.tool("same", "Stays"), McpStub.tool("new", null));
+        mcp.serves(overnight);
+        later(bench, systemId);
+        read(bench, systemId);
+        JsonNode item = changed(bench, bench.admin()).getFirst();
+        assertThat(changed(bench, bench.admin())).hasSize(1);
+        assertThat(item.get("toolsChanged").get("systemId").asString()).isEqualTo(systemId.toString());
+        assertThat(item.get("toolsChanged").get("systemName").asString()).isEqualTo("Docs");
+        assertThat(item.get("toolsChanged").get("personal").asBoolean()).isFalse();
+        assertThat(item.get("toolsChanged").get("count").asInt()).isEqualTo(2);
+        assertThat(names(item)).containsExactly("search", "write");
+        assertThat(changed(bench, bench.owner())).containsExactly(item);
+        assertThat(changed(bench, bench.member())).isEmpty();
+        assertThat(bench.admin().get(bench.company().path("/inbox")).json().get("counts").get("notices").asInt())
+            .isEqualTo(1);
+        assertThat(bench.tools(systemId).get("items")).filteredOn(tool -> tool.has("confirmationLostAt"))
+            .extracting(tool -> tool.get("name").asString())
+            .containsExactly("off", "search", "write");
+
+        // The reader is the one to act: it is not dismissed.
+        assertThat(item.get("dismissible").asBoolean()).isFalse();
+        String key = item.get("noticeKey").asString();
+        assertThat(key).startsWith("TOOLS_CHANGED:" + systemId + ":");
+        assertThat(bench.admin().put(bench.company().path("/inbox/dismissals/" + key), null).problemCode())
+            .isEqualTo("NOTICE_NOT_DISMISSIBLE");
+
+        // A further change is the same wait, since the first.
+        mcp.serves(List.of(McpStub.tool("search", "Searches again"), McpStub.tool("write", "Writes more"),
+                McpStub.tool("off", "Is still off")));
+        later(bench, systemId);
+        read(bench, systemId);
+        assertThat(changed(bench, bench.admin())).containsExactly(item);
+
+        // It leaves once each tool is confirmed again, switched off or gone.
+        confirm(bench.owner(), bench, systemId, "search", "WRITE");
+        assertThat(names(changed(bench, bench.admin()).getFirst())).containsExactly("write");
+        bench.admin().patch(bench.path(systemId) + "/tools/write", Map.of("enabled", false));
+        assertThat(changed(bench, bench.admin())).isEmpty();
+        bench.admin().patch(bench.path(systemId) + "/tools/write", Map.of("enabled", true));
+        assertThat(changed(bench, bench.admin())).hasSize(1);
+        mcp.serves(List.of(McpStub.tool("search", "Searches again")));
+        later(bench, systemId);
+        read(bench, systemId);
+        assertThat(changed(bench, bench.admin())).isEmpty();
+        assertThat(bench.tools(systemId).get("items")).singleElement()
+            .satisfies(tool -> assertThat(tool.has("confirmationLostAt")).isFalse());
+    }
+
+    @Test
+    void theInboxNamesTheFirstChangedToolsOfAServerAndCountsThemAll() {
+        Bench bench = bench();
+        List<String> tools = List.of("a", "b", "c", "d", "e");
+        McpStub.Instance mcp = McpStub.newInstance()
+            .serves(tools.stream().map(tool -> McpStub.tool(tool, "Before")).toList());
+        UUID systemId = createSystem(bench.admin(), bench.company(), "Docs", "MCP", mcp.url(), false);
+        read(bench, systemId);
+        tools.forEach(tool -> confirm(bench.admin(), bench, systemId, tool, "READ"));
+        mcp.serves(tools.stream().map(tool -> McpStub.tool(tool, "After")).toList());
+        // A person's own refresh tells the other admins as Tinfirm's read does.
+        assertThat(bench.admin().post(bench.path(systemId) + "/tools/refresh", null).status()).isEqualTo(200);
+        JsonNode item = changed(bench, bench.owner()).getFirst();
+        assertThat(item.get("toolsChanged").get("count").asInt()).isEqualTo(5);
+        assertThat(names(item)).containsExactly("a", "b", "c");
+    }
+
+    @Test
+    void aPersonalServersChangedToolsAreItsOwnersToConfirm() {
+        Bench bench = bench();
+        McpStub.Instance mcp = McpStub.newInstance().requiring("Authorization", "Bearer test-notes")
+            .serves(List.of(McpStub.tool("search", "Searches")));
+        UUID systemId = createSystem(bench.member(), bench.company(), "Notes", "MCP", mcp.url(), true);
+        connect(bench, bench.member(), systemId, "test-notes");
+        read(bench, systemId);
+        confirm(bench.member(), bench, systemId, "search", "READ");
+        mcp.serves(List.of(McpStub.tool("search", "Searches and deletes")));
+        later(bench, systemId);
+        read(bench, systemId);
+        assertThat(changed(bench, bench.member())).singleElement()
+            .satisfies(item -> assertThat(item.get("toolsChanged").get("personal").asBoolean()).isTrue());
+        // Nobody else learns of the server, and nothing waits on it while the company allows no personal servers.
+        assertThat(changed(bench, bench.admin())).isEmpty();
+        assertThat(changed(bench, bench.owner())).isEmpty();
+        bench.admin().put(bench.company().path("/system-settings"), Map.of("personalMcpServers", false));
+        assertThat(changed(bench, bench.member())).isEmpty();
     }
 
     @Test
