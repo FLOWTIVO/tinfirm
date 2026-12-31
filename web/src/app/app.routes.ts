@@ -300,6 +300,12 @@ export const companyRoutes: Routes = [
           ),
       },
       {
+        path: 'ai-apps',
+        title: 'AI apps',
+        loadComponent: () =>
+          import('./pages/company/settings/ai-apps-settings').then((m) => m.AiAppsSettingsSection),
+      },
+      {
         path: 'secrets',
         title: 'Secrets',
         loadComponent: () => import('./pages/company/secrets/secrets').then((m) => m.Secrets),

@@ -230,6 +230,11 @@ public enum AuditAction {
      * {@code *}), {@code hosting} (null: forgotten, so it counts as {@code CLOUD}), {@code previousHosting}.
      */
     MODEL_HOSTING_CHANGED("model_hosting.changed"),
+    /**
+     * An admin said which of people's AI apps are shown conversations above Standard (ADR-0131, decision 8):
+     * {@code shown}, {@code restrictedToo}, {@code apps} (client ids), and each as it was before.
+     */
+    AI_APP_POLICY_CHANGED("ai_app_policy.changed"),
     /** A principal's LiteLLM key was created in LiteLLM: {@code principalId}, {@code blocked}; never the key. */
     MODEL_KEY_CREATED("model_key.created"),
     /**

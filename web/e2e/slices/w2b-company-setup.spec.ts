@@ -569,6 +569,43 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
+  test('settings: an admin says which AI apps are shown confidential conversations @serial', async ({
+    page,
+    appPath,
+    api,
+    apiPath,
+  }, testInfo) => {
+    const admin = await api('admin');
+    const policy = async () => admin.get(apiPath('/ai-apps/policy'));
+    const app = 'https://claude.example/oauth/client.json';
+    try {
+      await openPage(page, appPath('/settings/ai-apps'), 'Settings');
+      const setting = page.getByTestId('ai-apps');
+      await expect(setting.getByRole('radio', { name: 'No app' })).toBeChecked();
+      await setting.getByRole('radio', { name: 'Only apps you choose' }).check();
+      const save = page.getByTestId('ai-apps-save');
+      await expect(save).toBeDisabled();
+      await setting.getByLabel('Add an app nobody connected yet').fill(app);
+      await setting.getByTestId('ai-app-add').click();
+      await setting.getByRole('checkbox', { name: /Personal access tokens/ }).check();
+      await expect(setting.getByRole('checkbox', { name: /claude\.example/ })).toBeChecked();
+      await check(page, testInfo, 'settings-ai-apps');
+      await save.click();
+      await expect(save).toBeHidden();
+      expect(await policy()).toMatchObject({ shown: 'CHOSEN', restrictedToo: false });
+      expect(
+        (await policy()).apps
+          .filter((a: { chosen: boolean }) => a.chosen)
+          .map((a: { clientId: string }) => a.clientId),
+      ).toEqual([app, 'personal-access-tokens']);
+    } finally {
+      await admin.put(apiPath('/ai-apps/policy'), {
+        shown: 'NONE',
+        version: (await policy()).version,
+      });
+    }
+  });
+
   test('the audit log: filtered by action, then by an event’s person', async ({
     page,
     appPath,

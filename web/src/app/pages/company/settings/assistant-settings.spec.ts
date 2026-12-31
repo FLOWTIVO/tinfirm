@@ -62,6 +62,7 @@ describe('AssistantSettingsSection', () => {
     }
     // The other sections' states, which the settings' index reads.
     for (const req of http.match(`${BASE}/notifications/settings`)) req.flush(null);
+    for (const req of http.match(`${BASE}/ai-apps/policy`)) req.flush(null);
     http.expectOne(`${BASE}/assistant`).flush(assistant);
     http.expectOne(`${BASE}/model-access/company-key`).flush(companyKey());
     http.expectOne(`${BASE}/model-settings/models`).flush({

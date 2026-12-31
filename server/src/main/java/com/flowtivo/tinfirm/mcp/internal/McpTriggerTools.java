@@ -151,7 +151,7 @@ class McpTriggerTools implements McpToolSet {
                 throw ApiException.validation("limit must be between 1 and " + MAX_DELIVERIES);
             }
             return webhooks.deliveries(companyId, systemId, limit != null ? limit : DEFAULT_DELIVERIES, cursor);
-        }, (companyId, json) -> withholding.webhookDeliveries(json), SetupRenderings::deliveries);
+        }, withholding::webhookDeliveries, SetupRenderings::deliveries);
     }
 
     /** A page of deliveries through a client: at most this many, each body up to 1 MiB. */

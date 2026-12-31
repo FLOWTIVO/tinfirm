@@ -101,7 +101,7 @@ class OAuthAccessTokenResolver implements BearerCredentialResolver {
         }
         Optional<AuthenticatedUser> user = users.activeUser(jwt.getSubject());
         return user.map(active -> new ResolvedBearer(active, new BearerGrant(BearerGrant.Kind.OAUTH_GRANT,
-                OAuthGrantIds.of(clientId, active.id(), company.get()), scope.get())));
+                OAuthGrantIds.of(clientId, active.id(), company.get()), scope.get(), clientId)));
     }
 
     private static Collection<String> scopes(Jwt jwt) {

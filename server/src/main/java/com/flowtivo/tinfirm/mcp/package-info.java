@@ -35,7 +35,10 @@
  * {@link com.flowtivo.tinfirm.system.GmailMessages}, and act as the person through the same services, in the
  * {@code CLIENT} view, with the link as the bearer grant.
  * <p>
- * At the top of the module graph: nothing depends on it. It owns the Gmail add-on's tables ({@code gmail_link},
+ * It holds which of people's AI apps are shown conversations above Standard ({@code ai_app_policy}, ADR-0131), and
+ * answers {@code conversation}'s port {@link com.flowtivo.tinfirm.conversation.ClientLevels} with it.
+ * <p>
+ * At the top of the module graph: nothing depends on it. It owns that table and the Gmail add-on's ({@code gmail_link},
  * {@code gmail_link_request}, {@code gmail_email_conversation}).
  */
 @org.springframework.modulith.ApplicationModule(displayName = "MCP", allowedDependencies = { "identity", "shared",

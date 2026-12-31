@@ -20,6 +20,7 @@ import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.RepositoryAccess;
 import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.company.CompanySwitches;
+import com.flowtivo.tinfirm.conversation.ClientLevels;
 import com.flowtivo.tinfirm.conversation.ConversationCommands.Submitted;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -81,10 +82,14 @@ class DecisionService {
 
     private final SubmissionKeys keys;
 
+    private final ClientLevels clientLevels;
+
     DecisionService(DecisionStore store, DecisionOps decisions, DecisionPresenter presenter, ApprovedCalls approved,
             ConversationCore core, Agents agents, Settings settings, Principals principals,
             CompanyAccessGuard companyAccess, OwnerReads ownerReads, ConversationsImpl conversations,
-            ApplicationEventPublisher events, CompanySwitches companySwitches, SubmissionKeys keys) {
+            ApplicationEventPublisher events, CompanySwitches companySwitches, SubmissionKeys keys,
+            ClientLevels clientLevels) {
+        this.clientLevels = clientLevels;
         this.conversations = conversations;
         this.events = events;
         this.companySwitches = companySwitches;
@@ -202,12 +207,13 @@ class DecisionService {
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
         }
-        if (view == ConversationView.CLIENT && visible.conversation().securityLevel().above(SecurityLevel.STANDARD)) {
-            // ADR-0131, decision 6: an AI client is answered as a cloud model, which is not shown the question or the
-            // call of a conversation above Standard, so the person decides it where they can read it.
+        if (view == ConversationView.CLIENT && visible.conversation().securityLevel().above(SecurityLevel.STANDARD)
+                && visible.conversation().securityLevel().above(clientLevels.shownIn(companyId))) {
+            // ADR-0131, decisions 6 and 8: an AI client that the company does not show such a conversation has seen
+            // neither the question nor the call, so the person decides it where they can read it.
             throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, "This conversation is "
                     + visible.conversation().securityLevel().label() + ": its questions and approvals are shown and "
-                    + "decided in Tinfirm, not through an AI client",
+                    + "decided in Tinfirm, not through this AI client",
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
         }

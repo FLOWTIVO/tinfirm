@@ -2,6 +2,8 @@ package com.flowtivo.tinfirm.shared.security;
 
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The bearer credential that authenticated the current request on the MCP endpoint (ADR-0045), or the Gmail add-on's
  * link of the Google account that Google called it for (ADR-0083): which credential, and with which scope. The user is
@@ -13,8 +15,15 @@ import java.util.UUID;
  * @param kind  the kind of credential
  * @param id    the personal access token's id, the OAuth authorization's id, or the Gmail link's id
  * @param scope what the credential allows
+ * @param clientId an OAuth grant's client: the address of its metadata document, or a built-in client's id; null for
+ *        every other credential, which names no app
  */
-public record BearerGrant(Kind kind, UUID id, ApiScope scope) {
+public record BearerGrant(Kind kind, UUID id, ApiScope scope, @Nullable String clientId) {
+
+    /** A credential that names no app. */
+    public BearerGrant(Kind kind, UUID id, ApiScope scope) {
+        this(kind, id, scope, null);
+    }
 
     public enum Kind {
         /** A personal access token ({@code tfp_...}) created on {@code /me}. */

@@ -66,6 +66,7 @@ describe('Secrets', () => {
       req.flush({ enabled: true, dailyCapUsd: 2, spentTodayUsd: 0, state: 'READY' });
     }
     for (const req of http.match('/api/companies/c1/notifications/settings')) req.flush(null);
+    for (const req of http.match('/api/companies/c1/ai-apps/policy')) req.flush(null);
     await settle();
     await fixture.whenStable();
   }
@@ -356,6 +357,9 @@ describe('Secrets', () => {
       .flush(problem(403), { status: 403, statusText: 'Forbidden' });
     http
       .expectOne('/api/companies/c1/notifications/settings')
+      .flush(problem(403), { status: 403, statusText: 'Forbidden' });
+    http
+      .expectOne('/api/companies/c1/ai-apps/policy')
       .flush(problem(403), { status: 403, statusText: 'Forbidden' });
     await settle();
     await fixture.whenStable();

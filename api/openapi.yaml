@@ -296,6 +296,10 @@ tags:
       and the models a key may use. At a gateway Tinfirm manages, the company is a team; its provider keys and models
       live there. Runs paid by a budget may start only once the gateway answered the test (`relayEnabled`). OWNER and
       ADMIN read and change the settings (`MANAGE_MODEL_ACCESS`); every member lists the models the gateway serves.
+  - name: AiApps
+    description: |
+      People's own AI apps at the company's MCP endpoint (ADR-0045), as the admins see them: which of them are shown
+      conversations above `STANDARD` (ADR-0131, decision 8). OWNER and ADMIN (`MANAGE_MODEL_ACCESS`).
   - name: ModelAccess
     description: |
       Model access (the package 2 contract, §3.2, §8): every principal, member or service identity, has one LiteLLM key
@@ -5320,6 +5324,54 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '502': { $ref: '#/components/responses/BadGateway' }
+
+  /api/companies/{companyId}/ai-apps/policy:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [AiApps]
+      operationId: getAiAppPolicy
+      summary: Which AI apps are shown conversations above Standard (OWNER, ADMIN)
+      description: |
+        ADR-0131. The rule, with every app that has a working connection to the company's MCP endpoint, every app the
+        rule names, and `personal-access-tokens`, which stands for every client that signs in with a personal access
+        token. A company that never set it shows such conversations to no app.
+      responses:
+        '200':
+          description: The policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAppPolicy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [AiApps]
+      operationId: putAiAppPolicy
+      summary: Say which AI apps are shown conversations above Standard (OWNER, ADMIN)
+      description: |
+        ADR-0131. Replaces the rule whole, from each app's next request on. An app that is shown them reads such a
+        conversation, its decisions, memory notes and webhook deliveries as any other, and its person may decide its
+        questions there. Audited as `ai_app_policy.changed`; a request that changes nothing is not.
+        `400 VALIDATION_FAILED` for `CHOSEN` without an app, `NONE` with one, more than 50, and a client id that is
+        neither the https address of a client metadata document nor an app Tinfirm knows. `409 SETTINGS_CHANGED` when
+        the policy changed since the `version` the caller read: nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiAppPolicyRequest' }
+      responses:
+        '200':
+          description: The policy now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAppPolicy' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /api/companies/{companyId}/model-settings/hosting:
     parameters:
@@ -13485,6 +13537,60 @@ components:
             `READ`: the gateway's deployments were read; `NONE`: the gateway shows none (a gateway whose keys its team
             provides, ADR-0094, or one not tested yet); `FAILED`: the gateway did not answer (`suggestionsError`)
         suggestionsError: { type: string, nullable: true }
+    AiAppsShown:
+      type: string
+      description: |
+        Which AI apps are shown conversations above `STANDARD` (ADR-0131): `NONE`; `CHOSEN`, the chosen apps only;
+        `ALL_BUT_CHOSEN`, every app but the chosen ones, one that connects later included.
+      enum: [NONE, CHOSEN, ALL_BUT_CHOSEN]
+    AiApp:
+      type: object
+      description: An AI app that can be chosen in the policy
+      required: [clientId, name, chosen]
+      properties:
+        clientId:
+          type: string
+          description: |
+            Its OAuth client id: the https address of the metadata document its maker publishes, or a built-in client's
+            id (`mcp-inspector`, `tinfirm-outlook`); `personal-access-tokens` for every client with such a token
+        name: { type: string, description: "The app's own name; its client id when it never connected" }
+        domain: { type: string, nullable: true, description: The host that publishes its metadata document }
+        members: { type: integer, nullable: true, description: 'Members with a working connection of it; null for personal access tokens' }
+        chosen: { type: boolean }
+    AiAppPolicy:
+      type: object
+      required: [shown, restrictedToo, apps, version]
+      properties:
+        shown: { $ref: '#/components/schemas/AiAppsShown' }
+        restrictedToo:
+          type: boolean
+          description: 'Whether those apps see `RESTRICTED` conversations too, not only `CONFIDENTIAL` ones'
+        apps:
+          type: array
+          items: { $ref: '#/components/schemas/AiApp' }
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 'The policy''s version, for optimistic locking: 0 until the company set it, then one more with every change'
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null while nobody changed it }
+        updatedByName: { type: string, nullable: true }
+    AiAppPolicyRequest:
+      type: object
+      required: [shown, version]
+      properties:
+        shown: { $ref: '#/components/schemas/AiAppsShown' }
+        restrictedToo: { type: boolean, default: false }
+        clientIds:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 500 }
+          description: The chosen apps; none for `NONE`, at least one for `CHOSEN`
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The version of the policy that the change read; another change meanwhile is 409 SETTINGS_CHANGED
     ModelHostingRequest:
       type: object
       required: [model]
