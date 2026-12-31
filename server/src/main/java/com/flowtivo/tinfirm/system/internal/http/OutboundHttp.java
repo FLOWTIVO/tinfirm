@@ -439,12 +439,12 @@ public class OutboundHttp {
     public CallResult<Response> send(String baseUrl, HttpRequest request, int maxBodyBytes) {
         NoTransaction.require("A call to a system");
         int limit = Math.min(maxBodyBytes, MAX_BODY_BYTES);
-        String refused = refusal(baseUrl, request.uri());
+        String host = request.uri().getHost();
+        AddressGuard.Reach reach = reach(host);
+        String refused = refusal(baseUrl, request.uri(), reach);
         if (refused != null) {
             return CallResult.failed(CallResult.Kind.INVALID, refused);
         }
-        String host = request.uri().getHost();
-        AddressGuard.Reach reach = reach(host);
         boolean read = "GET".equalsIgnoreCase(request.method());
         try (GuardedHosts.Registration guard = GuardedHosts.GLOBAL.open(host, reach)) {
             for (int attempt = 0;; attempt++) {
@@ -468,7 +468,7 @@ public class OutboundHttp {
     }
 
     /** Why a request to {@code target} may not be sent to the system at {@code baseUrl}; null when it may. */
-    private @Nullable String refusal(String baseUrl, URI target) {
+    private @Nullable String refusal(String baseUrl, URI target, AddressGuard.Reach reach) {
         String unusable = networkProblem();
         if (unusable != null) {
             return "The request was not sent: " + unusable;
@@ -477,7 +477,6 @@ public class OutboundHttp {
         if (originProblem != null) {
             return originProblem;
         }
-        AddressGuard.Reach reach = reach(target.getHost());
         String addressProblem = AddressGuard.problem(target.getHost(), reach);
         if (addressProblem != null) {
             return "The request was not sent: " + addressProblem;
@@ -498,12 +497,12 @@ public class OutboundHttp {
      */
     public CallResult<BytesResponse> sendForBytes(String baseUrl, HttpRequest request, long maxBytes) {
         NoTransaction.require("A call to a system");
-        String refused = refusal(baseUrl, request.uri());
+        String host = request.uri().getHost();
+        AddressGuard.Reach reach = reach(host);
+        String refused = refusal(baseUrl, request.uri(), reach);
         if (refused != null) {
             return CallResult.failed(CallResult.Kind.INVALID, refused);
         }
-        String host = request.uri().getHost();
-        AddressGuard.Reach reach = reach(host);
         try (GuardedHosts.Registration guard = GuardedHosts.GLOBAL.open(host, reach)) {
             HttpResponse<byte @Nullable []> response = http.send(request, BoundedBodies.ofByteArray(
                     (int) Math.min(Integer.MAX_VALUE - 8, maxBytes), properties.timeout()));
