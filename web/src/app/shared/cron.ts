@@ -1,3 +1,4 @@
+import { plural } from './words';
 /**
  * The 5-field cron of a schedule (ADR-0032, CONVENTIONS §15.15), read the way the server reads
  * it: `minute hour day-of-month month day-of-week`, each `*`, a number, a range `a-b`, a step
@@ -160,7 +161,7 @@ export function tooOften(cron: Cron): string | null {
 }
 
 function tooOftenMessage(from: number, to: number, gap: number): string {
-  return `It fires at minute ${from} and at minute ${to}, ${gap} ${gap === 1 ? 'minute' : 'minutes'} apart; a routine fires at most every 15 minutes.`;
+  return `It fires at minute ${from} and at minute ${to}, ${plural(gap, 'minute')} apart; a routine fires at most every 15 minutes.`;
 }
 
 function firesOn(cron: Cron, year: number, month: number, day: number, weekday: number): boolean {
@@ -218,6 +219,64 @@ function instantOf(local: number, zone: string): number {
 
 /** An IANA zone name such as Europe/Prague, UTC or Etc/GMT+2; offsets such as +02:00 are not. */
 const ZONE_NAME = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/;
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const twoDigits = (n: number) => String(n).padStart(2, '0');
+
+function wordList(items: readonly string[]): string {
+  return items.length < 2
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** "at 09:00 and 15:00", "every 30 minutes", "every hour, at 5 past"; null for anything less regular. */
+function timesText({ minutes, hours }: Cron): string | null {
+  if (hours.length === 24) {
+    if (minutes.length === 1) {
+      return minutes[0] === 0 ? 'every hour' : `every hour, at ${minutes[0]} past`;
+    }
+    const step = minutes[1] - minutes[0];
+    return minutes[0] === 0 &&
+      minutes.length * step === 60 &&
+      minutes.every((minute, i) => minute === i * step)
+      ? `every ${step} minutes`
+      : null;
+  }
+  if (minutes.length !== 1 || hours.length > 4) return null;
+  return `at ${wordList(hours.map((hour) => `${twoDigits(hour)}:${twoDigits(minutes[0])}`))}`;
+}
+
+/** "Every day", "Monday to Friday", "Every Friday", "On day 1 of each month"; null for the rest. */
+function daysText({ days, months, weekdays }: Cron): string | null {
+  if (months.size !== 12) return null;
+  if (days.size === 31) {
+    if (weekdays.size === 7) return 'Every day';
+    // From Monday, as the week is read; Sunday closes it.
+    const on = [1, 2, 3, 4, 5, 6, 0].filter((day) => weekdays.has(day));
+    if (on.join() === '1,2,3,4,5') return 'Monday to Friday';
+    if (on.length === 1) return `Every ${DAY_NAMES[on[0]]}`;
+    return wordList(on.map((day) => DAY_NAMES[day]));
+  }
+  if (weekdays.size !== 7 || days.size !== 1) return null;
+  return `On day ${[...days][0]} of each month`;
+}
+
+/**
+ * A common cron in words, such as "Every Friday at 15:00"; null for one these words cannot say, whose
+ * fields are then shown as they are.
+ */
+export function cronText(expression: string): string | null {
+  const parsed = parseCron(expression);
+  if ('error' in parsed) return null;
+  const days = daysText(parsed.cron);
+  const times = timesText(parsed.cron);
+  if (!days || !times) return null;
+  if (days === 'Every day' && times.startsWith('every')) {
+    return times[0].toUpperCase() + times.slice(1);
+  }
+  return `${days}${times.startsWith('every') ? ',' : ''} ${times}`;
+}
 
 /** True when the zone is an IANA zone the browser knows, e.g. Europe/Prague or UTC. */
 export function knownTimeZone(zone: string): boolean {

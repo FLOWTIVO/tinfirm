@@ -2,15 +2,13 @@ package com.flowtivo.tinfirm.run.internal;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -28,9 +26,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * commit of its row; a failure leaves it to the sweeper.
  */
 @Component
+@Slf4j
 class SessionBundleCleanup {
-
-    private static final Logger log = LoggerFactory.getLogger(SessionBundleCleanup.class);
 
     private static final int SWEEP_BATCH = 200;
 
@@ -194,14 +191,5 @@ class SessionBundleCleanup {
             log.warn("Cannot delete the session bundle object {}; the sweeper tries again", objectName, ex);
             return false;
         }
-    }
-
-    /** Ids of objects, for the tests. */
-    List<UUID> objectNames() throws IOException {
-        List<UUID> names = new ArrayList<>();
-        for (BundleObjects.StoredObject object : objects.list(null, 10_000)) {
-            names.add(object.name());
-        }
-        return names;
     }
 }

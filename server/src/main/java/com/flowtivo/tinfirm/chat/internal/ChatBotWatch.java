@@ -4,8 +4,8 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -28,9 +28,9 @@ import com.flowtivo.tinfirm.trigger.ChannelTriggers;
  * ({@link ChatChannels#forgetRefresh}), so that the next channel list asks Slack at once.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatBotWatch {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatBotWatch.class);
 
     private final ChatSystems chatSystems;
 
@@ -41,15 +41,6 @@ class ChatBotWatch {
     private final SystemTransactions transactions;
 
     private final ChatChannels channels;
-
-    ChatBotWatch(ChatSystems chatSystems, Accounts accounts, ChannelTriggers channelTriggers,
-            SystemTransactions transactions, ChatChannels channels) {
-        this.chatSystems = chatSystems;
-        this.accounts = accounts;
-        this.channelTriggers = channelTriggers;
-        this.transactions = transactions;
-        this.channels = channels;
-    }
 
     @TransactionalEventListener
     void systemResumed(SystemEvents.SystemResumed event) {

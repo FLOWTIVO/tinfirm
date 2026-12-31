@@ -35,6 +35,7 @@ use super::wire::{
     Admission, Reply, Service, ToFront, WireHello, WireIdentity, WireTiming, WireTunnel,
 };
 use crate::reader::Input;
+use crate::util::lock;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
@@ -44,10 +45,6 @@ const START_TIMEOUT: Duration = Duration::from_secs(30);
 const MARGIN: Duration = Duration::from_secs(10);
 /// Chunks of the adapter's output waiting for the run's loop: as the bridge crate's queue.
 const OUTPUT_QUEUE: usize = tinfirm_bridge::host::OUTPUT_QUEUE;
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// What the run's bridge first presents.
 pub enum Expected {

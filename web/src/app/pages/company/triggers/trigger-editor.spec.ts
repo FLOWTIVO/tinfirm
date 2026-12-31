@@ -2,7 +2,7 @@ import type { TestRequest } from '@angular/common/http/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import type { Trigger, TriggerPreview } from '../../../api/generated/models';
+import type { Draft, Trigger, TriggerPreview } from '../../../api/generated/models';
 import {
   aGroupSummary,
   aJiraSystem,
@@ -14,6 +14,7 @@ import {
   aPersonalMcpServer,
   aSystem,
   aTrigger,
+  aTriggerDraft,
   aTriggerPreview,
   IDS,
   someTriggerChoices,
@@ -46,8 +47,15 @@ function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> 
       triggerSubscriptions: true,
       version: 1,
     },
-    [`GET ${API}/model-settings/models`]: { models: ['claude-sonnet'] },
+    [`GET ${API}/model-settings/models`]: {
+      models: ['claude-sonnet'],
+      hosting: [],
+      withoutPrice: [],
+      withoutPriceAllowed: [],
+      decisionModels: [],
+    },
     [`GET ${API}/me/model-access`]: aModelAccess(),
+    [`GET ${API}/triggers`]: { items: [] },
     [`GET ${API}/triggers/choices`]: someTriggerChoices(),
     [`POST ${API}/triggers/preview`]: aTriggerPreview(),
     ...overrides,
@@ -63,7 +71,7 @@ describe('TriggerEditor', () => {
   let given: Record<string, Answer> = {};
 
   async function open(
-    options: { triggerId?: string; routes?: Record<string, Answer> } = {},
+    options: { triggerId?: string; draftId?: string; routes?: Record<string, Answer> } = {},
   ): Promise<void> {
     TestBed.configureTestingModule({
       imports: [TriggerEditor],
@@ -78,7 +86,8 @@ describe('TriggerEditor', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(TriggerEditor);
     if (options.triggerId) fixture.componentRef.setInput('triggerId', options.triggerId);
-    else fixture.componentRef.setInput('agentId', IDS.agent);
+    else if (!options.draftId) fixture.componentRef.setInput('agentId', IDS.agent);
+    if (options.draftId) fixture.componentRef.setInput('draftId', options.draftId);
     el = fixture.nativeElement;
     given = options.routes ?? {};
     served = await serve(http, routes(given));
@@ -260,14 +269,14 @@ describe('TriggerEditor', () => {
     await open();
     const field = $<HTMLButtonElement>('#trigger-source')!;
     expect(words(field)).toBe('Something happens on an issue');
-    expect(words($('#trigger-source-hint'))).toBe('In Jira, GitHub or GitLab.');
+    expect(words($('#trigger-source-hint'))).toBe('In Jira, Linear, GitHub, GitLab or Bitbucket.');
     expect(field.getAttribute('aria-labelledby')).toBe('trigger-source-label trigger-source-value');
 
     field.click();
     await settle();
     const options = [...document.querySelectorAll<HTMLElement>('[role=menuitemradio]')];
     expect(options.map((o) => words(o))).toEqual([
-      'Something happens on an issue In Jira, GitHub or GitLab',
+      'Something happens on an issue In Jira, Linear, GitHub, GitLab or Bitbucket',
       'Someone mentions it in a channel In Slack or Teams',
       'A webhook is delivered Any other software calls Tinfirm',
       'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
@@ -557,7 +566,7 @@ describe('TriggerEditor', () => {
       await settle();
       const options = [...document.querySelectorAll<HTMLElement>('[role=radio][data-source]')];
       expect(options.map((o) => words(o))).toEqual([
-        'Something happens on an issue In Jira, GitHub or GitLab',
+        'Something happens on an issue In Jira, Linear, GitHub, GitLab or Bitbucket',
         'Someone mentions it in a channel In Slack or Teams',
         'A webhook is delivered Any other software calls Tinfirm',
         'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
@@ -771,9 +780,9 @@ describe('TriggerEditor', () => {
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       save().click();
       const sent = await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
-      expect(sent.filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')).toEqual(
-        [],
-      );
+      expect(
+        sent.filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT'),
+      ).toEqual([]);
       expect(navigate).toHaveBeenCalled();
     });
 
@@ -815,6 +824,98 @@ describe('TriggerEditor', () => {
       expect(words($('[data-testid=on-behalf]'))).toContain(
         'You change Bob Svoboda’s trigger on their behalf',
       );
+    });
+  });
+
+  describe('opened from a draft (ADR-0132)', () => {
+    const DRAFTS = `GET ${API}/drafts`;
+    const applied = (draft: Draft) => ({
+      [DRAFTS]: { items: [draft] },
+      [`POST ${API}/drafts/${draft.id}/applied`]: { ...draft, state: 'APPLIED' },
+      [`GET ${API}/inbox`]: { items: [], counts: {} },
+    });
+    const TRIAGE = aTriggerDraft({
+      source: 'CLIENT',
+      clientName: 'Claude Code',
+      dependsOn: [],
+      body: {
+        name: 'Triage new bugs',
+        source: 'TRACKER',
+        systemId: IDS.jira,
+        events: [{ event: 'CREATED' }],
+        scope: 'SHOP',
+        agentId: IDS.agent,
+        agentVersion: 3,
+        instruction: 'Read the new bug.',
+        settings: { model: 'claude-sonnet' },
+        payerPrincipalId: IDS.alice,
+      },
+    });
+
+    it('fills a new trigger, whose save applies the draft as the person left it', async () => {
+      const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+      await open({
+        draftId: 'd2',
+        routes: { ...applied(TRIAGE), [`POST ${API}/triggers`]: aTrigger() },
+      });
+      expect(words($('[data-testid=edited-draft]'))).toBe(
+        'You adjust what Claude Code drafted. Nothing is saved until you press Create, which applies the draft as you leave it here. Back to the draft',
+      );
+      expect($<HTMLInputElement>('#trigger-name')!.value).toBe('Triage new bugs');
+      expect(summary('when')).toContain('SHOP');
+      // As picking her in Acts as and pays would fill it.
+      expect(summary('accounts')).toBe('You · your budget');
+
+      typeInto($('#trigger-name'), 'Triage bugs');
+      await answer();
+      save().click();
+      const sent = await answer();
+      const created = sent.find(
+        (r) => r.request.method === 'POST' && r.request.url === `${API}/triggers`,
+      )!.request.body;
+      expect(created).toMatchObject({
+        name: 'Triage bugs',
+        scope: 'SHOP',
+        // The version the editor showed, not the one the client saw.
+        agentVersion: anAgent().version,
+        settings: { model: 'claude-sonnet' },
+        payerPrincipalId: IDS.alice,
+      });
+      expect(sent.find((r) => r.request.url === `${API}/drafts/d2/applied`)!.request.body).toEqual({
+        objectId: aTrigger().id,
+      });
+      expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'drafts', 'd2']);
+      navigate.mockRestore();
+    });
+
+    it('puts a change over the trigger as it is, and says what it changes', async () => {
+      const change = aTriggerDraft({
+        kind: 'TRIGGER_CHANGE',
+        operation: 'updateTrigger',
+        dependsOn: [],
+        body: { scope: 'SHOP-2' },
+        targetId: aTrigger().id,
+      });
+      await open({
+        triggerId: aTrigger().id,
+        draftId: 'd2',
+        routes: {
+          ...applied(change),
+          [`GET ${TRIGGER}`]: aTrigger(),
+          [`GET ${TRIGGER}/settings`]: anAgentSettings(),
+        },
+      });
+      expect(words($('[data-testid=edited-draft]'))).toContain('until you press Save');
+      expect(summary('when')).toContain('SHOP-2');
+      expect(save().disabled).toBe(false);
+    });
+
+    it('starts without a draft that was decided, or whose agent is not made yet', async () => {
+      await open({ draftId: 'd2', routes: applied({ ...TRIAGE, state: 'DISCARDED' }) });
+      expect(words($('[data-testid=edited-draft-problem]'))).toBe(
+        'The draft “A monthly report” was discarded already. The form below starts without it.',
+      );
+      expect($<HTMLInputElement>('#trigger-name')!.value).toBe('');
     });
   });
 });

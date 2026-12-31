@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@link ModelRelay#contextWindows}), ADR-0121. In the caller's transaction.
  */
 @Component
+@RequiredArgsConstructor
 class RunPresenter {
 
     private static final TypeReference<Map<String, Object>> PAYLOAD = new TypeReference<>() {
@@ -47,16 +49,6 @@ class RunPresenter {
     private final ObjectProvider<RunCosts> costs;
 
     private final ModelRelay relay;
-
-    RunPresenter(Principals principals, RunRepositoryStore repositories, RunMapper mapper, RunCommandStore commands,
-            ObjectProvider<RunCosts> costs, ModelRelay relay) {
-        this.commands = commands;
-        this.principals = principals;
-        this.repositories = repositories;
-        this.mapper = mapper;
-        this.costs = costs;
-        this.relay = relay;
-    }
 
     Run run(RunStore.RunRow run) {
         return runs(List.of(run)).getFirst();

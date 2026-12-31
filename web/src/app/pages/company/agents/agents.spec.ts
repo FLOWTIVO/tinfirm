@@ -126,13 +126,18 @@ describe('Agents', () => {
     await open([], { show });
     const empty = el.querySelector('[data-testid=agents-empty]')!;
     expect(empty.textContent).toContain(title);
-    expect(empty.querySelector('a')?.textContent).toContain('Create an agent');
+    expect([...empty.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
+      'Start from a template',
+      'Create an agent',
+    ]);
     expect(el.querySelector('[data-testid=new-agent]')).not.toBeNull();
   });
 
   it('tells a viewer why they create and talk to no agent (ADR-0077)', async () => {
     await open([anAgentSummary()], { role: 'VIEWER' });
-    expect(el.querySelector('[data-testid=new-agent]')).toBeNull();
+    for (const id of ['new-agent', 'agent-templates', 'import-agent']) {
+      expect(el.querySelector(`[data-testid=${id}]`)).toBeNull();
+    }
     expect(row('a-ba').querySelector('[data-testid=talk-to]')).toBeNull();
     expect(el.querySelector('[data-testid=viewer-notice]')?.textContent).toContain(
       'Viewers read the agents, but don’t talk to them, create or edit them.',

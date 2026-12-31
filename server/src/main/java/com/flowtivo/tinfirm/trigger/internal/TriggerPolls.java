@@ -15,9 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -32,7 +31,6 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.CallCredential;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
@@ -75,9 +73,8 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * {@code SYSTEM_UNREACHABLE}. The window holds in every one of them.
  */
 @Component
+@Slf4j
 class TriggerPolls {
-
-    private static final Logger log = LoggerFactory.getLogger(TriggerPolls.class);
 
     /** Polls a tick takes at most. */
     static final int BATCH = 50;
@@ -407,7 +404,8 @@ class TriggerPolls {
             pages:
             while (true) {
                 int limit = Math.min(SystemPolls.PAGE_SIZE, budget - readHere);
-                String etag = position.offset() == 0 ? etags.get(ETAG_KEY + listing.id()) : null;
+                String etag = position.offset() == 0 || listing.remembers() ? etags.get(ETAG_KEY + listing.id())
+                        : null;
                 Instant readAt = time.now();
                 CallResult<SystemPolls.Page> page = session.list(listing, window.since(), position, limit, etag);
                 if (page.value() == null) {
@@ -417,7 +415,7 @@ class TriggerPolls {
                             return refused(companyId, poll, startedAt, failure.message());
                         }
                         case FORBIDDEN, NOT_FOUND -> {
-                            if (splitJira(listings, i, listing)) {
+                            if (split(listings, i, listing)) {
                                 i--;
                                 listed = null;
                                 break pages;
@@ -430,7 +428,7 @@ class TriggerPolls {
                             break pages;
                         }
                         case INVALID -> {
-                            if (splitJira(listings, i, listing)) {
+                            if (split(listings, i, listing)) {
                                 i--;
                                 listed = null;
                                 break pages;
@@ -455,7 +453,7 @@ class TriggerPolls {
                     break;
                 }
                 pagesRead++;
-                if (position.offset() == 0) {
+                if (position.offset() == 0 || listing.remembers()) {
                     readEtag = got.etag();
                 }
                 Map<String, SubjectSnapshot> known = transactions.inCompany(companyId, () -> store.snapshots(poll.id(),
@@ -531,11 +529,13 @@ class TriggerPolls {
                 // A 304 to a first page says nothing of the pages after it: only a listing read whole in one page
                 // keeps its validator; one cut at the pass's budget, one that failed and one of several pages do not.
                 // A page answered without an ETag drops the one kept: it named what the listing was before.
-                boolean onePage = whole && !listed.cut && !listed.failed && pagesRead == 1;
-                if (onePage && readEtag != null) {
+                // What a listing remembers is of all its pages, and stays until a whole read replaces it.
+                boolean complete = whole && !listed.cut && !listed.failed
+                        && (pagesRead == 1 || listing.remembers() && pagesRead > 1);
+                if (complete && readEtag != null) {
                     etags.put(ETAG_KEY + listing.id(), readEtag);
                 }
-                else if (pagesRead > 0 || !whole || listed.cut || listed.failed) {
+                else if (!listing.remembers() && (pagesRead > 0 || !whole || listed.cut || listed.failed)) {
                     etags.remove(ETAG_KEY + listing.id());
                 }
             }
@@ -578,17 +578,15 @@ class TriggerPolls {
     }
 
     /**
-     * A Jira search over several projects that the system refused: it is read again as one search per project, so
-     * that only the projects the account cannot read wait.
+     * A search over several projects or teams that the system refused (Jira, Linear): it is read again as one search
+     * per scope, so that only the scopes the account cannot read wait.
      */
-    private static boolean splitJira(List<SystemPolls.Listing> listings, int index, SystemPolls.Listing listing) {
-        if (listing.kind() != SystemPolls.Listing.Kind.JIRA || listing.scopes().size() < 2) {
+    private static boolean split(List<SystemPolls.Listing> listings, int index, SystemPolls.Listing listing) {
+        List<SystemPolls.Listing> each = listing.split();
+        if (each.isEmpty()) {
             return false;
         }
         listings.remove(index);
-        List<SystemPolls.Listing> each = listing.scopes().stream()
-            .map(scope -> new SystemPolls.Listing(SystemPolls.Listing.Kind.JIRA, List.of(scope), false, false))
-            .toList();
         listings.addAll(index, each);
         return true;
     }
@@ -679,11 +677,5 @@ class TriggerPolls {
 
     private Duration interval(UUID companyId, PollStore.PollRow poll) {
         return systemPolls.interval(companyId, poll.systemId());
-    }
-
-    /** For a trigger's system kind: whether it is polled. */
-    static boolean polled(@Nullable SystemKind kind) {
-        return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD || kind == SystemKind.GITHUB
-                || kind == SystemKind.GITLAB;
     }
 }

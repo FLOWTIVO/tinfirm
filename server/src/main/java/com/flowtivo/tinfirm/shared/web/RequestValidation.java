@@ -1,13 +1,6 @@
 package com.flowtivo.tinfirm.shared.web;
 
-import java.util.Comparator;
-import java.util.Set;
-import java.util.stream.Collectors;
-
 import org.jspecify.annotations.Nullable;
-
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.Validator;
 
 /**
  * The bean validation of a request DTO for a caller that does not come through Spring MVC's {@code @Valid}: the
@@ -18,18 +11,6 @@ import jakarta.validation.Validator;
 public final class RequestValidation {
 
     private RequestValidation() {
-    }
-
-    /** The request, or {@code VALIDATION_FAILED} with every violated constraint as {@code field: message}. */
-    public static <T> T requireValid(Validator validator, T request) {
-        Set<ConstraintViolation<T>> violations = validator.validate(request);
-        if (!violations.isEmpty()) {
-            throw ApiException.validation(violations.stream()
-                .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
-                .sorted(Comparator.naturalOrder())
-                .collect(Collectors.joining("; ")));
-        }
-        return request;
     }
 
     /** A name a request sends, without the spaces around it: 1 to {@code max} characters. */

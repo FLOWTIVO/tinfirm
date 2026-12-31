@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -13,13 +14,10 @@ import org.springframework.stereotype.Component;
  * the assertion would be refused for its validity anyway.
  */
 @Component
+@RequiredArgsConstructor
 class SamlAssertionsSeen {
 
     private final JdbcClient jdbc;
-
-    SamlAssertionsSeen(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Records the assertion's use; false when it was used before, a replay. */
     boolean firstUse(String registrationId, String assertionId, Instant expiresAt) {

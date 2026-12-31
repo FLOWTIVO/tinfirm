@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.identity.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
@@ -16,13 +17,10 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * Session's repository reads and deletes each in a short transaction of its own, one connection at a time.
  */
 @Component
+@RequiredArgsConstructor
 class UserSessions {
 
     private final FindByIndexNameSessionRepository<? extends Session> sessions;
-
-    UserSessions(FindByIndexNameSessionRepository<? extends Session> sessions) {
-        this.sessions = sessions;
-    }
 
     void invalidateAllAfterCommit(UUID userId) {
         invalidateAfterCommit(userId, null);

@@ -12,7 +12,7 @@ An agent never owns an account. When you talk to it, it works with **your** acco
 
 **My settings** is your own narrowing of an agent: who pays for your turns (your budget, or a subscription of yours on your own runner host), the model, instructions added to the agent's, systems switched off and tools that ask you first, whether it keeps memory notes for you, and whether your failed turns are retried by themselves. A trigger holds settings of its own. [Make and share an agent](user-guide/agents.md) and [My settings for an agent](user-guide/my-settings.md) say more.
 
-One agent comes with Tinfirm: the **Setup assistant**, which every member can talk to and nobody edits. It reads what you see in Tinfirm and drafts agents, triggers and account connections for you to apply: [The Setup assistant](user-guide/setup-assistant.md).
+One agent comes with Tinfirm: the **Setup assistant**, which every member can talk to and nobody edits. It reads what you see in Tinfirm and drafts agents, triggers and account connections for you to apply: [The Setup assistant](user-guide/setup-assistant.md). Your own AI client can draft them too: [Review drafts](user-guide/drafts.md).
 
 ## Conversations and runs
 
@@ -40,7 +40,7 @@ When an agent needs a person, it does not guess. It asks, and the request lands 
 
 > The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. People connect their own accounts; each system holds the company's credentials on its page.
 
-The kinds of system are Jira Data Center, Jira Cloud, GitHub, GitLab, Git, MCP server, Slack, Microsoft Teams and Webhook. A company's Owners and Admins register its systems. When the company allows it, a member can also add MCP servers of their own, which only they use. [Register systems and lend their credentials](admin-guide/systems.md) says more.
+The kinds of system are Jira Data Center, Jira Cloud, Linear, GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Git, MCP server, Slack, Microsoft Teams, Webhook and Feed. A company's Owners and Admins register its systems. When the company allows it, a member can also add MCP servers of their own, which only they use. [Register systems and lend their credentials](admin-guide/systems.md) says more.
 
 ## Accounts and credentials
 

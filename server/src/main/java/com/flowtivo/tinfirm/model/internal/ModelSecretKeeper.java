@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.model.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.SecretKeeper;
@@ -17,13 +18,10 @@ import com.flowtivo.tinfirm.vault.SecretKeeper;
  * it.
  */
 @Component
+@RequiredArgsConstructor
 class ModelSecretKeeper implements SecretKeeper {
 
     private final ModelSettingsStore settings;
-
-    ModelSecretKeeper(ModelSettingsStore settings) {
-        this.settings = settings;
-    }
 
     @Override
     public Optional<String> keeperOf(UUID companyId, UUID secretId) {

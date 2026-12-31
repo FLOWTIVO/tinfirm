@@ -50,7 +50,7 @@ Plan your firewalls and network policies from this table. Every connection is TL
 | LiteLLM | PostgreSQL | 5432, or your port | Its own database |
 | LiteLLM | Model providers | HTTPS 443 | The model calls, and its price list |
 | The server | The identity provider | HTTPS 443 | Sign-in, when you use OIDC |
-| The server | Company systems: Jira, GitHub, GitLab, MCP servers, Slack's and Teams' APIs | HTTPS 443, or the system's port | Tool calls, polls of trackers, writing results back, the bot's replies |
+| The server | Company systems: Jira, Linear, GitHub, GitLab, Bitbucket, MCP servers, Slack's and Teams' APIs | HTTPS 443, or the system's port | Tool calls, polls of trackers, writing results back, the bot's replies |
 | Runner hosts | Code hosts | HTTPS 443 | Fetching and pushing git |
 | Sandboxes | The runner host's git proxy, platform tools and model proxy | Ports on the Docker bridge's gateway | Git fetches, tool calls and model calls of the agent |
 | Sandboxes | The internet | As the agent needs | Package registries and documentation, through the host's egress proxy: only the hosts you allow, or every public one with `--egress-allow-public`; any with `--open-network`. |

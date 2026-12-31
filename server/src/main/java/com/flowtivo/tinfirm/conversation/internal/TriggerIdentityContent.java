@@ -10,9 +10,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.conversation.ConversationCopies;
 import com.flowtivo.tinfirm.shared.retention.IdentityContent;
 
 /**
@@ -31,6 +34,7 @@ import com.flowtivo.tinfirm.shared.retention.IdentityContent;
  * same comments, decisions and runs, changing nothing.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerIdentityContent implements IdentityContent {
 
     private static final String WORDS = """
@@ -48,9 +52,7 @@ class TriggerIdentityContent implements IdentityContent {
 
     private final JdbcClient jdbc;
 
-    TriggerIdentityContent(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
+    private final ObjectProvider<ConversationCopies> copies;
 
     @Override
     public Set<UUID> conversationsOf(UUID companyId, UUID systemId, String externalId) {
@@ -67,10 +69,13 @@ class TriggerIdentityContent implements IdentityContent {
             return new Erased(Map.of(), Set.of());
         }
         String[] messageIds = messageIds(comments);
-        long decisions = jdbc.sql("UPDATE decision SET decided_by_name = NULL, " + ConversationPurgeImpl.DECISION_TEXTS
-                + " WHERE " + ANSWERED_KEPT)
+        List<UUID> answered = jdbc.sql("UPDATE decision SET decided_by_name = NULL, "
+                + ConversationPurgeImpl.DECISION_TEXTS + " WHERE " + ANSWERED_KEPT + " RETURNING id")
             .params(ts(at), messageIds)
-            .update();
+            .query(UUID.class)
+            .list();
+        copies.ifAvailable(kept -> kept.clearOf(comments.stream().map(QuotedMessage::id).toList(), answered, at));
+        long decisions = answered.size();
         decisions += jdbc.sql("UPDATE decision SET decided_by_name = NULL WHERE " + ANSWERED_NAMED)
             .params((Object) messageIds)
             .update();

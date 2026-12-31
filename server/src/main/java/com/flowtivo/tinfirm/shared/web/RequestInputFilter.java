@@ -8,10 +8,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -51,18 +51,14 @@ import com.flowtivo.tinfirm.shared.tx.FailedAfterCommit;
  * lazily, after authentication). Its cost per request is the wrapper, a scan of each parameter value when it is read,
  * and one pass over a JSON body's bytes as its reader reads them.
  */
+@RequiredArgsConstructor
+@Slf4j
 final class RequestInputFilter extends OncePerRequestFilter {
 
     /** The paths whose JSON bodies are not scanned for U+0000 (above). */
     private static final List<String> RAW_BODIES = List.of("/api/hooks/", "/api/runner/v1/model/");
 
-    private static final Logger log = LoggerFactory.getLogger(RequestInputFilter.class);
-
     private final HandlerExceptionResolver resolver;
-
-    RequestInputFilter(HandlerExceptionResolver resolver) {
-        this.resolver = resolver;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

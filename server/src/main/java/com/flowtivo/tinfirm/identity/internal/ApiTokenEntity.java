@@ -12,6 +12,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import lombok.Getter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.security.ApiScope;
 /** A personal access token of a user (ADR-0045): its metadata and the hash of the token, never the token. */
 @Entity
 @Table(name = "api_token")
+@Getter
 class ApiTokenEntity {
 
     @Id
@@ -96,41 +98,9 @@ class ApiTokenEntity {
         }
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getUserId() {
-        return userId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public ApiScope getScope() {
-        return scope;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public @Nullable Instant getExpiresAt() {
-        return expiresAt;
-    }
-
     /** The companies the token reaches, sorted; null for every company of the user. */
     public @Nullable List<UUID> getCompanyIds() {
         return companyIds == null ? null : List.of(companyIds);
-    }
-
-    public @Nullable Instant getLastUsedAt() {
-        return lastUsedAt;
-    }
-
-    public @Nullable Instant getRevokedAt() {
-        return revokedAt;
     }
 
     @Override

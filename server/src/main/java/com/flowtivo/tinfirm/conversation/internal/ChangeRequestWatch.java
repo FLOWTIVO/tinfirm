@@ -8,8 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,7 +29,6 @@ import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemTools;
 import com.flowtivo.tinfirm.system.Systems;
 
@@ -54,9 +52,8 @@ import com.flowtivo.tinfirm.system.Systems;
  * cannot be used now (it waits) is skipped the same way; one that is gone stops the watch of its change requests.
  */
 @Component
+@Slf4j
 class ChangeRequestWatch {
-
-    private static final Logger log = LoggerFactory.getLogger(ChangeRequestWatch.class);
 
     private static final int BATCH = 100;
 
@@ -203,7 +200,7 @@ class ChangeRequestWatch {
         RepositoryInfo repository = systems.repository(companyId, row.repositoryId()).orElse(null);
         SystemInfo system = repository != null ? systems.find(companyId, repository.systemId()).orElse(null) : null;
         if (status != RunStatus.SUCCEEDED && status != RunStatus.CANCELLED || repository == null || system == null
-                || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+                || !system.kind().codeHost()) {
             return;
         }
         log.info("Conversation {}: {} was merged without the push of {}", row.conversationId(), row.url(),

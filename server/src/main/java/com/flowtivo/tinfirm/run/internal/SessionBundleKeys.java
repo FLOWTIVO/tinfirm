@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.run.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -15,16 +16,12 @@ import com.flowtivo.tinfirm.vault.StoredDataKeys;
  * for its object ({@link #context}); a rewrap changes the three columns of its wrapping only (V070), never the bundle.
  */
 @Repository
+@RequiredArgsConstructor
 class SessionBundleKeys implements StoredDataKeys {
 
     private final JdbcClient jdbc;
 
     private final DataKeys dataKeys;
-
-    SessionBundleKeys(JdbcClient jdbc, DataKeys dataKeys) {
-        this.jdbc = jdbc;
-        this.dataKeys = dataKeys;
-    }
 
     /** The AAD of a bundle's data key: it opens only that bundle's object. */
     static String context(UUID companyId, UUID conversationId, UUID agentId, UUID objectName) {

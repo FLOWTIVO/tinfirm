@@ -9,8 +9,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -33,9 +34,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * demand; nothing else outside the module calls it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class KeyReconciliation {
-
-    private static final Logger log = LoggerFactory.getLogger(KeyReconciliation.class);
 
     private final SystemTransactions transactions;
 
@@ -56,21 +57,6 @@ public class KeyReconciliation {
     private final TinfirmProperties tinfirm;
 
     private final TimeSource time;
-
-    KeyReconciliation(SystemTransactions transactions, ModelSettingsStore settings, ModelKeyStore keys,
-            Principals principals, Gateways gateways, GatewayAdapter adapter, KeyWork work,
-            ObjectProvider<CompanyCleanup> cleanups, TinfirmProperties tinfirm, TimeSource time) {
-        this.transactions = transactions;
-        this.settings = settings;
-        this.keys = keys;
-        this.principals = principals;
-        this.gateways = gateways;
-        this.adapter = adapter;
-        this.work = work;
-        this.cleanups = cleanups;
-        this.tinfirm = tinfirm;
-        this.time = time;
-    }
 
     /** Other work of a company's model access that the reconciliation does each round (the relay's token sweep). */
     interface CompanyCleanup {

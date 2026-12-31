@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -17,16 +18,12 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * not see is {@code NOT_FOUND}, as for an unknown one.
  */
 @Component
+@RequiredArgsConstructor
 class McpReferences {
 
     private final ConversationReads conversations;
 
     private final AgentReads agents;
-
-    McpReferences(ConversationReads conversations, AgentReads agents) {
-        this.conversations = conversations;
-        this.agents = agents;
-    }
 
     /** The conversation named by its id or its key, among those the caller sees through a client. */
     UUID conversation(UUID companyId, @Nullable String reference) {

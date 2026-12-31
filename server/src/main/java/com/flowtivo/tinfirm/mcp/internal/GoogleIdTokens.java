@@ -6,9 +6,8 @@ import java.util.Date;
 import java.util.Objects;
 import java.util.Set;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.security.PublishedKeys;
@@ -35,9 +34,8 @@ import com.nimbusds.jwt.SignedJWT;
  * can send it again until they expire. TLS is the protection; the person's tokens never leave Google and Tinfirm.
  */
 @Component
+@Slf4j
 class GoogleIdTokens {
-
-    private static final Logger log = LoggerFactory.getLogger(GoogleIdTokens.class);
 
     static final Set<String> ISSUERS = Set.of("https://accounts.google.com", "accounts.google.com");
 

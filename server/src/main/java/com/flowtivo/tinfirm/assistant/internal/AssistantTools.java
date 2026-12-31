@@ -9,9 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -70,9 +69,8 @@ import tools.jackson.databind.node.ObjectNode;
  * person applies a draft in the app.
  */
 @Component
+@Slf4j
 class AssistantTools implements ServerTools {
-
-    private static final Logger log = LoggerFactory.getLogger(AssistantTools.class);
 
     static final String OVERVIEW = "overview";
 
@@ -614,7 +612,7 @@ class AssistantTools implements ServerTools {
         Optional<DraftStore.Row> known = transactions.inCompany(companyId,
                 () -> drafts.drafts(companyId, conversation.id())
                     .stream()
-                    .filter(row -> row.runId().equals(run.runId()) && row.requestId().equals(requestId))
+                    .filter(row -> run.runId().equals(row.runId()) && requestId.equals(row.requestId()))
                     .findFirst());
         if (known.isPresent()) {
             return done(run, requestId, proposed(known.get()));
@@ -622,6 +620,9 @@ class AssistantTools implements ServerTools {
         DraftStore.Kind kind;
         try {
             kind = DraftStore.Kind.valueOf(required(arguments, "kind"));
+            if (kind == DraftStore.Kind.AGENT_DEFINITION) {
+                throw new IllegalArgumentException("Drafted by an import alone");
+            }
         }
         catch (IllegalArgumentException ex) {
             throw new Refusal(INVALID_REQUEST, "kind is AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, "
@@ -659,8 +660,9 @@ class AssistantTools implements ServerTools {
         DraftChecks.Checked checked;
         try {
             // One read-only transaction as the person: the ids the body names as they see them, the vault's scan.
-            checked = Objects.requireNonNull(readOnly.execute(status -> checks.check(conversation, kind, targetId,
-                    title, note, (ObjectNode) body, dependsOn, id -> drafts.draftOf(conversation, id))));
+            checked = Objects.requireNonNull(readOnly.execute(status -> checks.check(companyId,
+                    DraftChecks.Drafter.ASSISTANT, kind, targetId, title, note, (ObjectNode) body, dependsOn,
+                    id -> drafts.draftOf(conversation, id))));
         }
         catch (DraftChecks.Refused refused) {
             throw new Refusal(INVALID_REQUEST, refused.getMessage() + " Nothing was proposed.");

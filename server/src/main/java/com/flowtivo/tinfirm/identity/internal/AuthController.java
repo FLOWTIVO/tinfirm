@@ -8,6 +8,7 @@ import java.util.stream.StreamSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContext;
 import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 
 @RestController
+@RequiredArgsConstructor
 class AuthController implements AuthApi {
 
     private final LocalLoginService localLogin;
@@ -52,22 +54,6 @@ class AuthController implements AuthApi {
     private final HttpServletRequest request;
 
     private final HttpServletResponse response;
-
-    AuthController(LocalLoginService localLogin, LoginSessions loginSessions, CurrentUserService currentUsers,
-            AuditLog auditLog, AuthProperties properties,
-            ObjectProvider<ClientRegistrationRepository> clientRegistrations, SamlSettings saml,
-            ObjectProvider<SamlLogin> samlLogin, HttpServletRequest request, HttpServletResponse response) {
-        this.localLogin = localLogin;
-        this.loginSessions = loginSessions;
-        this.currentUsers = currentUsers;
-        this.auditLog = auditLog;
-        this.properties = properties;
-        this.clientRegistrations = clientRegistrations;
-        this.saml = saml;
-        this.samlLogin = samlLogin;
-        this.request = request;
-        this.response = response;
-    }
 
     /** Public. Also sets the {@code XSRF-TOKEN} cookie that the SPA needs for the login request. */
     @Override

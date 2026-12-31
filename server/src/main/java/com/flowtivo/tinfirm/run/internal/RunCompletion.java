@@ -10,9 +10,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -43,7 +43,7 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * repository of its workspace gets its git result, matched by repository; a run that failed with the runner's
  * catch-all after the gateway answered that it does not serve the run's model fails {@code MODEL_NOT_SERVED}, and
  * after the relay refused a model below the conversation's security level {@code MODEL_HOSTING_REQUIRED}
- * (ADR-0131);</li>
+ * (ADR-0131), or a model the gateway has no price for {@code MODEL_PRICE_MISSING} (ADR-0135);</li>
  * <li>its pending commands are done; a LOST run records its cause;</li>
  * <li>its one-run model tokens are revoked (M7), but for a run lost by lease expiry, which its host may still bring
  * back: its token is inactive anyway while the run is not RUNNING, and the reaper revokes it once the resume window
@@ -59,14 +59,17 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * conversation is told in this transaction.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunCompletion {
-
-    private static final Logger log = LoggerFactory.getLogger(RunCompletion.class);
 
     static final String TARGET = "run";
 
     /** The server's failure class of a run whose model the company's gateway answered it does not serve. */
     static final String MODEL_NOT_SERVED = "MODEL_NOT_SERVED";
+
+    /** The server's failure class of a run whose model the gateway has no price for (ADR-0135). */
+    static final String MODEL_PRICE_MISSING = "MODEL_PRICE_MISSING";
 
     private final RunStore runs;
 
@@ -93,24 +96,6 @@ class RunCompletion {
     private final TimeSource time;
 
     private final AgentAccessUsage usage;
-
-    RunCompletion(RunStore runs, RunRepositoryStore repositories, RunCommandStore commands, RunEventStore events,
-            RunPorts ports, ModelRelay relay, ModelAccess modelAccess, RunnerConnections connections, RunEventHub hub,
-            ApplicationEventPublisher publisher, AuditLog auditLog, TimeSource time, AgentAccessUsage usage) {
-        this.usage = usage;
-        this.runs = runs;
-        this.repositories = repositories;
-        this.commands = commands;
-        this.events = events;
-        this.ports = ports;
-        this.relay = relay;
-        this.modelAccess = modelAccess;
-        this.connections = connections;
-        this.hub = hub;
-        this.publisher = publisher;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /** Ends an active run with a final status other than LOST; the caller holds its conversation's and its lock. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -233,6 +218,14 @@ class RunCompletion {
             return outcome.failedAs(RunDispatcher.MODEL_HOSTING_REQUIRED, "The model " + refused.get() + " does not "
                     + "meet this conversation's security level, and the model relay refused it: choose a model whose "
                     + "hosting meets the level in the settings, or ask an admin to confirm where it runs.");
+        }
+        // ADR-0135: the relay refused a model the gateway has no price for.
+        Optional<String> unpriced = relay.modelWithoutPrice(run.companyId(), run.id(), run.epoch());
+        if (unpriced.isPresent()) {
+            return outcome.failedAs(MODEL_PRICE_MISSING, "The model " + unpriced.get() + " has no price in the "
+                    + "company's model gateway, so no budget can limit it, and the model relay refused it: choose "
+                    + "another model in the settings, or ask an admin to add its price to the gateway or to allow "
+                    + "models without a price under Model access.");
         }
         return relay.modelNotServed(run.companyId(), run.id(), run.epoch())
             .map(model -> outcome.failedAs(MODEL_NOT_SERVED, "The company's model gateway does not serve the model "

@@ -67,8 +67,9 @@ import com.flowtivo.tinfirm.system.Systems;
 /**
  * A system's credentials (ADR-0072): the company's tokens and sign-ins on a company system, several on one, which OWNER
  * and ADMIN add, sign in again, rename, disable and remove on the system's page ({@code MANAGE_SYSTEMS}), and lend to
- * service accounts, each borrowing at most one per system. On Jira Cloud a credential may also be an OAuth client's own
- * credentials ({@code CLIENT}): an Atlassian service account's, which mints its own access tokens. Grants lend them to
+ * service accounts, each borrowing at most one per system. On Jira Cloud and Linear a credential may also be an OAuth
+ * client's own credentials ({@code CLIENT}): an Atlassian service account's, an application's, which mints its own
+ * access tokens. Grants lend them to
  * groups ({@link Grants}). Connecting, signing in and removing go through {@link AccountService}, as a member's own
  * account does; what changes how a credential may be used (disabling it, enabling it, a lending) is announced as
  * {@link AccountEvents.CredentialChanged}, so that what uses it is checked again. A chat system's bot is a credential

@@ -6,17 +6,21 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -24,6 +28,7 @@ import com.flowtivo.tinfirm.trigger.FiringOutcome;
 import com.flowtivo.tinfirm.trigger.PausedReason;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
 import com.flowtivo.tinfirm.trigger.TriggerRepeat;
 import com.flowtivo.tinfirm.trigger.TriggerSchedule;
@@ -38,6 +43,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * security. A trigger's row is locked {@code FOR NO KEY UPDATE} (the lock order, {@link TriggerLocks}).
  */
 @Repository
+@RequiredArgsConstructor
 class TriggerStore {
 
     private static final String COLUMNS = "id, company_id, name, source, system_id, events::text AS events, subject,"
@@ -45,16 +51,13 @@ class TriggerStore {
             + " next_run_at, last_run_at, last_outcome, agent_id, instruction, author_principal_id, team_group_id,"
             + " payer_principal_id, results::text AS results, max_firings_per_hour, status, paused_reason, paused_at,"
             + " waiting_reason, waiting_since, armed_at, missed_count, rate_skipped_count,"
-            + " open_events_acknowledged_at, deleted_at, deleted_cause, created_at, updated_at, shadow";
+            + " open_events_acknowledged_at, deleted_at, deleted_cause, created_at, updated_at, shadow, hears, max_rounds";
 
     private static final String FIRING_COLUMNS = "id, trigger_id, subject_id, subject_key, event, value, changed_at,"
-            + " due_at, manual_by, once, outcome, reason, chain_depth, conversation_id, run_id, created_at";
+            + " due_at, manual_by, once, outcome, reason, chain_depth, conversation_id, run_id, created_at,"
+            + " heard_trigger_id";
 
     private final JdbcClient jdbc;
-
-    TriggerStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- triggers --------------------------------------------------------------------------------------------------
 
@@ -65,9 +68,10 @@ class TriggerStore {
                                      schedule_cron, schedule_zone, overlap, catch_up, next_run_at, agent_id,
                                      instruction, author_principal_id, team_group_id, payer_principal_id, results,
                                      max_firings_per_hour, armed_at, open_events_acknowledged_at,
-                                     open_events_acknowledged_by, created_at, updated_at, created_by, shadow)
+                                     open_events_acknowledged_by, created_at, updated_at, created_by, shadow, hears,
+                                     max_rounds)
                 VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                        CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?)""")
+                        CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
             .params(trigger.id(), trigger.companyId(), trigger.name(), trigger.source().name(), trigger.systemId(),
                     TriggerJson.events(trigger.events()), trigger.subject().name(), trigger.scope(),
                     TriggerJson.conditions(trigger.conditions()), trigger.repeat().name(),
@@ -78,8 +82,12 @@ class TriggerStore {
                     trigger.authorPrincipalId(), trigger.teamGroupId(), trigger.payerPrincipalId(),
                     TriggerJson.results(trigger.results()), trigger.maxFiringsPerHour(), ts(trigger.armedAt()),
                     ts(trigger.openEventsAcknowledgedAt()), acknowledgedBy, ts(trigger.createdAt()),
-                    ts(trigger.updatedAt()), createdBy, trigger.shadow())
+                    ts(trigger.updatedAt()), createdBy, trigger.shadow(), hears(trigger), trigger.hears().maxRounds())
             .update();
+    }
+
+    private static UUID[] hears(TriggerInfo trigger) {
+        return trigger.hears().triggerIds().toArray(UUID[]::new);
     }
 
     /** Shadow mode on or off (ADR-0126); whether the row changed. */
@@ -119,7 +127,7 @@ class TriggerStore {
                        open_events_acknowledged_at = ?,
                        open_events_acknowledged_by = CASE WHEN CAST(? AS timestamptz) IS NULL THEN NULL
                                                           ELSE coalesce(?, open_events_acknowledged_by) END,
-                       updated_at = ?
+                       hears = ?, max_rounds = ?, updated_at = ?
                  WHERE company_id = ? AND id = ?""")
             .params(trigger.name(), TriggerJson.events(trigger.events()), trigger.subject().name(), trigger.scope(),
                     TriggerJson.conditions(trigger.conditions()), trigger.repeat().name(),
@@ -129,7 +137,7 @@ class TriggerStore {
                     schedule != null ? ts(schedule.nextRunAt()) : null, trigger.instruction(), trigger.teamGroupId(),
                     TriggerJson.results(trigger.results()), trigger.maxFiringsPerHour(),
                     ts(trigger.openEventsAcknowledgedAt()), ts(trigger.openEventsAcknowledgedAt()), acknowledgedBy,
-                    ts(trigger.updatedAt()),
+                    hears(trigger), trigger.hears().maxRounds(), ts(trigger.updatedAt()),
                     trigger.companyId(), trigger.id())
             .update();
     }
@@ -354,17 +362,6 @@ class TriggerStore {
             .list();
     }
 
-    /** A firing that part a records itself: a schedule's run now (§5.6). */
-    void insertFiring(UUID id, UUID companyId, UUID triggerId, Instant dueAt, @Nullable UUID manualBy,
-            FiringOutcome outcome, @Nullable String reason, Instant at) {
-        jdbc.sql("""
-                INSERT INTO trigger_firing (id, company_id, trigger_id, event, due_at, manual_by, outcome, reason,
-                                            created_at)
-                VALUES (?, ?, ?, 'SCHEDULE', ?, ?, ?, ?, ?)""")
-            .params(id, companyId, triggerId, ts(dueAt), manualBy, outcome.name(), reason, ts(at))
-            .update();
-    }
-
     void setTeam(UUID companyId, UUID id, @Nullable UUID teamGroupId, Instant at) {
         jdbc.sql("UPDATE trigger SET team_group_id = ?, updated_at = ? WHERE company_id = ? AND id = ?")
             .params(teamGroupId, ts(at), companyId, id)
@@ -524,18 +521,6 @@ class TriggerStore {
                 + " AND deleted_at IS NULL ORDER BY id")
             .params(companyId, systemId)
             .query(TriggerStore::row)
-            .list();
-    }
-
-    /** Live triggers with a row on the system that is not their source, by id. */
-    List<UUID> liveWithRowOn(UUID companyId, UUID systemId) {
-        return jdbc.sql("""
-                SELECT t.id FROM trigger t JOIN trigger_account a ON a.trigger_id = t.id
-                 WHERE t.company_id = ? AND a.system_id = ? AND t.deleted_at IS NULL
-                   AND t.system_id IS DISTINCT FROM a.system_id
-                 ORDER BY t.id""")
-            .params(companyId, systemId)
-            .query(UUID.class)
             .list();
     }
 
@@ -1120,6 +1105,133 @@ class TriggerStore {
             .single();
     }
 
+    // ---- the rounds of triggers that hear each other (ADR-0140) --------------------------------------------------------
+
+    /**
+     * How often others that the trigger hears fired it on the subject since a person last fired it or one of them there,
+     * a person who let the rounds go on included. A subject's id is its system's: a trigger of the loop on another
+     * system may know another subject by the same one, so only those on the trigger's own system count.
+     */
+    int rounds(TriggerInfo trigger, String subjectId) {
+        return jdbc.sql("""
+                SELECT count(*) FROM trigger_firing
+                 WHERE company_id = :companyId AND subject_id = :subjectId AND trigger_id = :triggerId
+                   AND heard_trigger_id IS NOT NULL AND outcome IN ('STARTED', 'CONTINUED')
+                   AND created_at >= coalesce((
+                       SELECT max(created_at) FROM trigger_firing
+                        WHERE company_id = :companyId AND subject_id = :subjectId
+                          AND trigger_id IN (SELECT id FROM trigger WHERE id IN (:loop) AND system_id = :systemId)
+                          AND heard_trigger_id IS NULL AND outcome IN ('STARTED', 'CONTINUED')), '-infinity')""")
+            .param("companyId", trigger.companyId())
+            .param("subjectId", subjectId)
+            .param("triggerId", trigger.id())
+            .param("loop", loop(trigger))
+            .param("systemId", trigger.systemId())
+            .query(Integer.class)
+            .single();
+    }
+
+    /**
+     * The trigger's rounds that wait for a person, one a subject, the oldest first: used up since {@code since}, with
+     * neither a round nor a person's firing on the subject after it.
+     */
+    List<FiringView> roundsWaiting(TriggerInfo trigger, Instant since) {
+        if (!trigger.hears().any()) {
+            return List.of();
+        }
+        return jdbc.sql("SELECT " + FIRING_COLUMNS + " FROM trigger_firing held " + """
+                 WHERE company_id = :companyId AND trigger_id = :triggerId AND outcome = 'SKIPPED_ROUNDS'
+                   AND created_at >= :since
+                   AND NOT EXISTS (
+                       SELECT 1 FROM trigger_firing later
+                        WHERE later.company_id = held.company_id AND later.subject_id = held.subject_id
+                          AND later.trigger_id IN (SELECT id FROM trigger
+                                                    WHERE id IN (:loop) AND system_id = :systemId)
+                          AND later.created_at >= held.created_at
+                          AND later.outcome IN ('STARTED', 'CONTINUED')
+                          AND (later.trigger_id = held.trigger_id OR later.heard_trigger_id IS NULL))
+                 ORDER BY created_at, id""")
+            .param("companyId", trigger.companyId())
+            .param("triggerId", trigger.id())
+            .param("since", ts(since))
+            .param("loop", loop(trigger))
+            .param("systemId", trigger.systemId())
+            .query(TriggerStore::firing)
+            .list();
+    }
+
+    /** Whether the trigger's rounds on the subject wait for a person ({@link #roundsWaiting}). */
+    boolean roundsWait(TriggerInfo trigger, String subjectId, Instant since) {
+        return roundsWaiting(trigger, since).stream().anyMatch(held -> subjectId.equals(held.subjectId()));
+    }
+
+    /** What a firing asked of its turn ({@code trigger_firing.request}). */
+    @Nullable String firingRequest(UUID companyId, UUID firingId) {
+        return jdbc.sql("SELECT coalesce(request, '') FROM trigger_firing WHERE company_id = ? AND id = ?")
+            .params(companyId, firingId)
+            .query(String.class)
+            .optional()
+            .orElse(null);
+    }
+
+    // ---- the firings' words, for retention and erasure (V117) ---------------------------------------------------------
+
+    private static final String WORDS_KEPT = "(request IS NOT NULL OR subject_summary IS NOT NULL OR actor IS NOT NULL)";
+
+    private static final String FORGET = "UPDATE trigger_firing SET request = NULL, subject_summary = NULL,"
+            + " actor = NULL WHERE " + WORDS_KEPT + " AND ";
+
+    /** A member's: a mention of theirs in a channel, a run they started by hand; parameters: the member, their user. */
+    private static final String ASKED_BY = "(actor_principal_id = ? OR manual_by = ?)";
+
+    /** The conversation's firings lose their words. */
+    void forgetFiringsOf(UUID conversationId) {
+        jdbc.sql(FORGET + "conversation_id = ?").params(conversationId).update();
+    }
+
+    /** These firings lose their words. */
+    void forgetFirings(Collection<UUID> firingIds) {
+        jdbc.sql(FORGET + "id = ANY (CAST(? AS uuid[]))")
+            .params((Object) firingIds.stream().map(UUID::toString).toArray(String[]::new))
+            .update();
+    }
+
+    /** The firings a member asked for lose their words. */
+    void forgetFiringsAskedBy(UUID principalId, @Nullable UUID userId) {
+        jdbc.sql(FORGET + ASKED_BY).params(principalId, new SqlParameterValue(Types.OTHER, userId)).update();
+    }
+
+    /** The conversations of the firings {@link #forgetFiringsAskedBy} would change. */
+    Set<UUID> conversationsAskedBy(UUID principalId, @Nullable UUID userId) {
+        return jdbc.sql("SELECT DISTINCT conversation_id FROM trigger_firing WHERE conversation_id IS NOT NULL AND "
+                + WORDS_KEPT + " AND " + ASKED_BY)
+            .params(principalId, new SqlParameterValue(Types.OTHER, userId))
+            .query(UUID.class)
+            .set();
+    }
+
+    /** A firing someone outside Tinfirm caused, whose words are kept. */
+    record CausedFiring(UUID id, @Nullable UUID conversationId, Instant createdAt) {
+    }
+
+    /** The firings that the identity caused at the system of their trigger, live or deleted. */
+    List<CausedFiring> firingsCausedBy(UUID companyId, UUID systemId, String externalId) {
+        return jdbc.sql("""
+                SELECT f.id, f.conversation_id, f.created_at
+                  FROM trigger_firing f JOIN trigger t ON t.id = f.trigger_id AND t.company_id = f.company_id
+                 WHERE f.company_id = ? AND t.system_id = ? AND f.actor ->> 'id' = ?""")
+            .params(companyId, systemId, externalId)
+            .query((rs, n) -> new CausedFiring(rs.getObject("id", UUID.class),
+                    rs.getObject("conversation_id", UUID.class), instant(rs, "created_at")))
+            .list();
+    }
+
+    private static Set<UUID> loop(TriggerInfo trigger) {
+        Set<UUID> loop = new LinkedHashSet<>(trigger.hears().triggerIds());
+        loop.add(trigger.id());
+        return loop;
+    }
+
     // ---- the outbox (part c delivers it) -----------------------------------------------------------------------------
 
     /** The rows of the conversations that are still to be written: held while their trigger is paused (§5.11). */
@@ -1233,7 +1345,8 @@ class TriggerStore {
                 instant(rs, "armed_at"), rs.getInt("missed_count"), rs.getInt("rate_skipped_count"),
                 nullableInstant(rs, "open_events_acknowledged_at"), nullableInstant(rs, "deleted_at"),
                 rs.getString("deleted_cause"), instant(rs, "created_at"), instant(rs, "updated_at"),
-                rs.getBoolean("shadow"));
+                rs.getBoolean("shadow"), new TriggerHears(List.of((UUID[]) rs.getArray("hears").getArray()),
+                        rs.getInt("max_rounds")));
     }
 
     private static FiringView firing(ResultSet rs, int rowNum) throws SQLException {
@@ -1243,6 +1356,6 @@ class TriggerStore {
                 rs.getObject("manual_by", UUID.class), rs.getBoolean("once"),
                 FiringOutcome.valueOf(rs.getString("outcome")), rs.getString("reason"), rs.getInt("chain_depth"),
                 rs.getObject("conversation_id", UUID.class), rs.getObject("run_id", UUID.class),
-                instant(rs, "created_at"));
+                instant(rs, "created_at"), rs.getObject("heard_trigger_id", UUID.class));
     }
 }

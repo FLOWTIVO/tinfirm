@@ -51,16 +51,18 @@ public interface SystemCalls {
 
     /**
      * Mints an access token with the client's own credentials ({@code client_credentials}, RFC 6749 §4.4): on Jira
-     * Cloud, an Atlassian service account's OAuth 2.0 credential at Atlassian's token endpoint. The system's app plays
-     * no part. Fails {@code UNAUTHORIZED} when the authorization server refuses the client, {@code INVALID} for a
-     * system of another kind ({@link SystemKind#clientCredentials}).
+     * Cloud, an Atlassian service account's OAuth 2.0 credential at Atlassian's token endpoint; on Linear, an OAuth
+     * application's, which then acts as itself. The system's app plays no part. Fails {@code UNAUTHORIZED} when the
+     * authorization server refuses the client, {@code INVALID} for a system of another kind ({@link
+     * SystemKind#clientCredentials}).
      */
     CallResult<OAuthTokens> clientToken(SystemInfo system, ClientCredentials client);
 
     /**
      * Who a client's access token is on Jira Cloud: the site's cloud id from its {@code /_edge/tenant_info}, then
      * {@code myself} through Atlassian's gateway, which proves that the token reaches the site. The identity's
-     * {@code apiBaseUrl} is the gateway, {@code https://api.atlassian.com/ex/jira/{cloudId}}.
+     * {@code apiBaseUrl} is the gateway, {@code https://api.atlassian.com/ex/jira/{cloudId}}. On Linear, the
+     * application's user, as for any token ({@link #whoAmI}).
      */
     CallResult<Identity> clientIdentity(SystemInfo system, String accessToken);
 

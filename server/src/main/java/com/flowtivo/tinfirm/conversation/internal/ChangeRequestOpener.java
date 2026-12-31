@@ -9,9 +9,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -69,9 +69,9 @@ import jakarta.annotation.PreDestroy;
  * server stopped) is not retried by itself: the conversation's next push opens it.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChangeRequestOpener implements ChangeRequestOpening {
-
-    private static final Logger log = LoggerFactory.getLogger(ChangeRequestOpener.class);
 
     /** The purpose of a token revealed to open, read or rewrite a change request (the contract's §8). */
     static String purpose(UUID runId) {
@@ -115,30 +115,6 @@ class ChangeRequestOpener implements ChangeRequestOpening {
 
     /** Looked up when used: the proposals' service names this module's readers, which name the opener's callers. */
     private final ObjectProvider<Proposals> proposals;
-
-    ChangeRequestOpener(SystemTransactions transactions, Conversations conversations, ConversationBindings bindings,
-            ConversationMessages messages, ChangeRequestStore changeRequests, AttachmentStore locks,
-            OutputService outputs, Systems systems, SystemTools tools, Agents agents, Principals principals,
-            RunReads runs, TinfirmProperties tinfirm, TimeSource time, TriggerPorts triggers,
-            ApplicationEventPublisher events, ObjectProvider<Proposals> proposals) {
-        this.proposals = proposals;
-        this.triggers = triggers;
-        this.events = events;
-        this.transactions = transactions;
-        this.conversations = conversations;
-        this.bindings = bindings;
-        this.messages = messages;
-        this.changeRequests = changeRequests;
-        this.locks = locks;
-        this.outputs = outputs;
-        this.systems = systems;
-        this.tools = tools;
-        this.agents = agents;
-        this.principals = principals;
-        this.runs = runs;
-        this.tinfirm = tinfirm;
-        this.time = time;
-    }
 
     @PreDestroy
     void shutdown() {
@@ -282,7 +258,7 @@ class ChangeRequestOpener implements ChangeRequestOpening {
             return new Refuse("Tinfirm did not open a change request for `" + branch + "`: the repository no longer "
                     + "exists.");
         }
-        if (system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+        if (!system.kind().codeHost()) {
             return new Done(Outcome.SKIPPED);
         }
         BindingInfo binding = bindings.of(companyId, conversationId, system.id()).orElse(null);

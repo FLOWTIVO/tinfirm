@@ -10,6 +10,8 @@
  * <li>The two rules package 3 asks before it dispatches: {@link com.flowtivo.tinfirm.model.ModelAccess#forRun} (§5.1)
  * and {@link com.flowtivo.tinfirm.model.Hosts#eligible} (§5.2), over a
  * {@link com.flowtivo.tinfirm.model.RunModelContext}.</li>
+ * <li>Where each model runs, as an admin confirmed it ({@code model_hosting}, ADR-0131), and the models without a price
+ * that an admin allowed by name ({@code model_without_price}, ADR-0135).</li>
  * <li>The model relay (§6.1, M7) under the runner's path {@code /api/runner/v1/model/…}: a run's one-run token
  * ({@link com.flowtivo.tinfirm.model.ModelRelay#open}) is accepted only while the run is active on its host, which the
  * port {@link com.flowtivo.tinfirm.model.RunModelTokens} answers, and the request goes to LiteLLM with the paying

@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ import com.flowtivo.tinfirm.shared.security.ActorType;
  * instance until an instance admin deletes it (§15.11), and the instance's chain still names them.
  */
 @Component
+@RequiredArgsConstructor
 class AuditNames {
 
     static final String ERASED_PERSON = "erased person";
@@ -53,20 +55,9 @@ class AuditNames {
 
     private final ObjectProvider<AuditTargetNames> targets;
 
-    private final ObjectProvider<ScimTokenDisplayNames> scimTokens;
-
     private final AuditEventStore store;
 
-    AuditNames(UserDisplayNames users, ObjectProvider<AgentDisplayNames> agents,
-            ObjectProvider<AuditPrincipals> principals, ObjectProvider<AuditTargetNames> targets,
-            AuditEventStore store, ObjectProvider<ScimTokenDisplayNames> scimTokens) {
-        this.scimTokens = scimTokens;
-        this.users = users;
-        this.agents = agents;
-        this.principals = principals;
-        this.targets = targets;
-        this.store = store;
-    }
+    private final ObjectProvider<ScimTokenDisplayNames> scimTokens;
 
     /**
      * The names a page needs.

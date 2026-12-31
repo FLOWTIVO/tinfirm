@@ -29,9 +29,8 @@ import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -79,9 +78,8 @@ import com.flowtivo.tinfirm.system.CallResult;
  * a network.
  */
 @Component
+@Slf4j
 public class OutboundHttp {
-
-    private static final Logger log = LoggerFactory.getLogger(OutboundHttp.class);
 
     static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
 
@@ -441,24 +439,11 @@ public class OutboundHttp {
     public CallResult<Response> send(String baseUrl, HttpRequest request, int maxBodyBytes) {
         NoTransaction.require("A call to a system");
         int limit = Math.min(maxBodyBytes, MAX_BODY_BYTES);
-        String unusable = networkProblem();
-        if (unusable != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + unusable);
-        }
-        URI target = request.uri();
-        String originProblem = originProblem(baseUrl, target);
-        if (originProblem != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, originProblem);
-        }
-        String host = target.getHost();
+        String host = request.uri().getHost();
         AddressGuard.Reach reach = reach(host);
-        String addressProblem = AddressGuard.problem(host, reach);
-        if (addressProblem != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + addressProblem);
-        }
-        if (resolvedHere(reach) && !GuardedResolverProvider.installed()) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: the connect-time address "
-                    + "guard is not installed");
+        String refused = refusal(baseUrl, request.uri(), reach);
+        if (refused != null) {
+            return CallResult.failed(CallResult.Kind.INVALID, refused);
         }
         boolean read = "GET".equalsIgnoreCase(request.method());
         try (GuardedHosts.Registration guard = GuardedHosts.GLOBAL.open(host, reach)) {
@@ -482,6 +467,24 @@ public class OutboundHttp {
         }
     }
 
+    /** Why a request to {@code target} may not be sent to the system at {@code baseUrl}; null when it may. */
+    private @Nullable String refusal(String baseUrl, URI target, AddressGuard.Reach reach) {
+        String unusable = networkProblem();
+        if (unusable != null) {
+            return "The request was not sent: " + unusable;
+        }
+        String originProblem = originProblem(baseUrl, target);
+        if (originProblem != null) {
+            return originProblem;
+        }
+        String addressProblem = AddressGuard.problem(target.getHost(), reach);
+        if (addressProblem != null) {
+            return "The request was not sent: " + addressProblem;
+        }
+        return resolvedHere(reach) && !GuardedResolverProvider.installed()
+                ? "The request was not sent: the connect-time address guard is not installed" : null;
+    }
+
     /** A response of a system whose body is bytes (a file), read up to the caller's limit. */
     public record BytesResponse(int status, HttpHeaders headers, byte[] body) {
     }
@@ -494,31 +497,18 @@ public class OutboundHttp {
      */
     public CallResult<BytesResponse> sendForBytes(String baseUrl, HttpRequest request, long maxBytes) {
         NoTransaction.require("A call to a system");
-        String unusable = networkProblem();
-        if (unusable != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + unusable);
-        }
-        URI target = request.uri();
-        String originProblem = originProblem(baseUrl, target);
-        if (originProblem != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, originProblem);
-        }
-        String host = target.getHost();
+        String host = request.uri().getHost();
         AddressGuard.Reach reach = reach(host);
-        String addressProblem = AddressGuard.problem(host, reach);
-        if (addressProblem != null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: " + addressProblem);
-        }
-        if (resolvedHere(reach) && !GuardedResolverProvider.installed()) {
-            return CallResult.failed(CallResult.Kind.INVALID, "The request was not sent: the connect-time address "
-                    + "guard is not installed");
+        String refused = refusal(baseUrl, request.uri(), reach);
+        if (refused != null) {
+            return CallResult.failed(CallResult.Kind.INVALID, refused);
         }
         try (GuardedHosts.Registration guard = GuardedHosts.GLOBAL.open(host, reach)) {
             HttpResponse<byte @Nullable []> response = http.send(request, BoundedBodies.ofByteArray(
                     (int) Math.min(Integer.MAX_VALUE - 8, maxBytes), properties.timeout()));
-            String refused = gatewayRefusal(host, response.headers(), response.statusCode());
-            if (refused != null) {
-                return CallResult.failed(CallResult.Kind.UNAVAILABLE, refused);
+            String gatewayRefused = gatewayRefusal(host, response.headers(), response.statusCode());
+            if (gatewayRefused != null) {
+                return CallResult.failed(CallResult.Kind.UNAVAILABLE, gatewayRefused);
             }
             byte[] body = response.body();
             if (body == null) {

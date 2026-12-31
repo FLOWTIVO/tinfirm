@@ -4,8 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -14,14 +13,13 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 
 /**
- * Deletes the Setup assistant's drafts (ADR-0127) {@value #DAYS} days after their proposal, applied, discarded or
- * not, and at once those of a conversation whose content the retention purged or erased: a draft holds what the
- * conversation said. A draft's change, once applied, is the object's own and stays. The worker sweeps every hour.
+ * Deletes the drafts of the Setup assistant (ADR-0127) and of people's AI clients (ADR-0132) {@value #DAYS} days after
+ * their proposal, applied, discarded or not, and at once those of a conversation whose content the retention purged or
+ * erased: a draft holds what the conversation said. A draft's change, once applied, is the object's own and stays. The worker sweeps every hour.
  */
 @Component
+@Slf4j
 class DraftSweep {
-
-    private static final Logger log = LoggerFactory.getLogger(DraftSweep.class);
 
     static final int DAYS = 30;
 
@@ -57,7 +55,7 @@ class DraftSweep {
                 deleted += transactions.inCompany(companyId, () -> store.sweep(companyId, before));
             }
             catch (RuntimeException ex) {
-                log.warn("The sweep of the Setup assistant's drafts of company {} failed", companyId, ex);
+                log.warn("The sweep of the drafts of company {} failed", companyId, ex);
             }
         }
         return deleted;

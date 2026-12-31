@@ -4,9 +4,8 @@ import java.util.Map;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.tomcat.util.http.InvalidParameterException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -28,9 +27,8 @@ import com.flowtivo.tinfirm.shared.web.ServerBusy;
  */
 @RestControllerAdvice(assignableTypes = ScimController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
+@Slf4j
 class ScimExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(ScimExceptionHandler.class);
 
     @ExceptionHandler(ScimException.class)
     ResponseEntity<Map<String, Object>> scim(ScimException ex) {

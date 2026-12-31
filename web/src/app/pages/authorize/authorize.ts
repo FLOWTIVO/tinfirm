@@ -22,6 +22,7 @@ import { Api } from '../../api/generated/api';
 import { getOAuthConsent } from '../../api/generated/functions';
 import type { OAuthConsentRequest, OAuthScope, OAuthScopeName } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
+import { ErrorAlert } from '../../shared/error-alert';
 import { Logo } from '../../shared/logo';
 import { ownerNames } from '../../shared/owner-notice';
 import { BrowserNavigation } from '../../core/browser-navigation';
@@ -72,7 +73,16 @@ interface AuthorizationAnswer {
  */
 @Component({
   selector: 'app-authorize',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmCardImports, HlmSkeleton, HlmSpinner, Logo],
+  imports: [
+    NgIcon,
+    HlmAlertImports,
+    HlmButton,
+    HlmCardImports,
+    HlmSkeleton,
+    HlmSpinner,
+    ErrorAlert,
+    Logo,
+  ],
   providers: [provideIcons({ lucideCircleAlert, lucideEye, lucideShieldAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -178,12 +188,7 @@ interface AuthorizationAnswer {
                 </div>
               }
 
-              @if (submitError(); as message) {
-                <div hlmAlert variant="destructive" data-testid="submit-error">
-                  <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                  <p hlmAlertDescription>{{ message }}</p>
-                </div>
-              }
+              <app-error-alert [message]="submitError()" testId="submit-error" />
 
               <div class="flex flex-wrap justify-end gap-2">
                 <button

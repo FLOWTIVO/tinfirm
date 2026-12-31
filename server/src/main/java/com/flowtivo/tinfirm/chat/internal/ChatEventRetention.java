@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
@@ -14,15 +15,12 @@ import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
  * the chat's own pass ({@code ChatInbox.expire}) left, and counts it as {@code chatEvents}.
  */
 @Component
+@RequiredArgsConstructor
 class ChatEventRetention implements RetainedRecords {
 
     static final Duration KEPT = Duration.ofDays(1);
 
     private final ChatStore store;
-
-    ChatEventRetention(ChatStore store) {
-        this.store = store;
-    }
 
     @Override
     public String kind() {

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.Feeds;
@@ -23,8 +24,9 @@ import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 /**
  * {@link Feeds}: a {@code FEED} system read at its URL, its base URL (ADR-0129), through
  * the system's outbound client, with a {@code GET} that names the feed formats in {@code Accept} and sends the last
- * read's validators; the document at most {@link Feeds#MAX_BYTES}, read by {@link FeedParser}. The system's row is
- * read in a short transaction of its own; the call runs outside any.
+ * read's validators, and the feed's token when an admin stored one ({@link FeedTokens}); the document at most
+ * {@link Feeds#MAX_BYTES}, read by {@link FeedParser}. The system's row is read, and its token revealed, in a short
+ * transaction of its own; the call runs outside any.
  */
 @Component
 class FeedsImpl implements Feeds {
@@ -40,28 +42,47 @@ class FeedsImpl implements Feeds {
 
     private final SystemClients clients;
 
+    private final FeedTokens tokens;
+
     private final TransactionTemplate transactions;
 
-    FeedsImpl(SystemStore systems, SystemClients clients, PlatformTransactionManager transactionManager) {
+    FeedsImpl(SystemStore systems, SystemClients clients, FeedTokens tokens,
+            PlatformTransactionManager transactionManager) {
         this.systems = systems;
+        this.tokens = tokens;
         this.clients = clients;
         this.transactions = new TransactionTemplate(transactionManager);
-        this.transactions.setReadOnly(true);
+        this.transactions.setName(AfterTransaction.BOOKKEEPING);
     }
 
     @Override
     public CallResult<Read> read(UUID companyId, UUID systemId, @Nullable String etag, @Nullable String lastModified) {
         NoTransaction.require("A read of a feed");
-        SystemStore.SystemRow system = transactions.execute(status -> systems.find(companyId, systemId).orElse(null));
+        // The token's reveal marks it read and records it: the transaction writes.
+        Asked asked = transactions.execute(status -> systems.find(companyId, systemId)
+            .map(system -> new Asked(system, feedUrl(system) == null || system.paused() ? null
+                    : authorization(system, "feed-read:" + systemId)))
+            .orElse(null));
+        SystemStore.SystemRow system = asked != null ? asked.system() : null;
         String url = system != null ? feedUrl(system) : null;
-        if (system == null || url == null) {
+        if (asked == null || system == null || url == null) {
             return CallResult.failed(CallResult.Kind.INVALID, "The system does not exist, or is no feed");
         }
         if (system.paused()) {
             // The package 6 contract, §5.4: a paused system is called for nothing.
             return CallResult.failed(CallResult.Kind.OTHER, system.name() + " is paused by an admin");
         }
-        return read(clients.http(system), url, etag, lastModified);
+        return read(clients.http(system), url, asked.authorization(), etag, lastModified);
+    }
+
+    /** The feed as a read found it, and what the read sends. */
+    private record Asked(SystemStore.SystemRow system, FeedTokens.@Nullable Authorization authorization) {
+    }
+
+    /** What a read of the feed sends (ADR-0129, decision 11), in the caller's transaction; null for a public feed. */
+    FeedTokens.@Nullable Authorization authorization(SystemStore.SystemRow system, String purpose) {
+        String url = feedUrl(system);
+        return url == null ? null : tokens.authorization(system.companyId(), system.id(), url, purpose);
     }
 
     /** A {@code FEED} system's URL, its base URL; null for any other system. */
@@ -70,7 +91,8 @@ class FeedsImpl implements Feeds {
     }
 
     /** Reads the feed at the URL with the client, outside any transaction. */
-    static CallResult<Read> read(OutboundHttp http, String url, @Nullable String etag, @Nullable String lastModified) {
+    static CallResult<Read> read(OutboundHttp http, String url, FeedTokens.@Nullable Authorization authorization,
+            @Nullable String etag, @Nullable String lastModified) {
         String problem = problem(http, url);
         if (problem != null) {
             return CallResult.failed(CallResult.Kind.INVALID, "The feed's URL is not read: " + problem);
@@ -81,6 +103,9 @@ class FeedsImpl implements Feeds {
         }
         if (lastModified != null && !lastModified.isBlank()) {
             request.header("If-Modified-Since", lastModified);
+        }
+        if (authorization != null) {
+            request.header(authorization.header(), authorization.value());
         }
         HttpRequest built;
         try {
@@ -119,8 +144,9 @@ class FeedsImpl implements Feeds {
                 kind = CallResult.Kind.INVALID;
             }
             return CallResult.failed(new CallResult.Failure(kind, "The feed answered " + status
-                    + (status == 401 || status == 403 ? ": it is not public, and Tinfirm reads public feeds only"
-                            : ""), retryAfter));
+                    + (status != 401 && status != 403 ? "" : authorization != null
+                            ? ": it does not accept the token stored on the system's page"
+                            : ": it is not public. An admin can store its token on the system's page"), retryAfter));
         }
         try {
             Feed feed = FeedParser.parse(response.body(), url);
@@ -155,7 +181,7 @@ class FeedsImpl implements Feeds {
             return "it must be an absolute https URL with a host, e.g. https://example.com/feed.xml";
         }
         if (uri.getRawUserInfo() != null || uri.getRawAuthority().contains("@")) {
-            return "it must not contain credentials: Tinfirm reads public feeds only";
+            return "it must not contain credentials: store the feed's token on the system's page";
         }
         if (uri.getRawFragment() != null) {
             return "it must not contain a fragment";

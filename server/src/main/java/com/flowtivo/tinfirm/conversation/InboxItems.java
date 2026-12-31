@@ -17,9 +17,10 @@ import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
  * {@code GET /inbox} shows beside the conversation module's own, longest waiting first. Looked up when used, so that
  * the conversation module depends on none of its implementations; package 6's governance module serves the kinds
  * {@code BUDGET}, {@code COMPANY_SPEND}, {@code SPEND_SYNC} and {@code DEPARTURE}, package 4's trigger module
- * {@code TRIGGER}, package 5's chat module {@code CHAT_LINKED} and {@code CHAT_SUBSCRIPTION_SILENT}. Runs in the caller's
- * tenant context and transaction (read-only for {@code GET /inbox}, the dismissal's otherwise); an implementation shows
- * the caller only what is theirs to see.
+ * {@code TRIGGER}, package 5's chat module {@code CHAT_LINKED} and {@code CHAT_SUBSCRIPTION_SILENT}, the assistant
+ * module {@code DRAFTS} (ADR-0132). The system module's {@code TOOLS_CHANGED} (ADR-0134) is served from here, since
+ * the conversation module depends on that one. Runs in the caller's tenant context and transaction (read-only for
+ * {@code GET /inbox}, the dismissal's otherwise); an implementation shows the caller only what is theirs to see.
  * <p>
  * Every item is a notice and carries its {@code noticeKey} ({@link #key}): its kind, what it is about and the condition
  * that raised it, so that the key stays while the condition holds and changes with it, and a member's dismissal of it

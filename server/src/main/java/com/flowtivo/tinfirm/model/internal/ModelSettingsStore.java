@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,17 +22,15 @@ import org.springframework.stereotype.Repository;
  * whose gateway passed its test ({@code model_settings_companies}).
  */
 @Repository
+@RequiredArgsConstructor
 class ModelSettingsStore {
 
     private static final String COLUMNS = """
             company_id, gateway, vendor, admin_url, model_url, member_keys, admin_key_secret_id, relay_enabled,
-            default_budget_usd, budget_period, default_models, tested_at, last_error, updated_at, updated_by""";
+            default_budget_usd, budget_period, default_models, tested_at, last_error, updated_at,
+            updated_by""";
 
     private final JdbcClient jdbc;
-
-    ModelSettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * {@code BUNDLED}, {@code EXTERNAL}, or from V082 {@code PROVIDED}: a company's own gateway whose keys its gateway
@@ -49,7 +48,8 @@ class ModelSettingsStore {
     record SettingsRow(UUID companyId, GatewayKind gateway, GatewayVendor vendor, @Nullable String adminUrl,
             @Nullable String modelUrl, boolean memberKeys, @Nullable UUID adminKeySecretId,
             boolean relayEnabled, BigDecimal defaultBudgetUsd, String budgetPeriod, List<String> defaultModels,
-            @Nullable Instant testedAt, @Nullable String lastError, Instant updatedAt, @Nullable UUID updatedBy) {
+            @Nullable Instant testedAt, @Nullable String lastError, Instant updatedAt,
+            @Nullable UUID updatedBy) {
 
         SettingsRow {
             defaultModels = List.copyOf(defaultModels);
@@ -82,12 +82,12 @@ class ModelSettingsStore {
                        admin_key_secret_id = EXCLUDED.admin_key_secret_id, relay_enabled = EXCLUDED.relay_enabled,
                        default_budget_usd = EXCLUDED.default_budget_usd, budget_period = EXCLUDED.budget_period,
                        default_models = EXCLUDED.default_models, tested_at = EXCLUDED.tested_at,
-                       last_error = EXCLUDED.last_error, updated_at = EXCLUDED.updated_at,
-                       updated_by = EXCLUDED.updated_by""")
+                       last_error = EXCLUDED.last_error,
+                       updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by""")
             .params(row.companyId(), row.gateway().name(), row.vendor().name(), row.adminUrl(), row.modelUrl(),
                     row.memberKeys(), row.adminKeySecretId(), row.relayEnabled(), row.defaultBudgetUsd(),
-                    row.budgetPeriod(), ModelJson.write(row.defaultModels()), ts(row.testedAt()), row.lastError(),
-                    ts(row.updatedAt()), row.updatedBy())
+                    row.budgetPeriod(), ModelJson.write(row.defaultModels()), ts(row.testedAt()),
+                    row.lastError(), ts(row.updatedAt()), row.updatedBy())
             .update();
     }
 
@@ -120,8 +120,8 @@ class ModelSettingsStore {
                 rs.getString("admin_url"), rs.getString("model_url"), rs.getBoolean("member_keys"),
                 rs.getObject("admin_key_secret_id", UUID.class), rs.getBoolean("relay_enabled"),
                 rs.getBigDecimal("default_budget_usd"), rs.getString("budget_period"),
-                ModelJson.strings(rs.getString("default_models")), nullableInstant(rs, "tested_at"),
-                rs.getString("last_error"),
-                instant(rs, "updated_at"), rs.getObject("updated_by", UUID.class));
+                ModelJson.strings(rs.getString("default_models")),
+                nullableInstant(rs, "tested_at"), rs.getString("last_error"), instant(rs, "updated_at"),
+                rs.getObject("updated_by", UUID.class));
     }
 }

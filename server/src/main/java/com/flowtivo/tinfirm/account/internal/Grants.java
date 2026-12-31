@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
@@ -48,6 +49,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * announced ({@link AccountEvents}).
  */
 @Service
+@RequiredArgsConstructor
 class Grants {
 
     static final String TARGET = "grant";
@@ -69,20 +71,6 @@ class Grants {
     private final TimeSource time;
 
     private final ChatSystems chatSystems;
-
-    Grants(AccountStore store, CompanyAccessGuard guard, GroupMembership groups,
-            Systems systems, AuditLog auditLog, ApplicationEventPublisher events, AccountMapper mapper,
-            TimeSource time, ChatSystems chatSystems) {
-        this.store = store;
-        this.guard = guard;
-        this.groups = groups;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.mapper = mapper;
-        this.time = time;
-        this.chatSystems = chatSystems;
-    }
 
     @Transactional(readOnly = true)
     public AccountGrantPage list(UUID companyId, @Nullable Integer limit, @Nullable String cursor) {

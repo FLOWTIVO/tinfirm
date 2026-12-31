@@ -48,21 +48,28 @@ interface SystemMapper {
             @Nullable String authorizationEndpoint) {
     }
 
-    /** A tool as the Systems API shows it. */
+    /**
+     * A tool as the Systems API shows it.
+     *
+     * @param confirmationLostAt since when an MCP tool waits to be confirmed again, as it changed on the server
+     */
     record ToolDetails(String name, @Nullable String title, @Nullable String description,
             Map<String, Object> inputSchema, ToolEffect effect, @Nullable ToolEffect suggestedEffect,
-            @Nullable Boolean hintReadOnly, @Nullable Boolean hintDestructive, boolean enabled, boolean fixed) {
+            @Nullable Boolean hintReadOnly, @Nullable Boolean hintDestructive, @Nullable Instant confirmationLostAt,
+            boolean enabled, boolean fixed) {
     }
 
     /**
      * A webhook's details are set by the caller after the mapping, with its secret only on its creation; a tracker's
-     * poll interval, the last test and an MCP server's network (ADR-0122) too.
+     * poll interval, the last test and an MCP server's network (ADR-0122) and tools to confirm (ADR-0134) too.
      */
     @Mapping(target = "network", ignore = true)
+    @Mapping(target = "toolsToConfirm", ignore = true)
     @Mapping(target = "webhook", ignore = true)
     @Mapping(target = "pollIntervalSeconds", ignore = true)
     @Mapping(target = "lastTest", ignore = true)
     @Mapping(target = "githubApp", ignore = true)
+    @Mapping(target = "feedToken", ignore = true)
     ExternalSystem toDto(SystemDetails system);
 
     SystemApp toDto(AppDetails app);

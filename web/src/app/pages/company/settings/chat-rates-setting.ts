@@ -10,7 +10,6 @@ import {
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
@@ -25,6 +24,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 import { UnsavedChangesBar } from './unsaved-changes-bar';
@@ -118,15 +118,7 @@ export function rateError(model: RateModel, key: RateKey): string | null {
  */
 @Component({
   selector: 'app-chat-rates-setting',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmInput,
-    HlmSkeleton,
-    ErrorState,
-    SettingRow,
-    UnsavedChangesBar,
-  ],
+  imports: [NgIcon, HlmInput, HlmSkeleton, ErrorAlert, ErrorState, SettingRow, UnsavedChangesBar],
   providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -199,12 +191,7 @@ export function rateError(model: RateModel, key: RateKey): string | null {
             </section>
           }
         </form>
-        @if (saveError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="chat-rates-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="saveError()" testId="chat-rates-error" />
         @if (canChange() && changes().length > 0) {
           <app-unsaved-changes-bar
             form="chat-rates-form"

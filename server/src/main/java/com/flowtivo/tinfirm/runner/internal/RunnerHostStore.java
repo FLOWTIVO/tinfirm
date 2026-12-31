@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -43,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * token lookup and the lookups across companies, which call the narrow {@code SECURITY DEFINER} functions.
  */
 @Repository
+@RequiredArgsConstructor
 class RunnerHostStore {
 
     /** A host as the company sees it: the presence's identity, the machine's facts. */
@@ -88,10 +90,6 @@ class RunnerHostStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    RunnerHostStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A runner host as a company sees it.

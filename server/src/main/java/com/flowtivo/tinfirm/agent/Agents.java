@@ -39,9 +39,6 @@ public interface Agents {
      */
     AgentAccess access(UUID companyId, UUID agentId, UUID userId);
 
-    /** The agent's current ceiling, as its tables hold it now. Empty for a deleted or unknown agent. */
-    Optional<AgentDefinition> definition(UUID companyId, UUID agentId);
-
     /**
      * {@code Agents.effective(agentId, acceptedVersion)} (contract §11): the current version narrowed by the accepted
      * one, with what the current version adds over it. An accepted version above the current one (never stored) counts

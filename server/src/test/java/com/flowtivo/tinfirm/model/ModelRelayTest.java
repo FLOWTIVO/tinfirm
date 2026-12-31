@@ -963,6 +963,71 @@ class ModelRelayTest extends IntegrationTest {
             .isEmpty();
     }
 
+    private static void allowWithoutPrice(Setup setup, String model, boolean allowed) {
+        ApiResponse saved = setup.owner().put(setup.company().path("/model-settings/models-without-price"),
+                Map.of("model", model, "allowed", allowed));
+        assertThat(saved.status()).as("%s", saved).isEqualTo(200);
+    }
+
+    /**
+     * ADR-0135: LiteLLM answers a model it has no price for and counts no spend, so the relay refuses it before it is
+     * forwarded, and notes it for the run's end. A price of 0 is one; so is every price LiteLLM lists. A count of
+     * tokens costs nothing and passes, and a model the gateway does not know is the gateway's to refuse.
+     */
+    @Test
+    void aModelWithoutAPriceIsRefusedOnABudgetBeforeItIsForwarded() {
+        litellm.price("claude-priced", 0.000003, 0.000015);
+        litellm.price("claude-free", 0, 0);
+        litellm.deployment("claude-unpriced", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+        try {
+            Setup setup = setUp();
+            UUID runId = UUID.randomUUID();
+            UUID companyId = setup.company().id();
+            String token = running(setup, runId);
+            assertThat(setup.owner().patch(setup.company().path("/principals/" + setup.payer() + "/model-access"),
+                    Map.of("models", List.of())).status()).isEqualTo(200);
+            await().atMost(ModelGateways.WAIT).until(() -> setup.key().models.isEmpty());
+
+            assertThat(post(MESSAGES, token, message("claude-priced")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("claude-free")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("claude-not-listed")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("mistral/not-served")).statusCode()).isEqualTo(200);
+            assertThat(transactions.inCompany(companyId, () -> relay.modelWithoutPrice(companyId, runId, 1))).isEmpty();
+
+            int forwarded = litellm.requests("/v1/messages").size();
+            HttpResponse<String> refused = post(MESSAGES, token, message("claude-unpriced"));
+            assertThat(refused.statusCode()).as(refused.body()).isEqualTo(400);
+            assertThat(json(refused).get("error").get("type").asString()).isEqualTo("invalid_request_error");
+            assertThat(json(refused).get("error").get("message").asString())
+                .startsWith("The model `claude-unpriced` has no price in the company's model gateway");
+            // A name only a wildcard of the gateway serves, whose price LiteLLM's list lacks.
+            assertThat(post(MESSAGES, token, message("anthropic/claude-new")).statusCode()).isEqualTo(400);
+            assertThat(litellm.requests("/v1/messages")).hasSize(forwarded);
+            assertThat(post(MESSAGES + "/count_tokens", token, message("claude-unpriced")).statusCode())
+                .isEqualTo(200);
+
+            assertThat(transactions.inCompany(companyId, () -> relay.modelWithoutPrice(companyId, runId, 1)))
+                .contains("anthropic/claude-new");
+            assertThat(transactions.inCompany(companyId, () -> relay.modelWithoutPrice(companyId, runId, 2))).isEmpty();
+
+            // An admin may allow one by its name, and take that no budget limits it; the others stay refused, and each
+            // change counts at once.
+            allowWithoutPrice(setup, "claude-unpriced", true);
+            int sent = litellm.requests("/v1/messages").size();
+            assertThat(post(MESSAGES, token, message("claude-unpriced")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("anthropic/claude-new")).statusCode()).isEqualTo(400);
+            assertThat(litellm.requests("/v1/messages")).hasSize(sent + 1);
+            // A name that only a wildcard of the gateway serves is allowed by its whole name.
+            allowWithoutPrice(setup, "anthropic/claude-new", true);
+            assertThat(post(MESSAGES, token, message("anthropic/claude-new")).statusCode()).isEqualTo(200);
+            allowWithoutPrice(setup, "claude-unpriced", false);
+            assertThat(post(MESSAGES, token, message("claude-unpriced")).statusCode()).isEqualTo(400);
+        }
+        finally {
+            List.of("claude-priced", "claude-free", "claude-unpriced").forEach(litellm::removePrice);
+        }
+    }
+
     /**
      * A suspended payer is refused by its own status, not only by its key's: the block that suspension asks of LiteLLM
      * may fail, which leaves the key {@code ERROR} and usable at LiteLLM until the reconciliation, while a run already

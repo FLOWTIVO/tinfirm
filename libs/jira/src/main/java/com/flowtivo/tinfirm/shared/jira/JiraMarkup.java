@@ -6,8 +6,17 @@ import java.util.Locale;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import org.commonmark.ext.gfm.tables.TableBlock;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.ListBlock;
+import org.commonmark.node.OrderedList;
 import org.jspecify.annotations.Nullable;
+
+import com.flowtivo.tinfirm.shared.text.Markdown;
+import com.flowtivo.tinfirm.shared.text.MarkdownText;
 
 /**
  * Converts between Jira wiki markup (what Jira Data Center's REST API v2 returns and accepts) and the Markdown that
@@ -44,6 +53,10 @@ public final class JiraMarkup {
 
     private static final Pattern WIKI_MENTION = Pattern.compile("\\[~([^\\[\\]|\\s]+)]");
 
+    /** A bare URL; it does not end in punctuation or in an emphasis marker that closes around it. */
+    private static final Pattern URL = Pattern
+        .compile("(?:https?|mailto):[^\\s<>\\[\\]{}|]*[^\\s<>\\[\\]{}|*_.,;:!?)'\"]");
+
     private static final Pattern WIKI_BOLD = Pattern
         .compile("(?<![\\p{L}\\p{N}*\\\\])\\*(?=[^\\s*])(.+?)(?<=[^\\s*\\\\])\\*(?![\\p{L}\\p{N}*])");
 
@@ -52,45 +65,12 @@ public final class JiraMarkup {
 
     // ---- Markdown to Jira ------------------------------------------------------------------------------------------
 
-    private static final Pattern MD_FENCE = Pattern.compile("^\\s*(`{3,}|~{3,})\\s*([\\w+#.-]*)\\s*$");
-
-    private static final Pattern MD_HEADING = Pattern.compile("^\\s{0,3}(#{1,6})\\s+(.*?)(?:\\s+#+)?\\s*$");
-
-    private static final Pattern MD_LIST = Pattern.compile("^(\\s*)([-*+]|\\d{1,9}[.)])\\s+(.*)$");
-
-    private static final Pattern MD_QUOTE = Pattern.compile("^\\s{0,3}>\\s?(.*)$");
-
-    private static final Pattern MD_RULE = Pattern.compile("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$");
-
-    private static final Pattern MD_TABLE_SEPARATOR = Pattern
-        .compile("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$");
-
-    private static final Pattern MD_CODE = Pattern.compile("(`+)(.+?)\\1");
-
-    private static final Pattern MD_IMAGE = Pattern.compile("!\\[([^\\]]*)]\\((\\S+?)\\)");
-
-    private static final Pattern MD_LINK = Pattern.compile("\\[([^\\]]+)]\\(((?:https?|mailto):[^)\\s]+)\\)");
-
-    private static final Pattern MD_AUTOLINK = Pattern.compile("<((?:https?|mailto):[^>\\s]+)>");
-
-    /** A bare URL; it does not end in punctuation or in an emphasis marker that closes around it. */
-    private static final Pattern URL = Pattern
-        .compile("(?:https?|mailto):[^\\s<>\\[\\]{}|]*[^\\s<>\\[\\]{}|*_.,;:!?)'\"]");
-
-    /** A {@code {} or {@code [} that is not escaped yet: Jira would read it as a macro or a link. */
-    private static final Pattern WIKI_OPENER = Pattern.compile("(?<!\\\\)([{\\[])");
-
-    private static final Pattern MD_BOLD_ITALIC = Pattern.compile("\\*\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*\\*");
-
-    private static final Pattern MD_BOLD = Pattern.compile("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*");
-
-    private static final Pattern MD_BOLD_UNDERSCORE = Pattern
-        .compile("(?<![\\p{L}\\p{N}_])__(?=\\S)(.+?)(?<=\\S)__(?![\\p{L}\\p{N}_])");
-
-    private static final Pattern MD_ITALIC = Pattern
-        .compile("(?<![\\p{L}\\p{N}*\\\\])\\*(?=[^\\s*])(.+?)(?<=[^\\s*\\\\])\\*(?![\\p{L}\\p{N}*])");
-
-    private static final Pattern MD_STRIKE = Pattern.compile("~~(?=\\S)(.+?)(?<=\\S)~~");
+    /**
+     * What Jira would read in plain text: a {@code {} or {@code [} as a macro or a link, a {@code *} or {@code _} at a
+     * word's edge as the start or the end of an effect.
+     */
+    private static final Pattern WIKI_IN_TEXT = Pattern
+        .compile("[{\\[]|(?<![\\p{L}\\p{N}])[*_](?=\\S)|(?<=\\S)[*_](?![\\p{L}\\p{N}])");
 
     /** Characters that start or end an effect in Jira wiki markup next to a word boundary. */
     private static final String WIKI_EFFECTS = "*_+-^~";
@@ -252,166 +232,87 @@ public final class JiraMarkup {
 
     /** Markdown to Jira wiki markup; null and blank give an empty text. */
     public static String toWiki(@Nullable String markdown) {
-        if (markdown == null || markdown.isBlank()) {
-            return "";
-        }
-        List<String> lines = lines(markdown);
-        List<String> out = new ArrayList<>();
-        List<Integer> listIndents = new ArrayList<>();
-        StringBuilder listMarkers = new StringBuilder();
-        int i = 0;
-        while (i < lines.size()) {
-            String line = lines.get(i);
-            Matcher fence = MD_FENCE.matcher(line);
-            if (fence.matches()) {
-                i = markdownFence(lines, i, fence, out);
-                listIndents.clear();
-                listMarkers.setLength(0);
-                continue;
-            }
-            Matcher item = MD_LIST.matcher(line);
-            if (item.matches() && !MD_RULE.matcher(line).matches()) {
-                int indent = width(item.group(1));
-                char marker = Character.isDigit(item.group(2).charAt(0)) ? '#' : '*';
-                while (!listIndents.isEmpty() && listIndents.getLast() > indent) {
-                    listIndents.removeLast();
-                    listMarkers.setLength(listMarkers.length() - 1);
-                }
-                if (listIndents.isEmpty() || listIndents.getLast() < indent) {
-                    listIndents.add(indent);
-                    listMarkers.append(marker);
-                }
-                else {
-                    listMarkers.setCharAt(listMarkers.length() - 1, marker);
-                }
-                out.add(listMarkers + " " + markdownInline(item.group(3)));
-                i++;
-                continue;
-            }
-            if (!line.isBlank()) {
-                listIndents.clear();
-                listMarkers.setLength(0);
-            }
-            if (MD_QUOTE.matcher(line).matches()) {
-                i = markdownQuote(lines, i, out);
-                continue;
-            }
-            if (i + 1 < lines.size() && line.contains("|") && MD_TABLE_SEPARATOR.matcher(lines.get(i + 1)).matches()) {
-                i = markdownTable(lines, i, out);
-                continue;
-            }
-            i++;
-            Matcher heading = MD_HEADING.matcher(line);
-            if (heading.matches()) {
-                out.add("h" + heading.group(1).length() + ". " + markdownInline(heading.group(2)));
-            }
-            else if (MD_RULE.matcher(line).matches()) {
-                out.add("----");
-            }
-            else {
-                out.add(markdownInline(line));
-            }
-        }
-        return String.join("\n", out).strip();
+        return markdown == null ? "" : new WikiText(markdown).write();
     }
 
-    /** A fenced block as {@code {code:language}}, or {@code {noformat}} without a language; unclosed, it runs to the end. */
-    private static int markdownFence(List<String> lines, int start, Matcher fence, List<String> out) {
-        String marker = fence.group(1);
-        String language = fence.group(2).toLowerCase(Locale.ROOT);
-        List<String> content = new ArrayList<>();
-        int i = start + 1;
-        while (i < lines.size()) {
-            String line = lines.get(i++);
-            if (line.strip().startsWith(marker) && line.strip().chars().allMatch(c -> c == marker.charAt(0))) {
-                break;
+    private static final class WikiText extends MarkdownText {
+
+        /** The markers of the lists around the block being written: {@code *#} in a numbered list of a bullet. */
+        private String listMarkers = "";
+
+        WikiText(String markdown) {
+            super(markdown, new Marks("*", "_", "-", "----"));
+        }
+
+        @Override
+        protected String heading(int level, String content) {
+            return "h" + level + ". " + content;
+        }
+
+        @Override
+        protected String quote(String content) {
+            return content.contains("\n") ? "{quote}\n" + content + "\n{quote}" : "bq. " + content;
+        }
+
+        @Override
+        protected String codeBlock(String language, String code) {
+            String closing = language.isEmpty() ? "{noformat}" : "{code}";
+            String opening = language.isEmpty() ? "{noformat}" : "{code:" + language + "}";
+            return opening + "\n" + code.replace(closing, "\\" + closing) + "\n" + closing;
+        }
+
+        @Override
+        protected String list(ListBlock list) {
+            String outerMarkers = listMarkers;
+            listMarkers += list instanceof OrderedList ? "#" : "*";
+            // A blank line would end the list in Jira, and a numbered one would start again at 1.
+            String items = Markdown.children(list).stream()
+                .map(item -> listMarkers + " " + Markdown.children(item).stream().map(this::block)
+                    .collect(Collectors.joining("\n")))
+                .collect(Collectors.joining("\n"));
+            listMarkers = outerMarkers;
+            return items;
+        }
+
+        /** {@code ||a||b||} for the header, then {@code |c|d|} for every row. */
+        @Override
+        protected String table(TableBlock table) {
+            return Markdown.rows(table).stream().map(row -> {
+                String separator = row.getFirst().isHeader() ? "||" : "|";
+                return row.stream().map(cell -> cell.getFirstChild() == null ? " " : inline(cell))
+                    .collect(Collectors.joining(separator, separator, separator));
+            }).collect(Collectors.joining("\n"));
+        }
+
+        @Override
+        protected String text(String text) {
+            return WIKI_IN_TEXT.matcher(text).replaceAll("\\\\$0");
+        }
+
+        @Override
+        protected String code(String code) {
+            return "{{" + escapeMonospace(code.strip()) + "}}";
+        }
+
+        @Override
+        protected String link(Link link) {
+            String url = link.getDestination();
+            if (!Markdown.isWebLink(url)) {
+                return text("[") + inline(link) + text("](" + url + ")");
             }
-            content.add(line);
+            return Markdown.plainText(link).equals(url) ? "[" + url + "]"
+                    : "[" + inline(link).replace("|", "\\|") + "|" + url + "]";
         }
-        String closing = language.isEmpty() ? "{noformat}" : "{code}";
-        out.add(language.isEmpty() ? "{noformat}" : "{code:" + language + "}");
-        content.forEach(line -> out.add(line.replace(closing, "\\" + closing)));
-        out.add(closing);
-        return i;
-    }
 
-    /** Consecutive quoted lines: one becomes {@code bq.}, several a {@code {quote}} block. */
-    private static int markdownQuote(List<String> lines, int start, List<String> out) {
-        List<String> quoted = new ArrayList<>();
-        int i = start;
-        while (i < lines.size()) {
-            Matcher matcher = MD_QUOTE.matcher(lines.get(i));
-            if (!matcher.matches()) {
-                break;
-            }
-            quoted.add(matcher.group(1));
-            i++;
+        @Override
+        protected String image(Image image) {
+            return "!" + image.getDestination() + "!";
         }
-        if (quoted.size() == 1) {
-            out.add("bq. " + markdownInline(quoted.getFirst()));
-        }
-        else {
-            out.add("{quote}");
-            String inner = toWiki(String.join("\n", quoted));
-            out.addAll(lines(inner));
-            out.add("{quote}");
-        }
-        return i;
-    }
 
-    /** A table with a header row: {@code ||a||b||}, then {@code |c|d|} for every row. */
-    private static int markdownTable(List<String> lines, int start, List<String> out) {
-        out.add("||" + String.join("||", cells(lines.get(start))) + "||");
-        int i = start + 2;
-        while (i < lines.size() && lines.get(i).contains("|") && !lines.get(i).isBlank()) {
-            out.add("|" + String.join("|", cells(lines.get(i))) + "|");
-            i++;
+        @Override
+        protected String bareUrl(String url) {
+            return url;
         }
-        return i;
-    }
-
-    private static List<String> cells(String row) {
-        String trimmed = row.strip();
-        if (trimmed.startsWith("|")) {
-            trimmed = trimmed.substring(1);
-        }
-        if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        List<String> cells = new ArrayList<>();
-        for (String cell : trimmed.split("(?<!\\\\)\\|", -1)) {
-            String converted = markdownInline(cell.strip());
-            cells.add(converted.isEmpty() ? " " : converted);
-        }
-        return cells;
-    }
-
-    /**
-     * Code, images, links and URLs are protected first. Bold is marked, then italic converted, then the bold mark
-     * becomes Jira's {@code *}, so a converted bold is never read as Markdown italic.
-     */
-    private static String markdownInline(String text) {
-        List<String> kept = new ArrayList<>();
-        String result = protect(text, MD_CODE, kept, matcher -> "{{" + escapeMonospace(matcher.group(2).strip())
-                + "}}");
-        result = protect(result, MD_IMAGE, kept, matcher -> "!" + matcher.group(2) + "!");
-        result = protect(result, MD_LINK, kept, matcher -> "[" + matcher.group(1).replace("|", "\\|") + "|"
-                + matcher.group(2) + "]");
-        result = protect(result, MD_AUTOLINK, kept, matcher -> "[" + matcher.group(1) + "]");
-        result = protect(result, URL, kept, Matcher::group);
-        result = WIKI_OPENER.matcher(result).replaceAll("\\\\$1");
-        String bold = "\u0001";
-        result = MD_BOLD_ITALIC.matcher(result).replaceAll(matcher -> Matcher.quoteReplacement(bold + "_"
-                + matcher.group(1) + "_" + bold));
-        result = MD_BOLD.matcher(result).replaceAll(matcher -> Matcher.quoteReplacement(bold + matcher.group(1)
-                + bold));
-        result = MD_BOLD_UNDERSCORE.matcher(result).replaceAll(matcher -> Matcher.quoteReplacement(bold
-                + matcher.group(1) + bold));
-        result = MD_ITALIC.matcher(result).replaceAll(matcher -> Matcher.quoteReplacement("_" + matcher.group(1)
-                + "_"));
-        result = MD_STRIKE.matcher(result).replaceAll(matcher -> Matcher.quoteReplacement("-" + matcher.group(1)
-                + "-"));
-        return restore(result.replace(bold, "*"), kept);
     }
 
     /**
@@ -475,14 +376,5 @@ public final class JiraMarkup {
 
     private static List<String> lines(String text) {
         return List.of(text.replace("\r\n", "\n").replace('\r', '\n').replace(MARK, ' ').split("\n", -1));
-    }
-
-    /** The indentation of a list item, a tab counting as four spaces. */
-    private static int width(String indentation) {
-        int width = 0;
-        for (char c : indentation.toCharArray()) {
-            width += c == '\t' ? 4 : 1;
-        }
-        return width;
     }
 }

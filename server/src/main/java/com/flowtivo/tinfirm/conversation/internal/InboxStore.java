@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Repository;
  * level security limits them to the company of the tenant context; the caller limits them to what the caller acts on.
  */
 @Repository
+@RequiredArgsConstructor
 class InboxStore {
 
     /** The waiting reasons the person acts on themselves. */
@@ -26,10 +28,6 @@ class InboxStore {
     private static final String ADMIN_ACTS = "('RECONNECT_COMPANY', 'SUSPENDED')";
 
     private final JdbcClient jdbc;
-
-    InboxStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A waiting binding of a person's open conversation. */
     record WaitingBinding(UUID id, UUID conversationId, UUID systemId, String reason, List<UUID> choices,

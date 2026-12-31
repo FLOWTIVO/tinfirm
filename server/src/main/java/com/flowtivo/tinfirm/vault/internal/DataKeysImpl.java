@@ -3,12 +3,14 @@ package com.flowtivo.tinfirm.vault.internal;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.DataKeys;
 
 /** {@link DataKeys} with the vault's envelope cipher. */
 @Component
+@RequiredArgsConstructor
 class DataKeysImpl implements DataKeys {
 
     private static final int KEY_BYTES = 32;
@@ -16,10 +18,6 @@ class DataKeysImpl implements DataKeys {
     private final EnvelopeCipher cipher;
 
     private final SecureRandom random = new SecureRandom();
-
-    DataKeysImpl(EnvelopeCipher cipher) {
-        this.cipher = cipher;
-    }
 
     @Override
     public DataKey create(String context) {

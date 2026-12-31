@@ -36,6 +36,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.jspecify.annotations.Nullable;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 
 import tools.jackson.databind.JsonNode;
@@ -345,6 +346,15 @@ public final class FakeSlack {
                 .withRequestBody(containing("\"channel\":\"" + channelId + "\""))
                 .atPriority(1)
                 .willReturn(json(Map.of("ok", false, "error", "channel_not_found"))));
+        }
+
+        /** Slack refuses the bot's token with every post ({@code invalid_auth}), until the answer is run. */
+        public Runnable refusesPosts() {
+            StubMapping refused = SERVER.stubFor(post(urlEqualTo("/api/chat.postMessage"))
+                .withHeader("Authorization", equalTo("Bearer " + botToken))
+                .atPriority(1)
+                .willReturn(json(Map.of("ok", false, "error", "invalid_auth"))));
+            return () -> SERVER.removeStub(refused);
         }
 
         /** A member of the workspace, as {@code users.info} answers. */

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,6 +53,7 @@ import com.flowtivo.tinfirm.trigger.TriggerSource;
  * text (C16).
  */
 @Component
+@RequiredArgsConstructor
 class ChannelTriggersImpl implements ChannelTriggers {
 
     private static final Duration HOUR = Duration.ofHours(1);
@@ -78,21 +80,6 @@ class ChannelTriggersImpl implements ChannelTriggers {
     private final Principals principals;
 
     private final GroupMembership groups;
-
-    ChannelTriggersImpl(TriggerStore store, PollStore firings, TriggerGate gate, Agents agents,
-            FiringConversations firingConversations, TriggerConversations conversations, AuditLog auditLog,
-            TimeSource time, Principals principals, GroupMembership groups) {
-        this.principals = principals;
-        this.groups = groups;
-        this.store = store;
-        this.firings = firings;
-        this.gate = gate;
-        this.agents = agents;
-        this.firingConversations = firingConversations;
-        this.conversations = conversations;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

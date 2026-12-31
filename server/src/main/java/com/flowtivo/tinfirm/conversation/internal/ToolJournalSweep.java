@@ -7,9 +7,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -36,9 +35,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * Safe on several replicas at once: each row is settled again under its locks.
  */
 @Component
+@Slf4j
 class ToolJournalSweep {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolJournalSweep.class);
 
     /** How many of each kind one pass looks at. */
     private static final int BATCH = 200;

@@ -28,7 +28,8 @@ public final class McpCalls {
     /** The issuer of {@code application-test.yaml}, whatever port the test's server has. */
     private static final String ISSUER = "http://localhost:8080";
 
-    private static final String INSPECTOR = "mcp-inspector";
+    /** The client id of the built-in MCP Inspector. */
+    public static final String INSPECTOR = "mcp-inspector";
 
     private static final String INSPECTOR_CALLBACK = "http://localhost:6274/oauth/callback";
 

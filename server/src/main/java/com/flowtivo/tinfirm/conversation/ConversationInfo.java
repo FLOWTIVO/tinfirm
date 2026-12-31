@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.agent.SettingsOwner;
@@ -48,7 +50,10 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
  * @param securityLevel     the strictest level of what its turns have read (ADR-0131): their systems, the
  *                          repositories of its workspace, the subject or place it began on. It never goes down, and
  *                          the model of each turn must meet it
+ * @param candidateId       a test's (ADR-0138): what its turns use in place of the agent's version, fixed at its start.
+ *                          A test is a person's conversation and always a shadow conversation; null for any other
  */
+@Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
         Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
         UUID payerPrincipalId, @Nullable ModelAccessChoice modelAccess, @Nullable String subscriptionLabel,
@@ -57,7 +62,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         @Nullable String waitingReason, @Nullable Instant waitingSince, int turnCount, @Nullable UUID activeRunId,
         @Nullable UUID lastRunId, @Nullable Instant lastTurnAt, Instant createdAt, Instant updatedAt,
         @Nullable UUID triggerId, @Nullable UUID authorPrincipalId, int chainDepth, @Nullable String branch,
-        boolean shadow, SecurityLevel securityLevel) {
+        boolean shadow, SecurityLevel securityLevel, @Nullable UUID candidateId) {
 
     /** The longest key: the branch {@code agent/{key}} fits a branch name of 100 characters. */
     public static final int MAX_KEY_LENGTH = 93;
@@ -86,8 +91,12 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         if ((personPrincipalId == null) == (triggerId == null) || (triggerId == null) != (authorPrincipalId == null)) {
             throw new IllegalArgumentException("A conversation belongs to a person or to a trigger with its author (T4)");
         }
-        if (shadow && triggerId == null) {
-            throw new IllegalArgumentException("Only a trigger's conversation is a shadow conversation (ADR-0126)");
+        if (shadow && triggerId == null && candidateId == null) {
+            throw new IllegalArgumentException("Only a trigger's conversation, or a test, is a shadow conversation "
+                    + "(ADR-0126, ADR-0138)");
+        }
+        if (candidateId != null && (!shadow || triggerId != null)) {
+            throw new IllegalArgumentException("A test is a person's shadow conversation (ADR-0138)");
         }
     }
 
@@ -104,7 +113,7 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         this(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject, runtime, payerPrincipalId,
                 modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason, endedAt, turnStatus,
                 waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId, lastTurnAt, createdAt,
-                updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, SecurityLevel.STANDARD);
+                updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, SecurityLevel.STANDARD, null);
     }
 
     /** A conversation that is not a shadow conversation. */
@@ -162,28 +171,22 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
 
     /** This conversation with its own branch, {@link #newBranch} of its key and id. */
     public ConversationInfo withNewBranch() {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id),
-                shadow, securityLevel);
+        return toBuilder().branch(newBranch(key, id)).build();
     }
 
     /** This conversation at the security level (ADR-0131): a new one, at its start's level. */
     public ConversationInfo withSecurityLevel(SecurityLevel level) {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, level);
+        return toBuilder().securityLevel(level).build();
     }
 
     /** This conversation as a shadow conversation, or not (ADR-0126): its trigger's setting when it starts. */
     public ConversationInfo withShadow(boolean inShadow) {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, inShadow,
-                securityLevel);
+        return toBuilder().shadow(inShadow).build();
+    }
+
+    /** This conversation as a test of the candidate (ADR-0138), which makes it a shadow conversation. */
+    public ConversationInfo asTestOf(UUID candidate) {
+        return toBuilder().shadow(true).candidateId(candidate).build();
     }
 
     /**
@@ -222,8 +225,16 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
         return Objects.requireNonNull(personPrincipalId != null ? personPrincipalId : authorPrincipalId);
     }
 
-    /** Whose settings of the agent its turns use: its person's, or its trigger's. */
+    /** Whether it is a test of its agent (ADR-0138). */
+    public boolean test() {
+        return candidateId != null;
+    }
+
+    /** Whose settings of the agent its turns use: its person's, its trigger's, or what a test tries. */
     public SettingsOwner settingsOwner() {
+        if (candidateId != null) {
+            return new SettingsOwner.Candidate(Objects.requireNonNull(personPrincipalId), candidateId);
+        }
         return triggerId != null ? new SettingsOwner.Trigger(triggerId)
                 : new SettingsOwner.Person(Objects.requireNonNull(personPrincipalId));
     }
@@ -255,10 +266,11 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
      * since the review of the package 4 contract, §11, such a conversation waits for the reassignment instead), its
      * trigger was deleted, its subject closed, the next firing of its schedule started ({@code SUPERSEDED}). Package 5 adds a
      * Teams direct message's next conversation ({@code SUPERSEDED} too) and its chat system removed
-     * ({@code SYSTEM_REMOVED}).
+     * ({@code SYSTEM_REMOVED}). A test's one turn ended, or its case was deleted ({@code TEST_DONE}, ADR-0138).
      */
     public enum EndedReason {
-        USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED
+        USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED,
+        TEST_DONE
     }
 
     /** The latest turn's status. */

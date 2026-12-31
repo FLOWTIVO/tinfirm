@@ -9,14 +9,18 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.conversation.ConversationCopies;
 import com.flowtivo.tinfirm.conversation.ConversationPurge;
 import com.flowtivo.tinfirm.run.RunPurge;
 
@@ -28,6 +32,7 @@ import com.flowtivo.tinfirm.run.RunPurge;
  * ({@link #MESSAGE_KEPT} and its neighbours), so that a preview counts what the purge removes.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationPurgeImpl implements ConversationPurge {
 
     private static final String CHAT = "c.place IN ('CHAT_THREAD', 'WEBHOOK')";
@@ -44,6 +49,22 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     /** An ended conversation no hold covers; parameters: the held conversations, the held principals. */
     private static final String ENDED_UNHELD = "c.state = 'ENDED'" + NOT_HELD;
+
+    /**
+     * The conversation is a test (ADR-0138) whose source, the conversation it repeats, is due or lost its content:
+     * a test quotes other people's words, and keeps them no longer than their own conversation. Parameters: when a
+     * source must have ended, the held conversations, the held principals.
+     */
+    private static final String SOURCE_DUE = "EXISTS (SELECT 1 FROM agent_test t"
+            + " JOIN conversation s ON s.id = t.source_conversation_id WHERE t.conversation_id = c.id"
+            + " AND (s.content_purged_at IS NOT NULL OR s.erased_at IS NOT NULL"
+            + " OR s.state = 'ENDED' AND s.ended_at < ? AND NOT s.id = ANY (CAST(? AS uuid[]))"
+            + " AND NOT coalesce(s.person_principal_id, s.author_principal_id) = ANY (CAST(? AS uuid[]))))";
+
+    /** The conversation is a test of a chat's or a webhook's conversation, whose texts go as those do. */
+    private static final String TEST_OF_CHAT = "EXISTS (SELECT 1 FROM agent_test t"
+            + " JOIN conversation s ON s.id = t.source_conversation_id WHERE t.conversation_id = c.id"
+            + " AND s.place IN ('CHAT_THREAD', 'WEBHOOK'))";
 
     private static final String MESSAGES_KEPT = "EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id"
             + " AND m.purged_at IS NULL)";
@@ -94,6 +115,15 @@ class ConversationPurgeImpl implements ConversationPurge {
             + " AND c.person_principal_id IS DISTINCT FROM ? AND a.uploaded_by_user_id = ?"
             + " AND a.content_purged_at IS NULL AND NOT a.conversation_id = ANY (CAST(? AS uuid[]))";
 
+    /**
+     * The threads of a chat's channels the person's mention started, still with their name or its words, outside the
+     * excluded ones; parameters: the person, the excluded conversations.
+     */
+    private static final String STARTED_BY_MENTION = "c.place = 'CHAT_THREAD'"
+            + " AND c.place_ref ->> 'askerPrincipalId' = ?"
+            + " AND (c.title_purged_at IS NULL OR c.place_ref ->> 'askerName' IS NOT NULL)"
+            + " AND NOT c.id = ANY (CAST(? AS uuid[]))";
+
     private final JdbcClient jdbc;
 
     private final ToolCallStore toolCalls;
@@ -102,13 +132,9 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     private final ProposalStore proposals;
 
-    ConversationPurgeImpl(JdbcClient jdbc, ToolCallStore toolCalls, InboxDismissalStore dismissals,
-            ProposalStore proposals) {
-        this.proposals = proposals;
-        this.jdbc = jdbc;
-        this.toolCalls = toolCalls;
-        this.dismissals = dismissals;
-    }
+    private final AgentTestStore tests;
+
+    private final ObjectProvider<ConversationCopies> copies;
 
     @Override
     public long eraseDismissals(UUID principalId) {
@@ -183,13 +209,16 @@ class ConversationPurgeImpl implements ConversationPurge {
         params.add(ids(held.conversationIds()));
         params.add(ids(held.principalIds()));
         params.add(ts(endedBefore));
+        params.add(ts(endedBefore));
+        params.add(ids(held.conversationIds()));
+        params.add(ids(held.principalIds()));
         String what = switch (kind) {
-            case CHAT -> CHAT + " AND (" + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + ")";
+            case CHAT -> "(" + CHAT + " OR " + TEST_OF_CHAT + ") AND (" + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + ")";
             case CONTENT -> "(c.content_purged_at IS NULL OR " + MESSAGES_KEPT + " OR " + DECISIONS_KEPT + " OR "
                     + OUTPUTS_KEPT + ")";
             case FILES -> FILES_KEPT;
         };
-        return ENDED_UNHELD + " AND c.ended_at < ? AND " + what;
+        return ENDED_UNHELD + " AND (c.ended_at < ? OR " + SOURCE_DUE + ") AND " + what;
     }
 
     @Override
@@ -239,12 +268,18 @@ class ConversationPurgeImpl implements ConversationPurge {
     public Purged purge(UUID conversationId, Kind kind, Held held, Instant at) {
         String[] heldPeople = ids(held.principalIds());
         return switch (kind) {
-            case CHAT -> new Purged(0, messages(conversationId, heldPeople, at), decisions(conversationId, heldPeople,
-                    at), 0, 0);
+            case CHAT -> {
+                tests.contentGone(conversationId);
+                copies.ifAvailable(kept -> kept.clear(conversationId, at));
+                yield new Purged(0, messages(conversationId, heldPeople, at), decisions(conversationId, heldPeople,
+                        at), 0, 0);
+            }
             case CONTENT -> {
+                tests.contentGone(conversationId);
+                copies.ifAvailable(kept -> kept.clear(conversationId, at));
                 toolCalls.deleteOfConversation(conversationId);
-        // ADR-0126: a proposal's content is its conversation's, and goes with it.
-        proposals.deleteOfConversation(conversationId);
+                // ADR-0126: a proposal's content is its conversation's, and goes with it.
+                proposals.deleteOfConversation(conversationId);
                 long messages = messages(conversationId, heldPeople, at);
                 long decisions = decisions(conversationId, heldPeople, at);
                 long outputs = outputs(conversationId, at);
@@ -257,6 +292,8 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     @Override
     public Purged erase(UUID conversationId, Instant at) {
+        tests.contentGone(conversationId);
+        copies.ifAvailable(kept -> kept.clear(conversationId, at));
         toolCalls.deleteOfConversation(conversationId);
         // ADR-0126: a proposal's content is its conversation's, and goes with it.
         proposals.deleteOfConversation(conversationId);
@@ -291,6 +328,16 @@ class ConversationPurgeImpl implements ConversationPurge {
     }
 
     @Override
+    public Map<UUID, Boolean> testsFrom(Collection<UUID> conversationIds) {
+        return tests.testsFrom(conversationIds);
+    }
+
+    @Override
+    public Set<UUID> runsOfTestsFrom(Collection<UUID> runIds) {
+        return tests.runsOfTestsFrom(runIds);
+    }
+
+    @Override
     public int purgeProposals(Collection<UUID> runIds) {
         return proposals.deleteOfRuns(runIds);
     }
@@ -304,14 +351,25 @@ class ConversationPurgeImpl implements ConversationPurge {
     public Purged eraseAuthored(UUID principalId, @Nullable UUID userId, Set<UUID> excludedConversationIds,
             Instant at) {
         String[] excluded = ids(excludedConversationIds);
-        long messages = jdbc.sql("UPDATE message m SET body = NULL, purged_at = ? FROM conversation c WHERE "
-                + AUTHORED_MESSAGES)
+        List<UUID> messages = jdbc.sql("UPDATE message m SET body = NULL, purged_at = ? FROM conversation c WHERE "
+                + AUTHORED_MESSAGES + " RETURNING m.id")
             .params(ts(at), principalId, principalId, excluded)
-            .update();
-        long decisions = jdbc.sql("UPDATE decision d SET " + DECISION_TEXTS + " FROM conversation c WHERE "
-                + AUTHORED_DECISIONS)
+            .query(UUID.class)
+            .list();
+        List<UUID> decisions = jdbc.sql("UPDATE decision d SET " + DECISION_TEXTS + " FROM conversation c WHERE "
+                + AUTHORED_DECISIONS + " RETURNING d.id")
             .params(ts(at), principalId, principalId, excluded)
+            .query(UUID.class)
+            .list();
+        // The thread of a channel their mention started is titled with it, and its place names them.
+        jdbc.sql("UPDATE conversation c SET place_ref = c.place_ref - 'askerName', title = NULL,"
+                + " title_purged_at = coalesce(title_purged_at, ?) WHERE " + STARTED_BY_MENTION)
+            .params(ts(at), principalId.toString(), excluded)
             .update();
+        copies.ifAvailable(kept -> {
+            kept.clearOf(messages, decisions, at);
+            kept.clearAskedBy(principalId, userId);
+        });
         long files = 0;
         if (userId != null) {
             files = jdbc.sql("UPDATE attachment a SET content = NULL, note = NULL, content_purged_at = ?"
@@ -319,7 +377,7 @@ class ConversationPurgeImpl implements ConversationPurge {
                 .params(ts(at), principalId, userId, excluded)
                 .update();
         }
-        return new Purged(0, messages, decisions, 0, files);
+        return new Purged(0, messages.size(), decisions.size(), 0, files);
     }
 
     @Override
@@ -349,7 +407,7 @@ class ConversationPurgeImpl implements ConversationPurge {
 
     @Override
     public Set<UUID> authoredIn(UUID principalId, @Nullable UUID userId) {
-        return new HashSet<>(jdbc.sql("""
+        Set<UUID> authored = new HashSet<>(jdbc.sql("""
                 SELECT c.id FROM conversation c
                  WHERE c.person_principal_id IS DISTINCT FROM ?
                    AND (EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = c.id AND m.author_principal_id = ?
@@ -361,6 +419,12 @@ class ConversationPurgeImpl implements ConversationPurge {
             .params(principalId, principalId, principalId, new SqlParameterValue(Types.OTHER, userId))
             .query(UUID.class)
             .list());
+        authored.addAll(jdbc.sql("SELECT c.id FROM conversation c WHERE " + STARTED_BY_MENTION)
+            .params(principalId.toString(), new String[0])
+            .query(UUID.class)
+            .list());
+        copies.ifAvailable(kept -> authored.addAll(kept.askedIn(principalId, userId)));
+        return authored;
     }
 
     @Override
@@ -446,7 +510,8 @@ class ConversationPurgeImpl implements ConversationPurge {
                 + " result_summary = NULL,"
                 + " result_next_steps = CASE WHEN result_next_steps IS NULL THEN NULL ELSE '[]'::jsonb END,"
                 + " result_open_questions = CASE WHEN result_open_questions IS NULL THEN NULL ELSE '[]'::jsonb END,"
-                + " subject_title = NULL, " + marker + " = ? WHERE id = ? AND " + markerKept(erased))
+                + " subject_title = NULL, place_ref = place_ref - 'subjectTitle' - 'askerName', " + marker
+                + " = ? WHERE id = ? AND " + markerKept(erased))
             .params(ts(at), ts(at), conversationId)
             .update();
     }

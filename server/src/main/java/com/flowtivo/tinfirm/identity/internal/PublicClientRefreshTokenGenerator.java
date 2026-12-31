@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.crypto.keygen.Base64StringKeyGenerator;
 import org.springframework.security.crypto.keygen.StringKeyGenerator;
@@ -19,15 +20,12 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
  * Tinfirm client has ({@code reuseRefreshTokens(false)}). 96 random bytes, base64url, with the client's refresh
  * token lifetime.
  */
+@RequiredArgsConstructor
 final class PublicClientRefreshTokenGenerator implements OAuth2TokenGenerator<OAuth2RefreshToken> {
 
     private final StringKeyGenerator keys = new Base64StringKeyGenerator(Base64.getUrlEncoder().withoutPadding(), 96);
 
     private final Clock clock;
-
-    PublicClientRefreshTokenGenerator(Clock clock) {
-        this.clock = clock;
-    }
 
     @Override
     public @Nullable OAuth2RefreshToken generate(OAuth2TokenContext context) {

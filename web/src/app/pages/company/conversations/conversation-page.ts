@@ -45,6 +45,7 @@ import { type SignInResult, signInReturn } from '../../../shared/sign-in-result'
 import { WhoActsWhoPays, WhoActsWhoPaysLine } from '../../../shared/who-acts-who-pays';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { NotFound } from '../../not-found';
+import { ConversationDrafts } from '../drafts/conversation-drafts';
 import { Composer } from './composer';
 import { ConversationCards } from './conversation-cards';
 import { ConversationHeader, ConversationMeta } from './conversation-header';
@@ -54,9 +55,9 @@ import { ConversationStore } from './conversation-store';
 import { conversationPhase, openQuestions, turnActive } from './conversation-view';
 import { MessageList } from './message-list';
 import { OwnerNotice } from './owner-notice';
-import { SetupDrafts } from './setup-drafts';
 import { TrackerPlaceNotice } from '../triggers/conversation/tracker-place-notice';
 import { ConversationProposals } from './conversation-proposals';
+import { ConversationTestNote } from './conversation-test-note';
 
 /**
  * The conversation page, `conversations/:conversationId` (plan §4.1): one agent's work for one
@@ -73,7 +74,7 @@ import { ConversationProposals } from './conversation-proposals';
  *
  * The thread: the messages and turns (`MessageList`, with W4b's decision cards where they were
  * raised and the live turn), what the state means (`ConversationStatus`), the Connect cards
- * (`ConversationCards`), the Setup assistant's drafts for its person (`SetupDrafts`, ADR-0127),
+ * (`ConversationCards`), the Setup assistant's drafts for its person (`ConversationDrafts`, ADR-0127),
  * and the composer, which sticks to the bottom of the screen as the page scrolls, with W4b's
  * `app-pinned-cards` above it while the reader's open cards in the thread are out of view. The Owner, who is not its person, gets the banner where the composer would be
  * (`OwnerNotice`); a conversation a chat holds says where to write instead.
@@ -106,9 +107,10 @@ import { ConversationProposals } from './conversation-proposals';
     OwnerNotice,
     ViewerNotice,
     PinnedCards,
-    SetupDrafts,
+    ConversationDrafts,
     TrackerPlaceNotice,
     ConversationProposals,
+    ConversationTestNote,
     WhoActsWhoPays,
     WhoActsWhoPaysLine,
   ],
@@ -134,6 +136,7 @@ import { ConversationProposals } from './conversation-proposals';
           [mine]="mine()"
           [canAct]="canAct()"
           [agentPaused]="agentPaused()"
+          [agentEditable]="agentEditable()"
           (details)="detailsOpen.set(true)"
         >
           <app-who-acts-who-pays-line
@@ -184,6 +187,14 @@ import { ConversationProposals } from './conversation-proposals';
             }
             <!-- A trigger's conversation: where it lives, and where people talk (W5). -->
             <app-tracker-place-notice [conversation]="c" [openQuestions]="questions()" />
+            <!-- A test of the agent (ADR-0138): the case it repeats and the way to the comparison. -->
+            @if (c.test) {
+              <app-conversation-test-note
+                [conversation]="c"
+                [companyId]="companyId"
+                [mine]="mine()"
+              />
+            }
             <!-- A shadow conversation (ADR-0126): what it would have written, beside what people did. -->
             @if (c.shadow) {
               <app-conversation-proposals
@@ -191,6 +202,7 @@ import { ConversationProposals } from './conversation-proposals';
                 [conversationId]="c.id"
                 [subjectKey]="c.subject?.key ?? null"
                 [tracked]="c.place === 'TRACKER_ISSUE'"
+                [test]="!!c.test"
                 [revision]="c"
               />
             }
@@ -248,7 +260,7 @@ import { ConversationProposals } from './conversation-proposals';
                 />
                 @if (setupAssistant() && mine()) {
                   <!-- The Setup assistant's drafts, which only its person applies (ADR-0127). -->
-                  <app-setup-drafts
+                  <app-conversation-drafts
                     [companyId]="companyId"
                     [conversationId]="c.id"
                     [revision]="c.updatedAt"
@@ -516,7 +528,10 @@ export class ConversationPage {
 
   protected readonly composing = computed(() => {
     const c = this.conversation();
-    return !this.viewer() && c?.state === 'OPEN' && (this.mine() || !!c.mayPost || !!c.mayAnswer);
+    if (this.viewer() || c?.state !== 'OPEN') return false;
+    // A test repeats one turn (ADR-0138): it takes answers to the agent's questions, nothing else.
+    if (c.test) return !!c.mayAnswer && this.questions() > 0;
+    return this.mine() || !!c.mayPost || !!c.mayAnswer;
   });
   /** The Owner reading someone else's conversation: the banner where the composer would be. */
   protected readonly banner = computed(() => {
@@ -526,7 +541,7 @@ export class ConversationPage {
   });
   /** Its person adds files while it is open, from the composer too. */
   protected readonly canAttach = computed(
-    () => this.mine() && this.conversation()?.state === 'OPEN',
+    () => this.mine() && this.conversation()?.state === 'OPEN' && this.conversation()?.test == null,
   );
   protected readonly active = computed(() => {
     const c = this.conversation();

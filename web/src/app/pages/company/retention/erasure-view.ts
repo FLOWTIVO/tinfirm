@@ -2,10 +2,10 @@ import type { ErasureCounts, ErasureRemains, LegalHold } from '../../../api/gene
 import {
   erasureWords,
   formatCount,
-  joinWords,
   otherKindLabel,
   remainsLabel,
 } from '../../../shared/governance-labels';
+import { capitalised, joinWords } from '../../../shared/words';
 
 /**
  * The words of an erasure before it is made (the package 6 contract, §5.9; open points 17, 22;
@@ -219,6 +219,10 @@ const OTHER_WORDS: Record<string, ReviewItem> = {
   chatUsers: { what: 'Their chat profile', detail: 'Their name and direct message at the system.' },
   chatEvents: { what: 'Chat events they sent', detail: 'Waiting or handled, with their words.' },
   chatLinks: { what: 'Their sign-in links', detail: 'Pending or used.' },
+  firings: {
+    what: 'What triggers kept of them',
+    detail: 'Their name and words at the events that fired a trigger. That it fired stays.',
+  },
 };
 
 const ORDER: readonly (keyof Omit<ErasureCounts, 'other'>)[] = [
@@ -242,7 +246,7 @@ export function goesCounts(target: EraseTarget, counts: ErasureCounts): CountIte
     const label = otherKindLabel(kind);
     items.push({
       ...(OTHER_WORDS[kind] ?? {
-        what: label.charAt(0).toUpperCase() + label.slice(1),
+        what: capitalised(label),
         detail: '',
       }),
       count,

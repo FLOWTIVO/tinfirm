@@ -2,10 +2,12 @@ package com.flowtivo.tinfirm.model.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.flowtivo.tinfirm.shared.api.ModelSettingsApi;
+import com.flowtivo.tinfirm.shared.api.model.AllowedModelsWithoutPrice;
 import com.flowtivo.tinfirm.shared.api.model.GatewayModelList;
 import com.flowtivo.tinfirm.shared.api.model.ModelHostingList;
 import com.flowtivo.tinfirm.shared.api.model.ModelHostingOf;
@@ -14,8 +16,10 @@ import com.flowtivo.tinfirm.shared.api.model.ModelKeyRotationRequest;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettings;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.ModelSettingsTestResult;
+import com.flowtivo.tinfirm.shared.api.model.ModelWithoutPriceRequest;
 
 @RestController
+@RequiredArgsConstructor
 class ModelSettingsController implements ModelSettingsApi {
 
     private final ModelSettingsService settings;
@@ -24,12 +28,7 @@ class ModelSettingsController implements ModelSettingsApi {
 
     private final ModelHostingService hosting;
 
-    ModelSettingsController(ModelSettingsService settings, ModelKeyRotationService rotation,
-            ModelHostingService hosting) {
-        this.settings = settings;
-        this.rotation = rotation;
-        this.hosting = hosting;
-    }
+    private final ModelsWithoutPriceService withoutPrice;
 
     @Override
     public ResponseEntity<ModelSettings> getModelSettings(UUID companyId) {
@@ -59,6 +58,17 @@ class ModelSettingsController implements ModelSettingsApi {
     @Override
     public ResponseEntity<ModelHostingOf> putModelHosting(UUID companyId, ModelHostingRequest request) {
         return ResponseEntity.ok(hosting.put(companyId, request));
+    }
+
+    @Override
+    public ResponseEntity<AllowedModelsWithoutPrice> listAllowedModelsWithoutPrice(UUID companyId) {
+        return ResponseEntity.ok(withoutPrice.list(companyId));
+    }
+
+    @Override
+    public ResponseEntity<AllowedModelsWithoutPrice> putModelWithoutPrice(UUID companyId,
+            ModelWithoutPriceRequest request) {
+        return ResponseEntity.ok(withoutPrice.put(companyId, request));
     }
 
     @Override

@@ -1,6 +1,8 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
 import static com.flowtivo.tinfirm.support.TestTriggers.withModel;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.SQLException;
@@ -11,6 +13,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -22,6 +25,7 @@ import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
+import com.flowtivo.tinfirm.support.GitHubStub;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.ModelGateways;
 import com.flowtivo.tinfirm.support.TenantSql;
@@ -86,6 +90,36 @@ abstract class PollingTestSupport extends IntegrationTest {
         return new Bench(company, owner, loginAs(company.email("MEMBER")), loginAs(bobEmail), loginAs(carolEmail),
                 alicePrincipal, bobPrincipal, carolPrincipal, bobUser, carolUser, team, users,
                 UUID.fromString(agent.json().get("id").asString()), agent.json().get("version").asInt());
+    }
+
+    /** A GitHub system of the company's, with Alice's account on it. */
+    record GitHub(GitHubStub.Issues stub, UUID systemId, UUID aliceAccount, String token) {
+    }
+
+    GitHub github(Bench bench) {
+        GitHubStub.Issues stub = GitHubStub.newIssues();
+        UUID system = createSystem(bench.owner(), bench.company(), unique("GitHub"), "GITHUB", stub.baseUrl(), false);
+        String token = unique("gh-alice");
+        stub.user(token, "alice");
+        ApiResponse connected = bench.alice().put(bench.path("/me/accounts/" + system + "/token"), Map.of("token",
+                token));
+        assertThat(connected.status()).as("%s", connected).isEqualTo(200);
+        return new GitHub(stub, system, UUID.fromString(connected.json().get("id").asString()), token);
+    }
+
+    /** A pull request of Dana's, as GitHub lists it among the issues. */
+    static Map<String, Object> pull(long id, int number, String repository, Duration createdAgo, Duration updatedAgo) {
+        Map<String, Object> pull = new LinkedHashMap<>(GitHubStub.issue(id, number, repository, "Change " + number,
+                "Body", List.of(), List.of(), isoAgo(createdAgo), isoAgo(updatedAgo), 0));
+        pull.put("html_url", "https://github.com/" + repository + "/pull/" + number);
+        pull.put("pull_request", Map.of("url", "https://api.github.com/repos/" + repository + "/pulls/" + number));
+        pull.put("user", Map.of("login", "dana", "id", 77));
+        return pull;
+    }
+
+    static void head(GitHub github, String repository, int number, String sha) {
+        GitHubStub.server().stubFor(get(urlEqualTo(github.stub().url("/repos/" + repository + "/pulls/" + number)))
+            .willReturn(GitHubStub.json(200, Map.of("number", number, "head", Map.of("sha", sha)))));
     }
 
     /** A tracker trigger's body. */

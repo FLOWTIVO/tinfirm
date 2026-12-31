@@ -6,6 +6,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,13 +18,10 @@ import org.springframework.stereotype.Repository;
  * security as it is: the company of the tenant context only.
  */
 @Repository
+@RequiredArgsConstructor
 class RetentionWrites {
 
     private final JdbcClient jdbc;
-
-    RetentionWrites(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     void save(UUID companyId, Periods periods, Instant at, UUID userId) {
         jdbc.sql("""

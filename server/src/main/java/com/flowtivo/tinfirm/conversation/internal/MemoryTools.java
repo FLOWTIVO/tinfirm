@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -53,6 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  * writes nothing and keeps nothing. {@code recall} is a read, and may run twice.
  */
 @Component
+@RequiredArgsConstructor
 class MemoryTools {
 
     static final String REMEMBER = "remember";
@@ -102,18 +104,6 @@ class MemoryTools {
     private final ToolCallStore calls;
 
     private final RunReads runs;
-
-    MemoryTools(AgentMemory memory, Settings settings, ConversationCore core, Systems systems,
-            SystemTransactions transactions, TimeSource time, ToolCallStore calls, RunReads runs) {
-        this.memory = memory;
-        this.settings = settings;
-        this.core = core;
-        this.systems = systems;
-        this.transactions = transactions;
-        this.time = time;
-        this.calls = calls;
-        this.runs = runs;
-    }
 
     /** Whether the name is a memory tool's. */
     static boolean handles(String name) {

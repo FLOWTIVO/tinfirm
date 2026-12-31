@@ -10,9 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -44,9 +43,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * logged.
  */
 @Component
+@Slf4j
 class BuiltInAgentsImpl implements BuiltInAgents {
-
-    private static final Logger log = LoggerFactory.getLogger(BuiltInAgentsImpl.class);
 
     static final String NAME = "Setup assistant";
 
@@ -176,6 +174,9 @@ class BuiltInAgentsImpl implements BuiltInAgents {
         if (row.memoryAllowed()) {
             changed.add("memoryAllowed");
         }
+        if (row.notificationsAllowed()) {
+            changed.add("notificationsAllowed");
+        }
         if (row.isolationLevel() != null) {
             changed.add("isolation");
         }
@@ -185,7 +186,7 @@ class BuiltInAgentsImpl implements BuiltInAgents {
         Instant now = time.now();
         AgentDefinition before = store.definition(row.companyId(), row.id());
         store.update(row.companyId(), row.id(), name, row.handle(), DESCRIPTION, INSTRUCTIONS, RUNTIMES,
-                TURN_MINUTES, false, null, now);
+                TURN_MINUTES, false, false, null, now);
         AgentVersions.Versioned versioned = versions.next(row, before, name, row.handle(), RUNTIMES, null, now);
         AgentStore.AgentRow after = store.findLive(row.companyId(), row.id()).orElseThrow();
         auditLog.record(audit(AuditAction.AGENT_CHANGED, after).detail("changed", changed).build());
@@ -194,20 +195,11 @@ class BuiltInAgentsImpl implements BuiltInAgents {
     }
 
     private static AuditRecord.Builder audit(AuditAction action, AgentStore.AgentRow row) {
-        return AuditRecord.company(row.companyId(), action, CurrentActor.actor())
-            .target(AgentVersions.TARGET, row.id())
-            .detail("name", row.name())
-            .detail("handle", row.handle())
-            .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
-            .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
-            .detail("memoryAllowed", row.memoryAllowed())
-            .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
-            .detail("ownerPrincipalId", null)
-            .detail("builtIn", row.builtinKey())
-            .detail("version", row.version());
+        return AgentVersions.audit(action, CurrentActor.actor(), row)
+            .detail("builtIn", row.builtinKey());
     }
 
-    private static String shipped(String resource) {
+    static String shipped(String resource) {
         try (InputStream in = BuiltInAgentsImpl.class.getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException("The shipped instructions " + resource + " are missing");

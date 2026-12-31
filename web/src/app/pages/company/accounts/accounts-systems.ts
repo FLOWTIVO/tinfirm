@@ -26,7 +26,6 @@ import {
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -41,12 +40,12 @@ import {
   storeMyAccountToken,
 } from '../../../api/generated/functions';
 import type { Account, ExternalSystem, MyAccount } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
 import { BrowserNavigation } from '../../../core/browser-navigation';
 import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { managesCompany } from '../../../core/permissions';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { ACCOUNT_KIND_LABELS } from '../../../shared/labels';
@@ -84,12 +83,12 @@ interface Row {
 @Component({
   selector: 'app-accounts-systems',
   imports: [
+    ConfirmDialog,
     FormField,
     NgTemplateOutlet,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -290,41 +289,25 @@ export class AccountsSystems {
 
   // --- Disconnect --------------------------------------------------------------------------------
 
-  protected readonly disconnecting = signal<MyAccount | null>(null);
-  protected readonly disconnectOpen = signal(false);
-  protected readonly disconnectBusy = signal(false);
-  protected readonly disconnectError = signal<string | null>(null);
-
-  protected askDisconnect(item: MyAccount): void {
-    this.disconnecting.set(item);
-    this.disconnectError.set(null);
-    this.disconnectOpen.set(true);
-  }
+  protected readonly disconnecting = new Confirmation<MyAccount>();
 
   protected async confirmDisconnect(): Promise<void> {
     const companyId = this.current.id();
-    const item = this.disconnecting();
-    if (!companyId || !item || this.disconnectBusy()) return;
-    this.disconnectBusy.set(true);
-    this.disconnectError.set(null);
-    try {
-      await this.api.invoke(disconnectMyAccount, { companyId, systemId: item.system.id });
-      this.disconnectOpen.set(false);
-      // Without one's own, a conversation acts through the grant, chooses among several, or asks
-      // to connect (CONVENTIONS §15.3); the list read again confirms it.
-      const grants = item.grants.length;
-      this.replace({
-        ...item,
-        account: null,
-        binding: grants === 0 ? 'CONNECT' : grants === 1 ? 'GRANTED' : 'CHOOSE',
-      });
-      this.accounts.reload();
-      this.notify.success(`${item.system.name} is disconnected`);
-    } catch (error) {
-      this.disconnectError.set(problemMessage(error));
-    } finally {
-      this.disconnectBusy.set(false);
-    }
+    if (!companyId) return;
+    const item = await this.disconnecting.run((item) =>
+      this.api.invoke(disconnectMyAccount, { companyId, systemId: item.system.id }),
+    );
+    if (!item) return;
+    // Without one's own, a conversation acts through the grant, chooses among several, or asks
+    // to connect (CONVENTIONS §15.3); the list read again confirms it.
+    const grants = item.grants.length;
+    this.replace({
+      ...item,
+      account: null,
+      binding: grants === 0 ? 'CONNECT' : grants === 1 ? 'GRANTED' : 'CHOOSE',
+    });
+    this.accounts.reload();
+    this.notify.success(`${item.system.name} is disconnected`);
   }
 
   // --- Your own MCP server -------------------------------------------------------------------
@@ -332,11 +315,17 @@ export class AccountsSystems {
   protected readonly addOpen = signal(false);
 
   protected async onServerAdded(system: ExternalSystem): Promise<void> {
+    // One that needs no account came with its tools, and what each does is asked next.
+    const ready = !system.accountsRequired;
     this.notify.success(
       `${system.name} is registered`,
-      'Only you see it. Confirm what its tools do here, then connect your account on it under Accounts.',
+      ready
+        ? 'Only you see it, and it needs no account. Say here what each of its tools does.'
+        : 'Only you see it. Connect your account on it: Tinfirm then reads its tools by itself.',
     );
-    await this.router.navigate(['/c', this.current.id(), 'systems', system.id]);
+    await this.router.navigate(['/c', this.current.id(), 'systems', system.id], {
+      queryParams: { tab: 'tools' },
+    });
   }
 
   private replace(item: MyAccount): void {

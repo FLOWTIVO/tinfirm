@@ -3,8 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -31,9 +30,8 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * Audited once per company, {@code member.role_source.changed} with the count, by SYSTEM.
  */
 @Component
+@Slf4j
 class ScimRoleRelease {
-
-    private static final Logger log = LoggerFactory.getLogger(ScimRoleRelease.class);
 
     private final JdbcClient jdbc;
 

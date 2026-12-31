@@ -15,12 +15,13 @@ import org.jspecify.annotations.Nullable;
  * Reads a tracker's subjects for the trigger module's polls (the package 4 contract, §5.4): a listing page of the
  * subjects changed since a bound, one subject with its newest comments, and a search for the editor's "run now". Jira
  * Data Center and Cloud ({@code project in (…) AND updated >= …}, Cloud's {@code search/jql} by cursor), GitHub (one
- * listing per repository, or {@code /issues} without a scope, conditional by its ETag) and GitLab (a project, else a
- * group). Every read is made with the one credential the caller revealed for its account (T8: a poll sees only what its
- * account sees), outside any transaction (CONVENTIONS §10), through the outbound client and its guard. Failures are
- * values, never exceptions, and never hold a token: {@code UNAUTHORIZED} for a {@code 401}, {@code FORBIDDEN} or
- * {@code NOT_FOUND} for a scope the account cannot read, {@code RATE_LIMITED} with the wait the system named,
- * {@code UNAVAILABLE} for {@code 5xx}, a timeout or no connection.
+ * listing per repository, or {@code /issues} without a scope, conditional by its ETag), GitLab (a project, else a
+ * group) and Linear (the issues and the comments of the teams, ADR-0137). Every read is made with the one credential
+ * the caller revealed for its account (T8: a poll sees only what its account sees), outside any transaction
+ * (CONVENTIONS §10), through the outbound client and its guard. Failures are values, never exceptions, and never hold a
+ * token: {@code UNAUTHORIZED} for a {@code 401}, {@code FORBIDDEN} or {@code NOT_FOUND} for a scope the account cannot
+ * read, {@code RATE_LIMITED} with the wait the system named, {@code UNAVAILABLE} for {@code 5xx}, a timeout or no
+ * connection.
  */
 public interface SystemPolls {
 
@@ -52,7 +53,8 @@ public interface SystemPolls {
 
     /**
      * The listings a poll of the scopes reads, each once ignoring case: Jira one search over the projects; GitHub one
-     * per repository; GitLab the issues and the merge requests of each path. No scope: everything the account sees;
+     * per repository, and Bitbucket one per repository, of its pull requests; GitLab the issues and the merge requests of
+     * each path; Linear the issues and the comments of all the teams, only the issues when {@code assignedOnly}. No scope: everything the account sees;
      * {@code assignedOnly}: only what is assigned to the account ({@code assignee = currentUser()},
      * {@code filter=assigned}, {@code scope=assigned_to_me}), for a poll whose triggers are all unscoped and fire only
      * on {@code ASSIGNED}.
@@ -71,6 +73,11 @@ public interface SystemPolls {
         return switch (kind) {
             case JIRA_DC, JIRA_CLOUD -> List.of(new Listing(Listing.Kind.JIRA, assignedOnly && distinct.isEmpty()
                     ? List.of() : distinct, assignedOnly && distinct.isEmpty(), false));
+            case LINEAR -> {
+                Listing issues = new Listing(Listing.Kind.LINEAR, distinct, assignedOnly && distinct.isEmpty(), false);
+                yield issues.assignedOnly() ? List.of(issues)
+                        : List.of(issues, new Listing(Listing.Kind.LINEAR_COMMENTS, distinct, false, false));
+            }
             case GITHUB -> distinct.isEmpty() ? List.of(new Listing(Listing.Kind.GITHUB, List.of(), assignedOnly, false))
                     : distinct.stream().map(scope -> new Listing(Listing.Kind.GITHUB, List.of(scope), false, false))
                         .toList();
@@ -86,6 +93,10 @@ public interface SystemPolls {
                 }
                 yield List.copyOf(listings);
             }
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> distinct.stream()
+                .map(scope -> new Listing(kind == SystemKind.BITBUCKET_CLOUD ? Listing.Kind.BITBUCKET_CLOUD
+                        : Listing.Kind.BITBUCKET_DC, List.of(scope), false, true))
+                .toList();
             default -> List.of();
         };
     }
@@ -106,15 +117,37 @@ public interface SystemPolls {
     /**
      * One listing of a poll.
      *
-     * @param scopes        Jira: the project keys (none: every project); GitHub and GitLab: one repository or path, or
-     *                      none for everything the account sees
+     * @param scopes        Jira: the project keys (none: every project); Linear: the team keys, likewise; GitHub and
+     *                      GitLab: one repository or path, or none for everything the account sees
      * @param assignedOnly  only the subjects assigned to the account
-     * @param changeRequests GitLab: the merge requests of the path, else its issues
+     * @param changeRequests GitLab: the merge requests of the path, else its issues; Bitbucket: always
      */
     record Listing(Kind kind, List<String> scopes, boolean assignedOnly, boolean changeRequests) {
 
         public Listing {
             scopes = List.copyOf(scopes);
+        }
+
+        /**
+         * The listing as one per scope, for a tracker that answers several scopes at once (Jira, Linear) and refused
+         * them together: only the scopes the account cannot read then wait. Empty when it cannot be split.
+         */
+        public List<Listing> split() {
+            if (scopes.size() < 2) {
+                return List.of();
+            }
+            return scopes.stream()
+                .map(scope -> new Listing(kind, List.of(scope), assignedOnly, changeRequests))
+                .toList();
+        }
+
+        /**
+         * Whether a page's {@link Page#etag} is what the listing was when it was last read whole, rather than a
+         * validator of its first page: Bitbucket Data Center's says how many comments each pull request had, since a
+         * comment is no change of one there (ADR-0141). It is kept until the next whole read replaces it.
+         */
+        public boolean remembers() {
+            return kind == Kind.BITBUCKET_DC;
         }
 
         /** A stable name of the listing, e.g. for its ETag. */
@@ -124,7 +157,7 @@ public interface SystemPolls {
         }
 
         public enum Kind {
-            JIRA, GITHUB, GITLAB
+            JIRA, GITHUB, GITLAB, LINEAR, LINEAR_COMMENTS, BITBUCKET_CLOUD, BITBUCKET_DC
         }
     }
 
@@ -181,7 +214,7 @@ public interface SystemPolls {
      * @param more        whether the listing goes on after this page
      * @param next        where the listing goes on
      * @param notModified GitHub's {@code 304}: nothing changed since the ETag
-     * @param etag        the listing's ETag (GitHub's first page)
+     * @param etag        the listing's ETag (GitHub's first page), or what it {@link Listing#remembers()}
      */
     record Page(List<Subject> subjects, int count, boolean more, Position next, boolean notModified,
             @Nullable String etag) {
@@ -217,12 +250,14 @@ public interface SystemPolls {
      * A subject as a poll reads it, the same for every kind.
      *
      * @param id           the system's stable id: Jira's issue id, GitHub's issue id, GitLab's global id with
-     *                     {@code issue:} or {@code mr:}; a moved issue keeps it
+     *                     {@code issue:} or {@code mr:}, Linear's UUID, Bitbucket's repository id with the number; a
+     *                     moved issue keeps it
      * @param key          what people call it: {@code SHOP-241}, {@code owner/repo#57}, {@code group/project!12}
-     * @param scope        what a trigger's scope names: the Jira project key, {@code owner/repo}, the project path
+     * @param scope        what a trigger's scope names: the Jira project key, the Linear team key, {@code owner/repo},
+     *                     the project path
      * @param description  as Markdown
-     * @param status       Jira's workflow status; null on GitHub and GitLab
-     * @param open         false once closed, merged or (Jira) resolved
+     * @param status       the workflow status of Jira and Linear; null on the code hosts
+     * @param open         false once closed, merged, (Jira) resolved or (Linear) completed, canceled or a duplicate
      * @param commentTotal how many comments it has; more than {@code comments} when not all were read
      * @param headSha      a change request's head commit, once read
      */
@@ -281,7 +316,8 @@ public interface SystemPolls {
      * A comment of a subject.
      *
      * @param id       the system's id
-     * @param order    its numeric id, which grows with every new comment of the system
+     * @param order    its numeric id, which grows with every new comment of the system; where ids are no numbers
+     *                 (Linear), when it was written, in epoch milliseconds
      * @param markdown its body as Markdown
      * @param mentions the identities it mentions in the system's syntax ({@code [~name]}, {@code [~accountid:…]}, a
      *                 mention node, {@code @login}), lower case

@@ -5,6 +5,8 @@ import type {
   AgentReadinessSystem,
   AgentSettings,
   AgentSummary,
+  AgentTest,
+  AgentTestCase,
   AgentWidening,
   MemoryNote,
   MemoryNotes,
@@ -60,6 +62,7 @@ export function anAgent(overrides: Partial<Agent> = {}): Agent {
     wideningPending: false,
     widening: null,
     memoryAllowed: true,
+    notificationsAllowed: false,
     systems: [
       {
         systemId: IDS.github,
@@ -340,5 +343,43 @@ export function someMemoryNotes(overrides: Partial<MemoryNotes> = {}): MemoryNot
     compactedAt: null,
     ...overrides,
     notes,
+  };
+}
+
+/** A test of a case, run by the reader on a change of the instructions, with its result. */
+export function anAgentTest(overrides: Partial<AgentTest> = {}): AgentTest {
+  return {
+    id: 'test-1',
+    batchId: 'batch-1',
+    caseId: 'case-1',
+    caseName: 'Guest checkout',
+    state: 'DONE',
+    version: 4,
+    changed: ['INSTRUCTIONS'],
+    mine: true,
+    testerName: 'Alice Nováková',
+    createdAt: AT.started,
+    endedAt: AT.started,
+    mark: null,
+    markedAt: null,
+    ...overrides,
+  };
+}
+
+/** A case saved from the reader's conversation, never run. */
+export function aTestCase(overrides: Partial<AgentTestCase> = {}): AgentTestCase {
+  return {
+    id: 'case-1',
+    name: 'Guest checkout',
+    source: 'CONVERSATION',
+    request: 'Why does the checkout fail for guest users?',
+    attachments: 0,
+    conversationId: IDS.conversation,
+    subject: null,
+    triggerName: null,
+    createdByName: 'Alice Nováková',
+    createdAt: AT.started,
+    latestTest: null,
+    ...overrides,
   };
 }

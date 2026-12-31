@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, resource } from '@angular/c
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
+  lucideBell,
   lucideChevronsUpDown,
   lucideLogOut,
   lucideMoon,
@@ -12,17 +13,25 @@ import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
 import { Api } from '../api/generated/api';
 import { getSystemInfo } from '../api/generated/functions';
+import { CurrentCompany } from '../core/current-company';
 import { Notify } from '../core/notify';
 import { Session } from '../core/session';
 import { ThemeService } from '../core/theme';
 import { initials } from '../shared/forms';
 
-/** Sidebar footer: who is signed in, plus profile, theme and logout. */
+/** Sidebar footer: who is signed in, plus profile, notifications, theme and logout. */
 @Component({
   selector: 'app-user-menu',
   imports: [HlmDropdownMenuImports, HlmSidebarImports, NgIcon],
   providers: [
-    provideIcons({ lucideChevronsUpDown, lucideLogOut, lucideMoon, lucideSun, lucideUser }),
+    provideIcons({
+      lucideBell,
+      lucideChevronsUpDown,
+      lucideLogOut,
+      lucideMoon,
+      lucideSun,
+      lucideUser,
+    }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -66,6 +75,17 @@ import { initials } from '../shared/forms';
             <ng-icon name="lucideUser" aria-hidden="true" />
             Profile
           </button>
+          @if (current.navTargetId(); as companyId) {
+            <button
+              hlmDropdownMenuItem
+              type="button"
+              data-testid="menu-notifications"
+              (triggered)="openNotifications(companyId)"
+            >
+              <ng-icon name="lucideBell" aria-hidden="true" />
+              Notifications
+            </button>
+          }
           <button hlmDropdownMenuItem type="button" (triggered)="theme.toggle()">
             <ng-icon [name]="theme.isDark() ? 'lucideSun' : 'lucideMoon'" aria-hidden="true" />
             {{ theme.isDark() ? 'Light theme' : 'Dark theme' }}
@@ -91,6 +111,7 @@ export class UserMenu {
   private readonly router = inject(Router);
   private readonly notify = inject(Notify);
   protected readonly session = inject(Session);
+  protected readonly current = inject(CurrentCompany);
   protected readonly theme = inject(ThemeService);
 
   protected readonly systemInfo = resource({
@@ -103,6 +124,10 @@ export class UserMenu {
 
   protected openProfile(): void {
     void this.router.navigate(['/me']);
+  }
+
+  protected openNotifications(companyId: string): void {
+    void this.router.navigate(['/c', companyId, 'notifications']);
   }
 
   protected async logout(): Promise<void> {

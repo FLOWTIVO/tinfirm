@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +43,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * feature's code, under {@code ee/}; a person's links are listed and ended in every edition ({@link GmailLinks}).
  */
 @Component
+@RequiredArgsConstructor
 class GmailLinking {
 
     /** How long a sign-in link works. */
@@ -75,22 +77,6 @@ class GmailLinking {
     private final SystemTransactions system;
 
     private final Licensing licensing;
-
-    GmailLinking(GmailLinks links, GmailStore store, MembershipDirectory memberships, UserDirectory users,
-            CompanyNames companies, OwnerNotices notices, AuditLog auditLog, TimeSource time, TinfirmProperties tinfirm,
-            SystemTransactions system, Licensing licensing) {
-        this.links = links;
-        this.store = store;
-        this.memberships = memberships;
-        this.users = users;
-        this.companies = companies;
-        this.notices = notices;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.tinfirm = tinfirm;
-        this.system = system;
-        this.licensing = licensing;
-    }
 
     // ---- the add-on's side ---------------------------------------------------------------------------------------------
 

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -16,13 +17,10 @@ import org.springframework.stereotype.Repository;
  * {@link OpenDecisions}. Part 2 writes decisions and shows them.
  */
 @Repository
+@RequiredArgsConstructor
 class DecisionReads {
 
     private final JdbcClient jdbc;
-
-    DecisionReads(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** An open decision: its kind and since when. */
     /**

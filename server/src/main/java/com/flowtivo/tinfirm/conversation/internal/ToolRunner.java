@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -41,6 +42,7 @@ import tools.jackson.databind.JsonNode;
  * ({@link #propose}) and answers the agent {@link #proposedText}.
  */
 @Component
+@RequiredArgsConstructor
 class ToolRunner {
 
     private final ConversationCore core;
@@ -54,16 +56,6 @@ class ToolRunner {
     private final ApplicationEventPublisher events;
 
     private final Proposals proposals;
-
-    ToolRunner(ConversationCore core, SystemTools systemTools, Accounts accounts, ToolAudit audit,
-            ApplicationEventPublisher events, Proposals proposals) {
-        this.proposals = proposals;
-        this.core = core;
-        this.systemTools = systemTools;
-        this.accounts = accounts;
-        this.audit = audit;
-        this.events = events;
-    }
 
     /**
      * A call that passed steps 1 to 5 and is about to run.

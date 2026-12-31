@@ -7,9 +7,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * without a system, claimed and answered in the transaction that writes the memory.
  */
 @Component
+@RequiredArgsConstructor
 class ToolCallStore {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -37,10 +40,6 @@ class ToolCallStore {
             state, attempt, started_at, finished_at, result::text AS result, run_ended_at""";
 
     private final JdbcClient jdbc;
-
-    ToolCallStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** {@code RUNNING} (claimed, under way), {@code DONE} (answered), {@code INTERRUPTED} (lost track of). */
     enum State {
@@ -66,6 +65,21 @@ class ToolCallStore {
             .params(runId, requestId)
             .query(ToolCallStore::row)
             .optional();
+    }
+
+    /** A call that wrote at a system. */
+    record Write(UUID systemId, String tool) {
+    }
+
+    /** The runs' answered calls of a system's {@code WRITE} tools, oldest first. */
+    List<Write> writesOf(Collection<UUID> runIds) {
+        return runIds.isEmpty() ? List.of() : jdbc.sql("""
+                SELECT system_id, tool FROM tool_call
+                 WHERE run_id = ANY (?) AND effect = 'WRITE' AND state = 'DONE' AND system_id IS NOT NULL
+                 ORDER BY started_at, request_id""")
+            .params((Object) runIds.toArray(UUID[]::new))
+            .query((rs, row) -> new Write(rs.getObject("system_id", UUID.class), rs.getString("tool")))
+            .list();
     }
 
     /** Whether the run has a row: a call of its agent reached the journal. */

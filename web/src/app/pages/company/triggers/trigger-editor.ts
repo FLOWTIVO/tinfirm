@@ -39,10 +39,8 @@ import {
   getTriggerChoices,
   getTriggerSettings,
   listAgents,
-  listGatewayModels,
   listGroups,
   listSystems,
-  listSystemTools,
   previewTrigger,
   replaceTriggerAccounts,
   saveTriggerSettings,
@@ -59,13 +57,11 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
-import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { isRetryable } from '../../../core/submission-key';
 import { AgentSettingsForm } from '../../../shared/agent-settings-form';
 import {
   askOnEveryWrite,
-  type OwnServerOption,
   type SettingsDraft,
   settingsRequest,
   settingsSystemRows,
@@ -73,12 +69,16 @@ import {
 } from '../../../shared/agent-settings-model';
 import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
+import { gatewayModels, ownServers } from '../../../shared/gateway-models';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
-import { modelHostingOf } from '../../../shared/security-levels';
+import { type Section, SectionNav } from '../../../shared/section-nav';
 import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
+import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
 import { runtimesText } from '../agents/agent-labels';
+import { mergedTrigger, triggerPrefill } from '../drafts/draft-prefill';
+import { EditedDraft, EditedDraftNote } from '../drafts/edited-draft';
 import { TriggerAccountsFields } from './trigger-accounts-fields';
 import {
   allRowsOwn,
@@ -113,7 +113,7 @@ export const TRIGGER_PREVIEW_DEBOUNCE = new InjectionToken<number>('TRIGGER_PREV
 export type EditorSection = 'when' | 'agent' | 'accounts' | 'settings' | 'team' | 'results';
 
 /** The sections of the page, in order: the tabs, and the steps of Back and Next. */
-const SECTIONS: readonly { id: EditorSection; label: string; lede: string }[] = [
+const SECTIONS: readonly Section<EditorSection>[] = [
   { id: 'when', label: 'When', lede: 'What fires the trigger, where, and how often.' },
   {
     id: 'agent',
@@ -179,34 +179,6 @@ function failureTarget(failure: TriggerFailure): string {
   }
 }
 
-/** The id one arrow key, Home or End moves to in a list of tabs, or null for another key. */
-function tabKeyTarget(key: string, ids: readonly string[], current: string): string | null {
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length];
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length];
-    case 'Home':
-      return ids[0];
-    case 'End':
-      return ids[ids.length - 1];
-    default:
-      return null;
-  }
-}
-
-/** "1 action", "3 actions". */
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-function capitalised(text: string): string {
-  return text ? text[0].toUpperCase() + text.slice(1) : text;
-}
-
 /**
  * The trigger editor (plan §4.5; the package 4 contract, §5.2, §5.8 and §6), `triggers/new` and
  * `triggers/:triggerId/edit`: a standing rule that reads as one sentence and says, before it is
@@ -237,6 +209,7 @@ function capitalised(text: string): string {
     HlmSheetImports,
     HlmSpinner,
     AgentSettingsForm,
+    EditedDraftNote,
     ErrorState,
     ListSkeleton,
     MarkdownEditor,
@@ -249,6 +222,7 @@ function capitalised(text: string): string {
     WhoActsWhoPays,
   ],
   providers: [
+    EditedDraft,
     provideIcons({
       lucideArrowLeft,
       lucideArrowRight,
@@ -269,7 +243,7 @@ function capitalised(text: string): string {
       <div class="flex flex-col gap-5">
         <div
           class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-8"
-          [class.max-lg:hidden]="phoneOnSection()"
+          [class.max-lg:hidden]="nav.onSection()"
         >
           <div class="flex min-w-0 flex-col gap-1 sm:flex-[1_1_30rem]">
             <a
@@ -307,16 +281,17 @@ function capitalised(text: string): string {
               </p>
             }
           </div>
-          @if (editable() && wide()) {
+          @if (editable() && nav.wide()) {
             <div class="flex min-w-0 flex-col items-end gap-1.5" data-testid="trigger-save-bar">
               <div class="flex gap-2">
                 <a
                   hlmBtn
                   variant="ghost"
                   [routerLink]="
-                    triggerId()
+                    fromDraft.back() ??
+                    (triggerId()
                       ? ['/c', companyId, 'triggers', triggerId()]
-                      : ['/c', companyId, 'triggers']
+                      : ['/c', companyId, 'triggers'])
                   "
                   >Cancel</a
                 >
@@ -347,7 +322,7 @@ function capitalised(text: string): string {
           }
         </div>
 
-        @if (loading()) {
+        @if (loading() || fromDraft.loading()) {
           <app-list-skeleton [rows]="5" />
         } @else if (loadError(); as error) {
           <app-error-state [error]="error" heading="Couldn't load the trigger" (retry)="retry()" />
@@ -364,13 +339,16 @@ function capitalised(text: string): string {
           @if (saved() && saved()!.authorPrincipalId !== caller.id()) {
             <p
               class="bg-card text-muted-foreground flex items-start gap-2 rounded-xl border px-4 py-3 text-sm"
-              [class.max-lg:hidden]="phoneOnSection()"
+              [class.max-lg:hidden]="nav.onSection()"
               data-testid="on-behalf"
             >
               <ng-icon name="lucideInfo" class="mt-0.5 shrink-0" aria-hidden="true" />
               You change {{ saved()!.authorName ?? 'its author' }}’s trigger on their behalf: every
               choice must be one they may use, and they are told what you changed.
             </p>
+          }
+          @if (draftId()) {
+            <app-edited-draft [class.max-lg:hidden]="nav.onSection()" />
           }
           <form
             class="flex min-w-0 flex-col gap-5"
@@ -392,7 +370,7 @@ function capitalised(text: string): string {
               <!-- The sections, each with what it holds; on a phone, the page's first screen. -->
               <nav
                 class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-18"
-                [class.max-lg:hidden]="phoneOnSection()"
+                [class.max-lg:hidden]="nav.onSection()"
                 aria-label="Sections"
                 data-testid="section-index"
               >
@@ -403,7 +381,7 @@ function capitalised(text: string): string {
                   aria-label="Sections of the trigger"
                 >
                   @for (row of sectionRows(); track row.id) {
-                    @let open = row.id === section();
+                    @let open = row.id === nav.section();
                     <button
                       type="button"
                       role="tab"
@@ -419,8 +397,8 @@ function capitalised(text: string): string {
                       [tabIndex]="open ? 0 : -1"
                       [attr.data-section]="row.id"
                       [attr.data-state]="row.state"
-                      (click)="openSection(row.id)"
-                      (keydown)="onSectionKeys($event)"
+                      (click)="nav.open(row.id)"
+                      (keydown)="nav.onKeys($event)"
                     >
                       @switch (row.state) {
                         @case ('done') {
@@ -488,7 +466,7 @@ function capitalised(text: string): string {
                 </div>
               </nav>
 
-              @if (!wide() && !phoneOnSection() && whoActs()) {
+              @if (!nav.wide() && !nav.onSection() && whoActs()) {
                 <!-- The phone's first screen: who acts and who pays, under the sections. -->
                 <app-who-acts-who-pays
                   heading="Who acts and who pays"
@@ -500,7 +478,7 @@ function capitalised(text: string): string {
               <!-- One section at a time; on a phone, its own screen. -->
               <div
                 class="bg-card flex min-w-0 flex-col rounded-xl border lg:min-h-[32rem]"
-                [class.max-lg:hidden]="!phoneOnSection()"
+                [class.max-lg:hidden]="!nav.onSection()"
               >
                 <div class="flex items-center justify-between border-b px-2 py-1.5 lg:hidden">
                   <button
@@ -508,20 +486,20 @@ function capitalised(text: string): string {
                     variant="ghost"
                     type="button"
                     class="h-11"
-                    (click)="showSectionList()"
+                    (click)="nav.showList()"
                   >
                     <ng-icon name="lucideChevronLeft" aria-hidden="true" />
                     All sections
                   </button>
                 </div>
-                @for (s of sectionList; track s.id; let i = $index) {
+                @for (s of nav.sections; track s.id; let i = $index) {
                   <section
                     class="flex min-w-0 flex-col"
                     role="tabpanel"
                     [id]="'section-panel-' + s.id"
                     [attr.aria-labelledby]="'section-tab-' + s.id + '-label'"
                     [attr.data-testid]="'editor-' + s.id"
-                    [hidden]="section() !== s.id"
+                    [hidden]="nav.section() !== s.id"
                   >
                     <div class="flex items-start justify-between gap-4 px-4 pt-4 sm:px-5 sm:pt-5">
                       <div class="flex min-w-0 flex-col gap-0.5">
@@ -544,7 +522,7 @@ function capitalised(text: string): string {
                       <span
                         class="text-faint mt-1 shrink-0 font-mono text-xs tabular-nums"
                         aria-hidden="true"
-                        >{{ i + 1 }} of {{ sectionList.length }}</span
+                        >{{ i + 1 }} of {{ nav.sections.length }}</span
                       >
                     </div>
                     <div class="flex min-w-0 flex-col gap-5 px-4 pt-4 pb-5 sm:px-5">
@@ -580,6 +558,7 @@ function capitalised(text: string): string {
                             (draftChange)="setDraft($event)"
                             [systems]="systems()"
                             [fixed]="!!triggerId()"
+                            [triggerId]="triggerId() ?? null"
                             [author]="
                               saved() && saved()!.authorPrincipalId !== caller.id()
                                 ? author()
@@ -670,7 +649,7 @@ function capitalised(text: string): string {
                           }
                         }
                         @case ('accounts') {
-                          @if (!wide() && preview()?.openToAnyone; as open) {
+                          @if (!nav.wide() && preview()?.openToAnyone; as open) {
                             <app-trigger-open-events
                               [open]="open"
                               [agentName]="agentName()"
@@ -738,8 +717,9 @@ function capitalised(text: string): string {
                               [allowSubscriptions]="allowSubscriptions()"
                               [subscriptionsNote]="subscriptionsNote()"
                               [allowedModels]="payerModels()"
-                              [gatewayModels]="gatewayModels()"
-                              [modelHosting]="modelHosting()"
+                              [gatewayModels]="gateway.models()"
+                              [modelHosting]="gateway.hosting()"
+                              [modelsWithoutPrice]="gateway.withoutPrice()"
                               [modelsUnavailable]="modelsUnavailable()"
                               [ownServers]="ownServers()"
                               [ownServersAllowed]="ownAllowed()"
@@ -782,7 +762,7 @@ function capitalised(text: string): string {
                           @if (team(); as g) {
                             <p class="text-muted-foreground text-sm" data-testid="team-members">
                               {{ g.name }}:
-                              {{ count(g.memberCount, 'member', 'members') }}
+                              {{ plural(g.memberCount, 'member') }}
                             </p>
                           }
                         }
@@ -805,13 +785,13 @@ function capitalised(text: string): string {
                   class="bg-muted/50 mt-auto flex flex-col-reverse gap-2 rounded-b-xl border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5"
                   data-testid="section-steps"
                 >
-                  @if (previousSection(); as previous) {
+                  @if (nav.previous(); as previous) {
                     <button
                       hlmBtn
                       variant="ghost"
                       type="button"
                       class="max-sm:h-11 max-sm:w-full"
-                      (click)="step(previous.id)"
+                      (click)="nav.step(previous.id)"
                     >
                       <ng-icon name="lucideArrowLeft" aria-hidden="true" />
                       {{ previous.label }}
@@ -819,13 +799,13 @@ function capitalised(text: string): string {
                   } @else {
                     <span class="max-sm:hidden"></span>
                   }
-                  @if (nextSection(); as next) {
+                  @if (nav.next(); as next) {
                     <button
                       hlmBtn
                       variant="outline"
                       type="button"
                       class="max-sm:h-11 max-sm:w-full"
-                      (click)="step(next.id)"
+                      (click)="nav.step(next.id)"
                     >
                       Next: {{ next.label }}
                       <ng-icon name="lucideArrowRight" aria-hidden="true" />
@@ -834,7 +814,7 @@ function capitalised(text: string): string {
                 </div>
               </div>
 
-              @if (wide()) {
+              @if (nav.wide()) {
                 <!-- It scrolls on its own on a wide screen: the keyboard reaches it too (WCAG 2.1.1). -->
                 <aside
                   class="focus-visible:ring-ring/50 flex min-w-0 flex-col gap-3 rounded-xl outline-none focus-visible:ring-3 lg:col-start-2 xl:sticky xl:top-18 xl:col-start-3 xl:row-start-1 xl:max-h-[calc(100dvh-5.5rem)] xl:overflow-y-auto xl:overscroll-contain"
@@ -863,7 +843,7 @@ function capitalised(text: string): string {
               }
             </div>
 
-            @if (!wide()) {
+            @if (!nav.wide()) {
               <!-- The phone's save bar: the summary of who acts and who pays, and Create. -->
               <div
                 class="bg-card sticky bottom-3 z-10 flex items-center gap-1.5 rounded-[18px] border p-1.5 ps-3.5 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
@@ -917,7 +897,7 @@ function capitalised(text: string): string {
             }
           </form>
 
-          @if (!wide()) {
+          @if (!nav.wide()) {
             <hlm-sheet
               side="bottom"
               [state]="sheetOpen() ? 'open' : 'closed'"
@@ -992,11 +972,14 @@ export class TriggerEditor {
   readonly triggerId = input<string | undefined>(undefined);
   /** `?agentId=` preselects the agent of a new trigger. */
   readonly agentId = input<string | undefined>(undefined);
+  /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
+  readonly draftId = input<string | undefined>(undefined);
+  protected readonly fromDraft = inject(EditedDraft);
 
   /** The form's state; see `trigger-draft.ts`. */
   protected readonly draft = signal<TriggerDraft>(emptyDraft(browserTimeZone()));
 
-  protected readonly count = count;
+  protected readonly plural = plural;
 
   // --- What the editor reads ---------------------------------------------------------------------
 
@@ -1141,49 +1124,16 @@ export class TriggerEditor {
   );
   protected readonly choicesError = computed(() => problemMessage(this.choicesRes.error()));
 
-  private readonly modelsRes = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(listGatewayModels, { companyId }),
-  });
-  protected readonly gatewayModels = computed(() =>
-    this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
-  );
-  /** Where each model runs (ADR-0131), for the model picker's marks. */
-  protected readonly modelHosting = computed(() =>
-    modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
-  );
+  protected readonly gateway = gatewayModels();
   protected readonly modelsUnavailable = computed(() =>
-    this.modelsRes.error()
-      ? toProblem(this.modelsRes.error()).code === 'GATEWAY_NOT_CONFIGURED'
-        ? this.subscriptionsOn()
-          ? 'The company’s model gateway is not set up yet, so no model can be picked: only a subscription can pay.'
-          : 'The company’s model gateway is not set up yet, so no model can be picked: a trigger pays with a budget, which needs the gateway.'
-        : `The gateway’s models could not be read: ${problemMessage(this.modelsRes.error())}`
-      : null,
+    this.gateway.code() !== 'GATEWAY_NOT_CONFIGURED'
+      ? this.gateway.failure()
+      : this.subscriptionsOn()
+        ? 'The company’s model gateway is not set up yet, so no model can be picked: only a subscription can pay.'
+        : 'The company’s model gateway is not set up yet, so no model can be picked: a trigger pays with a budget, which needs the gateway.',
   );
 
-  private readonly ownServersRes = resource({
-    params: () => this.current.id(),
-    loader: async ({ params: companyId }): Promise<OwnServerOption[]> => {
-      const systems = await loadAll((cursor) =>
-        this.api.invoke(listSystems, { companyId, limit: 100, cursor }),
-      );
-      return Promise.all(
-        systems
-          .filter((s) => s.personal && s.kind === 'MCP')
-          .map(async (system) => ({
-            system,
-            tools: await this.api
-              .invoke(listSystemTools, { companyId, systemId: system.id })
-              .then((list) => list.items)
-              .catch(() => null),
-          })),
-      );
-    },
-  });
-  protected readonly ownServers = computed(() =>
-    this.ownServersRes.hasValue() ? (this.ownServersRes.value() ?? []) : [],
-  );
+  protected readonly ownServers = ownServers();
 
   // --- The draft ---------------------------------------------------------------------------------
 
@@ -1250,7 +1200,7 @@ export class TriggerEditor {
 
   protected readonly previewProblem = computed(() => this.previewError()?.message ?? null);
   protected readonly previewHint = computed(() => {
-    const errors = draftErrors(this.draft());
+    const errors = draftErrors(this.draft(), this.sourceKind());
     return errors.name ?? errors.when ?? errors.agent ?? errors.payer ?? null;
   });
   protected readonly whoActs = computed(() => {
@@ -1277,7 +1227,7 @@ export class TriggerEditor {
     return f && (f.at === null || f.at === 'panel') ? f.message : null;
   });
 
-  private readonly errors = computed(() => draftErrors(this.draft()));
+  private readonly errors = computed(() => draftErrors(this.draft(), this.sourceKind()));
   protected readonly nameError = computed(
     () =>
       (this.failure()?.at === 'name' ? this.failure()!.message : null) ?? this.shownError('name'),
@@ -1335,21 +1285,9 @@ export class TriggerEditor {
 
   // --- Sections ----------------------------------------------------------------------------------
 
-  protected readonly sectionList = SECTIONS;
-  /** The open section. */
-  protected readonly section = signal<EditorSection>('when');
-  /** On a phone: whether the open section shows, rather than the list of sections. */
-  protected readonly phoneOnSection = signal(false);
-  /** Whether the sections stand beside their tabs and "Before you save", rather than one screen each. */
-  protected readonly wide = mediaQuery(WIDE_SCREEN, true);
+  protected readonly nav = new SectionNav(SECTIONS, signal<EditorSection>('when'));
   /** On a phone: "Before you save" as a sheet. */
   protected readonly sheetOpen = signal(false);
-  protected readonly previousSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) - 1] ?? null,
-  );
-  protected readonly nextSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) + 1] ?? null,
-  );
 
   /** Each section's tab: how it stands, a line of what it holds, and whether it needs the reader. */
   protected readonly sectionRows = computed(() =>
@@ -1368,6 +1306,12 @@ export class TriggerEditor {
       untracked(() => this.adopt(trigger, settings));
     });
 
+    // A new trigger a draft describes: the draft fills the form, once.
+    effect(() => {
+      if (!this.current.id() || !this.draftId() || this.triggerId()) return;
+      untracked(() => void this.fillFromDraft(null));
+    });
+
     // A new trigger: the agent in the address.
     effect(() => {
       const agentId = this.agentId();
@@ -1383,8 +1327,12 @@ export class TriggerEditor {
       if (!agent || this.triggerId()) return;
       untracked(() =>
         this.draft.update((d) =>
-          d.agentId === agent.id && d.settings === null
-            ? { ...d, agentVersion: agent.version, settings: defaultSettingsDraft() }
+          d.agentId === agent.id && (d.settings === null || d.agentVersion === null)
+            ? {
+                ...d,
+                agentVersion: agent.version,
+                settings: d.settings ?? defaultSettingsDraft(),
+              }
             : d,
         ),
       );
@@ -1427,7 +1375,7 @@ export class TriggerEditor {
 
     // A wide screen shows the section beside its tabs; the sheet is the phone's.
     effect(() => {
-      if (this.wide()) untracked(() => this.sheetOpen.set(false));
+      if (this.nav.wide()) untracked(() => this.sheetOpen.set(false));
     });
   }
 
@@ -1435,6 +1383,37 @@ export class TriggerEditor {
     const draft = draftOf(trigger, settings);
     this.baseline.set(draft);
     this.draft.set(draft);
+    void this.fillFromDraft({ trigger, settings });
+  }
+
+  /** "Edit first": the form as the draft would make or leave the trigger; what is saved stays the baseline. */
+  private async fillFromDraft(
+    saved: { trigger: Trigger; settings: AgentSettings } | null,
+  ): Promise<void> {
+    const companyId = this.current.id();
+    const draftId = this.draftId();
+    if (!companyId || !draftId) return;
+    const opened = await this.fromDraft.open(
+      companyId,
+      draftId,
+      saved ? ['TRIGGER_CHANGE'] : ['TRIGGER'],
+      saved?.trigger.id ?? null,
+    );
+    if (!opened) return;
+    const { body, facts } = opened;
+    if (saved) {
+      this.draft.set(mergedTrigger(body, saved.trigger, saved.settings));
+      return;
+    }
+    const kind = facts.systems.find((s) => s.id === body['systemId'])?.kind ?? null;
+    this.draft.set(triggerPrefill(body, kind));
+  }
+
+  /** Where a save leads: the draft it applied, with what waits next, else the trigger. */
+  private async leave(companyId: string, triggerId: string): Promise<void> {
+    const back = this.fromDraft.back();
+    await this.fromDraft.saved(triggerId);
+    void this.router.navigate(back ?? ['/c', companyId, 'triggers', triggerId]);
   }
 
   protected retry(): void {
@@ -1611,7 +1590,7 @@ export class TriggerEditor {
       !!this.sectionError('settings') || Object.keys(this.failure()?.settings ?? {}).length > 0;
     return {
       state: problem ? 'error' : settings.model || subscription ? 'done' : 'todo',
-      summary: `${writes ? count(asks, 'write asks', 'writes ask') : 'Reads only'} · ${model}`,
+      summary: `${writes ? plural(asks, 'write asks', 'writes ask') : 'Reads only'} · ${model}`,
       dot: false,
     };
   }
@@ -1623,7 +1602,7 @@ export class TriggerEditor {
     if (tracker && d.results.comment) parts.push('Comment on the issue');
     if (d.results.review) parts.push('reviewed first');
     const actions = d.results.onSuccess.length + d.results.onFailure.length;
-    if (tracker && actions) parts.push(count(actions, 'action', 'actions'));
+    if (tracker && actions) parts.push(plural(actions, 'action'));
     const limit = d.maxFiringsPerHour.trim() || String(this.limits()?.default ?? 30);
     parts.push(`at most ${limit} an hour`);
     return capitalised(parts.join(' · '));
@@ -1631,43 +1610,10 @@ export class TriggerEditor {
 
   // --- Moving between the sections ---------------------------------------------------------------
 
-  /**
-   * Opens a section; on a phone, on its own screen. There the tabs hide as it opens, so the focus
-   * goes to its heading rather than staying on a hidden tab; beside the tabs it stays on the tab.
-   */
-  protected openSection(id: EditorSection, focusHeading = !this.wide()): void {
-    this.section.set(id);
-    this.phoneOnSection.set(true);
-    if (focusHeading) setTimeout(() => document.getElementById(`${id}-title`)?.focus());
-  }
-
-  /** Back and Next: opens the section and brings its heading to the reader. */
-  protected step(id: EditorSection): void {
-    this.openSection(id, true);
-  }
-
-  protected showSectionList(): void {
-    this.phoneOnSection.set(false);
-    setTimeout(() => document.getElementById(`section-tab-${this.section()}`)?.focus());
-  }
-
   /** The phone's sheet sends the reader to a section: it closes, and the section opens. */
   protected openFromSheet(id: EditorSection): void {
     this.sheetOpen.set(false);
-    this.openSection(id, true);
-  }
-
-  /** The arrow keys, Home and End move along the tabs of the sections, opening each. */
-  protected onSectionKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(
-      event.key,
-      SECTIONS.map((s) => s.id),
-      this.section(),
-    ) as EditorSection | null;
-    if (!to) return;
-    event.preventDefault();
-    this.section.set(to);
-    document.getElementById(`section-tab-${to}`)?.focus();
+    this.nav.step(id);
   }
 
   // --- Changing the draft ------------------------------------------------------------------------
@@ -1721,7 +1667,7 @@ export class TriggerEditor {
   private schedulePreview(companyId: string | undefined, draft: TriggerDraft): void {
     clearTimeout(this.previewTimer);
     const seq = ++this.previewSeq;
-    if (!companyId || !previewable(draft) || !draft.settings) {
+    if (!companyId || !previewable(draft, this.sourceKind()) || !draft.settings) {
       this.previewing.set(false);
       this.preview.set(null);
       this.previewError.set(null);
@@ -1765,7 +1711,7 @@ export class TriggerEditor {
           body: createRequest(draft),
         });
         this.notify.success('Trigger created', 'It fires from now on; nothing before counts.');
-        void this.router.navigate(['/c', companyId, 'triggers', trigger.id]);
+        await this.leave(companyId, trigger.id);
         return;
       }
       // Each step that is written moves the baseline: when a later one fails, a save again
@@ -1820,7 +1766,7 @@ export class TriggerEditor {
         'Trigger saved',
         'Its open conversations keep the accounts they started with.',
       );
-      void this.router.navigate(['/c', companyId, 'triggers', triggerId]);
+      await this.leave(companyId, triggerId);
     } catch (error) {
       const failure = triggerFailure(error);
       this.failure.set(failure);
@@ -1856,13 +1802,13 @@ export class TriggerEditor {
   private showFailure(failure: TriggerFailure): void {
     const section =
       failure.at === 'acknowledge'
-        ? this.wide()
+        ? this.nav.wide()
           ? null
           : 'accounts'
         : failure.at
           ? FAILURE_SECTIONS[failure.at]
           : null;
-    if (section) this.openSection(section, false);
+    if (section) this.nav.open(section, false);
     this.sheetOpen.set(false);
     setTimeout(() => {
       const target =

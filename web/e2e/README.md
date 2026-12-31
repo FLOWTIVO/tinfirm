@@ -18,7 +18,7 @@ web/e2e/
   fixtures.ts    `test` and `expect` for the specs, plus the axe, phone and screenshot helpers
   smoke/         the harness's own specs, which need no page of the app
   scenarios/     V1, V5, V6 and V7
-  slices/        W0 to W7, a spec per slice
+  slices/        W0 to W12, a spec per slice
   login.spec.ts, secrets.spec.ts   the login page and the company's secrets (`@app`)
   .state/        git-ignored: logs, the seed's ids, the people's sessions
 ```
@@ -41,7 +41,7 @@ E2E_WEB=none npm run e2e         # without the web app: the specs tagged @app ar
 npx playwright test smoke        # one folder; the seed project runs first anyway
 ```
 
-The slices W0 to W7 have their specs in `slices/`, tagged `@app` like the scenarios: they need the app. When the app does not build, `ng serve` serves nothing: the stack stops with "The web app does not build" and points at `e2e/.state/web.log`. `E2E_WEB=none` still runs the specs that need no page.
+The slices W0 to W12 have their specs in `slices/`, tagged `@app` like the scenarios: they need the app. When the app does not build, `ng serve` serves nothing: the stack stops with "The web app does not build" and points at `e2e/.state/web.log`. `E2E_WEB=none` still runs the specs that need no page.
 
 ### Keep a stack up while you write specs
 
@@ -265,10 +265,15 @@ They all run in the stack's process, and the control API on port 18090 drives th
   Every seeded person has a token on each system: `gh-token-<name>`, `jira-token-<name>`.
 
 - **Slack** (`harness/slack-stub.ts`, on the stubs' port under `/slack/api`, which the server reaches as Slack's Web API through `TINFIRM_CHAT_ENDPOINTS_SLACKAPI`): a bot token `xoxb-e2e-<TAG>-…` is the bot of the workspace `T<TAG>`; it answers `auth.test`, `users.info`, `users.conversations` and `conversations.open`, and records the bot's posts, which the `slack` fixture reads. `deliverSlackEvent` posts a signed Events API delivery from a spec (W6).
-- **A webhook's sender** (`harness/webhook-sender.ts`): posts a delivery to the server's `/api/hooks/{systemId}`, signed as Standard Webhooks sign, or with the secret in a header (W6).
+- **Bitbucket** (`harness/bitbucket-stub.ts`, on the stubs' port under `/bitbucket/<site>`): Cloud's API at `…/2.0` and Data Center's at `…/rest`, as far as the slices ask them. `bitbucket-e2e_<tag>_<login>` is the token of an account on the site `e2e-<tag>`; `stubs.putBitbucketPull(site, { repository, title, reviewers, … })` opens or changes a pull request now, and `stubs.bitbucketPull(site, repository, number)` reads it with its comments (W5).
+- **A webhook's sender** (`harness/webhook-sender.ts`): posts a delivery to the server's `/api/hooks/{systemId}`, signed as Standard Webhooks sign, as Linear signs, or with the secret in a header (W6).
 - **Jira's issues** can be changed by a spec, for triggers to poll (W5): `stubs.putJiraIssue({ key, assignee, … })` makes or changes an issue now, `stubs.commentJiraIssue(key, author, body)` comments on it, `stubs.jiraIssue(key)` reads it with its comments (Tinfirm's write-back among them). Search filters by the JQL the server sends (project, `updated >=`, `assignee = currentUser()`, key, text); SHOP-1 to SHOP-3 are there from the start, last changed on 1 October.
 
 - **An MCP server** (`harness/mcp-stub.ts`, on the stubs' port under `/mcp`; any path below it is an endpoint of its own) needs no token and offers no OAuth. It answers `initialize` and `tools/list` with three tools: `search_notes` (its hints say it only reads), `create_note` (its hints say it writes) and `summarise_note` (no hints), and `tools/call` with a text that names the tool. W2a's spec confirms their effects.
+
+## An AI client
+
+`harness/mcp-client.ts` is a person's AI client on the company's MCP endpoint (W8). `McpClient.connect(person, companyId, name)` makes a personal access token of that name for the person, which is how Tinfirm names the client on its drafts, and `call(tool, arguments)` calls a tool and answers its structured content, or throws what the tool refused.
 
 ## In CI
 

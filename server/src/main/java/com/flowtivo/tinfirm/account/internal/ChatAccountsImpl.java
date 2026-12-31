@@ -1,9 +1,12 @@
 package com.flowtivo.tinfirm.account.internal;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -39,6 +42,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * members' {@code LINK} accounts, which nothing else writes (C4).
  */
 @Component
+@RequiredArgsConstructor
 class ChatAccountsImpl implements ChatAccounts {
 
     private static final String IDENTITY_INDEX = "account_identity_uq";
@@ -60,18 +64,6 @@ class ChatAccountsImpl implements ChatAccounts {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    ChatAccountsImpl(AccountStore store, AccountService accounts, Credentials credentials, Principals principals,
-            Systems systems, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.accounts = accounts;
-        this.credentials = credentials;
-        this.principals = principals;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -177,6 +169,12 @@ class ChatAccountsImpl implements ChatAccounts {
     @Transactional(readOnly = true)
     public Optional<AccountInfo> ofIdentity(UUID companyId, UUID systemId, String externalId) {
         return store.withIdentity(companyId, systemId, externalId).map(AccountStore.AccountRow::info);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountInfo> ofMembers(UUID companyId, UUID systemId, @Nullable Collection<UUID> principalIds) {
+        return store.ofMembers(companyId, systemId, principalIds).stream().map(AccountStore.AccountRow::info).toList();
     }
 
     @Override

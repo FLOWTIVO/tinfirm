@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
@@ -25,13 +26,10 @@ import com.flowtivo.tinfirm.shared.security.ScimAuthentication;
  * ({@link ScimExceptionHandler}).
  */
 @RestController
+@RequiredArgsConstructor
 class ScimController implements ScimApi {
 
     private final ObjectProvider<ScimDirectory> directories;
-
-    ScimController(ObjectProvider<ScimDirectory> directories) {
-        this.directories = directories;
-    }
 
     @Override
     @Transactional(readOnly = true)

@@ -14,9 +14,9 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.run.RunInfo;
@@ -62,9 +62,9 @@ import com.github.benmanes.caffeine.cache.Caffeine;
  * What goes of the bundles, in every edition, is the core's ({@link SessionBundleCleanup}).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class SessionBundlesImpl implements SessionBundles {
-
-    private static final Logger log = LoggerFactory.getLogger(SessionBundlesImpl.class);
 
     /** Uploads at once: each holds a chunk of its bundle and of its ciphertext, and a part of the store. */
     private static final int CONCURRENT_UPLOADS = 4;
@@ -104,22 +104,6 @@ class SessionBundlesImpl implements SessionBundles {
 
     /** One upload at a time per host (the machine): its slot, while it lasts. */
     private final Cache<UUID, Semaphore> hostSlots = Caffeine.newBuilder().weakValues().build();
-
-    SessionBundlesImpl(BundleObjects objects, SessionBundleRows rows, SessionBundleStore store,
-            SessionBundleCleanup cleanup, RunReads runs, RunStore runStore, DataKeys dataKeys, VaultService vault,
-            SystemTransactions transactions, TimeSource time, Licensing licensing) {
-        this.objects = objects;
-        this.rows = rows;
-        this.store = store;
-        this.cleanup = cleanup;
-        this.runs = runs;
-        this.runStore = runStore;
-        this.dataKeys = dataKeys;
-        this.vault = vault;
-        this.transactions = transactions;
-        this.time = time;
-        this.licensing = licensing;
-    }
 
     /** Whether the server keeps bundles: a store is configured and the licence in force holds the feature. */
     boolean enabled() {

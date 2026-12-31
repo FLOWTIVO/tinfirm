@@ -12,9 +12,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -49,13 +49,13 @@ import com.flowtivo.tinfirm.runner.RunnerProperties;
  * ({@link #markInbound}, docs/archive/v1/CONVENTIONS.md §15.1).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunnerConnectionRegistry implements RunnerConnections {
 
     static final CloseStatus INVALID_TOKEN = new CloseStatus(4401, "Invalid or revoked runner host token");
 
     static final CloseStatus REPLACED = new CloseStatus(4409, "Replaced by a newer connection of this host");
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerConnectionRegistry.class);
 
     private static final int SILENCE_LIMIT_INTERVALS = 3;
 
@@ -82,12 +82,6 @@ class RunnerConnectionRegistry implements RunnerConnections {
     private final RunnerProperties properties;
 
     private final Clock clock;
-
-    RunnerConnectionRegistry(RunnerMessageCodec codec, RunnerProperties properties, Clock clock) {
-        this.codec = codec;
-        this.properties = properties;
-        this.clock = clock;
-    }
 
     /** A connected host that has said hello. */
     static final class Connection {

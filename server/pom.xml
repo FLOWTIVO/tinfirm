@@ -44,20 +44,22 @@
     <bouncycastle.version>1.87</bouncycastle.version>
     <bucket4j.version>8.23.0</bucket4j.version>
     <!-- ShedLock's JDBC lock (CONVENTIONS §15.21): a scheduled job that one worker replica at a time runs. -->
-    <shedlock.version>7.12.0</shedlock.version>
+    <shedlock.version>7.13.0</shedlock.version>
     <uuid-creator.version>6.1.1</uuid-creator.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
-    <wiremock.version>3.13.2</wiremock.version>
+    <!-- The Markdown of agents and tools, read for Jira, Slack and Teams (ADR-0144). -->
+    <commonmark.version>0.33.0</commonmark.version>
+    <wiremock.version>3.13.3</wiremock.version>
     <!-- MCP Security for Spring AI (ADR-0045): a community project at 0.1.x whose APIs may change. Pinned, in
          Dependabot's scope, and used only through its configurers, never its auto-configuration. -->
     <mcp-security.version>0.1.15</mcp-security.version>
     <!-- Spring AI's MCP server starter (ADR-0001, ADR-0045): the MCP endpoint for people's clients. -->
-    <spring-ai.version>2.1.0</spring-ai.version>
+    <spring-ai.version>2.1.1</spring-ai.version>
     <!-- The dependency licence check and the third-party list (ADR-0082). -->
     <license-maven-plugin.version>2.10.1</license-maven-plugin.version>
     <!-- The S3 client of the session bundle store (ADR-0097): Spaces, Ceph RGW, MinIO and AWS through one API, over the
          JDK's own HTTP client (no Netty, no Apache client). -->
-    <aws-sdk.version>2.61.0</aws-sdk.version>
+    <aws-sdk.version>2.61.5</aws-sdk.version>
     <openapi.spec>${project.basedir}/../api/openapi.yaml</openapi.spec>
     <runner.protocol.schema>${project.basedir}/../protocol/runner-v1.schema.json</runner.protocol.schema>
   </properties>
@@ -224,6 +226,11 @@
       <version>${bucket4j.version}</version>
     </dependency>
     <dependency>
+      <!-- The agents' notifications by email (ADR-0133), over the operator's SMTP server. -->
+      <groupId>org.eclipse.angus</groupId>
+      <artifactId>jakarta.mail</artifactId>
+    </dependency>
+    <dependency>
       <groupId>net.javacrumbs.shedlock</groupId>
       <artifactId>shedlock-provider-jdbc-template</artifactId>
       <version>${shedlock.version}</version>
@@ -241,6 +248,27 @@
       <groupId>com.github.f4b6a3</groupId>
       <artifactId>uuid-creator</artifactId>
       <version>${uuid-creator.version}</version>
+    </dependency>
+    <!-- Writes the constructors that only assign their fields (CONVENTIONS §10). For javac alone: not in the jar. -->
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-strikethrough</artifactId>
+      <version>${commonmark.version}</version>
     </dependency>
     <dependency>
       <groupId>org.jspecify</groupId>
@@ -321,6 +349,14 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <excludes>
+            <exclude>
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok</artifactId>
+            </exclude>
+          </excludes>
+        </configuration>
         <executions>
           <execution>
             <goals>
@@ -476,6 +512,17 @@
         <configuration>
           <parameters>true</parameters>
           <annotationProcessorPaths>
+            <path>
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok</artifactId>
+              <version>${lombok.version}</version>
+            </path>
+            <path>
+              <!-- Has MapStruct wait for the getters that Lombok writes. -->
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok-mapstruct-binding</artifactId>
+              <version>0.2.0</version>
+            </path>
             <path>
               <groupId>org.mapstruct</groupId>
               <artifactId>mapstruct-processor</artifactId>

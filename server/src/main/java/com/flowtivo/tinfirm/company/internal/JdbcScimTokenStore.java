@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -25,16 +26,13 @@ import com.flowtivo.tinfirm.shared.directory.ScimTokenDisplayNames;
 
 /** The company's SCIM tokens in PostgreSQL ({@link ScimTokenStore}), and their names for the audit log. */
 @Component
+@RequiredArgsConstructor
 class JdbcScimTokenStore implements ScimTokenStore, ScimTokenDisplayNames {
 
     private static final String COLUMNS = "id, company_id, name, created_by, created_at, expires_at, last_used_at,"
             + " revoked_at";
 
     private final JdbcClient jdbc;
-
-    JdbcScimTokenStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The token whose hash this is, across companies; outside any tenant context. */
     @Override

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -64,6 +65,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * {@code 200 {"paused": true}}), so that the delivery is not lost as {@code NO_TRIGGER}.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookFirings {
 
     private static final Duration HOUR = Duration.ofHours(1);
@@ -93,21 +95,6 @@ class WebhookFirings {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    WebhookFirings(PollStore firings, WebhookStore webhooks, TriggerGate gate, Agents agents,
-            FiringConversations firingConversations, TriggerConversations conversations, PollProperties pollProperties,
-            Systems systems, AuditLog auditLog, TimeSource time) {
-        this.firings = firings;
-        this.webhooks = webhooks;
-        this.gate = gate;
-        this.agents = agents;
-        this.firingConversations = firingConversations;
-        this.conversations = conversations;
-        this.pollProperties = pollProperties;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * A verified delivery, stored and mapped.

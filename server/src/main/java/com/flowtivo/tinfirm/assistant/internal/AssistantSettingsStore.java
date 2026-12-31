@@ -6,12 +6,14 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code assistant_settings} (V102), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class AssistantSettingsStore {
 
     /** A company's settings; without a row, the defaults: on, no model, 2 USD a day. */
@@ -21,10 +23,6 @@ class AssistantSettingsStore {
     }
 
     private final JdbcClient jdbc;
-
-    AssistantSettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Holds the member's admissions to the Setup assistant until the transaction ends, on every replica: a

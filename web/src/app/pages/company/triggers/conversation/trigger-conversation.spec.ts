@@ -100,6 +100,18 @@ describe('a trigger’s conversation', () => {
       expect(el.querySelector('a')?.getAttribute('href')).toBe('https://shop.test/orders/1042');
     });
 
+    it('reads as an item the feed published in a feed trigger’s conversation (ADR-0129)', () => {
+      const fixture = TestBed.createComponent(ExternalMessage);
+      fixture.componentRef.setInput('message', aMessage({ kind: 'EXTERNAL', authorName: null }));
+      fixture.componentRef.setInput('subject', { key: 'CVE-2026-0002', systemName: 'NVD' });
+      fixture.componentRef.setInput('place', 'WEBHOOK');
+      fixture.componentRef.setInput('source', 'FEED');
+      fixture.detectChanges();
+      expect(words((fixture.nativeElement as HTMLElement).querySelector('p'))).toContain(
+        'NVD published CVE-2026-0002',
+      );
+    });
+
     it('never renders the comment’s HTML (ADR-0047)', () => {
       const el = render({ body: '<img src=x onerror="alert(1)"> hi' });
       expect(el.querySelector('img[onerror]')).toBeNull();
@@ -286,6 +298,21 @@ describe('a trigger’s conversation', () => {
         },
         0,
         'Started by Prepare assigned issues on a webhook’s delivery from Shop events about ORD-1042. Its results stay in Tinfirm',
+      ],
+      [
+        'a feed’s new item',
+        {
+          place: 'WEBHOOK',
+          trigger: { ...trigger, source: 'FEED' },
+          subject: {
+            key: 'CVE-2026-0002',
+            systemName: 'NVD',
+            title: 'OpenSSH: a bypass',
+            url: null,
+          },
+        },
+        0,
+        'Started by Prepare assigned issues on a new item of NVD: OpenSSH: a bypass. Its results stay in Tinfirm',
       ],
     ])('on %s', (_case, conversation, questions, says) => {
       const el = render(conversation, questions);

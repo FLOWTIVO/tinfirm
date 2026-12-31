@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -17,6 +18,7 @@ import com.flowtivo.tinfirm.shared.level.ModelHosting;
 
 /** SQL access to {@code model_hosting} (V104, ADR-0131), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class ModelHostingStore {
 
     /** A hosting an admin confirmed for a model name, or a prefix ending in {@code *}. */
@@ -24,10 +26,6 @@ class ModelHostingStore {
     }
 
     private final JdbcClient jdbc;
-
-    ModelHostingStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Every row of the company, by name. */
     List<HostingRow> all(UUID companyId) {

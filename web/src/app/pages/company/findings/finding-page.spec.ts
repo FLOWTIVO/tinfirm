@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type { AuditEvent, Licence, RunFinding } from '../../../api/generated/models';
+import { InboxCounts } from '../../../core/inbox-counts';
 import { aCommunityLicence, aRunFinding, aRunReviewRule } from '../../../testing/fixtures';
 import {
   fakeCurrentCompany,
@@ -42,10 +43,12 @@ describe('FindingPage', () => {
   let http: HttpTestingController;
   let el: HTMLElement;
   let notify: ReturnType<typeof fakeNotify>['notify'];
+  let inbox: { refresh: ReturnType<typeof vi.fn> };
 
   async function open(finding: RunFinding | null, licence: Licence | null = null) {
     const notifier = fakeNotify();
     notify = notifier.notify;
+    inbox = { refresh: vi.fn() };
     TestBed.configureTestingModule({
       imports: [FindingPage],
       providers: [
@@ -54,6 +57,7 @@ describe('FindingPage', () => {
         fakeCurrentCompany('ADMIN').provider,
         fakeLicence(licence ?? undefined).provider,
         notifier.provider,
+        { provide: InboxCounts, useValue: inbox },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -156,10 +160,26 @@ describe('FindingPage', () => {
     );
     await settle();
     expect(notify.success).toHaveBeenCalledWith('The finding is false positive');
+    expect(inbox.refresh).not.toHaveBeenCalled();
     expect(words(q('finding-status'))).toBe('False positive');
     expect(words(q('status-set'))).toContain('False positive, set by Adam Admin on');
     expect(q('evidence-event')).not.toBeNull();
     expect(q('save-status')!.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('has the inbox counted again once a serious finding has a status', async () => {
+    await open(aRunFinding({ severity: 'HIGH' }));
+    const select = el.querySelector<HTMLSelectElement>('#finding-status-select')!;
+    select.value = 'CONFIRMED';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    q('save-status')!.click();
+    await settle();
+    http
+      .expectOne({ method: 'PUT', url: `${FINDING}/status` })
+      .flush(aRunFinding({ severity: 'HIGH', status: 'CONFIRMED' }));
+    await settle();
+    expect(inbox.refresh).toHaveBeenCalledOnce();
   });
 
   it('words a status the server refused', async () => {

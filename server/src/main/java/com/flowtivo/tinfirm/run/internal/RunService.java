@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.run.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * is {@code 404}, as another company's (I17).
  */
 @Service
+@RequiredArgsConstructor
 class RunService {
 
     private final RunStore runs;
@@ -32,16 +34,6 @@ class RunService {
     private final RunPorts ports;
 
     private final RunPresenter presenter;
-
-    RunService(RunStore runs, RunLocks locks, TurnStarter turns, CompanyAccessGuard companyAccess, RunPorts ports,
-            RunPresenter presenter) {
-        this.runs = runs;
-        this.locks = locks;
-        this.turns = turns;
-        this.companyAccess = companyAccess;
-        this.ports = ports;
-        this.presenter = presenter;
-    }
 
     @Transactional(readOnly = true)
     public Run get(UUID companyId, UUID runId) {

@@ -7,8 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,9 +39,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * pass beside the thread the commit set going, run a call once.
  */
 @Component
+@Slf4j
 class CallRecovery {
-
-    private static final Logger log = LoggerFactory.getLogger(CallRecovery.class);
 
     /** How many of each kind one pass looks at. */
     private static final int BATCH = 100;

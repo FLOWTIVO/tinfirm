@@ -89,12 +89,20 @@ class SystemNetworkIntegrationTest extends IntegrationTest {
         assertThat(auditEvents(owner, company, "system.created")).singleElement()
             .satisfies(event -> assertThat(event.get("details").get("network").asString()).isEqualTo("office"));
 
-        // Reached without a credential through the gateway, then its catalogue read there.
+        // Reached without a credential through the gateway, its catalogue read there, and again at a refresh.
         ApiResponse open = admin.patch(path, Map.of("accountsRequired", false));
         assertThat(open.status()).as("%s", open).isEqualTo(200);
+        assertThat(member.get(path + "/tools").json().get("items")).extracting(item -> item.get("name").asString())
+            .containsExactly("search");
         JsonNode refreshed = admin.post(path + "/tools/refresh", Map.of()).json();
         assertThat(refreshed.get("ok").asBoolean()).as("%s", refreshed).isTrue();
-        assertThat(refreshed.get("added")).extracting(JsonNode::asString).containsExactly("search");
+        assertThat(refreshed.get("added")).isEmpty();
+        // Registered to need no account, a server is reached through its network too.
+        Map<String, Object> second = mcpServer("Second wiki", endpoint, "office");
+        second.put("accountsRequired", false);
+        ApiResponse registered = admin.post(company.path("/systems"), second);
+        assertThat(registered.status()).as("%s", registered).isEqualTo(201);
+        assertThat(registered.json().get("accountsRequired").asBoolean()).isFalse();
         // The gateway took every request for the network's host, never the stub's own address.
         assertThat(mcp.requests()).isNotEmpty()
             .allSatisfy(request -> assertThat(request.getHeader("Host")).isEqualTo(HOST));

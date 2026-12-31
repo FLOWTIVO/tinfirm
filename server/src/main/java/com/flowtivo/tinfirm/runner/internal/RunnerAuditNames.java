@@ -1,11 +1,9 @@
 package com.flowtivo.tinfirm.runner.internal;
 
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -17,13 +15,10 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * removed host has none.
  */
 @Component
+@RequiredArgsConstructor
 class RunnerAuditNames implements AuditTargetNames {
 
     private final JdbcClient jdbc;
-
-    RunnerAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {
@@ -32,20 +27,7 @@ class RunnerAuditNames implements AuditTargetNames {
 
     @Override
     public Map<String, String> names(Reader reader, String targetType, Set<String> targetIds) {
-        Set<UUID> ids = AuditTargetNames.uuids(targetIds);
-        Map<String, String> names = new HashMap<>();
-        if (reader.companyId() == null || ids.isEmpty()) {
-            return names;
-        }
-        jdbc.sql("SELECT id, name, owner_principal_id FROM runner_host WHERE company_id = :companyId AND id IN (:ids)")
-            .param("companyId", reader.companyId())
-            .param("ids", ids)
-            .query(rs -> {
-                UUID owner = rs.getObject("owner_principal_id", UUID.class);
-                if (owner == null || Objects.equals(owner, reader.principalId())) {
-                    names.put(rs.getObject("id", UUID.class).toString(), rs.getString("name"));
-                }
-            });
-        return names;
+        return AuditTargetNames.query(jdbc, reader, targetIds, "SELECT id, name, owner_principal_id FROM runner_host"
+                + " WHERE company_id = :companyId AND id IN (:ids)", AuditTargetNames.nameForItsOwner(reader));
     }
 }

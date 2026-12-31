@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * transaction, which locked the conversation's row; the caller asks part 1 for the next turn.
  */
 @Component
+@RequiredArgsConstructor
 class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
 
     static final String TARGET = "decision";
@@ -80,24 +82,6 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
     private final DecisionApprovalStore approvals;
 
     private final DecisionApprovers approvers;
-
-    DecisionOps(DecisionStore store, ConversationCore core, AuditLog auditLog, TimeSource time,
-            TriggerPorts triggers, ApplicationEventPublisher events, PlaceStore places, CompanyDirectory roles,
-            Principals principals, GroupMembership groups, DecisionApprovalStore approvals,
-            DecisionApprovers approvers) {
-        this.approvers = approvers;
-        this.approvals = approvals;
-        this.roles = roles;
-        this.principals = principals;
-        this.groups = groups;
-        this.store = store;
-        this.core = core;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.triggers = triggers;
-        this.events = events;
-        this.places = places;
-    }
 
     /**
      * Who decides an open decision: a principal, a group, or the company's Owners and Admins; nobody for a trigger's
@@ -458,16 +442,7 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
                     store.answeredBy(open.id(), decidedByName != null ? cut(decidedByName, 255) : null, messageId);
                 }
                 PlaceDeciding.Context place = PlaceDeciding.current();
-                AuditRecord.Builder audit = AuditRecord.company(open.companyId(), AuditAction.DECISION_DECIDED,
-                        CurrentActor.actor())
-                    .target(TARGET, open.id())
-                    .detail("conversationId", open.conversationId().toString())
-                    .detail("kind", open.kind().name())
-                    .detail("outcome", DecisionStore.Outcome.ANSWERED.name())
-                    .detail("decidedByPrincipalId", principalId != null ? principalId.toString() : null)
-                    .detail("messageId", messageId.toString());
-                fromPlace(audit, open.id(), place);
-                auditLog.record(audit.build());
+                auditAnswer(open, principalId, messageId, place);
                 decided.add(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(),
                         open.id(), open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId,
                         decidedByName, messageId));
@@ -503,6 +478,18 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
         }
         store.answeredBy(open.id(), cut(decidedByName, 255), messageId);
         PlaceDeciding.Context place = PlaceDeciding.current();
+        auditAnswer(open, principalId, messageId, place);
+        events.publishEvent(new ConversationEvents.DecisionClosed(open.companyId(), open.conversationId(), open.id(),
+                DecisionStore.Outcome.ANSWERED.name(), place != null ? place.via() : "APP", messageId));
+        events.publishEvent(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(), open.id(),
+                open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId, decidedByName, messageId));
+        core.turns().refreshWaiting(conversation.companyId(), conversation.id());
+        return true;
+    }
+
+    /** Records that a message of the conversation answered the question. */
+    private void auditAnswer(DecisionStore.DecisionRow open, @Nullable UUID principalId, UUID messageId,
+            PlaceDeciding.@Nullable Context place) {
         AuditRecord.Builder audit = AuditRecord.company(open.companyId(), AuditAction.DECISION_DECIDED,
                 CurrentActor.actor())
             .target(TARGET, open.id())
@@ -513,12 +500,6 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
             .detail("messageId", messageId.toString());
         fromPlace(audit, open.id(), place);
         auditLog.record(audit.build());
-        events.publishEvent(new ConversationEvents.DecisionClosed(open.companyId(), open.conversationId(), open.id(),
-                DecisionStore.Outcome.ANSWERED.name(), place != null ? place.via() : "APP", messageId));
-        events.publishEvent(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(), open.id(),
-                open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId, decidedByName, messageId));
-        core.turns().refreshWaiting(conversation.companyId(), conversation.id());
-        return true;
     }
 
     // ---- ChangeRequestApprovals (part 3) ---------------------------------------------------------------------------

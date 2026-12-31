@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.identity.UserSummary;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
  */
 @Entity
 @Table(name = "app_user")
+@Getter
 class UserEntity {
 
     @Id
@@ -164,14 +166,6 @@ class UserEntity {
         return !adminDeactivated;
     }
 
-    @Nullable Instant getScimDeactivatedAt() {
-        return scimDeactivatedAt;
-    }
-
-    @Nullable UUID getScimCompanyId() {
-        return scimCompanyId;
-    }
-
     void changeEmail(String newEmail, Instant now) {
         this.email = newEmail;
         this.updatedAt = now;
@@ -200,11 +194,6 @@ class UserEntity {
         this.updatedAt = now;
     }
 
-    /** The user's last change. */
-    Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
     /** The sign-in of a user created by it, written by the insert; later ones by {@link UserRepository#recordSignIn}. */
     void recordLogin(Instant now) {
         this.lastLoginAt = now;
@@ -216,57 +205,12 @@ class UserEntity {
         this.oidcObjectId = tenantId != null && objectId != null ? objectId : null;
     }
 
-    @Nullable String getOidcTenantId() {
-        return oidcTenantId;
-    }
-
-    @Nullable String getOidcObjectId() {
-        return oidcObjectId;
-    }
-
     AuthenticatedUser toAuthenticatedUser() {
         return new AuthenticatedUser(id, email, displayName, instanceAdmin);
     }
 
     UserSummary toSummary() {
         return new UserSummary(id, email, displayName, instanceAdmin, active);
-    }
-
-    public UUID getId() {
-        return id;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public String getDisplayName() {
-        return displayName;
-    }
-
-    public AuthSource getAuthSource() {
-        return authSource;
-    }
-
-    @Nullable
-    String getPasswordHash() {
-        return passwordHash;
-    }
-
-    public boolean isInstanceAdmin() {
-        return instanceAdmin;
-    }
-
-    public boolean isActive() {
-        return active;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public @Nullable Instant getLastLoginAt() {
-        return lastLoginAt;
     }
 
     @Override

@@ -3,9 +3,8 @@ package com.flowtivo.tinfirm.identity.internal;
 import java.net.URI;
 import java.util.List;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,9 +27,8 @@ import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
  * client.
  */
 @Component
+@Slf4j
 class OAuthClients implements SmartInitializingSingleton {
-
-    private static final Logger log = LoggerFactory.getLogger(OAuthClients.class);
 
     private final JdbcRegisteredClientRepository stored;
 
@@ -76,6 +74,18 @@ class OAuthClients implements SmartInitializingSingleton {
     @Nullable ClientInfo describeById(String registeredClientId) {
         RegisteredClient client = all.findById(registeredClientId);
         return client != null ? describe(client) : null;
+    }
+
+    /** The client of a client id from the stored copy, without reading its document; null when it never connected. */
+    @Nullable ClientInfo describeStored(String clientId) {
+        RegisteredClient client = stored.findByClientId(clientId);
+        return client != null ? describe(client) : null;
+    }
+
+    /** Whether a client can have this id: a metadata document's address, or a built-in client's id. */
+    boolean valid(String clientId) {
+        return documents.isDocumentUrl(clientId) ? documents.isDocumentAddress(clientId)
+                : stored.findByClientId(clientId) != null;
     }
 
     ClientInfo describe(RegisteredClient client) {

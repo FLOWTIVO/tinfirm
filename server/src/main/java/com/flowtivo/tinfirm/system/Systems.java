@@ -63,6 +63,16 @@ public interface Systems {
     /** The tools the system serves: its fixed catalogue, or its MCP catalogue as the last refresh found it. */
     List<ToolInfo> tools(UUID companyId, UUID systemId);
 
+    /**
+     * The MCP servers with tools that somebody confirmed and that changed on the server since, so that each counts as a
+     * write until it is confirmed again (ADR-0134); a tool switched off is left out, since no agent gets it. The first
+     * to change first.
+     *
+     * @param companys          whether the company's own servers count: whoever asks manages them
+     * @param memberPrincipalId the member whose personal servers count too, while the company allows them; null for none
+     */
+    List<ChangedTools> changedTools(UUID companyId, boolean companys, @Nullable UUID memberPrincipalId, int limit);
+
     /** The repositories of a code host, by name. */
     List<RepositoryInfo> repositories(UUID companyId, UUID systemId);
 

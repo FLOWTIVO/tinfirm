@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Repository;
  * statement but {@link #due} to the company of the tenant context.
  */
 @Repository
+@RequiredArgsConstructor
 class RunReviewStore {
 
     private static final String FINDING_COLUMNS = """
@@ -36,10 +38,6 @@ class RunReviewStore {
             findings_raised, runs_failed, requested_by, requested_at, finished_at, failure""";
 
     private final JdbcClient jdbc;
-
-    RunReviewStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- findings --------------------------------------------------------------------------------------------------
 
@@ -63,6 +61,15 @@ class RunReviewStore {
                     ts(finding.runEndedAt()), ts(finding.detectedAt()), finding.jobId(), finding.factsJson(),
                     finding.evidenceEventIds().stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")))
             .update() == 1;
+    }
+
+    /** Whether the run has a finding of the rule. */
+    boolean found(UUID companyId, String ruleId, UUID runId) {
+        return jdbc.sql("SELECT 1 FROM run_finding WHERE company_id = ? AND rule_id = ? AND run_id = ?")
+            .params(companyId, ruleId, runId)
+            .query(Integer.class)
+            .optional()
+            .isPresent();
     }
 
     /** The findings that match the filters, newest first, after the cursor's. */
@@ -100,6 +107,26 @@ class RunReviewStore {
         return jdbc.sql("SELECT " + FINDING_COLUMNS + " FROM run_finding WHERE id = ?" + (lock ? " FOR UPDATE" : ""))
             .params(id)
             .query(RunReviewStore::finding)
+            .optional();
+    }
+
+    /**
+     * The company's serious findings nobody has decided on.
+     *
+     * @param count  how many
+     * @param since  when the oldest was found
+     * @param newest the one found last
+     */
+    record Serious(int count, Instant since, FindingRow newest) {
+    }
+
+    /** The open findings of severity {@code HIGH}, on V118's index; empty for none. */
+    Optional<Serious> serious(UUID companyId) {
+        return jdbc.sql("SELECT " + FINDING_COLUMNS + ", count(*) OVER () AS serious, min(detected_at) OVER () AS since"
+                + " FROM run_finding WHERE company_id = ? AND status = 'OPEN' AND severity = 'HIGH'"
+                + " ORDER BY detected_at DESC, id DESC LIMIT 1")
+            .params(companyId)
+            .query((row, number) -> new Serious(row.getInt("serious"), instant(row, "since"), finding(row, number)))
             .optional();
     }
 

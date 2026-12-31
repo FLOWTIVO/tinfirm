@@ -8,18 +8,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code instance_key}: the envelope-encrypted keys of the instance (ADR-0045). No row-level security. */
 @Repository
+@RequiredArgsConstructor
 class InstanceKeyStore {
 
     private final JdbcClient jdbc;
-
-    InstanceKeyStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A stored key with the coordinates of its AAD. */
     record StoredKey(UUID id, String name, String kid, String algorithm, int version, EncryptedValue value) {

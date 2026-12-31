@@ -1,9 +1,19 @@
-import type { Routes } from '@angular/router';
+import type { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
+
+/**
+ * `drafts` and `drafts/:draftId` as one route, so that the page and what it read stay while the person
+ * goes from one draft to the next (ADR-0132).
+ */
+export function draftsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
+  const [page, draftId, ...more] = segments;
+  if (page?.path !== 'drafts' || more.length > 0) return null;
+  return { consumed: segments, posParams: draftId ? { draftId } : {} };
+}
 
 /** The pages under `/c/:companyId` (plan §3); the sidebar's items are in `shell/navigation.ts`. */
 export const companyRoutes: Routes = [
@@ -14,6 +24,19 @@ export const companyRoutes: Routes = [
     path: 'inbox',
     title: 'Inbox',
     loadComponent: () => import('./pages/company/inbox/inbox').then((m) => m.Inbox),
+  },
+  // Where agents may reach the person outside Tinfirm (ADR-0133): from the inbox and the user menu.
+  {
+    path: 'notifications',
+    title: 'Notifications',
+    loadComponent: () =>
+      import('./pages/company/notifications/notifications-page').then((m) => m.NotificationsPage),
+  },
+  // What the Setup assistant and the person's AI clients propose: reached from the inbox.
+  {
+    matcher: draftsMatcher,
+    title: 'Drafts',
+    loadComponent: () => import('./pages/company/drafts/drafts-page').then((m) => m.DraftsPage),
   },
   {
     path: 'conversations',
@@ -59,6 +82,14 @@ export const companyRoutes: Routes = [
     canActivate: [companyWorkerGuard],
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
+  // The agents that ship with Tinfirm to start one's own from (ADR-0139).
+  {
+    path: 'agents/templates',
+    title: 'Agent templates',
+    canActivate: [companyWorkerGuard],
+    loadComponent: () =>
+      import('./pages/company/agents/agent-templates').then((m) => m.AgentTemplates),
+  },
   {
     path: 'agents/:agentId',
     title: 'Agent',
@@ -68,6 +99,12 @@ export const companyRoutes: Routes = [
     path: 'agents/:agentId/edit',
     title: 'Edit agent',
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
+  },
+  // The agent's test cases (ADR-0138), for whoever edits it.
+  {
+    path: 'agents/:agentId/tests',
+    title: 'Test cases',
+    loadComponent: () => import('./pages/company/agents/agent-tests').then((m) => m.AgentTests),
   },
   {
     path: 'agents/:agentId/settings',
@@ -253,6 +290,20 @@ export const companyRoutes: Routes = [
           import('./pages/company/settings/assistant-settings').then(
             (m) => m.AssistantSettingsSection,
           ),
+      },
+      {
+        path: 'notifications',
+        title: 'Notification settings',
+        loadComponent: () =>
+          import('./pages/company/settings/notification-settings').then(
+            (m) => m.NotificationSettingsSection,
+          ),
+      },
+      {
+        path: 'ai-apps',
+        title: 'AI apps',
+        loadComponent: () =>
+          import('./pages/company/settings/ai-apps-settings').then((m) => m.AiAppsSettingsSection),
       },
       {
         path: 'secrets',

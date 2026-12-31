@@ -388,6 +388,18 @@ public final class FakeLiteLlm implements AutoCloseable {
         prices.put(model, entry);
     }
 
+    /** A decision model as {@code /model/info} lists it from now on: a price, and LiteLLM's mode of such a model. */
+    public void decisionModel(String model, String upstream, long maxInputTokens) {
+        ObjectNode entry = JSON.createObjectNode().put("model_name", model);
+        entry.putObject("litellm_params").put("model", upstream);
+        entry.putObject("model_info")
+            .put("mode", "evaluation")
+            .put("max_input_tokens", maxInputTokens)
+            .put("input_cost_per_token", 4.2e-8)
+            .put("output_cost_per_token", 0.0);
+        prices.put(model, entry);
+    }
+
     /** {@code /model/info} names the model no more. */
     public void removePrice(String model) {
         prices.remove(model);
@@ -414,6 +426,22 @@ public final class FakeLiteLlm implements AutoCloseable {
         ArrayNode data = answer.putArray("data");
         prices.values().forEach(data::add);
         json(exchange, 200, answer);
+    }
+
+    /**
+     * LiteLLM v1.110.4's answers of {@code POST /cost/estimate}: a cost for a model {@code /model/info} prices, and its
+     * 404s for a name whose provider it knows but not its price ({@code anthropic/…}) and for any other name.
+     */
+    private void estimate(HttpExchange exchange, String model) throws IOException {
+        if (prices.containsKey(model)) {
+            json(exchange, 200, JSON.createObjectNode().put("model", model).put("cost_per_request", 0.001));
+            return;
+        }
+        String why = model.contains("/") ? "This model isn't mapped yet. model=" + model
+                : "litellm.BadRequestError: LLM Provider NOT provided. You passed model=" + model;
+        ObjectNode answer = JSON.createObjectNode();
+        answer.putObject("detail").put("error", "Could not calculate cost for model '" + model + "': " + why);
+        json(exchange, 404, answer);
     }
 
     @Override
@@ -479,7 +507,8 @@ public final class FakeLiteLlm implements AutoCloseable {
 
     private static boolean isModelRoute(String path) {
         return path.equals("/v1/messages") || path.equals("/v1/messages/count_tokens") || path.equals("/v1/responses")
-                || path.equals("/v1/chat/completions") || path.equals("/v1/models");
+                || path.equals("/v1/chat/completions") || path.equals("/v1/decisions")
+                || path.equals("/v1/models");
     }
 
     private void admin(HttpExchange exchange, Request request, String path) throws IOException {
@@ -537,9 +566,10 @@ public final class FakeLiteLlm implements AutoCloseable {
             case "POST /key/delete" -> delete(exchange, request.json());
             case "GET /key/info" -> info(exchange, query.get("key"));
             case "GET /key/list" -> list(exchange, query);
-            case "GET /v1/models" -> models(exchange);
+            case "GET /v1/models" -> models(exchange, "true".equals(query.get("return_wildcard_routes")));
             case "GET /spend/logs" -> spendLogsOf(exchange, query);
             case "GET /model/info" -> modelInfo(exchange);
+            case "POST /cost/estimate" -> estimate(exchange, request.json().get("model").asString());
             default -> error(exchange, 404, "not_found", "No route " + request.method() + " " + path);
         }
     }
@@ -666,11 +696,20 @@ public final class FakeLiteLlm implements AutoCloseable {
         json(exchange, 200, answer);
     }
 
-    private void models(HttpExchange exchange) throws IOException {
+    /** The names of the models, with the one wildcard, {@code anthropic/*}, when it is asked for. */
+    private void models(HttpExchange exchange, boolean wildcards) throws IOException {
         ObjectNode answer = JSON.createObjectNode().put("object", "list");
         ArrayNode data = answer.putArray("data");
         for (String model : List.of("claude-sonnet-4-5", "claude-haiku-4-5", "gpt-5.4")) {
             data.addObject().put("id", model).put("object", "model");
+        }
+        prices.forEach((model, entry) -> {
+            if (entry.at("/model_info/mode").asString("").equals("evaluation")) {
+                data.addObject().put("id", model).put("object", "model");
+            }
+        });
+        if (wildcards) {
+            data.addObject().put("id", "anthropic/*").put("object", "model");
         }
         json(exchange, 200, answer);
     }

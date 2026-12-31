@@ -58,13 +58,15 @@ describe('Secrets', () => {
     setup(role);
     await settle();
     http.expectOne((r) => r.url === '/api/companies/c1/secrets').flush(page);
-    // The settings' index reads the memory and assistant settings (owners and admins) from the same data.
+    // The settings' index reads other sections' settings (owners and admins) from the same data.
     for (const req of http.match('/api/companies/c1/memory-settings')) {
       req.flush({ compactionModelAllowed: false });
     }
     for (const req of http.match('/api/companies/c1/assistant')) {
       req.flush({ enabled: true, dailyCapUsd: 2, spentTodayUsd: 0, state: 'READY' });
     }
+    for (const req of http.match('/api/companies/c1/notifications/settings')) req.flush(null);
+    for (const req of http.match('/api/companies/c1/ai-apps/policy')) req.flush(null);
     await settle();
     await fixture.whenStable();
   }
@@ -352,6 +354,12 @@ describe('Secrets', () => {
       .flush(problem(403), { status: 403, statusText: 'Forbidden' });
     http
       .expectOne('/api/companies/c1/assistant')
+      .flush(problem(403), { status: 403, statusText: 'Forbidden' });
+    http
+      .expectOne('/api/companies/c1/notifications/settings')
+      .flush(problem(403), { status: 403, statusText: 'Forbidden' });
+    http
+      .expectOne('/api/companies/c1/ai-apps/policy')
       .flush(problem(403), { status: 403, statusText: 'Forbidden' });
     await settle();
     await fixture.whenStable();

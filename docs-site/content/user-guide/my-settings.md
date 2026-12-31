@@ -54,7 +54,7 @@ When the company's model gateway is not set up yet, your budget cannot pay, and 
 | **Memory** | **Remember across your conversations**: the agent keeps short notes of what it learns in your conversations, such as how you work, your repositories and your systems. Only you see them, and only your conversations read them. Off keeps the notes, unread and unwritten. Offered only while the agent's editor allows memory. [Agent memory](memory.md) says more. |
 | **Automatic retries** | **Retry your failed turns by themselves**: a turn that fails because the model's provider is overloaded or unavailable, or its runner host was lost, is retried up to three times, after 1, 2 and 4 minutes. Each retry is paid as the turn was. You hear only of the failure that ends the retries. Off by default. |
 | **Default repositories** | A new conversation's workspace, among the agent's repositories. None picked: every repository of the agent. |
-| **Default projects** | For each of the agent's trackers, where a new conversation looks first: Jira project keys such as `SHOP, OPS`, or `acme/shop` on GitHub and GitLab. Separate them with commas. |
+| **Default projects** | For each of the agent's trackers, where a new conversation looks first: Jira project keys such as `SHOP, OPS`, or `acme/shop` on GitHub, GitLab and Bitbucket. Separate them with commas. |
 
 The **Memory** panel below the settings lists the notes the agent keeps for you, and lets you delete them.
 

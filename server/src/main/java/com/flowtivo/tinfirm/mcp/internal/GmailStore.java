@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,16 +22,13 @@ import org.springframework.stereotype.Repository;
  * transaction and tenant context: row-level security keeps it in the company.
  */
 @Repository
+@RequiredArgsConstructor
 class GmailStore {
 
     /** The most emails whose conversation a person's add-on remembers in a company. */
     static final int MAX_REMEMBERED = 100;
 
     private final JdbcClient jdbc;
-
-    GmailStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- links ---------------------------------------------------------------------------------------------------------
 

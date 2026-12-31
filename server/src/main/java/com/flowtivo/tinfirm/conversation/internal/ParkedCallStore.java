@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,6 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
  * row. Every change locks the binding's row first, after its conversation's (CONVENTIONS §10).
  */
 @Repository
+@RequiredArgsConstructor
 class ParkedCallStore {
 
     /** Calls a binding holds at most ({@code conversation_binding_waiting_calls_ck}). */
@@ -30,10 +34,6 @@ class ParkedCallStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    ParkedCallStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Where a parked call is. */
     enum Status {
@@ -68,29 +68,26 @@ class ParkedCallStore {
      * @param reportedRunId the turn that told it
      * @param claimedAt     when it last turned {@code ALLOWED} or {@code RUNNING}: the recovery's clock
      */
+    @Builder(toBuilder = true, access = AccessLevel.PRIVATE)
     record ParkedCall(UUID runId, UUID requestId, String name, String tool, JsonNode arguments,
             @Nullable String what, Status status, @Nullable String result, Instant parkedAt,
             @Nullable Instant settledAt, @Nullable UUID reportedRunId, @Nullable Instant claimedAt) {
 
         ParkedCall settled(Status status, String result, Instant at) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, status, result, parkedAt, at, null,
-                    claimedAt);
+            return toBuilder().status(status).result(result).settledAt(at).reportedRunId(null).build();
         }
 
         ParkedCall with(Status next) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, next, result, parkedAt, settledAt,
-                    reportedRunId, claimedAt);
+            return toBuilder().status(next).build();
         }
 
         /** Turned {@code ALLOWED} or {@code RUNNING} now. */
         ParkedCall claimed(Status next, Instant at) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, next, result, parkedAt, settledAt,
-                    reportedRunId, at);
+            return toBuilder().status(next).claimedAt(at).build();
         }
 
         ParkedCall reported(UUID runId) {
-            return new ParkedCall(this.runId, requestId, name, tool, arguments, what, status, result, parkedAt,
-                    settledAt, runId, claimedAt);
+            return toBuilder().reportedRunId(runId).build();
         }
     }
 
@@ -104,9 +101,18 @@ class ParkedCallStore {
 
     /** The binding's calls, its row locked. */
     Optional<Parked> lock(UUID bindingId) {
+        return read(bindingId, " FOR UPDATE");
+    }
+
+    /** The binding's calls as they are now, not locked. */
+    Optional<Parked> find(UUID bindingId) {
+        return read(bindingId, "");
+    }
+
+    private Optional<Parked> read(UUID bindingId, String locked) {
         return jdbc.sql("""
                 SELECT id, company_id, conversation_id, system_id, waiting_calls::text AS calls
-                  FROM conversation_binding WHERE id = ? FOR UPDATE""")
+                  FROM conversation_binding WHERE id = ?""" + locked)
             .param(bindingId)
             .query((rs, row) -> new Parked(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                     rs.getObject("conversation_id", UUID.class), rs.getObject("system_id", UUID.class),

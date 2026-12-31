@@ -133,6 +133,14 @@ public interface ModelRelay {
     }
 
     /**
+     * The model the relay last refused because the company's gateway has no price for it (ADR-0135), for a request of
+     * the run's execution of this epoch. The runner sees only the runtime's error; the run's end says what it was.
+     */
+    default Optional<String> modelWithoutPrice(UUID companyId, UUID runId, long epoch) {
+        return Optional.empty();
+    }
+
+    /**
      * Raises the security level of the run's tokens that are not revoked to {@code level} when it is lower (ADR-0131):
      * content of that level reached the run other than through its turn's plan (the Setup assistant's review of a
      * run), and its next request's model must meet it. In the caller's transaction.

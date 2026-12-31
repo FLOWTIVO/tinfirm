@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.runner.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,13 +30,10 @@ import com.flowtivo.tinfirm.shared.security.SelfVerifiedEndpoints;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSocket
 @EnableConfigurationProperties(RunnerProperties.class)
+@RequiredArgsConstructor
 class RunnerWebSocketConfiguration implements WebSocketConfigurer {
 
     private final RunnerWebSocketHandler handler;
-
-    RunnerWebSocketConfiguration(RunnerWebSocketHandler handler) {
-        this.handler = handler;
-    }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {

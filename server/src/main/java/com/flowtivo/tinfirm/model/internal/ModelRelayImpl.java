@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * reconciliation of the company's keys.
  */
 @Component
+@RequiredArgsConstructor
 class ModelRelayImpl implements ModelRelay, KeyReconciliation.CompanyCleanup {
 
     /** The relay's root under the public URL. */
@@ -47,17 +49,6 @@ class ModelRelayImpl implements ModelRelay, KeyReconciliation.CompanyCleanup {
     private final RelayUsageStore usage;
 
     private final SpendLogs prices;
-
-    ModelRelayImpl(RelayTokenStore tokens, ModelRelayService relay, SystemTransactions transactions,
-            TinfirmProperties tinfirm, TimeSource time, RelayUsageStore usage, SpendLogs prices) {
-        this.tokens = tokens;
-        this.usage = usage;
-        this.prices = prices;
-        this.relay = relay;
-        this.transactions = transactions;
-        this.tinfirm = tinfirm;
-        this.time = time;
-    }
 
     @Override
     @Transactional
@@ -148,6 +139,12 @@ class ModelRelayImpl implements ModelRelay, KeyReconciliation.CompanyCleanup {
     @Transactional(readOnly = true)
     public Optional<String> modelHostingRefused(UUID companyId, UUID runId, long epoch) {
         return tokens.modelHostingRefused(companyId, runId, epoch);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> modelWithoutPrice(UUID companyId, UUID runId, long epoch) {
+        return tokens.modelWithoutPrice(companyId, runId, epoch);
     }
 
     @Override

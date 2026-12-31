@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.shared.id.Ids;
  * the run's assignment of its epoch and naming the repositories whose git token goes, with the reason and the message.
  */
 @Repository
+@RequiredArgsConstructor
 class RunCommandStore {
 
     private static final String CANCEL = "CANCEL";
@@ -55,10 +57,6 @@ class RunCommandStore {
     }
 
     private final JdbcClient jdbc;
-
-    RunCommandStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Records a pending cancel; false when one is already pending. */
     boolean requestCancel(UUID companyId, UUID runId, @Nullable UUID createdBy, Instant now) {

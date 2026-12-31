@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,7 +27,9 @@ import org.jspecify.annotations.Nullable;
  * @param deletedAt          the soft delete; the row stays for its conversations' history
  * @param shadow             whether it is in shadow mode (ADR-0126): its conversations write nothing outside Tinfirm,
  *                           and each write is recorded as a proposal; never for a {@code CHANNEL} trigger
+ * @param hears              the triggers whose agents' comments and pushes fire it too (ADR-0140)
  */
+@Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource source, @Nullable UUID systemId,
         List<TriggerEventSpec> events, TriggerSubject subject, @Nullable String scope, List<ConditionGroup> conditions,
         TriggerRepeat repeat, @Nullable TriggerSchedule schedule, UUID agentId, String instruction,
@@ -33,7 +37,8 @@ public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource so
         int maxFiringsPerHour, TriggerStatus status, @Nullable PausedReason pausedReason, @Nullable Instant pausedAt,
         @Nullable WaitingReason waitingReason, @Nullable Instant waitingSince, Instant armedAt, int missedCount,
         int rateSkippedCount, @Nullable Instant openEventsAcknowledgedAt, @Nullable Instant deletedAt,
-        @Nullable String deletedCause, Instant createdAt, Instant updatedAt, boolean shadow) {
+        @Nullable String deletedCause, Instant createdAt, Instant updatedAt, boolean shadow,
+        TriggerHears hears) {
 
     public TriggerInfo {
         events = List.copyOf(events);
@@ -43,7 +48,7 @@ public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource so
         }
     }
 
-    /** A trigger that is not in shadow mode. */
+    /** A trigger that is not in shadow mode and hears people only. */
     public TriggerInfo(UUID id, UUID companyId, String name, TriggerSource source, @Nullable UUID systemId,
             List<TriggerEventSpec> events, TriggerSubject subject, @Nullable String scope,
             List<ConditionGroup> conditions, TriggerRepeat repeat, @Nullable TriggerSchedule schedule, UUID agentId,
@@ -55,15 +60,17 @@ public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource so
         this(id, companyId, name, source, systemId, events, subject, scope, conditions, repeat, schedule, agentId,
                 instruction, authorPrincipalId, teamGroupId, payerPrincipalId, results, maxFiringsPerHour, status,
                 pausedReason, pausedAt, waitingReason, waitingSince, armedAt, missedCount, rateSkippedCount,
-                openEventsAcknowledgedAt, deletedAt, deletedCause, createdAt, updatedAt, false);
+                openEventsAcknowledgedAt, deletedAt, deletedCause, createdAt, updatedAt, false, TriggerHears.NONE);
     }
 
     /** This trigger in shadow mode, or not (ADR-0126). */
     public TriggerInfo withShadow(boolean inShadow) {
-        return new TriggerInfo(id, companyId, name, source, systemId, events, subject, scope, conditions, repeat,
-                schedule, agentId, instruction, authorPrincipalId, teamGroupId, payerPrincipalId, results,
-                maxFiringsPerHour, status, pausedReason, pausedAt, waitingReason, waitingSince, armedAt, missedCount,
-                rateSkippedCount, openEventsAcknowledgedAt, deletedAt, deletedCause, createdAt, updatedAt, inShadow);
+        return toBuilder().shadow(inShadow).build();
+    }
+
+    /** This trigger, hearing others (ADR-0140). */
+    public TriggerInfo withHears(TriggerHears others) {
+        return toBuilder().hears(others).build();
     }
 
     /** Whether the trigger is not deleted. */

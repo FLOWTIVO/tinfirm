@@ -26,6 +26,14 @@ Each row shows the agent's name, `@handle`, description, runtimes, version and o
 
 Any member can make an agent, and owns the agents they make.
 
+You need not start from an empty form:
+
+- **Templates**, on **Agents**, has agents that ship with Tinfirm: one that triages issues, one that writes the code for an issue, one that reviews change requests, and more. Choose one and the form is filled in with it, on your company's own systems. Each asks before it writes. What your company does not have is left out, and the form names it with what is left to do, such as adding a repository.
+- **Duplicate**, in an agent's menu, fills the form in with an agent you see, named *Copy of …*. The copy is yours, and private until you share it.
+- **Import**, on **Agents**, reads an agent [from a file](#keep-an-agent-as-a-file).
+
+With the first two, nothing is saved until you choose **Create agent**.
+
 ### Who it is
 
 | Field | What it takes |
@@ -36,6 +44,7 @@ Any member can make an agent, and owns the agents they make.
 | **Runtimes** | The runtimes its instructions work on: **Claude Code**, **Codex**, **pi** and **OpenCode**. One is the **Default** (**Make default** changes it); each person may pick another of them in their settings. A new agent starts on the runtime that suits how your company pays for models, and says why: **Claude Code** when the company's gateway serves a Claude model, **Codex** when it serves OpenAI's models only, **pi** when it serves other providers' models; without a gateway, the runtime of your own subscription, else **Claude Code**. |
 | **Time limit of a turn** | Minutes one turn may run before the runner host stops it, from 5 to 1440. Empty: the installation's default, which the field shows (usually 60). A stopped turn keeps its work: retry it and the agent goes on from where it stopped. |
 | **Memory** | **People and triggers may turn its memory on**, on by default. Each person who turns memory on gets notes of their own; a trigger's notes wait for its team's review. Turning it off keeps the notes, unread and unwritten. See [Agent memory](memory.md). |
+| **Notifications** | **It may notify the people it works for**, off by default. On, the agent can tell the person of its conversation, or its trigger's author or team, that something is done or needs them: in their inbox, and by email, push, Slack, Teams or Telegram as they chose. It reaches nobody else, so nobody has to accept the change. Tell the agent in its instructions when to do it. See [Get notified outside Tinfirm](notifications.md). |
 | **Isolation** | Where its turns run. **Automatic**, the default, sends them to the strongest level of isolation your company's runner hosts report, and names that level. Your own runner host takes your turns too when it reports that level or a stronger one; a turn never waits for it. **Only hosts that report** a level keeps them on the company's hosts of that level, and on your own host when it reports it or a stronger one. The choice appears only where the company's hosts report more than one level, or one is chosen. A turn never moves to a weaker host by itself: it waits for a host of its level. Choosing a level warns first: open conversations whose session is on a host of another level start a new session of the runtime on their next turn, keeping the conversation and its workspace. |
 
 ### Instructions
@@ -52,11 +61,11 @@ Skills are know-how from the company's library, each pinned to a version. The ag
 
 What the agent may call besides its own workspace. With nothing here, it works only in its workspace.
 
-**Systems and tools.** Choose **Add a system** and pick one of the company's systems: **Issue trackers** (Jira Data Center, Jira Cloud), **Code hosts** (GitHub, GitLab, Git), **MCP servers**, and **Chat** (Slack, whose one tool reads a channel's messages). Your own MCP servers are not offered here: each person adds theirs in their own settings.
+**Systems and tools.** Choose **Add a system** and pick one of the company's systems: **Issue trackers** (Jira Data Center, Jira Cloud, Linear), **Code hosts** (GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Git), **MCP servers**, and **Chat** (Slack, whose one tool reads a channel's messages). Your own MCP servers are not offered here: each person adds theirs in their own settings.
 
 Adding a system lists every tool it serves and has switched on. Each tool row shows its effect and its mode:
 
-- The effect is **Reads**, **Writes** or **Unconfirmed: counts as a write**. Tinfirm knows the effects of its own tools for Jira, GitHub, GitLab and Slack; an MCP server's tools are confirmed by an admin, and until then each counts as a write.
+- The effect is **Reads**, **Writes** or **Unconfirmed: counts as a write**. Tinfirm knows the effects of its own tools for Jira, Linear, GitHub, GitLab, Bitbucket and Slack; an MCP server's tools are confirmed by an admin, and until then each counts as a write.
 - The mode is **Allowed** (the call runs without asking) or **Needs approval** (each call waits for an approval). Reads start as **Allowed**, writes and unconfirmed tools as **Needs approval**. Change any of them, or remove a tool.
 - **It also serves:** lists the system's tools the agent does not list, to add back. A tool the agent does not list is not available to it at all.
 - A tool its system no longer serves reads **No longer offered: its system does not serve it**. Remove it.
@@ -73,15 +82,15 @@ For a tool where one mistake is expensive, such as a payment, a production deplo
 | A trigger's conversation | Two members of the trigger's team; for a trigger without a team, two Owners or Admins |
 
 - They approve in Tinfirm, in the [inbox](inbox.md#an-approval-that-needs-two-approvers): never with a button in Slack or Teams, and never through an AI client.
-- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments.
-- One denial ends it. The first approval waits 24 hours for the second, then it no longer counts.
+- An approver who may not read the conversation sees the call only: the tool, its system, the account it runs as and its arguments. Each read of it is recorded and shown to the person who started the conversation.
+- One denial ends it. The first approval waits 3 days for the second, then it no longer counts.
 - An approval covers that one call. The next call of the tool needs two approvals again.
 - A company needs at least two Owners or Admins besides the person for a personal conversation's call to be approved. The editor warns when the company has fewer than three.
 - Whoever may edit the agent can turn **Two approvers** off, and then approves their own next call alone. The audit log records the change.
 
 Turning **Two approvers** on narrows the agent and applies to everyone at once. Turning it off widens the agent: everyone who uses it keeps two approvers until they accept the new version ([below](#change-an-agent-versions-widening-and-narrowing)). **Open a pull request** and **Open a merge request** take one approver.
 
-On GitHub and GitLab, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
+On GitHub, GitLab and Bitbucket, **Open a pull request** and **Open a merge request** are not called by the agent. After a turn that pushed commits, Tinfirm opens the change request itself, under that tool's mode: at once when it is **Allowed**, after an approval when it **Needs approval**. Without the tool, the branch stays pushed and the conversation says why.
 
 An agent lists at most 100 systems and 200 tools per system.
 
@@ -110,6 +119,8 @@ Every call an agent makes to a system's tool passes three layers. Each layer can
 
 Besides these, a system an admin paused refuses every call.
 
+A call of an **Allowed** tool can wait too: where the company [checks tool calls](../admin-guide/findings.md#check-tool-calls) before they run, a suspicious one needs approval.
+
 When a call needs approval, the agent is told that it waits and ends its turn. The approval goes to your **Inbox** and the conversation: in your own conversation you decide it; in a trigger's conversation, the trigger's team does, or its author when it has no team. **Approve** runs the call with the conversation's account, after the checks pass again; **Deny** runs nothing. [Your inbox](inbox.md) says more.
 
 When a call is refused, the agent is told why, for example that a tool *is not one of {agent}'s tools* or *is switched off in {person}'s settings*, and says so in its summary when its work needed the tool.
@@ -127,6 +138,7 @@ Besides the systems' tools, Tinfirm gives every run a few tools of its own. They
 | `list_repositories` | Lists the repositories the run may ask for. |
 | `finish` | Reports how the turn ended: the outcome, a summary, next steps and open questions. |
 | `remember`, `forget`, `recall` | Keep and read memory notes, listed only while memory is on for the conversation ([Agent memory](memory.md)). |
+| `notify` | Tells the person of the conversation, or the trigger's author or team, that something is done or needs them; listed only while the agent may notify ([Get notified outside Tinfirm](notifications.md)). |
 
 ## The agent's page
 
@@ -138,6 +150,10 @@ Open an agent from **Agents**. The page shows:
 - **Instructions**, and **Skills** at the versions it pins, each with a download of the version it reads.
 - **Shared with**: the groups and people who may use it.
 - **Access review**, for whoever may edit it: how much it used each thing it can reach ([below](#review-what-an-agent-can-reach)).
+
+**Test cases**, beside **Edit**, opens what whoever edits it runs a change on before saving it ([below](#try-a-change-on-test-cases)).
+
+The menu beside the buttons has **Duplicate**, **Export as a file** and, for whoever may edit it, **Import a change…** ([below](#keep-an-agent-as-a-file)).
 
 If it is not shared with you, **You cannot use this agent** says whom to ask.
 
@@ -163,6 +179,116 @@ Removing or lowering anything widens nothing, a removed skill included, and nor 
 - People who use the agent see **{agent} has a new version to accept** on its page and in **My settings**, with what it adds and **Accept version N**: *What it no longer has applies already; only this waits.* A change of the instructions shows as the lines removed and added; a skill as the version it moves to and the one it was. Until they accept, their turns keep the instructions and skills of the version they accepted.
 - You accept your own change, when you had accepted the version before it. Approving a repository or a host **for good** also makes a new version, which the person who approved it accepts the same way.
 - A trigger's runs keep the version its author accepted for the trigger, until the author accepts the new one on the trigger's page ([Write a trigger](triggers.md#a-new-version-of-its-agent)).
+
+## Try a change on test cases
+
+A changed instruction shows what it does on the next real conversation, which may be a colleague's. Test cases show it before you save: how past conversations began, run again on your change, beside what the agent did then. Whoever may edit the agent uses them.
+
+### Save a case
+
+Open a conversation with the agent that shows something it should handle, and choose **Save as a test case** in its menu, once its first turn has ended. Give it a name you will recognise. The case is what started the conversation: your first message, or what a trigger's event asked.
+
+The dialog says what this shows to others: **everyone who may edit the agent reads what started the conversation and what its first turn answered and wrote**. You can save your own conversations, and a trigger's conversations you see. Nobody can save yours for you, an Owner included.
+
+**Write a test case** on the **Test cases** page makes one from a request you type. Do not type a password, a token or a key into it. An agent has at most 50 cases.
+
+A case keeps no copy of the conversation. When the conversation's content goes, by the company's [retention](../admin-guide/retention.md) or an erasure, the case goes with it.
+
+### Run them on your change
+
+1. Choose **Edit** on the agent's page and make the change. Do not save it.
+2. Choose **Try on test cases**. The line under the buttons says what the tests run on, such as *Runs on your unsaved change of the instructions, over version 4.*
+3. Tick the cases, or **Pick all**, and choose **Run 3 cases**.
+
+Each case is one turn. It uses your accounts, your settings' runtime and model, and your budget or subscription, so it costs what a conversation of yours would. Your own instructions, tool choices and memory for this agent are left out, because the test is of the agent. A change of the name, the runtimes, the time limit or the sharing is not part of a test.
+
+**A test writes nothing outside Tinfirm.** A comment, a status, a push: each is listed as it would have been sent, as in [shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting). It does read, live, so an issue that changed since then reads as it is now. Files sent with the first message are not part of a test.
+
+To run the agent as it is saved, use the **Test cases** page.
+
+### Compare and judge
+
+**Compare** opens the two results side by side: what the agent answered, wrote and made **Before**, and in **This test**. Before is the conversation's first turn, or for a case you wrote your previous test of it. What an old turn wrote is known for a few days only; after that the page says so.
+
+Tinfirm does not judge. You do: **Better**, **Same** or **Worse**. Everyone who edits the agent sees the mark, who ran the test and on which change. Only you see the result, because it holds what your accounts could read.
+
+A test that asks you something **Waits for you**: **Answer it** opens its conversation. A test takes answers and no other message, ends with its turn, and is not in the **Conversations** list.
+
+When you are satisfied, **Save**.
+
+## Keep an agent as a file
+
+An agent can be a file: to keep it in a git repository and review its changes there, or to take it to another company or installation.
+
+### Export
+
+Open the agent's menu and choose **Export as a file**. Whoever sees the agent can. You get one Markdown file, such as `triager.agent.md`: its settings at the top, its instructions below.
+
+```markdown
+---
+tinfirm: agent/v1
+name: Issue triager
+handle: triager
+description: Reads a new issue, finds duplicates and comments a short assessment.
+runtimes: [CLAUDE_CODE]
+turnTimeLimitMinutes: default
+memoryAllowed: true
+notificationsAllowed: false
+isolation: AUTOMATIC
+systems:
+  - handle: jira
+    kind: JIRA_CLOUD
+    name: Jira
+    tools:
+      get: ALLOW
+      search: ALLOW
+      comment: ASK
+repositories:
+  - system: github
+    name: acme/shop
+    access: READ
+hosts: []
+skills:
+  - name: how-we-triage
+    version: 3
+---
+
+You triage issues. …
+```
+
+The file names things as your company does. It holds no password, token or account, and it does not say who owns the agent, whom it is shared with or which triggers start it. Its test cases stay behind too, because they come from people's conversations.
+
+| Setting | What it takes |
+|---|---|
+| `tinfirm` | `agent/v1`, always |
+| `name`, `handle`, `description` | As in **Who it is** |
+| `runtimes` | One or more of `CLAUDE_CODE`, `CODEX`, `PI`, `OPENCODE` |
+| `turnTimeLimitMinutes` | `default`, or 5 to 1440 |
+| `memoryAllowed`, `notificationsAllowed` | `true` or `false` |
+| `isolation` | Where its turns run: `AUTOMATIC`, which leaves it to Tinfirm, `CONTAINER`, `VM_JAIL` or `MACHINE` |
+| `systems` | Each with its `handle`, `kind` and `name`, and `tools`: `ALLOW`, `ASK` (needs your approval) or `ASK_TWO` (two approvers) for each tool. A tool that is not there is one the agent does not have |
+| `repositories` | Each with its `system`, `name` and `access`: `READ` or `WRITE` |
+| `hosts` | Each `host`, with a `reason` if you like |
+| `skills` | Each `name`, with its `version` |
+| `nextSteps` | Sentences for whoever imports the file, such as *Add a trigger for new issues.* An export never writes them |
+
+### Import
+
+- **A new agent:** choose **Import** on **Agents**, then the file, or paste its text.
+- **A change of an agent you may edit:** choose **Import a change…** in the agent's menu.
+
+**An import changes nothing.** It makes a [draft](drafts.md), which opens at once. You see what the agent may do, or for a change what is different from the agent as it is now and what it widens. Then apply it, edit it first, or discard it. Read it as you would read a stranger's code: a file can ask for a tool that writes without asking, and its instructions tell the agent what to do.
+
+Tinfirm looks for what the file names in your company. A system is found by its handle or its name. If neither is there and your company has only one of its kind, such as one Jira, that one is used. **What to know first**, at the top of the draft, says that, and it names everything that was left out: a system you do not have, a tool it does not offer, a repository, a skill. An MCP server or another git host is never guessed.
+
+For a change:
+
+- A setting that the file does not mention stays as it is, and so do the instructions when the file ends after its settings. A list that is there replaces the whole list.
+- The agent keeps its name and handle.
+- Everything is applied together or not at all.
+- People who use the agent keep the version they accepted when the change widens it, as for [any other change](#change-an-agent-versions-widening-and-narrowing).
+
+A file with a setting that Tinfirm does not know, or with something that looks like a password or token in it, is refused, and the message says where.
 
 ## Review what an agent can reach
 

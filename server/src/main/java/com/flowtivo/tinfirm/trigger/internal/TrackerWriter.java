@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +49,7 @@ import tools.jackson.databind.node.ObjectNode;
  * remote link (by its global id) are idempotent on the system.
  */
 @Component
+@RequiredArgsConstructor
 class TrackerWriter implements PlaceWriter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -67,15 +69,6 @@ class TrackerWriter implements PlaceWriter {
     private final TriggerConversations conversations;
 
     private final SystemTransactions transactions;
-
-    TrackerWriter(SystemTools tools, SystemWrites writes, Systems systems, TriggerConversations conversations,
-            SystemTransactions transactions) {
-        this.tools = tools;
-        this.writes = writes;
-        this.systems = systems;
-        this.conversations = conversations;
-        this.transactions = transactions;
-    }
 
     @Override
     public ConversationInfo.Place place() {

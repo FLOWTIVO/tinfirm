@@ -122,7 +122,7 @@ Sessions live in the database, so any replica serves any request. Durations are 
 
 ### Connections to systems
 
-The server calls the company's systems, such as Jira, GitHub, GitLab and MCP servers, over `https` only, never to a loopback, link-local, private or other non-public address (the ranges no internet host is in, RFC 6890), and never follows a redirect. Relax this only for systems that really live inside your network.
+The server calls the company's systems, such as Jira, GitHub, GitLab, Bitbucket and MCP servers, over `https` only, never to a loopback, link-local, private or other non-public address (the ranges no internet host is in, RFC 6890), and never follows a redirect. Relax this only for systems that really live inside your network.
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -320,6 +320,10 @@ In Community, leave it empty: the anchor needs a Pro or Enterprise licence, and 
 ### Error reports
 
 `errorReports.mode`, `.dsnSecret`, `.label` and `.proxy` decide whether the errors of the server and the web app stay on the installation or also go to the vendor: [Error reports](error-reports.md).
+
+### Mail server
+
+`mail.host`, `.port`, `.security`, `.from`, `.existingSecret` and `.secretKeys` name the mail server for the agents' notifications by email. Without a host, no company can switch email on: [Connect a mail server](mail-server.md).
 
 ## The bundled model gateway
 
@@ -615,6 +619,7 @@ An empty `podSelector` admits the whole namespace. `networkPolicy.ingress.extraF
 | PostgreSQL | `networkPolicy.egress.database.to`, `.port` | Any address on the database port. Narrow it to your database. |
 | The bundled LiteLLM | none | LiteLLM's pods, port 4000 |
 | Identity providers | `networkPolicy.egress.oidc.to`, `.ports` | Any address on port 443, only while `auth.oidc.providers` is not empty |
+| The mail server | `networkPolicy.egress.mail.to` | Any address on the mail server's port, only while `mail.host` is set. Narrow it to your mail server. |
 | The internet over https | `networkPolicy.egress.systems.to`, `.ports` | Port 443 on every public IPv4 and IPv6 address: not the private, shared, unique local, site-local, loopback, link-local, unspecified, multicast or reserved ranges, nor the special-use ranges no internet host is in (documentation, benchmarking, IETF protocol assignments, discard-only), nor the local-use translation prefix `64:ff9b:1::/48`. `to: []` drops the rule. |
 | The networks' gateways | none | The gateways' pods the chart renders for `networks`, port 3128 ([Networks of MCP servers](networks.md)). A gateway you run yourself (`proxy`) needs a rule in `extra`. |
 | Everything else | `networkPolicy.egress.extra` | Nothing |
@@ -625,11 +630,13 @@ On OpenShift the DNS rule also admits OpenShift's DNS ([OpenShift and Pod Securi
 
 Besides its database and LiteLLM, the server calls:
 
-- the company's systems at their addresses: Jira Data Center, Jira Cloud (`<site>.atlassian.net`, and `auth.atlassian.com` and `api.atlassian.com` for sign-in to Jira Cloud), GitHub (`api.github.com`, and `github.com` for sign-in), GitLab, and MCP servers;
+- the company's systems at their addresses: Jira Data Center, Jira Cloud (`<site>.atlassian.net`, and `auth.atlassian.com` and `api.atlassian.com` for sign-in to Jira Cloud), Linear (`api.linear.app`), GitHub (`api.github.com`, and `github.com` for sign-in), GitLab, Bitbucket Cloud (`api.bitbucket.org`, and `bitbucket.org` for sign-in) or your Bitbucket Data Center, and MCP servers;
 - Slack (`slack.com`, `files.slack.com` and Socket Mode's hosts under `slack.com`) and Microsoft Teams (`login.microsoftonline.com`, `login.botframework.com` and `smba.trafficmanager.net`);
 - the metadata documents of people's AI clients, such as `claude.ai`;
 - Google (`www.googleapis.com` and `gmail.googleapis.com`), when you run the Gmail add-on;
 - the error tracker of [Error reports](error-reports.md), when you set one;
+- your [mail server](mail-server.md), when you set one;
+- Telegram (`api.telegram.org`), when a company connects a bot for its [agents' notifications](../admin-guide/notifications.md), and the browsers' push services (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`), when a company switches push on;
 - a company's own LiteLLM, when it uses one instead of the bundled gateway;
 - NodeLocal DNSCache, if your cluster uses it.
 

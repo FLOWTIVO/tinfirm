@@ -1,6 +1,6 @@
 # Give agents the tools of an MCP server
 
-An MCP server is a system whose tools agents can call: search your CRM, read your wiki, query a database. You register the server once. Tinfirm reads its tools into a catalogue, you confirm what each tool does, and each agent gets the tools it needs. This page is for Owners and Admins. It also covers the MCP servers members add for themselves, and the switch that turns those off.
+An MCP server is a system whose tools agents can call: search your CRM, read your wiki, query a database. You register the server once. Tinfirm reads its tools into a catalogue and keeps it up to date, you confirm what each tool does, and each agent gets the tools it needs. This page is for Owners and Admins. It also covers the MCP servers members add for themselves, and the switch that turns those off.
 
 What every system shares, such as credentials, lending, **Test**, pausing and removing, is in [Register systems and lend their credentials](systems.md).
 
@@ -8,9 +8,9 @@ What every system shares, such as credentials, lending, **Test**, pausing and re
 
 | Step | What happens |
 |---|---|
-| Register | You register the server on **Systems**, with its endpoint |
+| Register | You register the server on **Systems**, with its endpoint, and say whether it needs an account |
 | Account | Each call acts with an account: a person's own, a company credential lent to a group or a service account, or none for a server that checks no credential |
-| Catalogue | **Refresh tools** reads the server's tools. You confirm whether each one reads or writes, and may switch any off |
+| Catalogue | Tinfirm reads the server's tools by itself, right after you add the server and every few hours. You confirm whether each one reads or writes, and may switch any off |
 | Agent | Whoever edits an agent gives it the server's tools, each **Allowed** or **Needs approval** |
 | Run | A run lists the agent's tools as `{handle}_{tool}`, for example `crm_search_customers`. The Tinfirm server makes each call with the conversation's account and gives the result to the agent |
 
@@ -34,17 +34,18 @@ Share this with whoever runs the server:
 
 1. Open **Systems**, choose **Register a system**, and the kind **MCP server**.
 2. **Details**: the **Name**, and the **MCP endpoint**, the URL the server answers MCP at, for example `https://tools.example.com/mcp`. Use https, without a user name, password, query or fragment. Where your operator declared networks, **Network** chooses how Tinfirm reaches it: *Directly, without a network*, or through one of them ([Servers behind a VPN](#servers-behind-a-vpn)).
-3. **Settings**: **Token header** (optional) is the header a token goes in. Leave it empty for `Authorization: Bearer`. Name another header, such as `X-Api-Key`, if the server reads the token there.
+3. **Settings**: tick **Needs no account** if the server checks no credential ([A server that needs no account](#a-server-that-needs-no-account)). Else **Token header** (optional) is the header a token goes in. Leave it empty for `Authorization: Bearer`. Name another header, such as `X-Api-Key`, if the server reads the token there.
 4. Choose **Register**.
 
 The name makes the handle that prefixes the server's tools in a run: *CRM* gives `crm`, and the tool `search_customers` is `crm_search_customers`. A rename keeps the handle.
 
-Right after registering, Tinfirm looks for the server's sign-in and sets it up where it can ([Sign in with OAuth](#sign-in-with-oauth)). It does not read the tools yet: **Tools** says *No tools read yet.* Then:
+**A server that needs no account** is reached before it is registered. When it answers, its page opens on **Tools**, with the tools it lists. Confirm what each one does, and give them to agents: nothing else is needed.
 
-1. **Test**. Without any account, it says *The server answers without a token* or *The server answers and asks for a token*.
-2. Choose how calls sign in: **Add credential** and lend it to groups and service accounts, let members connect their own accounts, or set the server to need no account ([A server that needs no account](#a-server-that-needs-no-account)).
-3. **Refresh tools**, and confirm what each tool does.
-4. Give the tools to agents.
+**A server that needs accounts** is registered at once. Tinfirm looks for its sign-in and sets it up where it can ([Sign in with OAuth](#sign-in-with-oauth)). Then:
+
+1. Choose how calls sign in: **Add credential** and lend it to groups and service accounts, or let members connect their own accounts. **Test** tells you beforehand what the server wants: *The server answers without a token* or *The server answers and asks for a token*.
+2. Open **Tools**. Tinfirm reads them within seconds after the credential is stored. Confirm what each tool does.
+3. Give the tools to agents.
 
 ## Sign in to the server
 
@@ -55,6 +56,7 @@ Every call acts with one account. The order is the same as on every system:
 | A person's own conversation | Their own account on the server, else a credential lent to one of their groups |
 | A trigger's conversation | What the trigger names: its author's own account, or the credential lent to its service account |
 | **Test**, **Refresh tools** | The credential you pick beside the button; else your own working account; else the server's only enabled, working credential; else none |
+| Tinfirm, when it reads the tools by itself | The company's credential that read them last, else the oldest that works. Never a member's own account, but for a server of their own |
 | Any call to a server that needs no account | None |
 
 A person who holds no account and no lent credential is asked to connect one when the agent first calls the server: the call waits and runs once they connect.
@@ -83,14 +85,18 @@ Once the app is set, **Add credential** offers **Sign in to** the server, and me
 
 ## Confirm what each tool does
 
-The server's **Tools** tab shows its catalogue as the last refresh read it, with each tool named as a run names it.
+The server's **Tools** tab shows its catalogue, with each tool named as a run names it, and says when it was last read and when Tinfirm reads it next.
 
-**Refresh tools** reads the server's tools again, with the account picked beside it (**With the usual account** or **With** a credential). It says what changed, for example *Read the tools again. 2 tools added, 1 tool removed.*
+**Tinfirm reads the tools by itself**: within seconds after the server is registered or moved, and after a credential is added, signed in again or enabled; then every six hours, unless your operator set another time or switched these reads off. It reads with the company's own credential on the server, never with a member's account. Where the company has none, because every member signs in with their own account, the tab reads the tools with your account when you open it, at most once a day.
 
-- **New tools** join the catalogue unconfirmed.
+You need not wait: **Refresh tools** reads them now, with the account picked beside it (**With the usual account** or **With** a credential). It says what changed, for example *Read the tools again. 2 tools added, 1 tool removed.*
+
+Whoever reads them, the same holds:
+
+- **New tools** join the catalogue unconfirmed. No agent gets one until its editor adds it. **Systems** shows how many tools of each server are **to confirm**, so that you notice one that came overnight.
 - **A tool the server no longer lists** leaves the catalogue. Runs no longer list it.
-- **A tool whose description, input schema or hints changed** loses its confirmation and must be confirmed again. A changed title alone keeps it.
-- **A failed read** keeps the catalogue as it was. *Couldn't read the server's tools* also sets the server's status to **Error**. *The server asks for a credential, and none was given* means the server was reached: add a credential (the button is offered there), and the tools are read with it at once.
+- **A tool whose description, input schema or hints changed** loses its confirmation and must be confirmed again: until then it counts as a write, and an agent that was allowed to run it asks first. A changed title alone keeps it. Owners and Admins are told in their [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin), *{server} changed 2 of its tools*, and for your own server you are. **Review** opens the server on its tools: those that changed come first and say when. The item leaves once each is confirmed again, or is off.
+- **A failed read** keeps the catalogue as it was. *Couldn't read the server's tools* also sets the server's status to **Error**. Tinfirm tries again by itself, after five minutes at first and then less and less often. *The server asks for a credential, and none was given* means the server was reached: add a credential (the button is offered there), and the tools are read with it at once.
 
 **Every tool counts as a write until you confirm it.** That holds everywhere: agents ask before each call to it, and a read-only credential never calls it. The tab shows the number **to confirm** beside its name. Under **To confirm**, choose **Reads or writes?** for each tool, then:
 
@@ -116,10 +122,9 @@ On an agent's page, whoever may edit it adds the server under **Systems and tool
 
 Some servers check no credential: they are reachable only from Tinfirm's network, and their network policy is their boundary. Set such a server to need no account, rather than give every person and service account a token it ignores.
 
-1. On the server's page, choose **Change** and tick **Needs no account**: *The server checks no credential, as one reachable only from Tinfirm's network. Runs call it without one, and nobody connects an account or names one in a trigger. Tinfirm checks that it answers first.*
-2. Choose **Save**. Tinfirm calls `initialize`, then `tools/list`, without a credential. If the server does not answer both, the change is refused with its answer, and nothing changes.
+Tick **Needs no account** when you register the server, under **Settings**, or later with **Change** on its page. Tinfirm then calls `initialize` and `tools/list` without a credential. If the server does not answer both, the form says what it answered, and nothing is registered or changed. If it asks for a credential, untick **Needs no account** and register it as one that needs accounts.
 
-The setting is offered when you change a server, not when you register it. From then on, every conversation calls the server without a credential, and a trigger needs no account there. The health strip and **Accounts** say **No account needed**, and the trigger editor shows *no account needed*. Accounts and credentials connected before stay, but are not used.
+From then on, every conversation calls the server without a credential, and a trigger needs no account there. The health strip and **Accounts** say **No account needed**, and the trigger editor shows *no account needed*. Accounts and credentials connected before stay, but are not used.
 
 Set it only on a server that truly checks nothing, and only when nothing but Tinfirm can reach it. Anyone who can reach the server can call it as Tinfirm does.
 
@@ -132,7 +137,7 @@ Agents search the web through Tinfirm, never through the model's provider. The m
 To give agents web search:
 
 1. Run a search MCP server that agents may use: one in front of a search engine you choose, such as a SearXNG of your own, or one of a search service your company has a key for. Keep the key on the MCP server's side or store it on a credential here, never in a prompt.
-2. Register it as a company MCP server ([Register a company MCP server](#register-a-company-mcp-server)). If it is reachable only from Tinfirm's network and checks no credential, set it to [need no account](#a-server-that-needs-no-account), so that no member has to connect one.
+2. Register it as a company MCP server ([Register a company MCP server](#register-a-company-mcp-server)). If it is reachable only from Tinfirm's network and checks no credential, tick [**Needs no account**](#a-server-that-needs-no-account), so that no member has to connect one.
 3. Confirm its search tool as one that **Reads**, and add the server to the agents that should search.
 
 Each search is then a tool call the Tinfirm server makes: it appears in the audit log with the conversation, the run, the agent and the query, it follows the agent's tool settings and the approvals they ask for, and it counts as data sent to that server (see [Keep it safe](#keep-it-safe)). What a search returns comes from the web: treat it as untrusted, as any tool result.
@@ -147,7 +152,7 @@ When the server moves to another host, port or path, **Change** takes the new **
 - removes the Sign-in app found at the old address, and looks for one at the new address;
 - makes the server **Not tested yet** again.
 
-It keeps its name, handle, tools with their confirmed effects, agents' tools and triggers. Afterwards, add a credential for the new address and lend it again, ask the people who used the server to connect their accounts again, and choose **Refresh tools**. A tool whose definition differs at the new address loses its confirmation.
+It keeps its name, handle, tools with their confirmed effects, agents' tools and triggers. Afterwards, add a credential for the new address and lend it again, and ask the people who used the server to connect their accounts again. Tinfirm reads the tools at the new address by itself, as after the registration. A tool whose definition differs there loses its confirmation.
 
 ## Servers on your own network
 
@@ -165,10 +170,10 @@ Your operator can declare **networks**: each is a VPN, such as an office behind 
 
 ## Members' own MCP servers
 
-Any member may add an MCP server of their own, under **Accounts**, **Your MCP servers**, **Add your MCP server**: a **Name**, the **Address** (*The server's MCP endpoint (streamable HTTP), over https.*) and a **Header for your token (optional)**.
+Any member may add an MCP server of their own, under **Accounts**, **Your MCP servers**, **Add your MCP server**: a **Name**, the **Address** (*The server's MCP endpoint (streamable HTTP), over https.*), whether it **Needs no account**, and a **Header for your token (optional)**.
 
 - **Only its owner** sees it, changes it and uses it. To anyone else, Admins and Owners included, it does not exist. Its page says *Your own MCP server: it acts for you only, with your own account, and nobody else sees it, admins included.*
-- **Its owner manages it** as you manage a company server: the Sign-in app, **Test**, **Refresh tools**, confirming effects, switching tools off, **Needs no account** and removing it. They connect their own account on it under **Accounts**.
+- **Its owner manages it** as you manage a company server: the Sign-in app, **Test**, **Refresh tools**, confirming effects, switching tools off, **Needs no account** and removing it. They connect their own account on it under **Accounts**, and Tinfirm reads its tools with that account.
 - **It holds no company credential**, cannot be paused, and goes when its owner leaves the company.
 - **It must be on a public address.** It never reaches a private address, whatever your operator allows, and internal hosts do not apply to it.
 - **Its tools reach only its owner's conversations**, through **My settings** of each agent, under **Your own MCP servers** ([My settings for an agent](../user-guide/my-settings.md)), never through an agent's definition. A trigger may add its author's own servers only while it acts with the author's own accounts everywhere.
@@ -191,8 +196,9 @@ The company decides whether members may do this, under **Settings**, **General**
 | A tool's name | 1 to 64 letters, digits, `_` and `-`, unique on the server ignoring case |
 | A tool's title and description kept | 200 and 4000 characters |
 | Pages of the server's tool list read | 10 |
-| Tools of one server | 500, each schema at most 64 KiB, 2 MiB in all; each page of the list at most 1 MiB. Beyond, **Refresh tools** fails and says which limit |
+| Tools of one server | 500, each schema at most 64 KiB, 2 MiB in all; each page of the list at most 1 MiB. Beyond, the read fails and says which limit |
 | Refreshes of one server | One a minute |
+| Tinfirm's own reads of one server | Every 6 hours, unless your operator set another time |
 | A tool's name in a run | At most 64 characters; a longer one is cut and given a short hash |
 | Arguments of a call | 64 KiB as JSON; a larger call is refused, never sent |
 | A result given to the agent | 800 KiB |
@@ -211,7 +217,8 @@ The company decides whether members may do this, under **Settings**, **General**
 | *… a network the deployment no longer declares: nothing is sent* | Your operator removed the network, or no longer offers it to your company | **Change** the server: another network, or none |
 | *The server asks for a credential, and none was given* | The server wants a token, and nobody's account or credential could be used | **Add a credential**, or connect your own account under **Accounts** |
 | *The server refused the account it was read with* | The token is wrong or revoked, the **Token header** is not the one the server reads, or the sign-in was revoked | **Store a new token** or **Sign in again**; check the token header with **Change** |
-| **Needs no account** is refused | The server asks for a credential, or does not answer `tools/list` without one | Keep it needing accounts |
+| **Needs no account** is refused | The server asks for a credential, or does not answer `tools/list` without one | Untick it, and add a credential |
+| Tools lose their confirmation again and again | The server changes their description, schema or hints at each answer, for example with a date in them | Ask whoever runs the server to keep them the same |
 | **Set up the app** says the server offers no sign-in | It answers without a token, its discovery failed, or Tinfirm could not register | Read the reason, fix the server's metadata, or use tokens |
 | A tool is missing from an agent's run | It is switched off or gone, the agent does not have it, the person's settings switch it off, the server is paused, or the tool writes and the conversation acts through a read-only credential | The **Tools** tab, the agent's **Systems and tools**, the settings |
 | The agent sees *The server refused tools/call: …* | The server answered the call with an error | Its message is in the result: fix the arguments or the server |

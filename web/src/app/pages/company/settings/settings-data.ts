@@ -1,6 +1,12 @@
 import { computed, inject, Injectable, resource } from '@angular/core';
 import { Api } from '../../../api/generated/api';
-import { getAssistant, getMemorySettings, listSecrets } from '../../../api/generated/functions';
+import {
+  getAiAppPolicy,
+  getAssistant,
+  getMemorySettings,
+  getNotificationSettings,
+  listSecrets,
+} from '../../../api/generated/functions';
 import type { SecretMeta } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
 import { pagedResource } from '../../../core/paged-resource';
@@ -10,9 +16,10 @@ const SECRETS_PAGE_SIZE = 100;
 
 /**
  * What the settings' sections and their index both read, loaded once per visit to the settings:
- * the secrets in the company's vault, the memory settings and the Setup assistant's (owners and
- * admins). The index says
- * each section's state from them; a section that changes one sets it here, and the index follows.
+ * the secrets in the company's vault, the memory settings, the Setup assistant's, the channels of
+ * notifications and which AI apps are shown confidential conversations (owners and admins). The
+ * index says each section's state from them; a section that changes one sets it here, and the index
+ * follows.
  * Provided by the settings' layout.
  */
 @Injectable()
@@ -33,6 +40,18 @@ export class SettingsData {
   readonly assistant = resource({
     params: () => (this.canManageMemory() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(getAssistant, { companyId }),
+  });
+
+  /** The channels of agents' notifications (ADR-0133); idle for those who may not change them. */
+  readonly notifications = resource({
+    params: () => (this.canManageMemory() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) => this.api.invoke(getNotificationSettings, { companyId }),
+  });
+
+  /** Which AI apps are shown conversations above Standard (ADR-0131); idle for those who may not say. */
+  readonly aiApps = resource({
+    params: () => (this.canManageMemory() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) => this.api.invoke(getAiAppPolicy, { companyId }),
   });
 
   readonly secrets = pagedResource<SecretMeta, string>({

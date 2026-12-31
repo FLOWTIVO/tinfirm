@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettings;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 import com.flowtivo.tinfirm.shared.licence.Feature;
 import com.flowtivo.tinfirm.shared.licence.Licensing;
@@ -29,16 +32,12 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * runs. The access check is the core's; everything after it is {@link RunReviews}', under {@code ee/}.
  */
 @Service
+@RequiredArgsConstructor
 class RunReviewService {
 
     private final CompanyAccessGuard companyAccess;
 
     private final ObjectProvider<RunReviews> reviews;
-
-    RunReviewService(CompanyAccessGuard companyAccess, ObjectProvider<RunReviews> reviews) {
-        this.companyAccess = companyAccess;
-        this.reviews = reviews;
-    }
 
     @Transactional(readOnly = true)
     public RunFindingPage findings(UUID companyId, @Nullable RunFindingStatus status,
@@ -88,6 +87,19 @@ class RunReviewService {
     public RunReviewStatus status(UUID companyId) {
         companyAccess.require(companyId, CompanyPermission.VIEW_AUDIT);
         return reviews().status(companyId);
+    }
+
+    @Transactional(readOnly = true)
+    public RunReviewSettings settings(UUID companyId) {
+        companyAccess.require(companyId, CompanyPermission.VIEW_AUDIT);
+        return reviews().settings(companyId);
+    }
+
+    /** The model costs the company's own budget: whoever sets that chooses it. */
+    @Transactional
+    public RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request) {
+        companyAccess.require(companyId, CompanyPermission.MANAGE_MODEL_ACCESS);
+        return reviews().choose(companyId, request);
     }
 
     /**

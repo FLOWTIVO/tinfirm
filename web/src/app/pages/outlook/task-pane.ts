@@ -11,7 +11,6 @@ import {
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
   lucideClock,
   lucideExternalLink,
   lucideEye,
@@ -23,7 +22,6 @@ import {
   lucideRotateCcw,
   lucideSend,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -31,6 +29,7 @@ import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import type { AgentSummary, Conversation } from '../../api/generated/models';
 import { pollWhileVisible } from '../../core/polling';
 import { SubmissionKey, submitWithKey } from '../../core/submission-key';
+import { ErrorAlert } from '../../shared/error-alert';
 import { Logo } from '../../shared/logo';
 import { Markdown } from '../../shared/markdown';
 import {
@@ -110,17 +109,16 @@ function shown(item: MessageRead, key: string | null): ShownEmail {
   selector: 'app-outlook-task-pane',
   imports: [
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmNativeSelectImports,
     HlmSpinner,
     HlmTextarea,
+    ErrorAlert,
     Logo,
     Markdown,
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideClock,
       lucideExternalLink,
       lucideEye,
@@ -154,12 +152,7 @@ function shown(item: MessageRead, key: string | null): ShownEmail {
         }
       </header>
 
-      @if (error(); as message) {
-        <div hlmAlert variant="destructive" role="alert" data-testid="pane-error">
-          <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-          <p hlmAlertDescription>{{ message }}</p>
-        </div>
-      }
+      <app-error-alert [message]="error()" testId="pane-error" />
 
       @switch (phase()) {
         @case ('loading') {

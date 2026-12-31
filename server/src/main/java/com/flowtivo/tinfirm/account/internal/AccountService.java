@@ -10,9 +10,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -64,9 +63,8 @@ import com.flowtivo.tinfirm.vault.RevealedSecret;
  * concurrent connect.
  */
 @Service
+@Slf4j
 class AccountService {
-
-    private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 
     static final String TARGET = "account";
 
@@ -291,8 +289,8 @@ class AccountService {
         }
         SystemKind kind = holder.system().kind();
         if (kind == SystemKind.FEED) {
-            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed takes no account: Tinfirm reads "
-                    + "public feeds only (ADR-0129)");
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed takes no account: the token of a feed "
+                    + "that is not public is stored on the system's page (ADR-0129)");
         }
         if (kind.chat() || kind == SystemKind.WEBHOOK) {
             if (signIn && kind == SystemKind.SLACK) {
@@ -361,11 +359,11 @@ class AccountService {
 
     /**
      * Stores an OAuth client's own credentials as the credential's ({@code CLIENT}): an Atlassian service account's
-     * OAuth 2.0 credential on Jira Cloud. The client mints an access token first ({@code client_credentials}), and the
-     * site names who it is ({@link SystemCalls#clientIdentity}); a refusal of either is audited in a transaction of its
-     * own and answered 400 {@code ACCOUNT_REFUSED}. A member's own account, or a system of another kind, takes none
-     * ({@code 400 SYSTEM_KIND_INVALID}). The calls run between the transaction that authorises the caller and the one
-     * that stores the credential, as for a token.
+     * OAuth 2.0 credential on Jira Cloud, an application that acts as itself on Linear. The client mints an access
+     * token first ({@code client_credentials}), and the system names who it is ({@link SystemCalls#clientIdentity}); a
+     * refusal of either is audited in a transaction of its own and answered 400 {@code ACCOUNT_REFUSED}. A member's own
+     * account, or a system of another kind, takes none ({@code 400 SYSTEM_KIND_INVALID}). The calls run between the
+     * transaction that authorises the caller and the one that stores the credential, as for a token.
      */
     AccountStore.AccountRow storeClient(Supplier<Holder> authorise, String clientId, String clientSecret) {
         Holder holder = inTransaction(() -> {
@@ -521,7 +519,8 @@ class AccountService {
         }
         if (!holder.system().kind().clientCredentials()) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A " + holder.system().kind().label()
-                    + " system takes no client credentials: only Jira Cloud does, for an Atlassian service account");
+                    + " system takes no client credentials: only Jira Cloud does, for an Atlassian service account, "
+                    + "and Linear, for an application that acts as itself");
         }
     }
 

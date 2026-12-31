@@ -1,5 +1,6 @@
 import type { SystemKind } from '../api/generated/models';
 import { problemDetail, problemMessage, toProblem } from '../api/problem';
+import { capitalised, withPeriod } from './words';
 
 /** The longest token the API takes (`AccountTokenRequest.token`). */
 export const MAX_TOKEN_LENGTH = 4000;
@@ -38,6 +39,21 @@ const TOKEN_HINTS: Partial<Record<SystemKind, TokenHint>> = {
     hint: 'A personal access token of your own GitLab account with the api scope.',
     placeholder: 'glpat-…',
   },
+  BITBUCKET_CLOUD: {
+    label: 'Bitbucket API token',
+    hint: 'An API token of your own Atlassian account with scopes, for the app Bitbucket: read and write on repositories and pull requests, and read on your account. Create it at id.atlassian.com under Security, API tokens. An access token of a repository, project or workspace does not work: it is no account’s.',
+    placeholder: 'ATATT…',
+  },
+  BITBUCKET_DC: {
+    label: 'HTTP access token',
+    hint: 'A personal HTTP access token of your own Bitbucket account that may write to its repositories: in Bitbucket, open Manage account, HTTP access tokens.',
+    placeholder: 'Your HTTP access token',
+  },
+  LINEAR: {
+    label: 'API key',
+    hint: 'A personal API key of your own Linear account: in Linear, open Settings, Account, Security & Access, and create one that may read and write.',
+    placeholder: 'lin_api_…',
+  },
   GIT: {
     label: 'Token for git',
     hint: 'A token of your own at the git host, which clones the repositories and pushes where the agent writes.',
@@ -71,9 +87,7 @@ export function refusalReason(detail: string | null | undefined): string {
 
 /** "jira answered 401" → "Jira answered 401.": a reason as a sentence of its own. */
 function asSentence(text: string): string {
-  const trimmed = text.trim();
-  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+  return withPeriod(capitalised(text.trim()));
 }
 
 /**

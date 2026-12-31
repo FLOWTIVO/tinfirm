@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.system.ChangeRequests;
  * states to read is the {@code SECURITY DEFINER} function of V008.
  */
 @Repository
+@RequiredArgsConstructor
 class ChangeRequestStore {
 
     private static final String COLUMNS = """
@@ -32,10 +34,6 @@ class ChangeRequestStore {
             state_checked_at, watched, created_at, head_sha""";
 
     private final JdbcClient jdbc;
-
-    ChangeRequestStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A change request of a conversation in one repository.

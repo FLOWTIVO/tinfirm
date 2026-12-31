@@ -9,11 +9,12 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.chat.MemberMessages;
 import com.flowtivo.tinfirm.shared.id.Ids;
 import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -35,9 +36,9 @@ import com.flowtivo.tinfirm.system.ChatCalls;
  * seconds), a {@code 5xx} or no answer is tried again after 1, 2 and 4 seconds.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatPoster {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatPoster.class);
 
     static final int ATTEMPTS = 4;
 
@@ -80,10 +81,6 @@ class ChatPoster {
         Optional<T> optional() {
             return ok() ? Optional.ofNullable(value) : Optional.empty();
         }
-
-        <R> Sent<R> as() {
-            return new Sent<>(null, noBot, failure, partial);
-        }
     }
 
     /** What a post is for, recorded with it. */
@@ -104,14 +101,6 @@ class ChatPoster {
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    ChatPoster(ChatBot bot, ChatCalls calls, ChatStore store, SystemTransactions transactions, TimeSource time) {
-        this.bot = bot;
-        this.calls = calls;
-        this.store = store;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /**
      * Posts the message, split in parts; more than {@link ChatMarkdown#MAX_PARTS} post the first and then the whole
@@ -148,7 +137,7 @@ class ChatPoster {
                 if (current.system().slack()) {
                     return calls.slackPost(current.system().system(), current.secret(), new ChatCalls.SlackMessage(
                             target.channelId(), target.threadId(), ChatCards.slackFallback(part),
-                            ChatCards.slackBlocks(shown, part, last), ChatCards.username(shown)));
+                            ChatCards.slackBlocks(shown, part, last), ChatCards.username(shown.agentName())));
                 }
                 return calls.teamsPost(current.system().system(), current.teams(),
                         java.util.Objects.requireNonNull(target.serviceUrl()), target.channelId(),
@@ -171,11 +160,6 @@ class ChatPoster {
             upload(companyId, systemId, target, "answer.md", message.markdown().getBytes(StandardCharsets.UTF_8));
         }
         return Sent.ok(Objects.requireNonNullElse(first, ""));
-    }
-
-    /** Replaces a message the bot posted. */
-    boolean update(UUID companyId, UUID systemId, Target target, String externalId, ChatCards.Message message) {
-        return update(companyId, systemId, target, externalId, message, Attempts.RETRIED).ok();
     }
 
     /** {@link #update}, made as {@code attempts} says, answering what came of it. */
@@ -240,10 +224,35 @@ class ChatPoster {
 
     /** Opens the bot's direct message with a user: Slack's channel, Teams' conversation id. */
     Optional<String> openDirect(UUID companyId, UUID systemId, String userId, @Nullable String serviceUrl) {
+        return openDirect(companyId, systemId, userId, serviceUrl, Attempts.RETRIED).optional();
+    }
+
+    Sent<String> openDirect(UUID companyId, UUID systemId, String userId, @Nullable String serviceUrl,
+            Attempts attempts) {
         return call(companyId, systemId, current -> current.system().slack()
                 ? calls.slackOpenDirect(current.system().system(), current.secret(), userId)
                 : calls.teamsOpenDirect(current.system().system(), current.teams(),
-                        java.util.Objects.requireNonNull(serviceUrl), userId));
+                        java.util.Objects.requireNonNull(serviceUrl), userId), attempts);
+    }
+
+    /**
+     * Posts a message to a member in their direct message with the bot, once (ADR-0133). One about a conversation is
+     * recorded ({@code NOTIFY}), so that a reply in its thread is told where to answer.
+     */
+    Sent<String> toMember(UUID companyId, UUID systemId, Target target, MemberMessages.Message message) {
+        Sent<String> posted = call(companyId, systemId, current -> current.system().slack()
+                ? calls.slackPost(current.system().system(), current.secret(), new ChatCalls.SlackMessage(
+                        target.channelId(), null, ChatCards.slackFallback(message), ChatCards.slackBlocks(message),
+                        ChatCards.username(message.agent())))
+                : calls.teamsPost(current.system().system(), current.teams(),
+                        Objects.requireNonNull(target.serviceUrl()), target.channelId(),
+                        ChatCards.teamsActivity(message)), Attempts.ONCE);
+        String id = posted.value();
+        if (posted.ok() && message.conversationId() != null && id != null && !id.isEmpty()) {
+            transactions.runInCompany(companyId, () -> store.post(companyId, new ChatStore.Post(Ids.newId(), systemId,
+                    message.conversationId(), null, null, "NOTIFY", target.channelId(), null, id), time.now()));
+        }
+        return posted;
     }
 
     /** A call with the bot's credential, tried again as the class says; empty when it did not succeed. */

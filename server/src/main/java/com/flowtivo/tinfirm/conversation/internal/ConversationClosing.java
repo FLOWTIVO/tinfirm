@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
  * conversation has one).
  */
 @Component
+@RequiredArgsConstructor
 class ConversationClosing implements OpenDecisions {
 
     private final DecisionStore store;
@@ -20,12 +22,6 @@ class ConversationClosing implements OpenDecisions {
     private final DecisionOps decisions;
 
     private final ParkedCalls parked;
-
-    ConversationClosing(DecisionStore store, DecisionOps decisions, ParkedCalls parked) {
-        this.store = store;
-        this.decisions = decisions;
-        this.parked = parked;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

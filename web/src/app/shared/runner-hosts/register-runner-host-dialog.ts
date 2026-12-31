@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideTriangleAlert } from '@ng-icons/lucide';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -25,6 +25,7 @@ import { registerRunnerHost } from '../../api/generated/functions';
 import type { RunnerHost, RunnerHostScope } from '../../api/generated/models';
 import { mapSubmissionError } from '../../api/problem';
 import { CopyButton } from '../copy-button';
+import { ErrorAlert } from '../error-alert';
 import { firstError } from '../forms';
 
 /** As the API takes it (`RunnerHostCreateRequest.name`). */
@@ -66,7 +67,7 @@ export function setupSteps(scope: RunnerHostScope, origin: string, token: string
   if (scope === 'PERSONAL') {
     steps.push(
       {
-        note: 'Add your Claude subscription: it runs Claude Code\'s own sign-in (claude auth login) into a directory of the host.',
+        note: "Add your Claude subscription: it runs Claude Code's own sign-in (claude auth login) into a directory of the host.",
         command: 'tinfirm-runner-host credential add claude --label claude-max',
       },
       {
@@ -109,8 +110,9 @@ interface Registered {
     HlmInput,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideTriangleAlert })],
+  providers: [provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="close()">
@@ -205,12 +207,7 @@ interface Registered {
             novalidate
             (submit)="onSubmit($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" data-testid="register-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" testId="register-error" />
             <div hlmField>
               <label hlmFieldLabel for="runner-host-name">Name</label>
               <input

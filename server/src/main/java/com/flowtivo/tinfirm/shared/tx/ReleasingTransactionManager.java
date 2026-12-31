@@ -3,9 +3,8 @@ package com.flowtivo.tinfirm.shared.tx;
 import java.util.Collection;
 import java.util.List;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.transaction.ConfigurableTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -37,9 +36,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * too. An {@link Error} is thrown as it is, with a {@link FailedAfterCommit} suppressed in it after a saved change. The
  * execution listeners (the audit's, CONVENTIONS §8) and Spring Boot's customizers are the JPA manager's.
  */
+@Slf4j
 final class ReleasingTransactionManager implements PlatformTransactionManager, ConfigurableTransactionManager {
-
-    private static final Logger log = LoggerFactory.getLogger(ReleasingTransactionManager.class);
 
     private final PlatformTransactionManager delegate;
 

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport;
 import org.opensaml.core.xml.util.XMLObjectSupport;
@@ -43,6 +44,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * each assertion. A check that fails throws at once, so the first failure is the one audited.
  */
 @Component
+@RequiredArgsConstructor
 class SamlResponseChecks {
 
     static final Duration CLOCK_SKEW = Duration.ofSeconds(60);
@@ -64,13 +66,6 @@ class SamlResponseChecks {
         .builder()
         .clockSkew(CLOCK_SKEW)
         .build();
-
-    SamlResponseChecks(SamlSettings settings, SamlAuthnRequests requests, SamlAssertionsSeen seen, TimeSource time) {
-        this.settings = settings;
-        this.requests = requests;
-        this.seen = seen;
-        this.time = time;
-    }
 
     /** The response's checks: after its signature, before its assertions'. */
     Saml2ResponseValidatorResult response(ResponseToken token) {

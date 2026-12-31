@@ -12,9 +12,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -75,9 +75,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Google's requests before it calls this.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class GmailAddOnImpl implements GmailAddOn {
-
-    private static final Logger log = LoggerFactory.getLogger(GmailAddOnImpl.class);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -123,27 +123,6 @@ class GmailAddOnImpl implements GmailAddOn {
     private final Licensing licensing;
 
     private final SecurityContextHolderStrategy security = SecurityContextHolder.getContextHolderStrategy();
-
-    GmailAddOnImpl(GmailLinking links, GmailDeployments deployments, GmailStore store, GmailMessages gmail,
-            AgentReads agents, ConversationReads reads, ConversationCommands commands, StagedFiles staged,
-            OwnerNotices notices, CompanyNames companies, McpProperties mcp, TinfirmProperties tinfirm,
-            SystemTransactions system, TimeSource time, Licensing licensing) {
-        this.links = links;
-        this.deployments = deployments;
-        this.store = store;
-        this.gmail = gmail;
-        this.agents = agents;
-        this.reads = reads;
-        this.commands = commands;
-        this.staged = staged;
-        this.notices = notices;
-        this.companies = companies;
-        this.mcp = mcp;
-        this.tinfirm = tinfirm;
-        this.system = system;
-        this.time = time;
-        this.licensing = licensing;
-    }
 
     @Override
     public GmailDeployment deployment(UUID companyId) {

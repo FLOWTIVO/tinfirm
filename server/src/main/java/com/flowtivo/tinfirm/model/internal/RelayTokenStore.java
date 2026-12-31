@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
  * (47 characters), of which only {@code hex(sha256(token))} is stored.
  */
 @Repository
+@RequiredArgsConstructor
 class RelayTokenStore {
 
     private static final String PREFIX = "tfm_";
@@ -37,10 +39,6 @@ class RelayTokenStore {
             agent_id, revoked_at, security_level""";
 
     private final JdbcClient jdbc;
-
-    RelayTokenStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The relay's two formats, as the token's root. */
     enum RelayFormat {
@@ -174,6 +172,24 @@ class RelayTokenStore {
         return jdbc.sql("""
                 SELECT model_hosting_refused FROM run_model_token
                  WHERE company_id = ? AND run_id = ? AND epoch = ? AND model_hosting_refused IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1""")
+            .params(companyId, runId, epoch)
+            .query(String.class)
+            .optional();
+    }
+
+    /** Notes the model the relay refused because the gateway has no price for it (ADR-0135). */
+    void withoutPrice(UUID companyId, String tokenHash, String model) {
+        jdbc.sql("UPDATE run_model_token SET model_without_price = ? WHERE company_id = ? AND token_hash = ?")
+            .params(model, companyId, tokenHash)
+            .update();
+    }
+
+    /** The model the relay last refused for its missing price for the run's epoch, over its tokens, newest first. */
+    Optional<String> modelWithoutPrice(UUID companyId, UUID runId, long epoch) {
+        return jdbc.sql("""
+                SELECT model_without_price FROM run_model_token
+                 WHERE company_id = ? AND run_id = ? AND epoch = ? AND model_without_price IS NOT NULL
                  ORDER BY created_at DESC LIMIT 1""")
             .params(companyId, runId, epoch)
             .query(String.class)

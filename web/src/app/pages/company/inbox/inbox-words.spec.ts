@@ -86,6 +86,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: `systems/${IDS.github}`,
     action: 'sign-in',
   },
+  DRAFTS: {
+    label: 'Drafts',
+    title: 'Claude Code drafted 4 changes',
+    tone: 'human',
+    link: 'drafts/d1',
+    action: null,
+  },
   AUDIT_CHECK: {
     label: 'Audit log',
     title: 'The daily check of the audit log failed',
@@ -170,11 +177,32 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: 'members',
     action: null,
   },
+  NOTIFICATION: {
+    label: 'Message',
+    title: 'Business analyst: The release notes are ready',
+    tone: 'muted',
+    link: CONVERSATION,
+    action: null,
+  },
+  SECURITY_FINDINGS: {
+    label: 'Security',
+    title: 'A serious security finding waits for you',
+    tone: 'human',
+    link: 'findings/f-write',
+    action: null,
+  },
   ACCESS_REVIEW: {
     label: 'Access review',
     title: 'Review what Business analyst can reach',
     tone: 'human',
     link: `agents/${IDS.agent}`,
+    action: null,
+  },
+  TOOLS_CHANGED: {
+    label: 'Tools changed',
+    title: 'Notes changed its tool search_notes',
+    tone: 'human',
+    link: 'systems/sys-notes',
     action: null,
   },
 };
@@ -198,13 +226,29 @@ describe('inbox words (plan §5)', () => {
       Object.entries(INBOX_KIND_GROUPS)
         .filter(([, g]) => g === 'needs')
         .map(([k]) => k),
-    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK']);
+    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK', 'SECURITY_FINDINGS', 'DRAFTS']);
     expect(INBOX_KIND_GROUPS.FAILED).toBe('turns');
     expect(INBOX_KIND_GROUPS.CHAT_LINKED).toBe('notices');
     expect(inboxGroupOf('stopped')).toBe('turns');
     expect(inboxGroupOf('needs')).toBe('needs');
     expect(inboxGroupOf(undefined)).toBeNull();
     expect(inboxGroupOf('nonsense')).toBeNull();
+  });
+
+  it('names the first tools an MCP server changed, and opens the server on its tools', () => {
+    const item = INBOX_ITEMS.TOOLS_CHANGED();
+    const one = inboxRowView(item, OWNER);
+    expect(one.body).toBe('It counts as a write until you confirm it again.');
+    expect(one.link?.queryParams).toEqual({ tab: 'tools' });
+    const changed = (count: number, tools: string[]) =>
+      inboxRowView({ ...item, toolsChanged: { ...item.toolsChanged!, count, tools } }, OWNER);
+    expect(changed(2, ['a', 'b']).title).toBe('Notes changed 2 of its tools');
+    expect(changed(2, ['a', 'b']).body).toBe(
+      'a and b count as writes until you confirm them again.',
+    );
+    expect(changed(5, ['a', 'b', 'c']).body).toBe(
+      'a, b, c and 2 more count as writes until you confirm them again.',
+    );
   });
 
   it('names the conversation of an approval the reader gave when they may not read it, and what taking it back did', () => {
@@ -275,6 +319,39 @@ describe('inbox words (plan §5)', () => {
       tone: 'muted',
       action: 'continue',
     });
+  });
+
+  it('names who drafted what: one by its title, several by the first three', () => {
+    const item = INBOX_ITEMS.DRAFTS();
+    expect(inboxRowView(item, MEMBER).body).toBe(
+      'Release notes, Release notes on Friday, Shop helper and 1 more',
+    );
+    const one = {
+      ...item,
+      drafts: {
+        ...item.drafts!,
+        source: 'ASSISTANT' as const,
+        clientName: null,
+        conversationId: IDS.conversation,
+        count: 1,
+        titles: ['Release notes'],
+      },
+    };
+    expect(inboxRowView(one, MEMBER)).toMatchObject({
+      kind: 'Draft',
+      title: 'The Setup assistant drafted “Release notes”',
+      body: 'Nothing changes until you apply it',
+    });
+    const file = { ...one.drafts, source: 'IMPORT' as const, conversationId: null };
+    expect(inboxRowView({ ...item, drafts: file }, MEMBER).title).toBe(
+      'You imported “Release notes”',
+    );
+    expect(inboxRowView({ ...item, drafts: { ...file, count: 2 } }, MEMBER).title).toBe(
+      'You imported 2 agents',
+    );
+    // One row for each client and for each conversation.
+    expect(inboxItemKey(item)).toBe('DRAFTS:Claude Code');
+    expect(inboxItemKey(one)).toBe(`DRAFTS:${IDS.conversation}`);
   });
 
   it('says a failed turn’s class and cause', () => {
@@ -512,6 +589,24 @@ describe('inbox words (plan §5)', () => {
       },
       { grantId: 'grant-gone', access: 'READ' },
     ]);
+  });
+});
+
+describe('serious security findings (ADR-0125)', () => {
+  it('opens the one finding, or the list of those that are open', () => {
+    const item = INBOX_ITEMS.SECURITY_FINDINGS();
+    expect(inboxRowView(item, OWNER).body).toBe(
+      'Business analyst: Unapproved write on a system the agent never wrote to. Look at what the run did, then set the finding’s status.',
+    );
+    item.securityFindings = { ...item.securityFindings!, count: 3, newestAgentName: null };
+    const view = inboxRowView(item, OWNER);
+    expect(view.title).toBe('3 serious security findings wait for you');
+    expect(view.body).toMatch(/^The newest is An agent that is gone: Unapproved write/);
+    expect(view.link).toEqual({
+      label: 'Review',
+      commands: ['findings'],
+      queryParams: { severity: 'HIGH', status: 'OPEN' },
+    });
   });
 });
 

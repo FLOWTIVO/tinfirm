@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * in Tinfirm's own forms. A message to any other agent passes.
  */
 @Component
+@RequiredArgsConstructor
 class AssistantAdmission implements ConversationAdmission {
 
     private final Agents agents;
@@ -42,15 +44,6 @@ class AssistantAdmission implements ConversationAdmission {
     private final Conversations conversations;
 
     private final VaultService vault;
-
-    AssistantAdmission(Agents agents, AssistantSettingsService settings, AssistantSettingsStore store,
-            Conversations conversations, VaultService vault) {
-        this.agents = agents;
-        this.settings = settings;
-        this.store = store;
-        this.conversations = conversations;
-        this.vault = vault;
-    }
 
     @Override
     public void admit(UUID companyId, UUID agentId, UUID principalId, @Nullable UUID conversationId, String message) {

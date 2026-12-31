@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -23,16 +24,13 @@ import org.springframework.stereotype.Component;
  * seeded, its failures) and {@code feed_item} (each item a feed system read, once).
  */
 @Component
+@RequiredArgsConstructor
 class FeedStore {
 
     private static final String COLUMNS = "system_id, company_id, next_read_at, lease_until, feed_url, seeded_at, etag,"
             + " last_modified, last_read_at, last_error, last_error_at, failures";
 
     private final JdbcClient jdbc;
-
-    FeedStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A feed's poll.

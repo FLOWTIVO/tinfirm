@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.system.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,16 +14,12 @@ import com.flowtivo.tinfirm.principal.PrincipalDependents;
  * accounts first, audited with the cause {@code principal.left}. A service identity owns no system.
  */
 @Component
+@RequiredArgsConstructor
 class PersonalSystemsOfMembers implements PrincipalDependents {
 
     private final SystemStore store;
 
     private final SystemService systems;
-
-    PersonalSystemsOfMembers(SystemStore store, SystemService systems) {
-        this.store = store;
-        this.systems = systems;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.company.CompanyDirectory;
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
 
 @Component
+@RequiredArgsConstructor
 class CompanyDirectoryImpl implements CompanyDirectory {
 
     private final JdbcClient jdbc;
-
-    CompanyDirectoryImpl(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     @Transactional(readOnly = true)

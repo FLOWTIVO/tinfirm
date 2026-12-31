@@ -23,6 +23,7 @@ import {
   lucideCircleCheck,
   lucideCircleArrowUp,
   lucideCircleDashed,
+  lucideFlaskConical,
   lucideFolder,
   lucideGitBranch,
   lucideGlobe,
@@ -76,10 +77,10 @@ import type {
 import { problemDetail, problemMessage, toProblem } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
-import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { Session } from '../../../core/session';
 import { canEditAgent } from '../../../core/permissions';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { matchesPerson, sharePeople } from '../../../shared/share-people';
 import { initials } from '../../../shared/forms';
@@ -91,8 +92,12 @@ import {
 } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { MarkdownEditor } from '../../../shared/markdown-editor';
+import { type Section, SectionNav } from '../../../shared/section-nav';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { NotFound } from '../../not-found';
+import { mergedAgent } from '../drafts/draft-change';
+import { agentPrefill } from '../drafts/draft-prefill';
+import { EditedDraft, EditedDraftNote } from '../drafts/edited-draft';
 import {
   AGENT_SYSTEM_KINDS,
   type AgentDraft,
@@ -113,13 +118,15 @@ import {
   effectOfPick,
   hostProblem,
   normalizeHost,
-  skillInputs,
   TURN_TIME_LIMIT_MAX,
   TURN_TIME_LIMIT_MIN,
   turnTimeLimitProblem,
   toolsForNewSystem,
   wideningOf,
 } from './agent-draft';
+import { AgentStart, AgentStartNote } from './agent-start';
+import { AgentTestCases } from './agent-test-cases';
+import { testChangeOf } from './agent-test-view';
 import { AGENT_SKILLS_MAX } from '../skills/skill-labels';
 import {
   chosenUnavailableText,
@@ -127,7 +134,8 @@ import {
   isolationOptions,
   showsIsolationChoice,
 } from '../../../shared/runner-hosts/isolation-view';
-import { namesText, runtimesText } from './agent-labels';
+import { joinWords, plural } from '../../../shared/words';
+import { runtimesText } from './agent-labels';
 import { suggestedRuntime, type SuggestedRuntime } from './default-runtime';
 
 /** The parts of the editor a problem can name. */
@@ -160,8 +168,12 @@ const ACCESS_CHOICES: readonly SegmentedOption[] = [
 
 /** The kinds of system the picker of "What it may use" filters by, in its order. */
 const SYSTEM_GROUPS: readonly { id: string; label: string; kinds: readonly SystemKind[] }[] = [
-  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC'] },
-  { id: 'code', label: 'Code hosts', kinds: ['GITHUB', 'GITLAB', 'GIT'] },
+  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC', 'LINEAR'] },
+  {
+    id: 'code',
+    label: 'Code hosts',
+    kinds: ['GITHUB', 'GITLAB', 'BITBUCKET_CLOUD', 'BITBUCKET_DC', 'GIT'],
+  },
   { id: 'mcp', label: 'MCP servers', kinds: ['MCP'] },
   { id: 'chat', label: 'Chat', kinds: ['SLACK'] },
 ];
@@ -170,7 +182,7 @@ const SYSTEM_GROUPS: readonly { id: string; label: string; kinds: readonly Syste
 export type EditorSection = 'who' | 'instructions' | 'skills' | 'reach' | 'sharing';
 
 /** The sections of the page, in order: the tabs, and the steps of Back and Next. */
-const SECTIONS: readonly { id: EditorSection; label: string; lede: string }[] = [
+const SECTIONS: readonly Section<EditorSection>[] = [
   { id: 'who', label: 'Who it is', lede: 'How people find it, mention it and run it.' },
   {
     id: 'instructions',
@@ -235,28 +247,9 @@ const FIELD_INPUTS: Partial<Record<EditorField, string>> = {
   turnTimeLimitMinutes: 'agent-turn-time-limit',
 };
 
-/** "1 tool", "3 tools". */
-function count(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** The id one arrow key, Home or End moves to in a list of tabs, or null for another key. */
-function tabKeyTarget(key: string, ids: readonly string[], current: string): string | null {
-  const i = Math.max(0, ids.indexOf(current));
-  switch (key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return ids[(i + 1) % ids.length];
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return ids[(i - 1 + ids.length) % ids.length];
-    case 'Home':
-      return ids[0];
-    case 'End':
-      return ids[ids.length - 1];
-    default:
-      return null;
-  }
+/** The runtimes with `first` as the default, when it is one of them. */
+function withFirst(runtimes: readonly AgentRuntime[], first: AgentRuntime): AgentRuntime[] {
+  return runtimes.includes(first) ? [first, ...runtimes.filter((r) => r !== first)] : [...runtimes];
 }
 
 const SECTION_LABELS: Record<AgentSection, string> = {
@@ -425,6 +418,10 @@ interface Loaded<T> {
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
+    AgentStartNote,
+    AgentTestCases,
+    EditedDraftNote,
+    ErrorAlert,
     ErrorState,
     ListSkeleton,
     MarkdownEditor,
@@ -432,6 +429,8 @@ interface Loaded<T> {
     Segmented,
   ],
   providers: [
+    AgentStart,
+    EditedDraft,
     provideIcons({
       lucideArrowLeft,
       lucideArrowRight,
@@ -442,6 +441,7 @@ interface Loaded<T> {
       lucideCircleCheck,
       lucideCircleArrowUp,
       lucideCircleDashed,
+      lucideFlaskConical,
       lucideFolder,
       lucideGitBranch,
       lucideGlobe,
@@ -475,7 +475,9 @@ interface Loaded<T> {
           {{ saved()?.name ?? 'Agents' }}
         </a>
 
-        @if (editing() && agentRes.isLoading() && !saved()) {
+        @if (
+          (editing() && agentRes.isLoading() && !saved()) || fromDraft.loading() || start.loading()
+        ) {
           <ng-container [ngTemplateOutlet]="heading" />
           <app-list-skeleton [rows]="4" />
         } @else if (editing() && agentRes.error() && !saved()) {
@@ -510,9 +512,10 @@ interface Loaded<T> {
                     hlmBtn
                     variant="outline"
                     [routerLink]="
-                      saved()
+                      fromDraft.back() ??
+                      (saved()
                         ? ['/c', companyId, 'agents', saved()!.id]
-                        : ['/c', companyId, 'agents']
+                        : ['/c', companyId, 'agents'])
                     "
                     >Cancel</a
                   >
@@ -527,6 +530,22 @@ interface Loaded<T> {
                     }
                     {{ editing() ? 'Save' : 'Create agent' }}
                   </button>
+                  @if (editing()) {
+                    <!-- Before it is saved: the change, run on how past conversations began (ADR-0138). -->
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      type="button"
+                      class="col-span-2 sm:order-first"
+                      data-testid="try-on-tests"
+                      [attr.aria-expanded]="testing()"
+                      [attr.aria-controls]="testing() ? 'agent-tests-panel' : null"
+                      (click)="testing.set(!testing())"
+                    >
+                      <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+                      {{ testing() ? 'Hide test cases' : 'Try on test cases' }}
+                    </button>
+                  }
                 </div>
                 <p
                   class="m-0 min-w-0 text-xs text-pretty sm:max-w-sm sm:text-end"
@@ -547,11 +566,40 @@ interface Loaded<T> {
               </div>
             </div>
 
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" data-testid="editor-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
+            <app-error-alert [message]="formError()" testId="editor-error" />
+
+            @if (testing() && companyId && saved(); as saved) {
+              <section
+                class="bg-card flex min-w-0 flex-col gap-3 rounded-xl border px-4 py-3"
+                id="agent-tests-panel"
+                aria-labelledby="agent-tests-title"
+                data-testid="agent-tests-panel"
+              >
+                <div class="flex flex-col gap-0.5">
+                  <h2 class="text-sm font-semibold" id="agent-tests-title">
+                    Try your change on test cases
+                  </h2>
+                  <p class="text-muted-foreground text-sm text-pretty">
+                    Nothing is saved, and nothing is written outside Tinfirm: what the agent would
+                    write is listed beside what it did before. The name, the runtimes, the time
+                    limit and the sharing are not part of a test.
+                  </p>
+                </div>
+                <app-agent-test-cases
+                  [companyId]="companyId"
+                  [agentId]="saved.id"
+                  [agentName]="saved.name"
+                  [version]="saved.version"
+                  [change]="testChange()"
+                  [check]="checkForTest"
+                />
+              </section>
+            }
+
+            @if (draftId()) {
+              <app-edited-draft [class.max-lg:hidden]="nav.onSection()" />
+            } @else if (!editing()) {
+              <app-agent-start-note [class.max-lg:hidden]="nav.onSection()" />
             }
 
             @if (widening().length > 0) {
@@ -588,7 +636,7 @@ interface Loaded<T> {
               <!-- The sections, each with what it holds; on a phone, the page's first screen. -->
               <nav
                 class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-18"
-                [class.max-lg:hidden]="phoneOnSection()"
+                [class.max-lg:hidden]="nav.onSection()"
                 aria-label="Sections"
                 data-testid="section-index"
               >
@@ -619,7 +667,7 @@ interface Loaded<T> {
                   aria-label="Sections of the agent"
                 >
                   @for (row of sectionRows(); track row.id) {
-                    @let open = row.id === section();
+                    @let open = row.id === nav.section();
                     <button
                       type="button"
                       role="tab"
@@ -635,8 +683,8 @@ interface Loaded<T> {
                       [tabIndex]="open ? 0 : -1"
                       [attr.data-section]="row.id"
                       [attr.data-state]="row.state"
-                      (click)="openSection(row.id)"
-                      (keydown)="onSectionKeys($event)"
+                      (click)="nav.open(row.id)"
+                      (keydown)="nav.onKeys($event)"
                     >
                       @switch (row.state) {
                         @case ('done') {
@@ -713,28 +761,22 @@ interface Loaded<T> {
               <!-- One section at a time; on a phone, its own screen. -->
               <div
                 class="bg-card flex min-w-0 flex-col overflow-hidden rounded-xl border lg:min-h-[38rem]"
-                [class.max-lg:hidden]="!phoneOnSection()"
+                [class.max-lg:hidden]="!nav.onSection()"
               >
                 <div class="border-b px-2 py-1.5 lg:hidden">
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    (click)="showSectionList()"
-                  >
+                  <button hlmBtn variant="ghost" size="sm" type="button" (click)="nav.showList()">
                     <ng-icon name="lucideChevronLeft" aria-hidden="true" />
                     All sections
                   </button>
                 </div>
-                @for (s of sectionList; track s.id; let i = $index) {
+                @for (s of nav.sections; track s.id; let i = $index) {
                   <section
                     class="flex min-w-0 flex-col"
                     role="tabpanel"
                     [id]="'section-panel-' + s.id"
                     [attr.aria-labelledby]="'section-tab-' + s.id + '-label'"
                     [attr.data-testid]="'editor-' + s.id"
-                    [hidden]="section() !== s.id"
+                    [hidden]="nav.section() !== s.id"
                   >
                     <div class="flex items-start justify-between gap-4 border-b px-4 py-4 sm:px-6">
                       <div class="flex min-w-0 flex-col gap-0.5">
@@ -751,7 +793,7 @@ interface Loaded<T> {
                       </div>
                       <span
                         class="text-muted-foreground mt-1 shrink-0 font-mono text-xs tabular-nums"
-                        >{{ i + 1 }} of {{ sectionList.length }}</span
+                        >{{ i + 1 }} of {{ nav.sections.length }}</span
                       >
                     </div>
                     <div class="flex min-w-0 flex-col gap-5 px-4 py-4 sm:px-6 sm:py-5">
@@ -1000,6 +1042,30 @@ interface Loaded<T> {
                                   Each person who turns it on gets notes of their own, which only
                                   their conversations read; a trigger’s notes wait for its team’s
                                   review. Forbidding it keeps the notes, unread and unwritten.
+                                </span>
+                              </span>
+                            </label>
+                          </div>
+                          <div
+                            class="flex min-w-0 flex-col gap-1.5"
+                            data-field="notificationsAllowed"
+                          >
+                            <span class="text-sm font-medium">Notifications</span>
+                            <label class="flex items-start gap-3" for="agent-notifications-allowed">
+                              <hlm-switch
+                                inputId="agent-notifications-allowed"
+                                class="mt-0.5"
+                                data-testid="notifications-allowed"
+                                [checked]="d.notificationsAllowed"
+                                (checkedChange)="patch({ notificationsAllowed: $event })"
+                              />
+                              <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="text-sm">It may notify the people it works for</span>
+                                <span class="text-muted-foreground text-xs text-pretty">
+                                  It gets the tool <code>notify</code>: a message to the person of
+                                  the conversation, or to a trigger’s author or team, in their inbox
+                                  and on the channels they have on, such as email. Tell it in its
+                                  instructions when to use it. It can notify nobody else.
                                 </span>
                               </span>
                             </label>
@@ -1319,7 +1385,7 @@ interface Loaded<T> {
                                       >{{
                                         d.systems.length === 0
                                           ? 'None yet'
-                                          : count(d.systems.length, 'system', 'systems')
+                                          : plural(d.systems.length, 'system')
                                       }}</span
                                     >
                                   </div>
@@ -1905,7 +1971,7 @@ interface Loaded<T> {
                                       >{{
                                         d.hosts.length === 0
                                           ? 'None'
-                                          : count(d.hosts.length, 'host', 'hosts')
+                                          : plural(d.hosts.length, 'host')
                                       }}</span
                                     >
                                   </div>
@@ -2203,13 +2269,13 @@ interface Loaded<T> {
                   class="bg-muted/50 mt-auto flex flex-col-reverse gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-6"
                   data-testid="section-steps"
                 >
-                  @if (previousSection(); as previous) {
+                  @if (nav.previous(); as previous) {
                     <button
                       hlmBtn
                       variant="ghost"
                       type="button"
                       class="max-sm:w-full"
-                      (click)="step(previous.id)"
+                      (click)="nav.step(previous.id)"
                     >
                       <ng-icon name="lucideArrowLeft" aria-hidden="true" />
                       {{ previous.label }}
@@ -2217,13 +2283,13 @@ interface Loaded<T> {
                   } @else {
                     <span class="max-sm:hidden"></span>
                   }
-                  @if (nextSection(); as next) {
+                  @if (nav.next(); as next) {
                     <button
                       hlmBtn
                       variant="outline"
                       type="button"
                       class="max-sm:w-full"
-                      (click)="step(next.id)"
+                      (click)="nav.step(next.id)"
                     >
                       Next: {{ next.label }}
                       <ng-icon name="lucideArrowRight" aria-hidden="true" />
@@ -2275,12 +2341,32 @@ export class AgentEditor {
   readonly agentId = input<string | undefined>(undefined);
   /** `?tab=skills` opens that section first (the agent page's "Edit skills"). */
   readonly tab = input<string | undefined>(undefined);
+  /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
+  readonly draftId = input<string | undefined>(undefined);
+  protected readonly fromDraft = inject(EditedDraft);
+  /** `?from=`: the agent a new one copies; `?template=`: the template it starts from (ADR-0139). */
+  readonly from = input<string | undefined>(undefined);
+  readonly template = input<string | undefined>(undefined);
+  protected readonly start = inject(AgentStart);
 
   protected readonly sections = computed<AgentSection[]>(() => {
     const saved = this.saved();
     return saved ? changedSections(changeOf(saved, this.draft())) : [];
   });
-  protected readonly sectionList = SECTIONS;
+  /** The test cases are open: the change runs on them before it is saved (ADR-0138). */
+  protected readonly testing = signal(false);
+  protected readonly testChange = computed(() => {
+    const saved = this.saved();
+    return saved ? testChangeOf(saved, this.draft()) : null;
+  });
+  /** Before a test starts: the fields' own problems, shown where they are, as Save shows them. */
+  protected readonly checkForTest = (): boolean => {
+    const invalid = this.validate();
+    this.errors.set(invalid);
+    if (Object.keys(invalid).length === 0) return true;
+    this.focusFirstError(invalid);
+    return false;
+  };
   protected readonly runtimeLabels = RUNTIME_LABELS;
   protected readonly timeLimitMin = TURN_TIME_LIMIT_MIN;
   protected readonly timeLimitMax = TURN_TIME_LIMIT_MAX;
@@ -2410,7 +2496,7 @@ export class AgentEditor {
     if (all === 0) return '';
     if (left === 0) return 'Every system of the company is on it';
     return left === all
-      ? `${count(all, 'system', 'systems')} in the company`
+      ? `${plural(all, 'system')} in the company`
       : `${left} of ${all} left to add`;
   });
 
@@ -2520,7 +2606,7 @@ export class AgentEditor {
   protected readonly skillsMax = AGENT_SKILLS_MAX;
   /** Whether the Skills section was opened: the library is read then, once. */
   private readonly libraryWanted = linkedSignal<EditorSection, boolean>({
-    source: () => this.section(),
+    source: () => this.nav.section(),
     computation: (section, previous) => previous?.value || section === 'skills',
   });
   /** The skills of the library the reader sees, to add (ADR-0064). */
@@ -2546,19 +2632,11 @@ export class AgentEditor {
 
   // --- Sections --------------------------------------------------------------------------------
 
-  /** The open section. */
-  protected readonly section = linkedSignal<EditorSection>(
-    () => SECTIONS.find((s) => s.id === this.tab())?.id ?? 'who',
-  );
-  /** On a phone: whether the open section shows, rather than the list of sections. */
-  protected readonly phoneOnSection = linkedSignal(() => SECTIONS.some((s) => s.id === this.tab()));
-  /** Whether the tabs and the open section stand side by side, rather than one screen each. */
-  private readonly wide = mediaQuery(WIDE_SCREEN, true);
-  protected readonly previousSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) - 1] ?? null,
-  );
-  protected readonly nextSection = computed(
-    () => SECTIONS[SECTIONS.findIndex((s) => s.id === this.section()) + 1] ?? null,
+  /** The open section, which `?tab=` names; on a phone, it then shows at once. */
+  protected readonly nav = new SectionNav(
+    SECTIONS,
+    linkedSignal<EditorSection>(() => SECTIONS.find((s) => s.id === this.tab())?.id ?? 'who'),
+    linkedSignal(() => SECTIONS.some((s) => s.id === this.tab())),
   );
 
   /** Each section's tab: how it stands and, in a line or two, what it holds. */
@@ -2593,7 +2671,7 @@ export class AgentEditor {
     if (picked === 0) return 'Saved as version 1, private to you until you share it.';
     const names = this.sharedNames();
     return names.length === picked
-      ? `Saved as version 1, shared with ${namesText(names)}.`
+      ? `Saved as version 1, shared with ${joinWords(names)}.`
       : 'Saved as version 1, shared with the groups and people you picked.';
   });
 
@@ -2604,12 +2682,17 @@ export class AgentEditor {
   });
 
   constructor() {
-    // A new agent starts on the suggested runtime, until the person picks.
+    // A new agent starts on the suggested runtime, until the person picks: the first of a template's.
     effect(() => {
       const s = this.suggestion();
+      const template = this.start.started();
       if (!s) return;
       untracked(() => {
-        if (!this.runtimesPicked()) this.draft.update((d) => ({ ...d, runtimes: [s.runtime] }));
+        if (this.runtimesPicked()) return;
+        this.draft.update((d) => ({
+          ...d,
+          runtimes: template ? withFirst(d.runtimes, s.runtime) : [s.runtime],
+        }));
       });
     });
     // The agent as read becomes the baseline and the draft, once.
@@ -2620,7 +2703,21 @@ export class AgentEditor {
         if (this.saved()?.id === agent.id) return;
         this.saved.set(agent);
         this.draft.set(draftOf(agent));
+        void this.fillFromDraft(agent);
       });
+    });
+    // A new agent a draft describes: the draft fills the form, once.
+    effect(() => {
+      if (!this.current.id() || !this.draftId() || this.agentId()) return;
+      untracked(() => void this.fillFromDraft(null));
+    });
+    // A new agent that copies another, or starts from a template: likewise.
+    effect(() => {
+      const companyId = this.current.id();
+      const from = this.from();
+      const template = this.template();
+      if (!companyId || this.agentId() || this.draftId() || !(from || template)) return;
+      untracked(() => void this.fillFromStart(companyId, from, template));
     });
     // Each system on the draft: its tools; each code host: its repositories.
     effect(() => {
@@ -2634,6 +2731,51 @@ export class AgentEditor {
         }
       });
     });
+  }
+
+  /** "Edit first": the form as the draft would make or leave the agent, opened where that shows. */
+  private async fillFromDraft(agent: Agent | null): Promise<void> {
+    const companyId = this.current.id();
+    const draftId = this.draftId();
+    if (!companyId || !draftId) return;
+    const opened = await this.fromDraft.open(
+      companyId,
+      draftId,
+      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS', 'AGENT_DEFINITION'] : ['AGENT'],
+      agent?.id ?? null,
+    );
+    if (!opened) return;
+    const { draft, body, facts } = opened;
+    this.draft.set(
+      agent ? mergedAgent(draft, agent, facts) : agentPrefill(body, facts, this.draft()),
+    );
+    if (Array.isArray(body['runtimes'])) this.runtimesPicked.set(true);
+    if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS')
+      this.nav.section.set('reach');
+    else if (agent && 'instructions' in body) this.nav.section.set('instructions');
+  }
+
+  private async fillFromStart(
+    companyId: string,
+    from: string | undefined,
+    template: string | undefined,
+  ): Promise<void> {
+    const started = from
+      ? await this.start.copy(companyId, from)
+      : await this.start.template(companyId, template!);
+    // The address may name another start, or none, by now.
+    const asked = companyId === this.current.id() && !this.agentId() && !this.draftId();
+    if (!started || !asked || from !== this.from() || template !== this.template()) return;
+    // A copy runs on what the agent runs on, whatever the company would suggest.
+    if (started.kind === 'copy') this.runtimesPicked.set(true);
+    this.draft.set(started.draft);
+  }
+
+  /** Where a save leads: the draft it applied, with what waits next, else the agent. */
+  private async leave(companyId: string, agentId: string): Promise<void> {
+    const back = this.fromDraft.back();
+    await this.fromDraft.saved(agentId);
+    void this.router.navigate(back ?? ['/c', companyId, 'agents', agentId]);
   }
 
   private ensureTools(companyId: string, systemId: string): Promise<readonly SystemTool[]> {
@@ -2727,19 +2869,19 @@ export class AgentEditor {
         const allowed = tools.filter((t) => effectiveMode(t) === 'ALLOW').length;
         const asking = tools.length - allowed;
         const parts = [
-          d.systems.length > 0 ? count(d.systems.length, 'system', 'systems') : '',
-          tools.length > 0 ? count(tools.length, 'tool', 'tools') : '',
+          d.systems.length > 0 ? plural(d.systems.length, 'system') : '',
+          tools.length > 0 ? plural(tools.length, 'tool') : '',
           d.repositories.length > 0
-            ? count(d.repositories.length, 'repository', 'repositories')
+            ? plural(d.repositories.length, 'repository', 'repositories')
             : '',
-          d.hosts.length > 0 ? count(d.hosts.length, 'host', 'hosts') : '',
+          d.hosts.length > 0 ? plural(d.hosts.length, 'host') : '',
         ].filter(Boolean);
         return {
           state: error ? 'error' : parts.length > 0 ? 'done' : 'todo',
           summary: parts.length > 0 ? parts.join(' · ') : 'Only its workspace',
           more:
             tools.length > 0
-              ? `${allowed} allowed, ${asking} ${asking === 1 ? 'needs' : 'need'} approval`
+              ? `${allowed} allowed, ${plural(asking, 'needs', 'need')} approval`
               : '',
         };
       }
@@ -2747,8 +2889,8 @@ export class AgentEditor {
         const updates = d.skills.filter((k) => !k.deleted && k.version < k.latestVersion).length;
         return {
           state: error ? 'error' : d.skills.length > 0 ? 'done' : 'todo',
-          summary: d.skills.length > 0 ? count(d.skills.length, 'skill', 'skills') : 'None yet',
-          more: updates > 0 ? count(updates, 'update', 'updates') + ' in the library' : '',
+          summary: d.skills.length > 0 ? plural(d.skills.length, 'skill') : 'None yet',
+          more: updates > 0 ? plural(updates, 'update') + ' in the library' : '',
         };
       }
       case 'sharing': {
@@ -2760,45 +2902,12 @@ export class AgentEditor {
             picked === 0
               ? 'Private to you'
               : names.length === picked
-                ? namesText(names)
-                : count(picked, 'group or person', 'groups and people'),
+                ? joinWords(names)
+                : plural(picked, 'group or person', 'groups and people'),
           more: '',
         };
       }
     }
-  }
-
-  /**
-   * Opens a section; on a phone, on its own screen. There the tabs hide as it opens, so the focus
-   * goes to its heading rather than staying on a hidden tab; beside the tabs it stays on the tab.
-   */
-  protected openSection(id: EditorSection, focusHeading = !this.wide()): void {
-    this.section.set(id);
-    this.phoneOnSection.set(true);
-    if (focusHeading) setTimeout(() => document.getElementById(`${id}-title`)?.focus());
-  }
-
-  /** Back and Next: opens the section and brings its heading to the reader. */
-  protected step(id: EditorSection): void {
-    this.openSection(id, true);
-  }
-
-  protected showSectionList(): void {
-    this.phoneOnSection.set(false);
-    setTimeout(() => document.getElementById(`section-tab-${this.section()}`)?.focus());
-  }
-
-  /** The arrow keys, Home and End move along the tabs of the sections, opening each. */
-  protected onSectionKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(
-      event.key,
-      SECTIONS.map((s) => s.id),
-      this.section(),
-    ) as EditorSection | null;
-    if (!to) return;
-    event.preventDefault();
-    this.section.set(to);
-    document.getElementById(`section-tab-${to}`)?.focus();
   }
 
   protected isSystemOpen(systemId: string): boolean {
@@ -2830,9 +2939,7 @@ export class AgentEditor {
     return initials(name);
   }
 
-  protected count(n: number, one: string, many: string): string {
-    return count(n, one, many);
-  }
+  protected readonly plural = plural;
 
   /**
    * "Jira Cloud · 4 tools · 2 need approval"; a code host adds its repositories. A kind its name
@@ -2843,14 +2950,14 @@ export class AgentEditor {
     const asking = system.tools.filter((t) => t.offered && effectiveMode(t) === 'ASK').length;
     const parts = [
       ...(kind === system.name ? [] : [kind]),
-      count(system.tools.length, 'tool', 'tools'),
-      ...(asking > 0 ? [`${asking} ${asking === 1 ? 'needs' : 'need'} approval`] : []),
+      plural(system.tools.length, 'tool'),
+      ...(asking > 0 ? [`${plural(asking, 'needs', 'need')} approval`] : []),
     ];
     if (CODE_HOST_KINDS.has(system.kind)) {
       const repositories = this.draft().repositories.filter(
         (r) => r.systemId === system.systemId,
       ).length;
-      parts.push(count(repositories, 'repository', 'repositories'));
+      parts.push(plural(repositories, 'repository', 'repositories'));
     }
     return parts.join(' · ');
   }
@@ -3170,7 +3277,7 @@ export class AgentEditor {
     const first = FIELD_ORDER.find((field) => errors[field]);
     if (!first) return;
     const section = FIELD_SECTIONS[first];
-    this.openSection(section, false);
+    this.nav.open(section, false);
     setTimeout(() => {
       const target = document.getElementById(FIELD_INPUTS[first] ?? `${section}-title`);
       target?.focus();
@@ -3207,29 +3314,13 @@ export class AgentEditor {
         companyId,
         body: createRequest(this.draft()),
       });
-      // A new agent takes its skills in a call of their own; it exists already if that fails.
-      if (this.draft().skills.length > 0) {
-        try {
-          await this.api.invoke(replaceAgentSkills, {
-            companyId,
-            agentId: agent.id,
-            body: { skills: skillInputs(this.draft()) },
-          });
-        } catch (error) {
-          this.notify.error(`${agent.name} created without its skills`, error);
-          void this.router.navigate(['/c', companyId, 'agents', agent.id, 'edit'], {
-            queryParams: { tab: 'skills' },
-          });
-          return;
-        }
-      }
       this.notify.success(
         `${agent.name} created`,
         agent.shares.length > 0 || agent.memberShares.length > 0
           ? 'Version 1, shared with the groups and people you picked.'
           : 'Version 1, private to you until you share it.',
       );
-      void this.router.navigate(['/c', companyId, 'agents', agent.id]);
+      await this.leave(companyId, agent.id);
     } catch (error) {
       this.fail(error, 'create');
     }
@@ -3294,7 +3385,7 @@ export class AgentEditor {
       `${agent.name} saved`,
       agent.version > start.version ? `Version ${agent.version}.` : undefined,
     );
-    void this.router.navigate(['/c', companyId, 'agents', agentId]);
+    await this.leave(companyId, agentId);
   }
 
   private fail(error: unknown, section: AgentSection | 'create', done: AgentSection[] = []): void {
@@ -3318,7 +3409,7 @@ export class AgentEditor {
     const systemId =
       at.systemId ??
       this.draft().repositories.find((r) => r.repositoryId === at.repositoryId)?.systemId;
-    this.openSection('reach', false);
+    this.nav.open('reach', false);
     if (systemId) this.openSystem(systemId);
     setTimeout(() => {
       const message = document.querySelector<HTMLElement>('[data-error-at]');

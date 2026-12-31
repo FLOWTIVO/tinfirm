@@ -1,16 +1,16 @@
 package com.flowtivo.tinfirm.system.internal.github;
 
 import java.net.http.HttpHeaders;
-import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,6 +22,7 @@ import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.tools.Failures;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.MarkdownLabels;
 import com.flowtivo.tinfirm.system.internal.tools.Subject;
 import com.flowtivo.tinfirm.system.internal.tools.Tracker;
@@ -60,16 +61,18 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
 
     private static final Pattern PULL_NUMBER = Pattern.compile("/pull/([0-9]{1,10})$");
 
-    private final OutboundHttp http;
-
     private final String baseUrl;
 
-    private final String token;
+    private final JsonApi api;
 
     public GitHubTracker(OutboundHttp http, String baseUrl, String token) {
-        this.http = http;
         this.baseUrl = baseUrl;
-        this.token = token.strip();
+        this.api = api(http, baseUrl, token, GitHubTracker::failure);
+    }
+
+    static JsonApi api(OutboundHttp http, String baseUrl, String token, JsonApi.Refusal refusal) {
+        return new JsonApi(http, baseUrl, "GitHub", Map.of("Accept", "application/vnd.github+json", "Authorization",
+                "Bearer " + token.strip(), "X-GitHub-Api-Version", API_VERSION), refusal);
     }
 
     /** A subject of a repository, by its number. */
@@ -97,11 +100,11 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     /** {@code GET /repos/{owner}/{repo}/issues/{number}}, and its newest comments. */
     @Override
     public CallResult<Subject> get(String key, int comments) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        CallResult<Subject> read = call(get(repos(ref.repository()) + "/issues/" + ref.number()), (body, headers) -> {
+        return withRef(key, ref -> get(ref, comments));
+    }
+
+    private CallResult<Subject> get(Ref ref, int comments) {
+        CallResult<Subject> read = api.call(api.get(issue(ref)), body -> {
             Subject subject = subject(body);
             return subject != null ? CallResult.ok(subject)
                     : CallResult.failed(CallResult.Kind.INVALID, "GitHub returned no usable issue");
@@ -118,7 +121,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     @Override
     public CallResult<List<Subject>> search(String query, int limit) {
         String uri = baseUrl + "/search/issues?q=" + Json.encode(query) + "&per_page=" + limit;
-        return call(get(uri), (body, headers) -> {
+        return api.call(api.get(uri), body -> {
             JsonNode items = body.get("items");
             if (items == null || !items.isArray()) {
                 return CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without search results");
@@ -137,41 +140,28 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     /** {@code POST /repos/{owner}/{repo}/issues/{number}/comments}: Markdown, the label in front in bold. */
     @Override
     public CallResult<Subject.Posted> comment(String key, String markdown, @Nullable String label) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
         String body = label != null ? MarkdownLabels.withLabel(label, markdown) : markdown;
-        return call(send("POST", repos(ref.repository()) + "/issues/" + ref.number() + "/comments",
-                Map.of("body", body)), (response, headers) -> {
+        return withRef(key, ref -> api.call(api.send("POST", issue(ref) + "/comments", Map.of("body", body)),
+                response -> {
                     Long id = Json.longValue(response, "id");
                     String url = Json.text(response, "html_url");
-                    return id != null ? CallResult.ok(new Subject.Posted(id, httpsUrl(url)))
+                    return id != null ? CallResult.ok(new Subject.Posted(Long.toString(id), httpsUrl(url)))
                             : CallResult.failed(CallResult.Kind.INVALID, "GitHub returned no comment id");
-                });
+                }));
     }
 
     /** {@code POST /repos/{owner}/{repo}/issues/{number}/labels}: adds the labels; GitHub creates unknown ones. */
     @Override
     public CallResult<Boolean> addLabels(String key, List<String> labels) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        return call(send("POST", repos(ref.repository()) + "/issues/" + ref.number() + "/labels",
-                Map.of("labels", labels)), (response, headers) -> CallResult.ok(true));
+        return withRef(key, ref -> api.call(api.send("POST", issue(ref) + "/labels", Map.of("labels", labels)),
+                response -> CallResult.ok(true)));
     }
 
     /** {@code DELETE /repos/{owner}/{repo}/issues/{number}/labels/{name}}; false when the label was not on it. */
     @Override
     public CallResult<Boolean> removeLabel(String key, String label) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        HttpRequest request = request(repos(ref.repository()) + "/issues/" + ref.number() + "/labels/"
-                + Json.encode(label)).DELETE().build();
-        CallResult<Boolean> result = call(request, (response, headers) -> CallResult.ok(true));
+        CallResult<Boolean> result = withRef(key, ref -> api.call(api.request(issue(ref) + "/labels/"
+                + Json.encode(label)).DELETE().build(), response -> CallResult.ok(true)));
         return result.failure() != null && result.failure().kind() == CallResult.Kind.NOT_FOUND
                 ? CallResult.ok(false) : result;
     }
@@ -179,12 +169,8 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     /** {@code PATCH /repos/{owner}/{repo}/issues/{number}} with {@code state: closed, state_reason: completed}. */
     @Override
     public CallResult<Boolean> close(String key) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        return call(send("PATCH", repos(ref.repository()) + "/issues/" + ref.number(),
-                Map.of("state", "closed", "state_reason", "completed")), (response, headers) -> CallResult.ok(true));
+        return withRef(key, ref -> api.call(api.send("PATCH", issue(ref), Map.of("state", "closed", "state_reason",
+                "completed")), response -> CallResult.ok(true)));
     }
 
     @Override
@@ -200,13 +186,13 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
      */
     @Override
     public CallResult<ChangeRequests.Opened> open(String repositoryUrl, ChangeRequests.New request) {
-        GitHubRepository repository = GitHubRepository.fromUrl(repositoryUrl).orElse(null);
-        if (repository == null) {
-            return notAddressable(repositoryUrl);
-        }
+        return withRepository(repositoryUrl, repository -> open(repository, request));
+    }
+
+    private CallResult<ChangeRequests.Opened> open(GitHubRepository repository, ChangeRequests.New request) {
         String base = request.base();
         if (base == null) {
-            CallResult<String> defaultBranch = call(get(repos(repository)), (body, headers) -> {
+            CallResult<String> defaultBranch = api.call(api.get(repos(repository)), body -> {
                 String branch = Json.text(body, "default_branch");
                 return branch != null && !branch.isBlank() ? CallResult.ok(branch)
                         : CallResult.failed(CallResult.Kind.INVALID, "GitHub named no default branch of "
@@ -222,7 +208,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
         body.put("head", request.head());
         body.put("base", base);
         body.put("body", request.body());
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, send("POST", repos(repository) + "/pulls", body));
+        CallResult<OutboundHttp.Response> sent = api.send(api.send("POST", repos(repository) + "/pulls", body));
         OutboundHttp.Response response = sent.value();
         if (response == null) {
             return sent.failedAs();
@@ -234,17 +220,13 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
         if (response.status() == 422 && alreadyExists(parsed)) {
             return findPull(repository, request.head());
         }
-        return CallResult.failed(failure(response, parsed));
+        return api.refused(response, parsed);
     }
 
     /** {@code GET /repos/{owner}/{repo}/pulls/{number}}: its state and {@code head.sha}. */
     @Override
     public CallResult<ChangeRequests.Read> state(String repositoryUrl, int number) {
-        GitHubRepository repository = GitHubRepository.fromUrl(repositoryUrl).orElse(null);
-        if (repository == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(get(repos(repository) + "/pulls/" + number), (body, headers) -> {
+        return withPull(repositoryUrl, number, body -> {
             ChangeRequests.State state = pullState(body);
             return state != null
                     ? CallResult.ok(new ChangeRequests.Read(state,
@@ -256,11 +238,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     /** {@code GET /repos/{owner}/{repo}/pulls/{number}}: its body. */
     @Override
     public CallResult<String> body(String repositoryUrl, int number) {
-        GitHubRepository repository = GitHubRepository.fromUrl(repositoryUrl).orElse(null);
-        if (repository == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(get(repos(repository) + "/pulls/" + number), (body, headers) -> {
+        return withPull(repositoryUrl, number, body -> {
             String text = Json.text(body, "body");
             return CallResult.ok(text != null ? text : "");
         });
@@ -269,18 +247,19 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
     /** {@code PATCH /repos/{owner}/{repo}/pulls/{number}} with the new body. */
     @Override
     public CallResult<Boolean> updateBody(String repositoryUrl, int number, String text) {
-        GitHubRepository repository = GitHubRepository.fromUrl(repositoryUrl).orElse(null);
-        if (repository == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(send("PATCH", repos(repository) + "/pulls/" + number, Map.of("body", text)),
-                (body, headers) -> CallResult.ok(true));
+        return withRepository(repositoryUrl, repository -> api.call(api.send("PATCH", repos(repository) + "/pulls/"
+                + number, Map.of("body", text)), body -> CallResult.ok(true)));
+    }
+
+    private <T> CallResult<T> withPull(String repositoryUrl, int number, Function<JsonNode, CallResult<T>> reader) {
+        return withRepository(repositoryUrl, repository -> api.call(api.get(repos(repository) + "/pulls/" + number),
+                reader));
     }
 
     /** {@code GET /repos/{owner}/{repo}/pulls?state=open&head={owner}:{branch}}: the first one. */
     private CallResult<ChangeRequests.Opened> findPull(GitHubRepository repository, String head) {
         String uri = repos(repository) + "/pulls?state=open&head=" + Json.encode(repository.owner() + ":" + head);
-        return call(get(uri), (list, headers) -> {
+        return api.call(api.get(uri), list -> {
             if (list.isArray() && !list.isEmpty()) {
                 return pullRequest(list.get(0), false);
             }
@@ -297,9 +276,8 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
 
     /** {@code GET /repos/{owner}/{repo}/issues/{number}/comments?per_page=100&page=N}, oldest first. */
     private CallResult<Page<Subject.Comment>> comments(Ref ref, int page) {
-        String uri = repos(ref.repository()) + "/issues/" + ref.number() + "/comments?per_page=" + PAGE_SIZE + "&page="
-                + page;
-        return call(get(uri), (body, headers) -> {
+        String uri = issue(ref) + "/comments?per_page=" + PAGE_SIZE + "&page=" + page;
+        return api.call(api.get(uri), (body, headers) -> {
             if (!body.isArray()) {
                 return CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without a list of comments");
             }
@@ -309,7 +287,7 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
 
     /** The newest {@code max} comments of an issue, oldest first ({@link #newest}). */
     private CallResult<List<Subject.Comment>> newestComments(Ref ref, int max) {
-        return newest(page -> comments(ref, page), Subject.Comment::id, max);
+        return newest(page -> comments(ref, page), Subject.Comment::number, max);
     }
 
     /** The most pages {@link #newest} follows by their {@code next} links alone, when GitHub names no last page. */
@@ -369,52 +347,27 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
 
     // ---- HTTP ------------------------------------------------------------------------------------------------------
 
-    /** Sends the request; any 2xx is success. */
-    private <T> CallResult<T> call(HttpRequest request, BiFunction<JsonNode, HttpHeaders, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(failure(response, parsed));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "GitHub answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed, response.headers());
-    }
-
-    private HttpRequest get(String uri) {
-        return request(uri).GET().build();
-    }
-
-    private HttpRequest send(String method, String uri, Object body) {
-        return request(uri).method(method, HttpRequest.BodyPublishers.ofString(Json.write(body)))
-            .header("Content-Type", "application/json")
-            .build();
-    }
-
-    private HttpRequest.Builder request(String uri) {
-        return http.request(uri)
-            .header("Accept", "application/vnd.github+json")
-            .header("Authorization", "Bearer " + token)
-            .header("X-GitHub-Api-Version", API_VERSION);
-    }
-
     private String repos(GitHubRepository repository) {
+        return repos(baseUrl, repository);
+    }
+
+    static String repos(String baseUrl, GitHubRepository repository) {
         return baseUrl + "/repos/" + Json.encode(repository.owner()) + "/" + Json.encode(repository.name());
     }
 
-    private static <T> CallResult<T> notAKey(String key) {
-        return CallResult.failed(CallResult.Kind.INVALID, "`" + key + "` is not a GitHub key owner/repo#number");
+    private String issue(Ref ref) {
+        return repos(ref.repository()) + "/issues/" + ref.number();
     }
 
-    private static <T> CallResult<T> notAddressable(String url) {
-        return CallResult.failed(CallResult.Kind.INVALID, "The URL " + url + " does not name a GitHub repository "
-                + "owner/repo");
+    private <T> CallResult<T> withRef(String key, Function<Ref, CallResult<T>> call) {
+        Ref ref = ref(key);
+        return ref != null ? call.apply(ref) : CallResult.failed(CallResult.Kind.INVALID, "`" + key
+                + "` is not a GitHub key owner/repo#number");
+    }
+
+    private <T> CallResult<T> withRepository(String url, Function<GitHubRepository, CallResult<T>> call) {
+        return GitHubRepository.fromUrl(url).map(call).orElseGet(() -> CallResult.failed(CallResult.Kind.INVALID,
+                "The URL " + url + " does not name a GitHub repository owner/repo"));
     }
 
     // ---- Parsing (package-private for tests) -----------------------------------------------------------------------
@@ -475,16 +428,6 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
         }
         String key = repository + "#" + number.longValue();
         String title = Json.text(item, "title");
-        List<String> labels = new ArrayList<>();
-        JsonNode labelNodes = item.get("labels");
-        if (labelNodes != null && labelNodes.isArray()) {
-            labelNodes.forEach(label -> {
-                String name = label.isString() ? label.stringValue() : Json.text(label, "name");
-                if (name != null) {
-                    labels.add(name);
-                }
-            });
-        }
         List<Subject.User> assignees = new ArrayList<>();
         JsonNode assigneeNodes = item.get("assignees");
         if (assigneeNodes != null && assigneeNodes.isArray()) {
@@ -499,8 +442,8 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
         String author = Json.text(item.get("user"), "login");
         return new Subject(item.has("pull_request"), key, httpsUrl(htmlUrl),
                 title != null && !title.isBlank() ? title : key, Json.text(item, "body"), null,
-                Json.text(item.get("type"), "name"), "closed".equals(Json.text(item, "state")), assignees, labels,
-                created != null ? created : updated, updated, List.of(), Json.integer(item, "comments", 0),
+                Json.text(item.get("type"), "name"), "closed".equals(Json.text(item, "state")), assignees,
+                Json.names(item, "labels"), created != null ? created : updated, updated, List.of(), Json.integer(item, "comments", 0),
                 author != null && !author.isBlank() ? new Subject.User(author, null) : null);
     }
 
@@ -532,10 +475,11 @@ public final class GitHubTracker implements Tracker, Tracker.CodeHost {
             }
             String login = Json.text(item.get("user"), "login");
             String body = Json.text(item, "body");
-            comments.add(new Subject.Comment(id.longValue(), login != null && !login.isBlank()
-                    ? new Subject.User(login, null) : null, body != null ? body : "", created));
+            comments.add(new Subject.Comment(Long.toString(id.longValue()),
+                    login != null && !login.isBlank() ? new Subject.User(login, null) : null,
+                    body != null ? body : "", created));
         }
-        comments.sort((a, b) -> Long.compare(a.id(), b.id()));
+        comments.sort(Comparator.comparingLong(Subject.Comment::number));
         return comments;
     }
 

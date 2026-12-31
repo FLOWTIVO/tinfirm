@@ -11,7 +11,8 @@ import {
 /**
  * W4d, two approvers for a tool (ADR-0124), against the real server: Alice's own agent sets GitHub's comment to
  * "Two approvers". The scripted runner calls it in her conversation. Alice sees who approves and has no button; the
- * Admin and the Owner, who may not read her conversation the same way, each approve the call from the inbox; it runs
+ * Admin and the Owner, who may not read her conversation the same way, each open the call in the inbox and approve it;
+ * the inbox keeps back what it would do until then, and Alice sees that each of them read it. It runs
  * only after the second. The agent is this test's own, so no other spec's approvals change.
  *
  * And the way back: the Admin, having approved, finds the call in the inbox's group "You approved" on the same
@@ -120,13 +121,20 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expectNoHorizontalOverflow(alicePage);
       await capture(alicePage, testInfo, 'conversation-waits-for-two');
 
-      // The Admin may not read the conversation: the row names none, and the card shows the call.
+      // The Admin may not read the conversation: the row names none and says only which tool waits. Showing
+      // the call is recorded, so the row offers that alone, and the card then shows it.
       await adminPage.goto(appPath('/inbox'));
       const adminRow = need(adminPage, decisionId);
       await expect(adminRow).toBeVisible();
       await expect(adminRow.getByTestId('inbox-row-conversation')).toHaveCount(0);
       await expect(adminRow).toContainText('Two approvers');
-      await adminRow.getByRole('button', { name: 'Add a note' }).click();
+      await expect(adminRow.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
+      await expect(adminRow).toContainText('Showing it is recorded');
+      const readers = async () =>
+        (await alice.get<unknown[]>(apiPath(`/conversations/${conversation.id}/reads`))).length;
+      expect(await readers(), 'the inbox itself is no read of the call').toBe(0);
+      await capture(adminPage, testInfo, 'inbox-call-kept-back');
+      await adminRow.getByRole('button', { name: 'Show the call' }).click();
       const first = card(adminPage, decisionId);
       await expect(first.getByTestId('decision-approvals')).toContainText('0 of 2');
       await expect(first.getByTestId('decision-hint')).toContainText('Your approval is one of two');
@@ -155,12 +163,15 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
         '1 of 2: Adam Admin approved',
       );
       await capture(alicePage, testInfo, 'conversation-one-of-two');
+      // And that the Admin read the call.
+      expect(await readers()).toBe(1);
 
       // The Owner is the second approver: the call runs, as Alice's account.
       await ownerPage.goto(appPath('/inbox'));
       const ownerRow = need(ownerPage, decisionId);
       await expect(ownerRow).toBeVisible();
-      await ownerRow.getByTestId('inbox-quick-APPROVED').click();
+      await ownerRow.getByRole('button', { name: 'Show the call' }).click();
+      await card(ownerPage, decisionId).getByTestId('decide-APPROVED').click();
       await expect(
         ownerPage.getByTestId('inbox-done').filter({ hasText: 'Approved' }),
       ).toBeVisible();
@@ -174,6 +185,7 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expect(card(alicePage, decisionId).getByTestId('decision-approvals')).toHaveText(
         'Approved by Adam Admin and Olivia Owner.',
       );
+      expect(await readers()).toBe(2);
 
       const turn = await runner.awaitRun({ conversationId: conversation.id, state: 'running' });
       expect(turn.runId).not.toBe(run.runId);
@@ -221,9 +233,10 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
         await runner.approval(run.runId, { tool: `${github.handle}_comment` }),
       );
 
-      // The Admin approves it from the row: one of two.
+      // The Admin opens the call and approves it: one of two.
       await adminPage.goto(appPath('/inbox'));
-      await need(adminPage, decisionId).getByTestId('inbox-quick-APPROVED').click();
+      await need(adminPage, decisionId).getByRole('button', { name: 'Show the call' }).click();
+      await card(adminPage, decisionId).getByTestId('decide-APPROVED').click();
       await expect(
         adminPage.getByTestId('inbox-done').filter({ hasText: 'Approved, 1 of 2' }),
       ).toBeVisible();
@@ -244,7 +257,8 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expect(given).toContainText('it waits for a second approver');
       await expect(given).toContainText(/approved .* ago/);
       await expect(given.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
-      await given.getByRole('button', { name: 'Open' }).click();
+      // The inbox keeps the call back here too: opening it is another recorded read.
+      await given.getByRole('button', { name: 'Show the call' }).click();
 
       // The card says that they approved and when, what it waits for, and offers one action.
       const own = card(adminPage, decisionId);

@@ -85,6 +85,29 @@ describe('the trigger additions to other pages', () => {
     });
   });
 
+  it('takes rounds that wait for a person to the trigger’s firings (ADR-0140)', async () => {
+    const fixture = TestBed.createComponent(InboxTriggerItem);
+    fixture.componentRef.setInput(
+      'item',
+      anInboxItem({
+        kind: 'TRIGGER',
+        decision: null,
+        trigger: anInboxTrigger({ reason: 'ROUNDS_ENDED', detail: 'acme/shop#2', count: 3 }),
+      }),
+    );
+    fixture.componentRef.setInput('companyId', 'c1');
+    await settle();
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const link = el.querySelector('[data-testid=inbox-row-link]')!;
+    expect(link.getAttribute('href')).toBe('/c/c1/triggers/t-prepare#firings');
+    expect(words(link)).toBe('Open its firings');
+    expect(words(el)).toContain(
+      'Other agents woke it 3 times on acme/shop#2: it waits until a person lets it go on',
+    );
+    expect(el.querySelector('[data-testid=inbox-notice]')?.getAttribute('data-tone')).toBe('human');
+  });
+
   describe('IdentityTriggers', () => {
     it('lists the triggers acting with its accounts or paid by its budget, and only those', async () => {
       const fixture = TestBed.createComponent(IdentityTriggers);

@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
@@ -103,6 +105,21 @@ public final class Json {
             }
         }
         return null;
+    }
+
+    /** The names in a list of labels, each a string or an object with a {@code name}; empty without a list. */
+    public static List<String> names(JsonNode node, String field) {
+        List<String> names = new ArrayList<>();
+        JsonNode values = node.get(field);
+        if (values != null && values.isArray()) {
+            for (JsonNode value : values) {
+                String name = value.isString() ? value.stringValue() : text(value, "name");
+                if (name != null) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
     }
 
     /** An ISO offset date-time such as {@code 2026-10-03T08:15:30Z}; null when it is not one. */

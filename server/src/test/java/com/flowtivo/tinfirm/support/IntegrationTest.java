@@ -83,6 +83,14 @@ public abstract class IntegrationTest {
         registry.add("tinfirm.gmail.endpoints.gmail-api", FakeGoogle::url);
         registry.add("tinfirm.gmail.service-account", () -> FakeGoogle.SERVICE_ACCOUNT);
         registry.add("tinfirm.gmail.client-id", () -> FakeGoogle.CLIENT_ID);
+        // The agents' notifications (ADR-0133): the fixed endpoints of Telegram and of the push
+        // services, and the operator's mail server, are the stubs'.
+        registry.add("tinfirm.telegram.endpoints.api", FakeTelegram::url);
+        registry.add("tinfirm.push.endpoints.hosts", () -> "localhost");
+        registry.add("tinfirm.mail.host", FakeMailServer::host);
+        registry.add("tinfirm.mail.port", FakeMailServer::port);
+        registry.add("tinfirm.mail.security", () -> "NONE");
+        registry.add("tinfirm.mail.from", () -> FakeMailServer.FROM);
         // The vendor's error tracker (ADR-0070): the stub's DSN, so that an instance admin may turn delivery on.
         registry.add("tinfirm.error-reports.dsn", SentryStub::dsn);
         // The operator's networks (ADR-0122): the MCP stub stands in for each one's gateway, taking the requests in the

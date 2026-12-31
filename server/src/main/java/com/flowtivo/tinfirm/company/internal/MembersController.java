@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,16 +16,12 @@ import com.flowtivo.tinfirm.shared.api.model.MemberPage;
 import com.flowtivo.tinfirm.shared.api.model.MemberUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class MembersController implements MembersApi {
 
     private final MemberService memberService;
 
     private final MemberAccountsReader memberAccounts;
-
-    MembersController(MemberService memberService, MemberAccountsReader memberAccounts) {
-        this.memberService = memberService;
-        this.memberAccounts = memberAccounts;
-    }
 
     @Override
     public ResponseEntity<MemberPage> listMembers(UUID companyId, Integer limit, @Nullable String cursor) {

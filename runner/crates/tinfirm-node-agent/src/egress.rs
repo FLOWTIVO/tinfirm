@@ -155,8 +155,8 @@ pub fn try_egress(
     verdict(target, &(sender.0)(target), firewall)
 }
 
-/// Loopback, also as an IPv4-mapped IPv6 address.
-fn is_loopback(ip: IpAddr) -> bool {
+/// An address of the machine's loopback: `127.0.0.0/8`, `::1`, or `::ffff:127.x.y.z`.
+pub(crate) fn is_loopback(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => v4.is_loopback(),
         IpAddr::V6(v6) => {

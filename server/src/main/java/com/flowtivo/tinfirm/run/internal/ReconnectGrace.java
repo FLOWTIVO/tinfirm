@@ -3,8 +3,8 @@ package com.flowtivo.tinfirm.run.internal;
 import java.time.Instant;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
@@ -24,9 +24,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * on every replica, whatever its roles.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ReconnectGrace implements SmartInitializingSingleton {
-
-    private static final Logger log = LoggerFactory.getLogger(ReconnectGrace.class);
 
     private final RunStore runs;
 
@@ -35,13 +35,6 @@ class ReconnectGrace implements SmartInitializingSingleton {
     private final RunnerProperties properties;
 
     private final TimeSource time;
-
-    ReconnectGrace(RunStore runs, SystemTransactions transactions, RunnerProperties properties, TimeSource time) {
-        this.runs = runs;
-        this.transactions = transactions;
-        this.properties = properties;
-        this.time = time;
-    }
 
     @Override
     public void afterSingletonsInstantiated() {

@@ -1,14 +1,15 @@
 package com.flowtivo.tinfirm.identity.internal;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
+import org.springaicommunity.mcp.security.common.url.InvalidUrlException;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.ClientIdMetadataDocumentRegisteredClientRepository;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.ClientIdUrlValidator;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.ClientMetadataValidator;
@@ -41,15 +42,16 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * readable without a fetch; {@link #findByClientId}, which the authorization and token endpoints use, always goes
  * through the document.
  */
+@Slf4j
 final class CimdClients implements RegisteredClientRepository {
-
-    private static final Logger log = LoggerFactory.getLogger(CimdClients.class);
 
     static final int MAX_REDIRECT_URIS = 10;
 
     static final int MAX_REDIRECT_URI_LENGTH = 200;
 
     static final int MAX_NAME_LENGTH = 100;
+
+    static final int MAX_CLIENT_ID_LENGTH = 500;
 
     private final ClientIdMetadataDocumentRegisteredClientRepository documents;
 
@@ -63,6 +65,8 @@ final class CimdClients implements RegisteredClientRepository {
 
     private final boolean allowHttp;
 
+    private final ClientIdUrlValidator urls;
+
     CimdClients(CimdDocumentFetcher fetcher, JdbcRegisteredClientRepository stored, AuditLog auditLog,
             TransactionTemplate transactions, boolean allowHttp) {
         this.fetcher = fetcher;
@@ -75,7 +79,8 @@ final class CimdClients implements RegisteredClientRepository {
         this.documents = new ClientIdMetadataDocumentRegisteredClientRepository();
         this.documents.setMetadataDocumentResolver(fetcher);
         // https only; http only on loopback, and only where the tests allow it.
-        this.documents.setClientIdUrlValidator(new ClientIdUrlValidator(allowHttp));
+        this.urls = new ClientIdUrlValidator(allowHttp);
+        this.documents.setClientIdUrlValidator(urls);
         this.documents.setMetadataValidator(new Validator());
         this.documents.setRegisteredClientConverter(CimdClients::toRegisteredClient);
     }
@@ -87,6 +92,25 @@ final class CimdClients implements RegisteredClientRepository {
         }
         String lower = clientId.toLowerCase(Locale.ROOT);
         return lower.startsWith("https://") || (allowHttp && lower.startsWith("http://"));
+    }
+
+    /**
+     * Whether a client can have this id: a metadata document's address as this repository accepts one, written as a
+     * client gives it, with its scheme and host in lower case. Nothing is read.
+     */
+    boolean isDocumentAddress(String clientId) {
+        if (!isDocumentUrl(clientId) || clientId.length() > MAX_CLIENT_ID_LENGTH) {
+            return false;
+        }
+        try {
+            URI uri = new URI(clientId);
+            String host = uri.getHost();
+            urls.validateUrl(uri);
+            return host != null && clientId.startsWith((uri.getScheme() + "://" + host).toLowerCase(Locale.ROOT));
+        }
+        catch (URISyntaxException | InvalidUrlException ex) {
+            return false;
+        }
     }
 
     @Override
@@ -101,7 +125,7 @@ final class CimdClients implements RegisteredClientRepository {
 
     @Override
     public @Nullable RegisteredClient findByClientId(String clientId) {
-        if (!isDocumentUrl(clientId) || clientId.length() > 500) {
+        if (!isDocumentUrl(clientId) || clientId.length() > MAX_CLIENT_ID_LENGTH) {
             return null;
         }
         RegisteredClient client;

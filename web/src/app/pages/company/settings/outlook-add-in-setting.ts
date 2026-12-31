@@ -8,6 +8,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
 import { EditionBadge } from '../../../shared/edition-badge';
+import { saveFile } from '../../../shared/files/save-file';
 import { SettingRow } from './setting-row';
 
 /**
@@ -82,12 +83,7 @@ export class OutlookAddInSetting {
     this.downloading.set(true);
     try {
       const manifest = await this.api.invoke(getOutlookManifest, { companyId });
-      const url = URL.createObjectURL(new Blob([manifest.manifest], { type: 'application/xml' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = manifest.fileName;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveFile(new Blob([manifest.manifest], { type: 'application/xml' }), manifest.fileName);
     } catch (error) {
       this.notify.error('Couldn’t download the manifest', error);
     } finally {

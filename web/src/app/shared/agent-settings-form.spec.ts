@@ -25,6 +25,8 @@ import {
   settingsChanges,
   settingsRequest,
   settingsSystemRows,
+  withoutPriceOf,
+  writingModelsOf,
   subscriptionGone,
   systemSummary,
   toolChoice,
@@ -283,6 +285,48 @@ describe('models and who pays', () => {
     expect(
       modelChoices(['claude-sonnet', 'gpt-azure'], [], '', hosting, 'CONFIDENTIAL')[1].label,
     ).toBe('gpt-azure · Private cloud');
+  });
+
+  it('marks a model without a price, which no budget pays for or limits (ADR-0135)', () => {
+    const choices = (allowed: string[]) =>
+      modelChoices(['claude-sonnet', 'llama'], [], '', { llama: 'SELF_HOSTED' }, 'STANDARD', {
+        models: ['llama'],
+        allowed,
+      });
+    expect(choices(['another-model'])).toEqual([
+      { value: 'claude-sonnet', label: 'claude-sonnet' },
+      { value: 'llama', label: 'llama · Self-hosted (no price, so no budget pays for it)' },
+    ]);
+    // An admin allowed it by its name (Model access): the run starts, and nothing limits it.
+    expect(choices(['llama'])[1].label).toBe(
+      'llama · Self-hosted (no price, so no budget limits it)',
+    );
+  });
+
+  it('reads the models without a price from the gateway’s list, once it was read', () => {
+    expect(withoutPriceOf(null)).toEqual({ models: [], allowed: [] });
+    expect(
+      withoutPriceOf({
+        models: ['claude-sonnet', 'llama'],
+        hosting: [],
+        withoutPrice: ['llama'],
+        withoutPriceAllowed: ['llama', 'old-model'],
+        decisionModels: [],
+      }),
+    ).toEqual({ models: ['llama'], allowed: ['llama', 'old-model'] });
+  });
+
+  it('offers no decision model to an agent, since it writes no text', () => {
+    expect(writingModelsOf(null)).toEqual([]);
+    expect(
+      writingModelsOf({
+        models: ['claude-sonnet', 'jev'],
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: [],
+        decisionModels: ['jev'],
+      }),
+    ).toEqual(['claude-sonnet']);
   });
 
   it('offers the subscriptions that serve the runtime, and says when the saved one is gone', () => {

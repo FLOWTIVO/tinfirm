@@ -14,7 +14,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
@@ -34,6 +34,7 @@ import { Markdown } from './markdown';
 import { Segmented, type SegmentedOption } from './segmented';
 import { ShadowBadge } from './shadow-badge';
 import { Time } from './time';
+import { capitalised } from './words';
 
 /** A button of an open decision: what it sends. */
 export interface DecisionAction {
@@ -97,7 +98,7 @@ export function approvalsText(d: Decision): string | null {
     'Needs two approvers, neither of them the person who started the conversation. It is decided here in Tinfirm.';
   if (names.length < 1) return `${rule} 0 of 2 so far.`;
   const who = d.approvals?.[0]?.mine ? 'you' : names[0];
-  return `${rule} 1 of 2: ${who} approved; a second person has 24 hours from then.`;
+  return `${rule} 1 of 2: ${who} approved; a second person has 3 days from then.`;
 }
 
 /**
@@ -185,7 +186,7 @@ export function toolCallWhat(s: {
   name?: string | null;
 }): string {
   const what = s.what ?? `call ${s.tool ?? s.name ?? 'a tool'}`;
-  return what.charAt(0).toUpperCase() + what.slice(1);
+  return capitalised(what);
 }
 
 /** A tool call's arguments as the card shows them: pretty JSON. */
@@ -284,7 +285,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
     ShadowBadge,
     Time,
   ],
-  providers: [provideIcons({ lucideChevronRight })],
+  providers: [provideIcons({ lucideChevronRight, lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -469,6 +470,22 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                   }
                 </div>
               }
+            }
+            @if (d.warning) {
+              <div
+                class="border-warning/40 bg-warning/10 flex items-start gap-2 rounded-md border px-3 py-2 text-[0.8125rem]"
+                data-testid="decision-warning"
+              >
+                <ng-icon
+                  name="lucideTriangleAlert"
+                  class="text-warning mt-0.5 shrink-0 text-sm"
+                  aria-hidden="true"
+                />
+                <p class="min-w-0 break-words">
+                  <strong class="font-semibold">Tinfirm held this call.</strong>
+                  {{ d.warning }}
+                </p>
+              </div>
             }
             @if (d.reason) {
               <p
@@ -840,6 +857,12 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                   </dd>
                 </div>
               }
+            }
+            @if (d.warning) {
+              <div class="flex flex-col gap-0.5">
+                <dt class="text-warning text-xs font-semibold">Tinfirm held this call</dt>
+                <dd class="break-words" data-testid="decision-warning">{{ d.warning }}</dd>
+              </div>
             }
             @if (d.reason) {
               <div class="flex flex-col gap-0.5">

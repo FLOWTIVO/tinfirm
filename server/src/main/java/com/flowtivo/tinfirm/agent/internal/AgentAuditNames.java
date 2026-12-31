@@ -1,10 +1,9 @@
 package com.flowtivo.tinfirm.agent.internal;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -16,13 +15,10 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * name at its deletion stays in its {@code agent.deleted} event's details.
  */
 @Component
+@RequiredArgsConstructor
 class AgentAuditNames implements AuditTargetNames {
 
     private final JdbcClient jdbc;
-
-    AgentAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {
@@ -31,17 +27,8 @@ class AgentAuditNames implements AuditTargetNames {
 
     @Override
     public Map<String, String> names(Reader reader, String targetType, Set<String> targetIds) {
-        Set<UUID> ids = AuditTargetNames.uuids(targetIds);
-        Map<String, String> names = new HashMap<>();
-        if (reader.companyId() == null || ids.isEmpty()) {
-            return names;
-        }
-        jdbc.sql("SELECT id, name FROM agent WHERE company_id = :companyId AND id IN (:ids) AND deleted_at IS NULL")
-            .param("companyId", reader.companyId())
-            .param("ids", ids)
-            .query(rs -> {
-                names.put(rs.getObject("id", UUID.class).toString(), rs.getString("name"));
-            });
-        return names;
+        return AuditTargetNames.query(jdbc, reader, targetIds, "SELECT id, name FROM agent"
+                + " WHERE company_id = :companyId AND id IN (:ids) AND deleted_at IS NULL",
+                (rs, row) -> rs.getString("name"));
     }
 }

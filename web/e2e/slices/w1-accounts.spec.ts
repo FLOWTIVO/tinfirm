@@ -324,12 +324,12 @@ test.describe('W1: Accounts', { tag: ['@app', '@phone'] }, () => {
       await expect(dialog).toContainText('Tinfirm may not call this address');
       await check(carol, testInfo, 'mcp-refused', { dialog: true });
 
-      // A public address (never called before its tools are read) registers it, and its page opens. Not a
-      // documentation range: the guard refuses those as special-use, as no internet host is in them.
+      // A public address registers it, and its tools open; Tinfirm's own read of them finds no MCP server there. Not
+      // a documentation range: the guard refuses those as special-use, as no internet host is in them.
       await dialog.getByLabel('Address').fill('https://140.82.112.3/mcp');
       await dialog.getByRole('button', { name: 'Add server' }).click();
       // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
-      await expect(carol).toHaveURL(new RegExp(`${appPath('/systems/')}[0-9a-f-]{36}$`));
+      await expect(carol).toHaveURL(new RegExp(`${appPath('/systems/')}[0-9a-f-]{36}\\?tab=tools$`));
 
       await openAccounts(carol, appPath('/accounts'));
       const row = system(carol, name);

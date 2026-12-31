@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.diagnostics.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.ILoggerFactory;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,7 @@ import ch.qos.logback.core.UnsynchronizedAppenderBase;
  * flush asks it to.
  */
 @Component
+@RequiredArgsConstructor
 class ErrorLogCapture implements SmartLifecycle {
 
     static final String APPENDER_NAME = "tinfirm-error-reports";
@@ -30,10 +32,6 @@ class ErrorLogCapture implements SmartLifecycle {
     private final ErrorCapture capture;
 
     private @Nullable Appender appender;
-
-    ErrorLogCapture(ErrorCapture capture) {
-        this.capture = capture;
-    }
 
     @Override
     public synchronized void start() {

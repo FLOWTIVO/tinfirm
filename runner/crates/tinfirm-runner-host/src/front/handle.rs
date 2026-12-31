@@ -40,6 +40,7 @@ use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
 use crate::confine::{self, Status};
+use crate::util::lock;
 
 use super::wire::{self, MAX_TO_FRONT, ToFront, ToMain};
 
@@ -217,10 +218,6 @@ pub const MAX_ABANDONED: usize = 64;
 
 /// The front's requests that wait for their consumer.
 const REQUEST_QUEUE: usize = 64;
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// How often at most `run` warns that the kernel refuses it to pass descriptors.
 const IN_FLIGHT_WARNING_EVERY: Duration = Duration::from_secs(60);

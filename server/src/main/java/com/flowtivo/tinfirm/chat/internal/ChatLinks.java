@@ -3,7 +3,6 @@ package com.flowtivo.tinfirm.chat.internal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -13,9 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -76,9 +74,8 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * Both sides are told of a link: the direct message, and the member's inbox for 7 days with its unlink.
  */
 @Component
+@Slf4j
 class ChatLinks {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatLinks.class);
 
     static final int MAX_HELD = 5;
 
@@ -570,10 +567,5 @@ class ChatLinks {
 
     static String hash(String token) {
         return Sha256.hex(token.strip());
-    }
-
-    /** A time as the link's page names it. */
-    static String clock(Instant at) {
-        return DateTimeFormatter.ofPattern("HH:mm 'UTC'").format(at.atOffset(ZoneOffset.UTC));
     }
 }

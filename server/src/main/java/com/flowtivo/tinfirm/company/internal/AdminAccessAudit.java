@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,13 +21,10 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * built (threat model 1.15 and Q5); no milestone is set for it.
  */
 @Component
+@RequiredArgsConstructor
 class AdminAccessAudit {
 
     private final AuditLog auditLog;
-
-    AdminAccessAudit(AuditLog auditLog) {
-        this.auditLog = auditLog;
-    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, label = AfterTransaction.BOOKKEEPING)
     public void record(UUID companyId, UUID adminUserId, CompanyPermission permission) {

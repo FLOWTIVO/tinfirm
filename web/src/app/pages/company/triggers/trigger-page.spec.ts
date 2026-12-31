@@ -114,6 +114,61 @@ describe('TriggerPage', () => {
     );
   });
 
+  it('names the triggers it hears, and lets rounds that wait go on (ADR-0140)', async () => {
+    const waits = aTriggerFiring({
+      id: 'f-waits',
+      subjectKey: 'acme/shop#2',
+      event: 'COMMENTED',
+      outcome: 'SKIPPED_ROUNDS',
+      reason: 'Other agents woke it 3 times since a person last did',
+      heardTriggerId: 't-review',
+      heardTriggerName: 'Review changes',
+      waitsForPerson: true,
+    });
+    const over = { ...waits, id: 'f-over', waitsForPerson: false, heardTriggerName: null };
+    const hears = {
+      triggers: [{ triggerId: 't-review', name: 'Review changes' }, { triggerId: 't-hidden' }],
+      maxRounds: 3,
+    };
+    await open(aTrigger({ hears }), { [`GET ${TRIGGER}/firings`]: { items: [waits, over] } });
+    const rule = $('[data-testid=trigger-hears]')!;
+    expect(words(rule)).toBe(
+      'Also hears The agent of Review changes The agent of a trigger you do not see Asks a person after 3 rounds',
+    );
+    expect(rule.querySelector('a')?.getAttribute('href')).toBe('/c/c1/triggers/t-review');
+    expect(words($('[data-firing=f-waits]'))).toContain('by the agent of Review changes');
+    expect(words($('[data-firing=f-waits]'))).toContain('Waits for a person: Other agents woke it');
+    expect(words($('[data-firing=f-over]'))).toContain('by the agent of another trigger');
+    expect(words($('[data-firing=f-over]'))).toContain('Waited for a person');
+    expect($('[data-firing=f-over] [data-testid=go-on]')).toBeNull();
+
+    $('[data-firing=f-waits] [data-testid=go-on]')!.click();
+    const wentOn = aTriggerFiring({ id: 'f-on', outcome: 'CONTINUED', manualBy: 'u-alice' });
+    const served = await answer({
+      [`POST ${TRIGGER}/firings/f-waits/go-on`]: wentOn,
+      [`GET ${TRIGGER}/firings`]: { items: [wentOn, over] },
+    });
+    expect(served.filter((r) => r.request.method === 'POST')).toHaveLength(1);
+    expect($('[data-testid=go-on]')).toBeNull();
+    expect($('[data-firing=f-on]')).not.toBeNull();
+  });
+
+  it('reads the firings again when someone else let them go on, and offers it to nobody who may not run it', async () => {
+    const waits = aTriggerFiring({ outcome: 'SKIPPED_ROUNDS', waitsForPerson: true });
+    await open(aTrigger(), { [`GET ${TRIGGER}/firings`]: { items: [waits] } });
+    $('[data-testid=go-on]')!.click();
+    await answer({
+      [`POST ${TRIGGER}/firings/f1/go-on`]: new Refuse(409, 'ROUNDS_NOT_WAITING'),
+      [`GET ${TRIGGER}/firings`]: { items: [{ ...waits, waitsForPerson: false }] },
+    });
+    expect($('[data-testid=go-on]')).toBeNull();
+    TestBed.resetTestingModule();
+    await open(aTrigger({ rights: { ...AUTHOR, runs: false } }), {
+      [`GET ${TRIGGER}/firings`]: { items: [waits] },
+    });
+    expect($('[data-testid=go-on]')).toBeNull();
+  });
+
   it.each<[string, TriggerRights, string[]]>([
     ['its author', AUTHOR, ['run-now', 'pause-trigger', 'edit-trigger', 'delete-trigger']],
     ['its team', TEAM, ['run-now', 'pause-trigger']],

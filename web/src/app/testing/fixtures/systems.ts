@@ -4,6 +4,7 @@ import type {
   SystemKind,
   SystemRepository,
   SystemTool,
+  SystemToolList,
 } from '../../api/generated/models';
 import { AT, IDS } from './ids';
 
@@ -17,6 +18,9 @@ const RECEIVES_DATA: readonly SystemKind[] = [
   'GITLAB',
   'MCP',
   'SLACK',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ];
 
 export function aSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem {
@@ -91,6 +95,22 @@ export function aSystemRepository(overrides: Partial<SystemRepository> = {}): Sy
     name: 'acme/shop',
     url: 'https://github.com/acme/shop',
     defaultBranch: 'main',
+    ...overrides,
+  };
+}
+
+/** An MCP server's tools as Tinfirm read them an hour ago, and reads them again in five (ADR-0134). */
+export function aCatalogue(
+  items: SystemTool[] = [],
+  overrides: Partial<SystemToolList> = {},
+): SystemToolList {
+  const hours = (n: number) => new Date(Date.now() + n * 60 * 60 * 1000).toISOString();
+  return {
+    items,
+    readAt: hours(-1),
+    nextReadAt: hours(5),
+    readPending: false,
+    readError: null,
     ...overrides,
   };
 }

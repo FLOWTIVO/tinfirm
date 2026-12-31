@@ -277,6 +277,9 @@ final class Renderings {
                 text.line("  Arguments: " + subject.get("arguments"));
             }
         }
+        if (s(decision, "warning") != null) {
+            text.line("  Warning: Tinfirm held this call. " + s(decision, "warning"));
+        }
         if (s(decision, "reason") != null) {
             text.line("  Reason: " + s(decision, "reason"));
         }
@@ -299,7 +302,7 @@ final class Renderings {
         text.line("Inbox: " + count(counts, "decisions", "decision") + " to decide, " + count(counts, "bindings",
                 "account choice") + ", " + count(counts, "failed", "failed conversation") + ", "
                 + count(counts, "waiting", "waiting conversation") + ", " + count(counts, "accounts",
-                        "company account") + " to reconnect.");
+                        "company account") + " to reconnect, " + count(counts, "drafts", "draft") + " to review.");
         List<JsonNode> items = items(inbox.get("items"));
         if (items.isEmpty()) {
             text.line("Nothing waits for the person now.");
@@ -335,6 +338,18 @@ final class Renderings {
             if (account != null && account.isObject()) {
                 text.line("  Company account on " + s(account, "systemName") + ": " + s(account, "reason") + ", "
                         + s(account, "conversations") + " conversations wait");
+            }
+            JsonNode drafts = item.get("drafts");
+            if (drafts != null && drafts.isObject()) {
+                text.line("  " + count(drafts, "count", "draft") + " from " + ("CLIENT".equals(s(drafts, "source"))
+                        ? quoted(s(drafts, "clientName")) : "the Setup assistant") + ": " + String.join(", ", strings(
+                                drafts.get("titles")).stream().map(Renderings::quoted).toList())
+                        + "; the person applies or discards them in Tinfirm");
+            }
+            JsonNode notification = item.get("notification");
+            if (notification != null && notification.isObject()) {
+                text.line("  The agent says" + optional(" ", s(notification, "title")) + ": "
+                        + oneLine(s(notification, "message"), 2000));
             }
             JsonNode trigger = item.get("trigger");
             if (trigger != null && trigger.isObject()) {
@@ -391,7 +406,7 @@ final class Renderings {
             .filter(Objects::nonNull)
             .findFirst()
             .ifPresent(withheld -> text.line("A note above Standard reads " + Withholding.WITHHELD + ": its text is "
-                    + "shown in Tinfirm, not to an AI client, whose model Tinfirm cannot know."));
+                    + "shown in Tinfirm, " + Withholding.NOT_HERE + "."));
         text.open("the memory's notes, as the agent wrote them");
         for (JsonNode note : notes) {
             String about = s(note, "about");

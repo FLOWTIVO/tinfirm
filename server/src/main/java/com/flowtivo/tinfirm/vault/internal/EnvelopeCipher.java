@@ -9,6 +9,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.MasterKeyProvider;
@@ -20,6 +21,7 @@ import com.flowtivo.tinfirm.vault.MasterKeyProvider;
  * of the instance). Plaintext and DEK buffers are wiped after use.
  */
 @Component
+@RequiredArgsConstructor
 class EnvelopeCipher {
 
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
@@ -33,10 +35,6 @@ class EnvelopeCipher {
     private final MasterKeyProvider masterKeys;
 
     private final SecureRandom random = new SecureRandom();
-
-    EnvelopeCipher(MasterKeyProvider masterKeys) {
-        this.masterKeys = masterKeys;
-    }
 
     EncryptedValue encrypt(Aad aad, byte[] plaintext) {
         byte[] dek = new byte[DEK_BYTES];

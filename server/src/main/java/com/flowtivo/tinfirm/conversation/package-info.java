@@ -24,6 +24,10 @@
  * conversations by counts, for a leaver's checklist); it implements {@code system.SystemSwitchDependents}. The port
  * {@link com.flowtivo.tinfirm.conversation.ConversationCosts} (what a conversation cost, the governance module's
  * {@code run_spend} as the caller sees spend) fills {@code Conversation.cost} and {@code ConversationSummary.costUsd}.
+ * <p>
+ * ADR-0142: the port {@link com.flowtivo.tinfirm.conversation.CallChecks} (the checks of a tool call that nobody
+ * approves, the governance module's under {@code ee/}), and
+ * {@link com.flowtivo.tinfirm.conversation.ConversationWords} (what was said in a conversation, for those checks).
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Conversations")
 package com.flowtivo.tinfirm.conversation;

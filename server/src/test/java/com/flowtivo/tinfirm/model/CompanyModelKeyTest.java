@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.model.internal.KeyReconciliation;
+import com.flowtivo.tinfirm.shared.security.SystemContext;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
@@ -30,6 +31,9 @@ class CompanyModelKeyTest extends IntegrationTest {
 
     @Autowired
     private KeyReconciliation reconciliation;
+
+    @Autowired
+    private PlatformModel platformModel;
 
     private String path(TestCompany company) {
         return company.path("/model-access/company-key");
@@ -137,6 +141,40 @@ class CompanyModelKeyTest extends IntegrationTest {
         assertThat(auditEvents(owner, company, "model_key.rotated")).anySatisfy(event -> assertThat(
                 event.get("details").get("holder").asString()).isEqualTo("company"));
         assertNoKeyInAudit(owner, company, first, next);
+    }
+
+    /** ADR-0135: the company's key has a budget too, which no spend would count against. */
+    @Test
+    void theCompanysKeyDoesNotPayForAModelWithoutAPrice() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = gateway(company);
+        assertThat(owner.patch(path(company), Map.of("models", List.of("tidy-free", "tidy-unpriced"))).status())
+            .isEqualTo(200);
+        litellm.price("tidy-free", 0, 0);
+        litellm.deployment("tidy-unpriced", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+        try {
+            int before = litellm.requests("/v1/chat/completions").size();
+            PlatformModel.Completion refused = SystemContext.callInCompany(company.id(),
+                    () -> platformModel.complete(company.id(), "memory", "tidy-unpriced", "Tidy.", "Notes", 100));
+            assertThat(refused).isInstanceOfSatisfying(PlatformModel.Completion.Unavailable.class, unavailable -> {
+                assertThat(unavailable.reason()).isEqualTo("MODEL_PRICE_MISSING");
+                assertThat(unavailable.detail()).contains("tidy-unpriced");
+            });
+            assertThat(litellm.requests("/v1/chat/completions")).hasSize(before);
+            SystemContext.callInCompany(company.id(),
+                    () -> platformModel.complete(company.id(), "memory", "tidy-free", "Tidy.", "Notes", 100));
+            assertThat(litellm.requests("/v1/chat/completions")).hasSize(before + 1);
+
+            // Allowed by an admin, it is called like any other.
+            assertThat(owner.put(company.path("/model-settings/models-without-price"),
+                    Map.of("model", "tidy-unpriced", "allowed", true)).status()).isEqualTo(200);
+            SystemContext.callInCompany(company.id(),
+                    () -> platformModel.complete(company.id(), "memory", "tidy-unpriced", "Tidy.", "Notes", 100));
+            assertThat(litellm.requests("/v1/chat/completions")).hasSize(before + 2);
+        }
+        finally {
+            List.of("tidy-free", "tidy-unpriced").forEach(litellm::removePrice);
+        }
     }
 
     private void assertNoKeyInAudit(ApiClient reader, TestCompany company, FakeLiteLlm.Key... keys) {

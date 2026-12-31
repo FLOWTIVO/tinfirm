@@ -19,9 +19,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -67,9 +66,8 @@ import io.github.bucket4j.EstimationProbe;
  * Then the request runs as the token ({@link ScimAuthentication}) in the token's company's tenant context, and the
  * token's {@code last_used_at} is written, at most once a minute. The limits are in memory, per replica.
  */
+@Slf4j
 final class ScimRequestFilter extends OncePerRequestFilter {
-
-    private static final Logger log = LoggerFactory.getLogger(ScimRequestFilter.class);
 
     private static final long MAX_TRACKED_KEYS = 100_000;
 

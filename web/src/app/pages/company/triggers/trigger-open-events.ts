@@ -4,6 +4,7 @@ import { lucideShieldAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import type { TriggerOpenToAnyone } from '../../../api/generated/models';
 import { Time } from '../../../shared/time';
+import { capitalised } from '../../../shared/words';
 
 /**
  * The warning of a trigger anyone may drive (plan §4.5; the package 4 contract, §5.8,
@@ -59,19 +60,21 @@ import { Time } from '../../../shared/time';
             </li>
           }
         </ul>
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          <button
-            hlmBtn
-            variant="outline"
-            size="sm"
-            type="button"
-            class="max-sm:h-11"
-            data-testid="ask-every-write"
-            (click)="askEveryWrite.emit()"
-          >
-            Ask before every write
-          </button>
-        </div>
+        @if (fixable()) {
+          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <button
+              hlmBtn
+              variant="outline"
+              size="sm"
+              type="button"
+              class="max-sm:h-11"
+              data-testid="ask-every-write"
+              (click)="askEveryWrite.emit()"
+            >
+              Ask before every write
+            </button>
+          </div>
+        }
       }
       @if (o.acknowledgementNeeded && !o.acknowledgementMissing && acknowledgedAt()) {
         <p class="text-muted-foreground text-xs" data-testid="acknowledged-before">
@@ -111,6 +114,8 @@ export class TriggerOpenEvents {
   /** When the stored trigger's author acknowledged it: a change needs no new tick. */
   readonly acknowledgedAt = input<string | null>(null);
   readonly ackError = input<string | null>(null);
+  /** Whether the place it stands in can set every write to ask; a draft of a change cannot. */
+  readonly fixable = input(true);
 
   /** "Ask before every write": every write tool of the agent asks the team. */
   readonly askEveryWrite = output<void>();
@@ -132,7 +137,5 @@ export class TriggerOpenEvents {
     return 'with my own account';
   });
 
-  protected capitalised(text: string): string {
-    return text ? text[0].toUpperCase() + text.slice(1) : text;
-  }
+  protected readonly capitalised = capitalised;
 }

@@ -12,6 +12,11 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideCircleAlert,
+  lucideCopy,
+  lucideDownload,
+  lucideEllipsis,
+  lucideFileInput,
+  lucideFlaskConical,
   lucideInfo,
   lucideMessageSquare,
   lucidePause,
@@ -23,12 +28,13 @@ import {
   lucideUsers,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   deleteAgent,
+  exportAgent,
   getAgent,
   getAgentReadiness,
   listMyAccounts,
@@ -41,7 +47,9 @@ import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { canEditAgent, canUseAgent, isViewer, mayWork } from '../../../core/permissions';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
+import { saveFile } from '../../../shared/files/save-file';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Markdown } from '../../../shared/markdown';
@@ -55,6 +63,7 @@ import {
 } from '../../../shared/runner-hosts/isolation-view';
 import { AccessReviewPanel } from './access-review-panel';
 import { AgentDefinition } from './agent-definition';
+import { AgentImportDialog } from './agent-import-dialog';
 import { AgentSkills } from './agent-skills';
 import { notUsableText, runtimesText, sharingText } from './agent-labels';
 import { WideningCard } from './widening-card';
@@ -69,19 +78,23 @@ const NOT_EDITABLE = {
  * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
  * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
  * new version to accept (the widening card); and, for whoever may edit it, the access review
- * (ADR-0128), Edit, Pause (with stopping the turns that run) or Resume, and Delete.
+ * (ADR-0128), Edit, its test cases (ADR-0138), Pause (with stopping the turns that run) or Resume,
+ * and Delete. Its menu copies it into a new agent, exports it as a file, and for an editor imports a
+ * change of it (ADR-0139).
  */
 @Component({
   selector: 'app-agent-page',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
+    HlmDropdownMenuImports,
     HlmSpinner,
     AccessReviewPanel,
     AgentDefinition,
+    AgentImportDialog,
     AgentSkills,
     ErrorState,
     ListSkeleton,
@@ -96,6 +109,11 @@ const NOT_EDITABLE = {
     provideIcons({
       lucideArrowLeft,
       lucideCircleAlert,
+      lucideCopy,
+      lucideDownload,
+      lucideEllipsis,
+      lucideFileInput,
+      lucideFlaskConical,
       lucideInfo,
       lucideMessageSquare,
       lucidePause,
@@ -216,6 +234,16 @@ const NOT_EDITABLE = {
                   <ng-icon name="lucidePencil" aria-hidden="true" />
                   Edit
                 </a>
+                <a
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  data-testid="agent-tests"
+                  [routerLink]="['/c', companyId, 'agents', a.id, 'tests']"
+                >
+                  <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+                  Test cases
+                </a>
                 @if (a.status === 'ACTIVE') {
                   <button
                     hlmBtn
@@ -241,8 +269,85 @@ const NOT_EDITABLE = {
                   Delete
                 </button>
               }
+              @if (!a.builtIn) {
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="icon-sm"
+                  type="button"
+                  data-testid="agent-menu"
+                  [attr.aria-label]="'More actions for ' + a.name"
+                  [hlmDropdownMenuTrigger]="menu"
+                  align="end"
+                >
+                  <ng-icon name="lucideEllipsis" aria-hidden="true" />
+                </button>
+              }
             </div>
           </header>
+
+          <ng-template #menu>
+            <hlm-dropdown-menu class="w-76">
+              @if (member()) {
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  class="items-start gap-2.5 px-2.5 py-2 text-start"
+                  data-testid="duplicate-agent"
+                  (triggered)="duplicate()"
+                >
+                  <ng-icon name="lucideCopy" class="mt-0.5" aria-hidden="true" />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="font-semibold">Duplicate</span>
+                    <span class="text-muted-foreground text-xs"
+                      >A new agent of your own, filled in like this one</span
+                    >
+                  </span>
+                </button>
+              }
+              <button
+                hlmDropdownMenuItem
+                type="button"
+                class="items-start gap-2.5 px-2.5 py-2 text-start"
+                data-testid="export-agent"
+                (triggered)="export()"
+              >
+                <ng-icon name="lucideDownload" class="mt-0.5" aria-hidden="true" />
+                <span class="flex min-w-0 flex-col">
+                  <span class="font-semibold">Export as a file</span>
+                  <span class="text-muted-foreground text-xs"
+                    >Its settings and instructions, without accounts or secrets</span
+                  >
+                </span>
+              </button>
+              @if (editable()) {
+                <button
+                  hlmDropdownMenuItem
+                  type="button"
+                  class="items-start gap-2.5 px-2.5 py-2 text-start"
+                  data-testid="import-change"
+                  (triggered)="importing.set(true)"
+                >
+                  <ng-icon name="lucideFileInput" class="mt-0.5" aria-hidden="true" />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="font-semibold">Import a change…</span>
+                    <span class="text-muted-foreground text-xs"
+                      >From its file: you review the change before it applies</span
+                    >
+                  </span>
+                </button>
+              }
+            </hlm-dropdown-menu>
+          </ng-template>
+
+          @if (companyId) {
+            <app-agent-import-dialog
+              [companyId]="companyId"
+              [open]="importing()"
+              [target]="a"
+              (closed)="importing.set(false)"
+            />
+          }
 
           @if (a.status === 'PAUSED') {
             <div
@@ -455,85 +560,52 @@ const NOT_EDITABLE = {
       </div>
     }
 
-    <hlm-alert-dialog [state]="pauseOpen() ? 'open' : 'closed'" (closed)="pauseOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Pause {{ agent()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its conversations start no turn and run no approved call until you resume it. People see
-            that it is paused.
-          </p>
-        </hlm-alert-dialog-header>
-        <label class="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            class="accent-primary mt-0.5 size-4 shrink-0"
-            data-testid="stop-running"
-            [checked]="stopRunning()"
-            (change)="stopRunning.set($any($event.target).checked)"
-          />
-          <span>
-            Also stop the turns running now
-            <span class="text-muted-foreground block text-xs"
-              >For an agent that misbehaves: its running turns are cancelled.</span
-            >
-          </span>
-        </label>
-        @if (actionError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="pause-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            data-testid="confirm-pause"
-            [disabled]="busy()"
-            (click)="pause()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Pause agent
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="pauseOpen()"
+      heading="Pause {{ agent()?.name }}?"
+      confirmLabel="Pause agent"
+      [destructive]="false"
+      [busy]="busy()"
+      [error]="actionError()"
+      confirmTestId="confirm-pause"
+      errorTestId="pause-error"
+      (confirm)="pause()"
+      (closed)="pauseOpen.set(false)"
+    >
+      Its conversations start no turn and run no approved call until you resume it. People see that
+      it is paused.
 
-    <hlm-alert-dialog [state]="deleteOpen() ? 'open' : 'closed'" (closed)="deleteOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Delete {{ agent()?.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Its conversations end and everyone’s settings of it go; their history stays. Its name
-            and handle are free again. You can’t undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (actionError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete"
-            [disabled]="busy()"
-            (click)="remove()"
+      <label confirmDetails class="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          class="accent-primary mt-0.5 size-4 shrink-0"
+          data-testid="stop-running"
+          [checked]="stopRunning()"
+          (change)="stopRunning.set($any($event.target).checked)"
+        />
+        <span>
+          Also stop the turns running now
+          <span class="text-muted-foreground block text-xs"
+            >For an agent that misbehaves: its running turns are cancelled.</span
           >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete agent
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+        </span>
+      </label>
+    </app-confirm-dialog>
+
+    <app-confirm-dialog
+      [open]="deleteOpen()"
+      heading="Delete {{ agent()?.name }}?"
+      confirmLabel="Delete agent"
+      [busy]="busy()"
+      [error]="actionError()"
+      confirmTestId="confirm-delete"
+      errorTestId="delete-error"
+      (confirm)="remove()"
+      (closed)="deleteOpen.set(false)"
+    >
+      Its conversations end and everyone’s settings of it go; their history stays. Its name and
+      handle are free again. You can’t undo this.
+    </app-confirm-dialog>
   `,
 })
 export class AgentPage {
@@ -628,6 +700,28 @@ export class AgentPage {
   protected onAccepted(): void {
     this.agentRes.reload();
     this.notify.success('Version accepted', 'Your conversations use it from their next turn.');
+  }
+
+  // --- Copy, export, import (ADR-0139) --------------------------------------------------------
+
+  protected readonly importing = signal(false);
+
+  protected duplicate(): void {
+    void this.router.navigate(['/c', this.current.id(), 'agents', 'new'], {
+      queryParams: { from: this.agentId() },
+    });
+  }
+
+  protected async export(): Promise<void> {
+    const companyId = this.current.id();
+    const a = this.agent();
+    if (!companyId || !a) return;
+    try {
+      const file = await this.api.invoke(exportAgent, { companyId, agentId: a.id });
+      saveFile(file, `${a.handle}.agent.md`);
+    } catch (error) {
+      this.notify.error(`Couldn't export ${a.name}`, error);
+    }
   }
 
   // --- Pause, resume, delete ------------------------------------------------------------------

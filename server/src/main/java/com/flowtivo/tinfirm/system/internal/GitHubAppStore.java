@@ -7,22 +7,20 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code system_github_app} (V088): a {@code GITHUB} system's one GitHub App (ADR-0116). */
 @Repository
+@RequiredArgsConstructor
 class GitHubAppStore {
 
     private static final String COLUMNS = "system_id, company_id, app_id, app_slug, app_name, private_key_secret_id,"
             + " set_at, set_by";
 
     private final JdbcClient jdbc;
-
-    GitHubAppStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The App's row; its key is the managed secret {@code privateKeySecretId}. */
     record AppRow(UUID systemId, UUID companyId, long appId, @Nullable String slug, @Nullable String name,

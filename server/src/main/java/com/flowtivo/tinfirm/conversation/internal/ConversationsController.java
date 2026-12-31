@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -44,6 +45,7 @@ import com.flowtivo.tinfirm.shared.web.EventStreamSupport;
  * the MCP endpoint takes in the {@code CLIENT} view (the package 6 contract, open point 20).
  */
 @RestController
+@RequiredArgsConstructor
 class ConversationsController implements ConversationsApi {
 
     private static final ConversationView APP = ConversationView.APP;
@@ -60,15 +62,6 @@ class ConversationsController implements ConversationsApi {
     private final ConversationStreams streams;
 
     private final Proposals proposals;
-
-    ConversationsController(ConversationReads reads, ConversationCommands commands, ConversationReaders readers,
-            ConversationStreams streams, Proposals proposals) {
-        this.proposals = proposals;
-        this.reads = reads;
-        this.commands = commands;
-        this.readers = readers;
-        this.streams = streams;
-    }
 
     @Override
     public ResponseEntity<String> streamConversation(UUID companyId, UUID conversationId) {

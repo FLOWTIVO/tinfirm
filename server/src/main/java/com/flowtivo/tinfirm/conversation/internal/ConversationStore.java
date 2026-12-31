@@ -10,13 +10,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,6 +31,7 @@ import com.flowtivo.tinfirm.shared.text.Texts;
  * security: the conversations of the package 3 contract, §3.8 and §3.10.
  */
 @Repository
+@RequiredArgsConstructor
 class ConversationStore {
 
     private static final String COLUMNS = "id, company_id, agent_id, key, title, place, origin, person_principal_id,"
@@ -42,7 +42,7 @@ class ConversationStore {
             + " result_next_steps::text AS result_next_steps, result_open_questions::text AS result_open_questions,"
             + " failure_class, failure_cause, created_at, updated_at, created_by, content_purged_at, erased_at,"
             + " trigger_id, author_principal_id, chain_depth, place_ref::text AS place_ref, branch, shadow,"
-            + " security_level";
+            + " security_level, agent_candidate_id";
 
     private static final String MESSAGE_COLUMNS = "id, company_id, conversation_id, kind, author_principal_id, body,"
             + " answers_open_questions, run_id, decision_id, unanswered, created_at, purged_at, external_id,"
@@ -62,11 +62,6 @@ class ConversationStore {
 
     /** Each write below signals the conversation's live streams once its transaction commits. */
     private final ConversationSignals signals;
-
-    ConversationStore(JdbcClient jdbc, ConversationSignals signals) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-    }
 
     /**
      * A conversation row: what {@link ConversationInfo} shows, and the latest turn's result and failure.
@@ -118,10 +113,6 @@ class ConversationStore {
         /** A person's message the running turn took while it worked. */
         boolean steered() {
             return DELIVERED.equals(steering);
-        }
-
-        boolean external() {
-            return "EXTERNAL".equals(kind);
         }
 
         boolean person() {
@@ -187,10 +178,6 @@ class ConversationStore {
 
     // ---- conversations ---------------------------------------------------------------------------------------------
 
-    void insert(ConversationInfo conversation, @Nullable UUID subscriptionHostId, @Nullable UUID createdBy) {
-        insert(conversation, subscriptionHostId, createdBy, null);
-    }
-
     /**
      * Inserts the conversation; a trigger's with its place's reference (V011: {@code TRACKER_ISSUE}'s
      * {@code {systemId, subjectId, key, kind, url}}, {@code SCHEDULE}'s {@code {triggerId, firingId, dueAt}}), and a
@@ -205,9 +192,10 @@ class ConversationStore {
                                           payer_principal_id, model_access, subscription_host_id, subscription_label,
                                           workspace, granted_hosts, state, waiting_on, turn_count, created_at,
                                           updated_at, created_by, trigger_id, author_principal_id, chain_depth,
-                                          place_ref, branch, shadow, security_level)
+                                          place_ref, branch, shadow, security_level,
+                                          agent_candidate_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS varchar(260)[]),
-                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)""")
+                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)""")
             .params(conversation.id(), conversation.companyId(), conversation.agentId(), conversation.key(),
                     conversation.title(), conversation.place().name(), conversation.origin().name(),
                     conversation.personPrincipalId(), subject != null ? subject.systemId() : null,
@@ -220,7 +208,7 @@ class ConversationStore {
                     conversation.grantedHosts().toArray(String[]::new), ts(conversation.createdAt()),
                     ts(conversation.updatedAt()), createdBy, conversation.triggerId(), conversation.authorPrincipalId(),
                     conversation.chainDepth(), placeRef, conversation.branch(), conversation.shadow(),
-                    conversation.securityLevel().name())
+                    conversation.securityLevel().name(), conversation.candidateId())
             .update();
     }
 
@@ -236,20 +224,6 @@ class ConversationStore {
                 + " AND security_level = ANY (?)")
             .params(level.name(), companyId, id, level.below())
             .update() > 0;
-    }
-
-    /** The security levels of the conversations (ADR-0131), by id; a conversation not found is left out. */
-    Map<UUID, SecurityLevel> securityLevels(UUID companyId, Collection<UUID> ids) {
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, SecurityLevel> levels = new HashMap<>();
-        jdbc.sql("SELECT id, security_level FROM conversation WHERE company_id = ? AND id = ANY (?)")
-            .params(companyId, ids.toArray(UUID[]::new))
-            .query((rs, row) -> levels.put(rs.getObject("id", UUID.class),
-                    SecurityLevel.valueOf(rs.getString("security_level"))))
-            .list();
-        return levels;
     }
 
     Optional<ConversationRow> find(UUID companyId, UUID id) {
@@ -324,6 +298,8 @@ class ConversationStore {
             int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM conversation WHERE company_id = ?");
         List<Object> params = new ArrayList<>(List.of(companyId));
+        // A test is found on its agent's page (ADR-0138).
+        sql.append(" AND agent_candidate_id IS NULL");
         where(sql, params, filter);
         if (afterUpdatedAt != null && afterId != null) {
             sql.append(" AND (updated_at, id) < (?, ?)");
@@ -343,7 +319,7 @@ class ConversationStore {
                        count(*) AS conversations, count(*) FILTER (WHERE state = 'OPEN') AS open,
                        max(updated_at) AS last_activity
                   FROM conversation
-                 WHERE company_id = ? AND subject_key IS NOT NULL""");
+                 WHERE company_id = ? AND subject_key IS NOT NULL AND agent_candidate_id IS NULL""");
         List<Object> params = new ArrayList<>(List.of(companyId));
         if (systemId != null) {
             sql.append(" AND subject_system_id = ?");
@@ -593,6 +569,15 @@ class ConversationStore {
         return oldestFirst;
     }
 
+    /** The first message a person wrote in the conversation. */
+    Optional<MessageRow> firstOfPerson(UUID companyId, UUID conversationId) {
+        return jdbc.sql("SELECT " + MESSAGE_COLUMNS + " FROM message WHERE company_id = ? AND conversation_id = ?"
+                + " AND kind = 'PERSON' ORDER BY created_at, id LIMIT 1")
+            .params(companyId, conversationId)
+            .query(ConversationStore::message)
+            .optional();
+    }
+
     long countMessages(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT count(*) FROM message WHERE company_id = ? AND conversation_id = ?")
             .params(companyId, conversationId)
@@ -616,6 +601,15 @@ class ConversationStore {
             .params(companyId, runId)
             .query(ConversationStore::message)
             .list();
+    }
+
+    /** The run that has the person's first message as its request: the first turn's, or its latest retry's. */
+    Optional<UUID> runOfFirstMessage(UUID companyId, UUID conversationId) {
+        return jdbc.sql("SELECT run_id FROM message WHERE company_id = ? AND conversation_id = ? AND kind = 'PERSON'"
+                + " AND run_id IS NOT NULL ORDER BY created_at, id LIMIT 1")
+            .params(companyId, conversationId)
+            .query(UUID.class)
+            .optional();
     }
 
     /** The turn's run takes the waiting messages, also those on their way to the turn before it (steering). */
@@ -792,7 +786,7 @@ class ConversationStore {
                 nullableInstant(rs, "last_turn_at"), instant(rs, "created_at"), instant(rs, "updated_at"),
                 rs.getObject("trigger_id", UUID.class), rs.getObject("author_principal_id", UUID.class),
                 rs.getInt("chain_depth"), rs.getString("branch"), rs.getBoolean("shadow"),
-                SecurityLevel.valueOf(rs.getString("security_level")));
+                SecurityLevel.valueOf(rs.getString("security_level")), rs.getObject("agent_candidate_id", UUID.class));
         return new ConversationRow(info, rs.getString("result_outcome"), rs.getString("result_summary"),
                 ConversationJson.strings(rs.getString("result_next_steps")),
                 ConversationJson.strings(rs.getString("result_open_questions")), rs.getString("failure_class"),

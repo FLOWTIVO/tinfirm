@@ -16,11 +16,13 @@ import {
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
+  lucideBell,
   lucideBot,
   lucideCheck,
   lucideCircleAlert,
   lucideEyeOff,
   lucideInbox,
+  lucideListChecks,
   lucideMessagesSquare,
   lucideX,
 } from '@ng-icons/lucide';
@@ -39,6 +41,7 @@ import type { Decision, InboxItem, MyAccount } from '../../../api/generated/mode
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { InboxCounts } from '../../../core/inbox-counts';
+import { without } from '../../../core/maps';
 import { isBreakGlass, isViewer, managesCompany } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
@@ -135,11 +138,13 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
   ],
   providers: [
     provideIcons({
+      lucideBell,
       lucideBot,
       lucideCheck,
       lucideCircleAlert,
       lucideEyeOff,
       lucideInbox,
+      lucideListChecks,
       lucideMessagesSquare,
       lucideX,
     }),
@@ -151,8 +156,33 @@ const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
     <div class="flex flex-col gap-4">
       <app-page-header
         title="Inbox"
-        description="What needs you comes first: questions, approvals and accounts to connect. Then the turns that stopped, and notices."
-      />
+        description="What needs you comes first: questions, approvals, drafts to review and accounts to connect. Then the turns that stopped, and notices."
+      >
+        <a
+          hlmBtn
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground max-sm:-ms-3 max-sm:h-10"
+          data-testid="inbox-notifications"
+          [routerLink]="['/c', companyId, 'notifications']"
+        >
+          <ng-icon name="lucideBell" aria-hidden="true" />
+          Notifications
+        </a>
+        @if (!viewer()) {
+          <a
+            hlmBtn
+            variant="ghost"
+            size="sm"
+            class="text-muted-foreground max-sm:h-10"
+            data-testid="inbox-drafts"
+            [routerLink]="['/c', companyId, 'drafts']"
+          >
+            <ng-icon name="lucideListChecks" aria-hidden="true" />
+            All drafts
+          </a>
+        }
+      </app-page-header>
       @if (viewer()) {
         <app-viewer-notice place="inbox" />
       }
@@ -829,12 +859,4 @@ export class Inbox {
     }
     this.refresh();
   }
-}
-
-/** The map without the key. */
-function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {
-  if (!map.has(key)) return map;
-  const copy = new Map(map);
-  copy.delete(key);
-  return copy;
 }

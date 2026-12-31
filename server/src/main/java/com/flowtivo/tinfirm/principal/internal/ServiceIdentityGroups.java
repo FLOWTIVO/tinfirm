@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.principal.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,16 +19,12 @@ import com.flowtivo.tinfirm.shared.api.model.GroupUsageItem;
  * whoever manages them ({@code MANAGE_SERVICE_IDENTITIES}), in one query.
  */
 @Component
+@RequiredArgsConstructor
 class ServiceIdentityGroups implements GroupDependents, GroupUses {
 
     private final ServiceIdentityService service;
 
     private final PrincipalStore store;
-
-    ServiceIdentityGroups(ServiceIdentityService service, PrincipalStore store) {
-        this.service = service;
-        this.store = store;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

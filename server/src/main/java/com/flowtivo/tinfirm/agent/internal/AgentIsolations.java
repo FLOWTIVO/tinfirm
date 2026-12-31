@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -27,17 +28,13 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * not offered: they are hidden from everyone but their owner, and count only for their owner's own runs.
  */
 @Component
+@RequiredArgsConstructor
 class AgentIsolations {
 
     private final RunnerDirectory runners;
 
     /** The trigger module's answer; without it, no agent starts from outside. */
     private final ObjectProvider<AgentStarts> starts;
-
-    AgentIsolations(RunnerDirectory runners, ObjectProvider<AgentStarts> starts) {
-        this.runners = runners;
-        this.starts = starts;
-    }
 
     /** The levels the company's hosts that serve one of the runtimes report, strongest first. */
     List<IsolationLevel> offered(UUID companyId, Collection<RuntimeKind> runtimes) {

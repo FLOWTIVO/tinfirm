@@ -5,6 +5,7 @@ import {
   licenceKeyMessage,
   seatsExhaustedMessage,
 } from '../shared/licence-labels';
+import { withPeriod } from '../shared/words';
 import type { CredentialMatch, FieldError, Problem } from './generated/models';
 
 /**
@@ -74,11 +75,20 @@ export type ProblemCode =
   | 'UNKNOWN_TOOL'
   | 'RUNTIME_NOT_LISTED'
   | 'MODEL_NOT_ALLOWED'
+  | 'MAIL_NOT_CONFIGURED'
+  | 'TELEGRAM_TOKEN_REFUSED'
+  | 'TELEGRAM_BOT_BUSY'
+  | 'PUSH_SERVICE_UNKNOWN'
+  | 'NOTIFICATION_CHANNEL_OFF'
   | 'MODEL_REQUIRED'
   | 'SUBSCRIPTION_NOT_SERVING'
   | 'SETTINGS_WIDEN'
   | 'AGENT_NOT_USABLE'
   | 'AGENT_NOT_EDITABLE'
+  | 'AGENT_TEST_CASE_LIMIT'
+  | 'AGENT_TEST_CASE_EXISTS'
+  | 'AGENT_TEST_RUNNING'
+  | 'CONVERSATION_IS_TEST'
   | 'AGENT_HAS_ACTIVE_RUNS'
   | 'NETWORK_HOST_LIMIT'
   // Conversations (package 3c, §15.7)
@@ -160,6 +170,7 @@ export type ProblemCode =
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
+  | 'ROUNDS_NOT_WAITING'
   // Agent memory (ADR-0063, §15.18)
   | 'MEMORY_FULL'
   // The skills library (ADR-0064, the skills contract §9)
@@ -273,12 +284,27 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   UNKNOWN_TOOL: 'This tool is not offered here.',
   RUNTIME_NOT_LISTED: 'The agent does not list this runtime.',
   MODEL_NOT_ALLOWED: 'Your model access does not allow this model.',
+  MAIL_NOT_CONFIGURED: 'This Tinfirm has no mail server yet. Whoever runs it sets one up first.',
+  TELEGRAM_TOKEN_REFUSED:
+    'Telegram does not know this token. Copy it from @BotFather again: digits, a colon, then letters.',
+  TELEGRAM_BOT_BUSY:
+    'This bot already sends its messages to another program. Make a bot of its own for Tinfirm.',
+  PUSH_SERVICE_UNKNOWN:
+    'Tinfirm does not know the push service of this browser. Use another browser.',
+  NOTIFICATION_CHANNEL_OFF: 'This channel is off now. Load the page again.',
   MODEL_REQUIRED: 'Choose a model: a budget pays only for a model the company’s gateway serves.',
   SUBSCRIPTION_NOT_SERVING: 'This subscription does not serve the runtime on your runner host.',
   SETTINGS_WIDEN: 'Your settings can narrow the agent, never widen it.',
   AGENT_NOT_USABLE:
     'This agent is not shared with you. Ask its owner to share it with you or your group.',
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can change this agent.',
+  AGENT_TEST_CASE_LIMIT:
+    'The agent has the most test cases it may have. Delete one you no longer need first.',
+  AGENT_TEST_CASE_EXISTS:
+    'The agent has a test case with this name, or one of this conversation, already.',
+  AGENT_TEST_RUNNING: 'The test still runs. Judge it once it has its result.',
+  CONVERSATION_IS_TEST:
+    'This is a test: it takes answers to the agent’s questions, and no other message.',
   AGENT_HAS_ACTIVE_RUNS:
     'A run of this agent is queued or running. Wait for it to finish or cancel it, then try again.',
   NETWORK_HOST_LIMIT: 'An agent may reach at most 100 network hosts.',
@@ -386,6 +412,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',
+  ROUNDS_NOT_WAITING:
+    'It does not wait for a person any more: it went on meanwhile, or its conversation ended.',
   MEMORY_FULL: 'The memory is full. Delete a note first, then accept this one.',
   SKILL_INVALID: 'The skill is not in the Agent Skills format.',
   SKILL_TOO_LARGE: 'The skill is too large.',
@@ -641,11 +669,6 @@ function statusMessage(status: number): string | undefined {
   return undefined;
 }
 
-function withPeriod(text: string): string {
-  const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-}
-
 /**
  * A human-readable message for a failed request. Per-code overrides win, then known problem
  * codes, then per-status overrides, then the server's `detail`, then a message for the status.
@@ -723,4 +746,14 @@ export function mapSubmissionError<T extends object>(
     fieldErrors,
     message: allMapped ? null : problemMessage(error, options.overrides),
   };
+}
+
+/**
+ * As `problemMessage`, for a form whose 400 names no field: the server's `detail` then says what it
+ * refused (the model, the time zone), which the general message for the code would hide.
+ */
+export function validationMessage(error: unknown, overrides: Record<string, string> = {}): string {
+  const problem = toProblem(error);
+  if (problem.code === 'VALIDATION_FAILED' && problem.detail) return problem.detail;
+  return problemMessage(error, overrides);
 }

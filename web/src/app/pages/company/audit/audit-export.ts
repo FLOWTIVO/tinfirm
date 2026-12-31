@@ -24,6 +24,7 @@ import { Api } from '../../../api/generated/api';
 import { exportCompanyAuditEvents, listCompanyAuditEvents } from '../../../api/generated/functions';
 import { problemMessage, readBlobError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { saveFile } from '../../../shared/files/save-file';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { DayPicker } from './day-picker';
 import { dayDate, dayKey, parseTypedDay, parseTypedTime, typedDay, utcOffset } from './days';
@@ -500,12 +501,7 @@ export class AuditExport {
         ...built.query,
       })) as unknown as Blob;
       const file = `audit-${companyId}.ndjson`;
-      const url = URL.createObjectURL(body);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      saveFile(body, file);
       this.done.set(file);
       this.exported.emit();
     } catch (failure) {

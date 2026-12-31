@@ -5,6 +5,7 @@ import { Api } from '../api/generated/api';
 import { logout } from '../api/generated/fn/auth/logout';
 import { getCurrentUser } from '../api/generated/fn/me/get-current-user';
 import type { CurrentUser } from '../api/generated/models';
+import { BrowserPush } from './browser-push';
 import { skipAuthRedirect } from './http-context';
 
 /**
@@ -17,6 +18,7 @@ import { skipAuthRedirect } from './http-context';
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly api = inject(Api);
+  private readonly push = inject(BrowserPush);
 
   private readonly _user = signal<CurrentUser | null>(null);
   private loaded = false;
@@ -54,8 +56,12 @@ export class Session {
     this.inflight = null;
   }
 
-  /** Ends the session on the server, then locally. Local state is cleared even if the call fails. */
+  /**
+   * Ends the session on the server, then locally. Local state is cleared even if the call fails.
+   * First this browser stops showing the user's push notifications (ADR-0133).
+   */
   async logout(): Promise<void> {
+    await this.push.signOut();
     try {
       await this.api.invoke(logout, {}, skipAuthRedirect());
     } finally {

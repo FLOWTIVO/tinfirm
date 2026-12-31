@@ -140,7 +140,7 @@ final class ToolResults {
     static ToolCallResult commented(String key, Subject.Posted posted) {
         ObjectNode structured = JSON.createObjectNode();
         structured.put("key", key);
-        structured.put("commentId", Long.toString(posted.id()));
+        structured.put("commentId", posted.id());
         structured.put("url", posted.url());
         return ToolCallResult.text("Commented on " + key + " (comment " + posted.id() + ")."
                 + (posted.url() != null ? " Link: " + posted.url() : ""), structured, false);
@@ -152,21 +152,35 @@ final class ToolResults {
         structured.put("key", key);
         structured.put("transition", transition.name());
         structured.put("status", transition.to());
+        if (transition.name().equals(transition.to())) {
+            return ToolCallResult.text("Moved " + key + " to the status `" + transition.name() + "`.", structured,
+                    false);
+        }
         return ToolCallResult.text("Moved " + key + " through the transition `" + transition.name() + "`"
                 + (transition.to() != null ? "; its status is " + transition.to() + " now." : "."), structured, false);
     }
 
-    /** The answer of {@code transition} when the issue's status offers no such transition: those it offers. */
+    /**
+     * The answer of {@code transition} when the issue's status offers no such transition, or its team has no such
+     * status (Linear): those there are.
+     */
     static ToolCallResult noSuchTransition(String key, String asked, List<Subject.Transition> offered) {
         List<String> names = new ArrayList<>();
+        boolean statuses = !offered.isEmpty()
+                && offered.stream().allMatch(transition -> transition.name().equals(transition.to()));
         ArrayNode offeredNode = JSON.createArrayNode();
         for (Subject.Transition transition : offered) {
-            names.add("`" + transition.name() + "`" + (transition.to() != null ? " (to " + transition.to() + ")" : ""));
+            names.add("`" + transition.name() + "`"
+                    + (transition.to() != null && !statuses ? " (to " + transition.to() + ")" : ""));
             offeredNode.addObject().put("name", transition.name()).put("status", transition.to());
         }
         ObjectNode structured = JSON.createObjectNode();
         structured.put("key", key);
         structured.set("offered", offeredNode);
+        if (statuses) {
+            return ToolCallResult.text("The team of " + key + " has no status `" + asked + "`. It has: "
+                    + String.join(", ", names) + ".", structured, true);
+        }
         return ToolCallResult.text("The status of " + key + " offers no transition named or leading to `" + asked
                 + "`. " + (names.isEmpty() ? "It offers none to this account."
                         : "It offers: " + String.join(", ", names) + "."), structured, true);

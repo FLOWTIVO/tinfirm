@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -128,6 +129,15 @@ public interface ConversationPurge {
     int purgeToolCalls(Collection<UUID> runIds);
 
     /**
+     * The tests (ADR-0138) that repeat how one of these conversations began, whoever ran them, each with whether it is
+     * open: they quote the same words, so an erasure of those conversations takes them too.
+     */
+    Map<UUID, Boolean> testsFrom(Collection<UUID> conversationIds);
+
+    /** The runs of the tests that repeat one of these turns: their prompts quoted what those did. */
+    Set<UUID> runsOfTestsFrom(Collection<UUID> runIds);
+
+    /**
      * Deletes the proposals of these runs (ADR-0126): what a shadow conversation's agent would have written in the
      * turns that may quote an erased person's words. An erasure that purges those runs' call journal calls it beside
      * {@link #purgeToolCalls}. Answers how many went.
@@ -158,8 +168,9 @@ public interface ConversationPurge {
     long countDismissals(UUID principalId);
 
     /**
-     * The conversations that are not the person's where they said, added or decided something that is kept, a
-     * trigger's conversations (which have no person) among them.
+     * The conversations that are not the person's where they said, added or decided something that is kept, or that a
+     * mention or a run by hand of theirs started or continued ({@link ConversationCopies#askedIn}); a trigger's
+     * conversations (which have no person) among them.
      */
     Set<UUID> authoredIn(UUID principalId, @Nullable UUID userId);
 

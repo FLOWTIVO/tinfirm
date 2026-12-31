@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ import com.flowtivo.tinfirm.shared.api.model.SamlProviderDetails;
  * {@code MANAGE_MEMBERS}: OWNER, ADMIN, and an instance admin's ADMIN view.
  */
 @Service
+@RequiredArgsConstructor
 class CompanySignInService {
 
     private final CompanyAccessGuard companyAccess;
@@ -47,16 +49,6 @@ class CompanySignInService {
     private final ObjectProvider<SamlLogin> samlLogin;
 
     private final ProvisionedMemberships memberships;
-
-    CompanySignInService(CompanyAccessGuard companyAccess, AuthProperties properties, TinfirmClientRegistrations oidc,
-            SamlSettings saml, ObjectProvider<SamlLogin> samlLogin, ProvisionedMemberships memberships) {
-        this.companyAccess = companyAccess;
-        this.properties = properties;
-        this.oidc = oidc;
-        this.saml = saml;
-        this.samlLogin = samlLogin;
-        this.memberships = memberships;
-    }
 
     @Transactional(readOnly = true)
     public CompanySignIn describe(UUID companyId) {

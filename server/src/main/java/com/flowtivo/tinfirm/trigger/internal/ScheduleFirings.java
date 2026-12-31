@@ -9,9 +9,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -49,9 +48,8 @@ import com.flowtivo.tinfirm.trigger.TriggerSource;
  * cannot start rolls back and is recorded {@code FAILED} with the reason in a new transaction; the schedule moves on.
  */
 @Component
+@Slf4j
 class ScheduleFirings {
-
-    private static final Logger log = LoggerFactory.getLogger(ScheduleFirings.class);
 
     /** Schedules a tick takes at most. */
     static final int BATCH = 50;

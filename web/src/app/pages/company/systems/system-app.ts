@@ -10,15 +10,7 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideCircleCheck,
-  lucideKeyRound,
-  lucidePencil,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideCircleCheck, lucideKeyRound, lucidePencil, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -27,9 +19,11 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { removeSystemApp, setSystemApp } from '../../../api/generated/functions';
 import type { ExternalSystem, SystemAppRequest } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage, toProblem } from '../../../api/problem';
+import { mapSubmissionError, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
+import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { firstError } from '../../../shared/forms';
 import { SettingRow } from '../settings/setting-row';
 import { callbackUrlFor, SLACK_HISTORY_SCOPES, systemKind } from './system-kinds';
@@ -72,22 +66,21 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
 @Component({
   selector: 'app-system-app',
   imports: [
+    ConfirmDialog,
     FormField,
     NgTemplateOutlet,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
     SettingRow,
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideKeyRound,
       lucidePencil,
@@ -143,7 +136,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
                 class="max-sm:h-11"
                 type="button"
                 data-testid="remove-app"
-                (click)="removeOpen.set(true)"
+                (click)="removing.ask(s)"
               >
                 <ng-icon name="lucideTrash2" aria-hidden="true" />
                 Remove the app
@@ -213,8 +206,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
           <app-setting-row rowId="app-scopes" label="Scopes" data-testid="app-scopes">
             <span class="text-sm">
               @if (slack()) {
-                <code class="font-mono break-all">{{ slackScopes }}</code
-                >, as the manifest asks
+                <code class="font-mono break-all">{{ slackScopes }}</code>, as the manifest asks
               } @else if (app.scopes) {
                 <code class="font-mono break-all">{{ app.scopes }}</code>
               } @else {
@@ -245,7 +237,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
         <code class="font-mono">history</code> tool.
       } @else {
         Register an OAuth app at {{ appWhere() }} with this callback URL, then set its client ID and
-        secret here.
+        secret here. {{ appNote() }}
       }
     </ng-template>
 
@@ -259,20 +251,14 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
           <p hlmDialogDescription>
             @if (callbackUrl(); as callback) {
               The callback URL to register at {{ appWhere() }} is
-              <code class="font-mono break-all">{{ callback }}</code
-              >.
+              <code class="font-mono break-all">{{ callback }}</code>.
             } @else {
               The client Tinfirm has at {{ appWhere() }}.
             }
           </p>
         </hlm-dialog-header>
         <form id="app-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="app-form-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="formError()" testId="app-form-error" />
           <div hlmField>
             <label hlmFieldLabel for="app-client-id">Client ID</label>
             <input
@@ -346,42 +332,23 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
       </hlm-dialog-content>
     </hlm-dialog>
 
-    <hlm-alert-dialog [state]="removeOpen() ? 'open' : 'closed'" (closed)="removeOpen.set(false)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove the app of {{ s.name }}?</h2>
-          <p hlmAlertDialogDescription>
-            @if (slack()) {
-              Nobody signs in to {{ s.name }} with it any more. Accounts that signed in stay until
-              Slack ends their sign-in, then ask to be connected again.
-            } @else {
-              Nobody signs in with it any more; accounts connect by token. Accounts that signed in
-              stay until their sign-in expires, then ask to be connected again.
-            }
-          </p>
-        </hlm-alert-dialog-header>
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="removeBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            [disabled]="removeBusy()"
-            (click)="confirmRemove()"
-          >
-            @if (removeBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove the app
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="removing.open()"
+      heading="Remove the app of {{ s.name }}?"
+      confirmLabel="Remove the app"
+      [busy]="removing.busy()"
+      [error]="removing.error()"
+      (confirm)="confirmRemove()"
+      (closed)="removing.close()"
+    >
+      @if (slack()) {
+        Nobody signs in to {{ s.name }} with it any more. Accounts that signed in stay until Slack
+        ends their sign-in, then ask to be connected again.
+      } @else {
+        Nobody signs in with it any more; accounts connect by token. Accounts that signed in stay
+        until their sign-in expires, then ask to be connected again.
+      }
+    </app-confirm-dialog>
   `,
 })
 export class SystemApp {
@@ -398,6 +365,7 @@ export class SystemApp {
   /** Whoever manages it sees the app; anyone else sees whether there is one. */
   protected readonly hasApp = computed(() => !!this.system().app || this.system().oauthAvailable);
   protected readonly appWhere = computed(() => systemKind(this.system().kind).appWhere);
+  protected readonly appNote = computed(() => systemKind(this.system().kind).appNote ?? '');
   /** Slack's app: a client ID and a secret, its scopes fixed by the manifest. */
   protected readonly slack = computed(() => this.system().kind === 'SLACK');
   protected readonly slackScopes = SLACK_HISTORY_SCOPES;
@@ -481,24 +449,16 @@ export class SystemApp {
 
   // --- Remove -------------------------------------------------------------------------------
 
-  protected readonly removeOpen = signal(false);
-  protected readonly removeBusy = signal(false);
-  protected readonly removeError = signal<string | null>(null);
+  protected readonly removing = new Confirmation<ExternalSystem>();
 
   protected async confirmRemove(): Promise<void> {
-    if (this.removeBusy()) return;
-    const system = this.system();
-    this.removeBusy.set(true);
-    this.removeError.set(null);
-    try {
-      await this.api.invoke(removeSystemApp, { companyId: this.companyId(), systemId: system.id });
-      this.removeOpen.set(false);
-      this.changed.emit({ ...system, app: null, oauthAvailable: false });
-      this.notify.success(`The app of ${system.name} is removed`);
-    } catch (error) {
-      this.removeError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.removeBusy.set(false);
-    }
+    const system = await this.removing.run(
+      (system) =>
+        this.api.invoke(removeSystemApp, { companyId: this.companyId(), systemId: system.id }),
+      FORBIDDEN,
+    );
+    if (!system) return;
+    this.changed.emit({ ...this.system(), app: null, oauthAvailable: false });
+    this.notify.success(`The app of ${system.name} is removed`);
   }
 }

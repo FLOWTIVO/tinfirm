@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.system.WebhookSystems;
  * ({@link WebhookService}).
  */
 @RestController
+@RequiredArgsConstructor
 class WebhooksController implements WebhooksApi {
 
     private final WebhookService webhooks;
@@ -33,26 +35,28 @@ class WebhooksController implements WebhooksApi {
 
     private final WebhookInbox inbox;
 
-    WebhooksController(WebhookService webhooks, WebhookSystems webhookSystems, WebhookInbox inbox) {
-        this.webhooks = webhooks;
-        this.webhookSystems = webhookSystems;
-        this.inbox = inbox;
-    }
-
     @Override
     @Transactional
     public ResponseEntity<WebhookSecret> rotateWebhookSecret(UUID companyId, UUID systemId,
             @Nullable WebhookRotateRequest request) {
-        if (webhooks.webhook(companyId, systemId).feed()) {
+        WebhookSystems.WebhookSystem system = webhooks.webhook(companyId, systemId);
+        if (system.feed()) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed has no secret: Tinfirm reads it, and "
                     + "nobody posts to it");
         }
+        String entered = request != null ? request.getSecret() : null;
+        String refusal = entered != null ? WebhookSystems.refusal(system.scheme(), entered) : null;
+        if (refusal != null) {
+            throw ApiException.invalid(refusal, "secret");
+        }
         String secret = webhookSystems.rotate(companyId, systemId,
-                request != null && Boolean.TRUE.equals(request.getRevokePrevious()));
+                request != null && Boolean.TRUE.equals(request.getRevokePrevious()), entered);
         // This replica reads the new secret at the next delivery; another one when the kept secrets refuse it.
         com.flowtivo.tinfirm.shared.tx.AfterCommit.run(() -> inbox.forget(systemId));
         WebhookSystems.WebhookSystem rotated = webhookSystems.find(companyId, systemId).orElseThrow();
-        return ResponseEntity.ok(new WebhookSecret(secret).previousUntil(ts(rotated.previousUntil())));
+        // The sender's own secret is not repeated: whoever entered it has it.
+        return ResponseEntity.ok(new WebhookSecret(entered == null ? secret : null)
+            .previousUntil(ts(rotated.previousUntil())));
     }
 
     @Override

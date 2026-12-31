@@ -3,18 +3,21 @@ package com.flowtivo.tinfirm.mcp.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
+import com.flowtivo.tinfirm.shared.level.SecurityLevel;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * What the MCP endpoint withholds from a client (ADR-0131, decision 6), on the JSON of the REST DTOs: a conversation
+ * What the MCP endpoint withholds from a client (ADR-0131, decisions 6 and 8), on the JSON of the REST DTOs: a conversation
  * above Standard keeps Tinfirm's own fields and loses its content, so does its decision, an inbox item's conversation
  * and turn, a note's text and a webhook's deliveries; Standard, and a field the allow-list knows, stay as they are.
  */
@@ -24,8 +27,11 @@ class WithholdingTest {
 
     private static final UUID COMPANY = UUID.fromString("00000000-0000-0000-0000-00000000000c");
 
-    private final Withholding withholding = new Withholding(new TinfirmProperties(URI.create("https://t.example"),
-            Set.of("api")));
+    private static final TinfirmProperties PROPERTIES = new TinfirmProperties(URI.create("https://t.example"),
+            Set.of("api"));
+
+    /** What a client is shown in a company that lets no app see more. */
+    private final Withholding withholding = new Withholding(PROPERTIES, companyId -> SecurityLevel.STANDARD);
 
     @Test
     void aConversationAboveStandardKeepsOnlyTinfirmsOwnFields() {
@@ -50,9 +56,9 @@ class WithholdingTest {
         assertThat(withheld.get("messages").isEmpty()).isTrue();
         assertThat(withheld.get("decisions").isEmpty()).isTrue();
         assertThat(withheld.get("withheld").asString()).isEqualTo("This conversation is Confidential: its title, "
-                + "subject, messages, results, outputs, questions and calls are shown in Tinfirm, not to an AI client, "
-                + "whose model Tinfirm cannot know. Read it in Tinfirm: https://t.example/c/" + COMPANY
-                + "/conversations/c1");
+                + "subject, messages, results, outputs, questions and calls are shown in Tinfirm, not to this AI client, "
+                + "whose model Tinfirm cannot know and which the company does not show it to. Read it in Tinfirm: "
+                + "https://t.example/c/" + COMPANY + "/conversations/c1");
         assertThat(withheld.toString()).doesNotContain("Salaries").doesNotContain("Jane").doesNotContain("secret");
     }
 
@@ -114,16 +120,21 @@ class WithholdingTest {
                             "failureCause": "Jane's file"}},
                            {"kind": "DECISION", "decision": {"id": "d", "conversationSecurityLevel": "RESTRICTED",
                             "question": "Band for Jane?"}},
+                           {"kind": "NOTIFICATION", "conversation": {"id": "a", "securityLevel": "CONFIDENTIAL",
+                            "title": "Vault"}, "notification": {"id": "n1", "title": "Jane's raise",
+                            "message": "Jane got it"}},
+                           {"kind": "NOTIFICATION", "conversation": {"id": "b", "securityLevel": "STANDARD"},
+                            "notification": {"id": "n2", "message": "All green"}},
                            {"kind": "FAILED", "conversation": {"id": "b", "title": "Shop"},
                             "turn": {"failureCause": "timeout"}}],
                  "counts": {"failed": 2}}"""));
         assertThat(inbox.toString()).doesNotContain("Jane").doesNotContain("Vault").contains("Shop")
-            .contains("timeout").contains("RUNTIME");
+            .contains("timeout").contains("RUNTIME").contains("n1").contains("All green");
     }
 
     @Test
     void notesAndDeliveriesAboveStandardLoseTheirText() {
-        JsonNode notes = withholding.memoryNotes(JSON.readTree("""
+        JsonNode notes = withholding.memoryNotes(COMPANY, JSON.readTree("""
                 {"inEffect": true, "notes": [{"id": "m1", "securityLevel": "CONFIDENTIAL", "about": "SYSTEM",
                  "text": "Payroll runs on the 25th"}, {"id": "m2", "securityLevel": "STANDARD", "text": "Use tabs"}]}"""));
         assertThat(notes.get("notes").get(0).get("text").asString()).isEqualTo(Withholding.WITHHELD);
@@ -131,7 +142,7 @@ class WithholdingTest {
         assertThat(notes.get("notes").get(0).get("withheld").asString()).startsWith("This note is Confidential");
         assertThat(notes.get("notes").get(1).get("text").asString()).isEqualTo("Use tabs");
 
-        JsonNode deliveries = withholding.webhookDeliveries(JSON.readTree("""
+        JsonNode deliveries = withholding.webhookDeliveries(COMPANY, JSON.readTree("""
                 {"securityLevel": "RESTRICTED", "items": [{"id": "w", "status": "FIRED", "firings": 1,
                  "event": "salary.changed", "subjectKey": "EMP-7", "failure": null, "body": {"name": "Jane"}}]}"""));
         JsonNode delivery = deliveries.get("items").get(0);
@@ -143,6 +154,46 @@ class WithholdingTest {
         assertThat(Withholding.text(deliveries)).startsWith("This system is Restricted");
         String standard = """
                 {"securityLevel": "STANDARD", "items": [{"id": "w", "body": {"name": "Jane"}}]}""";
-        assertThat(withholding.webhookDeliveries(JSON.readTree(standard))).isEqualTo(JSON.readTree(standard));
+        assertThat(withholding.webhookDeliveries(COMPANY, JSON.readTree(standard))).isEqualTo(JSON.readTree(standard));
+    }
+
+    /** ADR-0131, decision 8: an app that the company shows Confidential reads it whole, and Restricted as before. */
+    @Test
+    void anAppReadsWhatTheCompanyShowsIt() {
+        List<UUID> asked = new ArrayList<>();
+        Withholding shown = new Withholding(PROPERTIES, companyId -> {
+            asked.add(companyId);
+            return SecurityLevel.CONFIDENTIAL;
+        });
+        String page = """
+                {"items": [{"id": "a", "securityLevel": "CONFIDENTIAL", "title": "Salaries"},
+                           {"id": "b", "securityLevel": "STANDARD", "title": "Shop"},
+                           {"id": "c", "securityLevel": "RESTRICTED", "title": "Vault"},
+                           {"id": "d", "securityLevel": "TOP_SECRET", "title": "Moon"}]}""";
+        JsonNode conversations = shown.conversations(COMPANY, JSON.readTree(page));
+        assertThat(conversations.get("items").get(0)).isEqualTo(JSON.readTree(page).get("items").get(0));
+        assertThat(conversations.toString()).contains("Shop").doesNotContain("Vault").doesNotContain("Moon");
+        // The company's rule is asked for once an answer.
+        assertThat(asked).containsExactly(COMPANY);
+
+        String decision = """
+                {"id": "d", "conversationId": "c1", "conversationSecurityLevel": "CONFIDENTIAL", "question": "Band?"}""";
+        assertThat(shown.decision(COMPANY, JSON.readTree(decision))).isEqualTo(JSON.readTree(decision));
+        // One that does not name its conversation's level is withheld whatever the company shows.
+        assertThat(shown.decision(COMPANY, JSON.readTree("""
+                {"id": "d", "conversationId": "c1", "question": "Band?"}""")).get("question").asString())
+            .isEqualTo(Withholding.WITHHELD);
+        String notes = """
+                {"notes": [{"id": "m1", "securityLevel": "CONFIDENTIAL", "text": "The 25th"}]}""";
+        assertThat(shown.memoryNotes(COMPANY, JSON.readTree(notes))).isEqualTo(JSON.readTree(notes));
+        String deliveries = """
+                {"securityLevel": "CONFIDENTIAL", "items": [{"id": "w", "body": {"name": "Jane"}}]}""";
+        assertThat(shown.webhookDeliveries(COMPANY, JSON.readTree(deliveries))).isEqualTo(JSON.readTree(deliveries));
+
+        // Nothing above Standard: nothing to ask.
+        asked.clear();
+        shown.conversations(COMPANY, JSON.readTree("""
+                {"items": [{"id": "b", "securityLevel": "STANDARD", "title": "Shop"}]}"""));
+        assertThat(asked).isEmpty();
     }
 }

@@ -12,15 +12,19 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The fixed catalogue of a tracker or a chat (the package 1 contract, §3.5: "the fixed catalogues of trackers and chats
  * are code, with their effects"; the package 3 contract, §5.4; the package 5 contract, open point 13): Tinfirm's own
- * tools on {@code JIRA_DC}, {@code JIRA_CLOUD}, {@code GITHUB}, {@code GITLAB} and {@code SLACK}, each with its effect,
- * the schema of its arguments as the runtimes see it and a description that names the key format or the query
- * language.
+ * tools on {@code JIRA_DC}, {@code JIRA_CLOUD}, {@code GITHUB}, {@code GITLAB}, {@code LINEAR}, Bitbucket's two
+ * editions and {@code SLACK}, each with its effect, the schema of its arguments as the runtimes see it and a description that names the key format or
+ * the query language.
  * <table>
  * <caption>The catalogues</caption>
  * <tr><th>Kind</th><th>{@code READ}</th><th>{@code WRITE}</th></tr>
  * <tr><td>{@code JIRA_DC}, {@code JIRA_CLOUD}</td><td>{@code get}, {@code search}</td><td>{@code comment},
  * {@code transition}</td></tr>
+ * <tr><td>{@code LINEAR}</td><td>{@code get}, {@code search}</td><td>{@code comment}, {@code label},
+ * {@code transition}</td></tr>
  * <tr><td>{@code GITHUB}, {@code GITLAB}</td><td>{@code get}, {@code search}</td><td>{@code comment}, {@code label},
+ * {@code close}, {@code open_change_request}</td></tr>
+ * <tr><td>{@code BITBUCKET_CLOUD}, {@code BITBUCKET_DC}</td><td>{@code get}, {@code search}</td><td>{@code comment},
  * {@code close}, {@code open_change_request}</td></tr>
  * <tr><td>{@code SLACK}</td><td>{@code history}</td><td>none</td></tr>
  * </table>
@@ -45,18 +49,21 @@ public final class FixedTools {
     /** Adds a comment, written in Markdown, to one subject. */
     public static final String COMMENT = "comment";
 
-    /** Moves a Jira issue through a transition its status offers; Jira only. */
+    /** Moves an issue: through a transition its status offers on Jira, to another status of its team on Linear. */
     public static final String TRANSITION = "transition";
 
-    /** Adds labels to, or removes labels from, one subject; GitHub and GitLab only (Jira labels are not written). */
+    /**
+     * Adds labels to, or removes labels from, one subject; every tracker but Jira, whose labels are not written, and
+     * Bitbucket, which has none.
+     */
     public static final String LABEL = "label";
 
-    /** Closes one subject; GitHub and GitLab only (a Jira issue is closed by a transition). */
+    /** Closes one subject; the code hosts only (an issue of Jira or Linear is closed by its status). */
     public static final String CLOSE = "close";
 
     /**
      * Opens the change request of a conversation's branch: a write with a mode like any other, which the server calls
-     * after a turn that pushed, never the agent; GitHub and GitLab only.
+     * after a turn that pushed, never the agent; the code hosts only.
      */
     public static final String OPEN_CHANGE_REQUEST = "open_change_request";
 
@@ -113,6 +120,10 @@ public final class FixedTools {
             + "transition's name (e.g. `Start Progress`) or by the status it leads to, ignoring case. When the status "
             + "offers no such transition, the result lists those it offers.";
 
+    private static final String STATUS_DESCRIPTION = "Moves one issue by its identifier (e.g. ENG-123) to another "
+            + "status of its team: `transition` names the status (e.g. `In Progress`), ignoring case. When the team "
+            + "has no such status, the result lists those it has.";
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private FixedTools() {
@@ -131,16 +142,21 @@ public final class FixedTools {
         tools.add(tool(GET, getTitle(kind), getDescription(kind), keySchema(kind), ToolEffect.READ));
         tools.add(tool(SEARCH, searchTitle(kind), searchDescription(kind), searchSchema(kind), ToolEffect.READ));
         tools.add(tool(COMMENT, commentTitle(kind), commentDescription(kind), commentSchema(kind), ToolEffect.WRITE));
-        if (jira(kind)) {
-            tools.add(tool(TRANSITION, "Move an issue through a transition", TRANSITION_DESCRIPTION,
-                    transitionSchema(kind), ToolEffect.WRITE));
+        if (kind.workflow()) {
+            tools.add(kind.jira()
+                    ? tool(TRANSITION, "Move an issue through a transition", TRANSITION_DESCRIPTION,
+                            transitionSchema(kind), ToolEffect.WRITE)
+                    : tool(TRANSITION, "Move an issue to another status", STATUS_DESCRIPTION, transitionSchema(kind),
+                            ToolEffect.WRITE));
         }
-        else {
+        if (takesLabels(kind)) {
             tools.add(tool(LABEL, "Add or remove labels", labelDescription(kind), labelSchema(kind),
                     ToolEffect.WRITE));
+        }
+        if (kind.codeHost()) {
             tools.add(tool(CLOSE, closeTitle(kind), closeDescription(kind), keySchema(kind), ToolEffect.WRITE));
-            tools.add(tool(OPEN_CHANGE_REQUEST, kind == SystemKind.GITHUB ? "Open a pull request"
-                    : "Open a merge request", openDescription(kind), openSchema(), ToolEffect.WRITE));
+            tools.add(tool(OPEN_CHANGE_REQUEST, "Open a " + changeRequest(kind), openDescription(kind), openSchema(),
+                    ToolEffect.WRITE));
         }
         tools.sort(Comparator.comparing(ToolInfo::name));
         return List.copyOf(tools);
@@ -159,9 +175,12 @@ public final class FixedTools {
         return !OPEN_CHANGE_REQUEST.equals(tool);
     }
 
-    /** Whether Tinfirm writes labels on the kind's system: GitHub and GitLab; Jira's labels are not written. */
+    /**
+     * Whether Tinfirm writes labels on the kind's system: every tracker but Jira, whose labels are not written, and
+     * Bitbucket, whose pull requests have none.
+     */
     public static boolean takesLabels(SystemKind kind) {
-        return kind == SystemKind.GITHUB || kind == SystemKind.GITLAB;
+        return kind.codeHost() && !kind.bitbucket() || kind == SystemKind.LINEAR;
     }
 
     private static ToolInfo tool(String name, String title, String description, JsonNode schema, ToolEffect effect) {
@@ -177,50 +196,80 @@ public final class FixedTools {
         return new ToolInfo(name, title, description, schema, effect, true, true, replay);
     }
 
-    private static boolean jira(SystemKind kind) {
-        return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD;
+    /** What the code host calls a change request. */
+    private static String changeRequest(SystemKind kind) {
+        return kind == SystemKind.GITLAB ? "merge request" : "pull request";
+    }
+
+    /** A subject of the kind with its article: only code hosts have change requests, and Bitbucket has nothing else. */
+    private static String subject(SystemKind kind) {
+        return kind.bitbucket() ? "a pull request"
+                : kind.workflow() ? "an issue" : "an issue or " + changeRequest(kind);
     }
 
     private static String subjects(SystemKind kind) {
-        return jira(kind) ? "issue" : kind == SystemKind.GITHUB ? "issue or pull request" : "issue or merge request";
+        return kind.bitbucket() ? "pull requests"
+                : kind.workflow() ? "issues" : "issues and " + changeRequest(kind) + "s";
     }
 
     private static String getTitle(SystemKind kind) {
-        return "Get an " + subjects(kind);
+        return "Get " + subject(kind);
     }
 
     private static String searchTitle(SystemKind kind) {
-        return jira(kind) ? "Search issues"
-                : kind == SystemKind.GITHUB ? "Search issues and pull requests" : "Search issues and merge requests";
+        return "Search " + subjects(kind);
     }
 
     private static String commentTitle(SystemKind kind) {
-        return "Comment on an " + subjects(kind);
+        return "Comment on " + subject(kind);
     }
 
     private static String closeTitle(SystemKind kind) {
-        return "Close an " + subjects(kind);
+        return kind.bitbucket() ? "Decline a pull request" : "Close " + subject(kind);
     }
 
     /** One subject by its key, in words, for the descriptions. */
     private static String byKey(SystemKind kind) {
-        if (jira(kind)) {
+        if (kind.jira()) {
             return "one issue by its key (e.g. SHOP-241)";
+        }
+        if (kind == SystemKind.LINEAR) {
+            return "one issue by its identifier (e.g. ENG-123)";
         }
         if (kind == SystemKind.GITHUB) {
             return "one issue or pull request by its key `owner/repo#number` (e.g. acme/shop#57)";
+        }
+        if (kind.bitbucket()) {
+            return "one pull request by its key `" + bitbucketKey(kind);
         }
         return "one issue or merge request by its key `group/project#iid` for an issue or `group/project!iid` for a "
                 + "merge request";
     }
 
+    private static String bitbucketKey(SystemKind kind) {
+        return kind == SystemKind.BITBUCKET_CLOUD ? "workspace/repository#number` (e.g. acme/shop#57)"
+                : "PROJECT/repository#number` (e.g. SHOP/web#57)";
+    }
+
     private static String getDescription(SystemKind kind) {
-        return "Reads " + byKey(kind) + ": its key, title, " + (jira(kind) ? "status, type" : "state")
+        if (kind.bitbucket()) {
+            return "Reads " + byKey(kind) + ": its key, title, state, reviewers (as assignees), description and newest "
+                    + "comments, those on a line of the changes with their file and line, as Markdown.";
+        }
+        return "Reads " + byKey(kind) + ": its key, title, "
+                + (kind.jira() ? "status, type" : kind.workflow() ? "status" : "state")
                 + ", labels, assignees, description and newest comments, as Markdown.";
     }
 
     private static String searchDescription(SystemKind kind) {
-        if (jira(kind)) {
+        if (kind == SystemKind.LINEAR) {
+            return "Searches issues for words in their titles, descriptions and comments, for qualifiers, or for both, "
+                    + "and returns at most `limit` of them (key, title, status, labels, assignees), without "
+                    + "descriptions or comments. The qualifiers: `team:ENG`, `status:\"In Progress\"`, `label:bug`, "
+                    + "`project:\"Website\"`, `assignee:me`, `assignee:none` or `assignee:\"Alice Novak\"`, and "
+                    + "`is:open` or `is:closed`; every one given must hold.";
+        }
+        if (kind.jira()) {
             return "Searches issues with JQL (e.g. `project = SHOP AND status = \"In Progress\" ORDER BY updated DESC`) "
                     + "and returns at most `limit` of them (key, title, status, labels, assignees), without "
                     + "descriptions or comments.";
@@ -229,6 +278,13 @@ public final class FixedTools {
             return "Searches issues and pull requests with GitHub's issue search syntax (e.g. `repo:acme/shop is:open "
                     + "label:bug`) and returns at most `limit` of them (key, title, state, labels, assignees), without "
                     + "descriptions or comments.";
+        }
+        if (kind.bitbucket()) {
+            return "Searches the pull requests of one repository, which `repo:"
+                    + (kind == SystemKind.BITBUCKET_CLOUD ? "acme/shop" : "SHOP/web") + "` names: every search needs "
+                    + "it. The other words are looked for in titles and descriptions, and `is:open` or `is:closed` "
+                    + "narrows it. Returns at most `limit` of them, newest change first (key, title, state, "
+                    + "reviewers), without descriptions or comments.";
         }
         return "Searches issues and merge requests for search terms matched in titles and descriptions (GitLab's "
                 + "`search` parameter, not a query language) and returns at most `limit` of them, newest change first "
@@ -247,18 +303,25 @@ public final class FixedTools {
     }
 
     private static String labelDescription(SystemKind kind) {
-        String created = kind == SystemKind.GITHUB ? " A label that does not exist in the repository yet is created."
-                : "";
+        String created = switch (kind) {
+            case GITHUB -> " A label that does not exist in the repository yet is created.";
+            case LINEAR -> " A label that neither the issue's team nor the workspace has is refused.";
+            default -> "";
+        };
         return "Adds labels to, or removes labels from, " + byKey(kind) + ": `add` names the labels to put on it, "
                 + "`remove` those to take off it; name at least one." + created;
     }
 
     private static String closeDescription(SystemKind kind) {
+        if (kind.bitbucket()) {
+            return "Declines " + byKey(kind) + ": Bitbucket's way to close one without merging it. A declined pull "
+                    + "request cannot be opened again" + (kind == SystemKind.BITBUCKET_CLOUD ? "." : " from here.");
+        }
         return "Closes " + byKey(kind) + (kind == SystemKind.GITHUB ? "; an issue is closed as completed." : ".");
     }
 
     private static String openDescription(SystemKind kind) {
-        String request = kind == SystemKind.GITHUB ? "pull request" : "merge request";
+        String request = changeRequest(kind);
         return "Opens a " + request + " from the conversation's branch into the repository's default branch. Tinfirm "
                 + "calls it after a turn that pushed commits to a repository without a " + request + " of the "
                 + "conversation, never the agent: its mode decides whether the " + request + " opens at once "
@@ -266,8 +329,15 @@ public final class FixedTools {
     }
 
     private static String keyDescription(SystemKind kind) {
-        if (jira(kind)) {
+        if (kind.jira()) {
             return "The issue key, e.g. SHOP-241";
+        }
+        if (kind == SystemKind.LINEAR) {
+            return "The issue's identifier, e.g. ENG-123";
+        }
+        if (kind.bitbucket()) {
+            return kind == SystemKind.BITBUCKET_CLOUD ? "workspace/repository#number, e.g. acme/shop#57"
+                    : "PROJECT/repository#number, e.g. SHOP/web#57";
         }
         return kind == SystemKind.GITHUB ? "owner/repo#number, e.g. acme/shop#57"
                 : "group/project#iid for an issue, group/project!iid for a merge request";
@@ -304,8 +374,14 @@ public final class FixedTools {
             .put("type", "string")
             .put("minLength", 1)
             .put("maxLength", MAX_QUERY_LENGTH)
-            .put("description", jira(kind) ? "A JQL query"
-                    : kind == SystemKind.GITHUB ? "A query in GitHub's issue search syntax" : "Search terms");
+            .put("description", switch (kind) {
+                case JIRA_DC, JIRA_CLOUD -> "A JQL query";
+                case GITHUB -> "A query in GitHub's issue search syntax";
+                case LINEAR -> "Words, qualifiers, or both, e.g. login team:ENG is:open";
+                case BITBUCKET_CLOUD -> "The repository, with words or a state, e.g. repo:acme/shop login is:open";
+                case BITBUCKET_DC -> "The repository, with words or a state, e.g. repo:SHOP/web login is:open";
+                default -> "Search terms";
+            });
         properties.putObject("limit")
             .put("type", "integer")
             .put("minimum", 1)
@@ -340,7 +416,8 @@ public final class FixedTools {
             .put("type", "string")
             .put("minLength", 1)
             .put("maxLength", MAX_TRANSITION_LENGTH)
-            .put("description", "The transition's name, or the status it leads to, e.g. Start Progress");
+            .put("description", kind.jira() ? "The transition's name, or the status it leads to, e.g. Start Progress"
+                    : "The name of the status, e.g. In Progress");
         schema.putArray("required").add("key").add("transition");
         schema.put("additionalProperties", false);
         return schema;

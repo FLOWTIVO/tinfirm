@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -14,6 +15,7 @@ import com.flowtivo.tinfirm.conversation.Conversations;
  * parts' beans independent of each other's construction order.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationCore {
 
     private final ObjectProvider<Conversations> conversations;
@@ -25,16 +27,6 @@ class ConversationCore {
     private final ObjectProvider<ConversationMessages> messages;
 
     private final ObjectProvider<ConversationWorkspace> workspace;
-
-    ConversationCore(ObjectProvider<Conversations> conversations, ObjectProvider<ConversationBindings> bindings,
-            ObjectProvider<ConversationTurns> turns, ObjectProvider<ConversationMessages> messages,
-            ObjectProvider<ConversationWorkspace> workspace) {
-        this.conversations = conversations;
-        this.bindings = bindings;
-        this.turns = turns;
-        this.messages = messages;
-        this.workspace = workspace;
-    }
 
     Conversations conversations() {
         return conversations.getObject();

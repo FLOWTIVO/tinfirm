@@ -46,6 +46,15 @@ data:
   {{- with .Values.errorReports.proxy }}
   TINFIRM_ERROR_REPORTS_PROXY: {{ . | quote }}
   {{- end }}
+  {{- with .Values.mail }}
+  {{- if .host }}
+  # The mail server for the agents' notifications (ADR-0133); its sign-in comes from a Secret.
+  TINFIRM_MAIL_HOST: {{ .host | quote }}
+  TINFIRM_MAIL_PORT: {{ include "tinfirm.mail.port" $ | quote }}
+  TINFIRM_MAIL_SECURITY: {{ .security | quote }}
+  TINFIRM_MAIL_FROM: {{ required "mail.from is required with mail.host: the sender of the notifications, such as \"Tinfirm <agents@example.com>\"" .from | quote }}
+  {{- end }}
+  {{- end }}
   {{- with .Values.trustedProxies }}
   SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES: {{ . | quote }}
   {{- end }}

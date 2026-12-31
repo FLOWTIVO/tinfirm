@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.shared.directory.UserDisplayNames;
 
 /** {@link Principals} over the principal store, in the caller's tenant context. */
 @Component
+@RequiredArgsConstructor
 class PrincipalsImpl implements Principals {
 
     static final String DELETED_USER = "deleted user";
@@ -33,14 +35,6 @@ class PrincipalsImpl implements Principals {
     private final GroupMembership groups;
 
     private final UserDisplayNames userNames;
-
-    PrincipalsImpl(PrincipalStore store, CompanyDirectory companies, GroupMembership groups,
-            UserDisplayNames userNames) {
-        this.store = store;
-        this.companies = companies;
-        this.groups = groups;
-        this.userNames = userNames;
-    }
 
     @Override
     @Transactional(readOnly = true)

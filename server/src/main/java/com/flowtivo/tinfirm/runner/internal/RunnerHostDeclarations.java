@@ -5,9 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -33,9 +33,9 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * start undoes. A host registered in the app is never taken over, and a refused token is never in a message.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunnerHostDeclarations implements DeclaredRunnerHosts {
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerHostDeclarations.class);
 
     /** A company host's name, as {@code runner_host_name_ck} checks it. */
     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$");
@@ -49,15 +49,6 @@ class RunnerHostDeclarations implements DeclaredRunnerHosts {
     private final TenantScope tenantScope;
 
     private final TimeSource time;
-
-    RunnerHostDeclarations(RunnerHostStore store, RunnerConnectionRegistry connections, AuditLog auditLog,
-            TenantScope tenantScope, TimeSource time) {
-        this.store = store;
-        this.connections = connections;
-        this.auditLog = auditLog;
-        this.tenantScope = tenantScope;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -14,9 +14,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.OAuthTokens;
@@ -36,9 +35,8 @@ import tools.jackson.databind.JsonNode;
  * An MCP server's requests carry {@code resource} (RFC 8707). Failures are values that name the status and the
  * authorization server's error code when it is one of RFC 6749's, never its description, a token or a secret.
  */
+@Slf4j
 public class OAuthClient {
-
-    private static final Logger log = LoggerFactory.getLogger(OAuthClient.class);
 
     /** The error codes of a token endpoint (RFC 6749 §5.2, §4.1.2.1) that a failure may name. */
     static final Set<String> ERROR_CODES = Set.of("invalid_request", "invalid_client", "invalid_grant",
@@ -106,7 +104,8 @@ public class OAuthClient {
     /**
      * Mints an access token with the client's own credentials (RFC 6749 §4.4), which needs a client with a secret. The
      * request names the profile's {@code audience} where it has one (Atlassian's {@code api.atlassian.com}, as its
-     * authorization requests do). The answer has no refresh token: the client mints the next one the same way, so an
+     * authorization requests do), and on Linear, which issues no token without them, its scopes. The answer has no
+     * refresh token: the client mints the next one the same way, so an
      * answer without {@code expires_in} is refused.
      */
     public CallResult<OAuthTokens> clientCredentials(OAuthProfile profile, Client client, Instant now) {
@@ -118,6 +117,9 @@ public class OAuthClient {
         String audience = profile.authorizeParameters().get("audience");
         if (audience != null) {
             form.put("audience", audience);
+        }
+        if (profile.kind() == SystemKind.LINEAR && profile.defaultScopes() != null) {
+            form.put("scope", profile.defaultScopes());
         }
         CallResult<OAuthTokens> minted = tokens(profile, client, form, now);
         OAuthTokens tokens = minted.value();

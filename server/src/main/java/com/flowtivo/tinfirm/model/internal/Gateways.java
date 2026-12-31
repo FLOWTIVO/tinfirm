@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * with the alias they were given (the company's name), so that a team is looked up once, and once more after a rename.
  */
 @Component
+@RequiredArgsConstructor
 class Gateways {
 
     static final String PURPOSE = "model-gateway";
@@ -46,12 +48,6 @@ class Gateways {
      * let a second ensure of the team run beside it).
      */
     private final Map<String, Object> teamLocks = new ConcurrentHashMap<>();
-
-    Gateways(ModelProperties properties, VaultService vault, TimeSource time) {
-        this.properties = properties;
-        this.vault = vault;
-        this.time = time;
-    }
 
     private record Cached(Instant updatedAt, UUID secretId, Gateway gateway, Instant until) {
     }

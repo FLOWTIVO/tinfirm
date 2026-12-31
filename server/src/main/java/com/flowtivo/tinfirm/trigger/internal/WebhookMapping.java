@@ -2,9 +2,11 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -14,6 +16,7 @@ import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
+import com.flowtivo.tinfirm.trigger.TriggerSource;
 
 import tools.jackson.core.JsonPointer;
 import tools.jackson.databind.JsonNode;
@@ -24,7 +27,7 @@ import tools.jackson.databind.JsonNode;
  * text 20 000); anything else, or nothing, is {@code null}. A pointer that cannot be read, or a mapped delivery id that
  * is not 1 to 200 printable characters, fails the mapping ({@code MAPPING_FAILED}), which fires nothing. Also a webhook
  * trigger's match: its events (a mapped event among their values, or any without one) and its conditions on the raw
- * body, all of which hold.
+ * body, all of which hold; a feed trigger's condition on the item's category looks at every one (ADR-0129).
  */
 final class WebhookMapping {
 
@@ -168,19 +171,41 @@ final class WebhookMapping {
                 .map(TriggerEventSpec::value)
                 .toList(), mapped.event());
         }
-        return failed(conditions, body);
+        return failed(conditions, body, trigger.source() == TriggerSource.FEED);
     }
 
-    /** The first of the conditions that does not hold on the raw body; null when every one holds. */
-    static Mismatch.@Nullable Condition failed(List<WebhookCondition> conditions, JsonNode body) {
+    /** What a feed item's body says of its categories (ADR-0129): the first, and all of them. */
+    private static final List<String> CATEGORIES = List.of("/category", "/categories");
+
+    /**
+     * The first of the conditions that does not hold on the raw body; null when every one holds. A condition on a feed
+     * item's {@code /category} or {@code /categories} looks at every category of the item (ADR-0129): it is one of the
+     * values when any of them is.
+     *
+     * @param feed whether the body is a feed's item
+     */
+    static Mismatch.@Nullable Condition failed(List<WebhookCondition> conditions, JsonNode body, boolean feed) {
         for (int index = 0; index < conditions.size(); index++) {
             WebhookCondition condition = conditions.get(index);
+            if (feed && CATEGORIES.contains(condition.pointer())) {
+                List<String> categories = categories(body);
+                boolean holds = switch (condition.op()) {
+                    case PRESENT -> !categories.isEmpty();
+                    case ABSENT -> categories.isEmpty();
+                    case EQUALS, IN -> categories.stream().anyMatch(condition.values()::contains);
+                };
+                if (!holds) {
+                    return new Mismatch.Condition(index, condition, categories.isEmpty() ? null
+                            : Texts.cut(String.join(", ", categories), ACTUAL), true);
+                }
+                continue;
+            }
             JsonNode node;
             try {
                 node = at(body, condition.pointer());
             }
             catch (IllegalArgumentException ex) {
-                return new Mismatch.Condition(index, condition, null);
+                return new Mismatch.Condition(index, condition, null, false);
             }
             boolean present = node != null && !node.isMissingNode() && !node.isNull();
             String text = present ? text(body, condition.pointer(), Integer.MAX_VALUE) : null;
@@ -191,10 +216,33 @@ final class WebhookMapping {
                 case IN -> text != null && condition.values().contains(text);
             };
             if (!holds) {
-                return new Mismatch.Condition(index, condition, text != null ? Texts.cut(text, ACTUAL) : null);
+                return new Mismatch.Condition(index, condition, text != null ? Texts.cut(text, ACTUAL) : null, false);
             }
         }
         return null;
+    }
+
+    /** Every category of a feed's item, as text. */
+    private static List<String> categories(JsonNode body) {
+        Set<String> categories = new LinkedHashSet<>();
+        for (String pointer : CATEGORIES) {
+            JsonNode node = at(body, pointer);
+            if (node != null && node.isArray()) {
+                for (int index = 0; index < node.size(); index++) {
+                    String text = text(node, "/" + index, Integer.MAX_VALUE);
+                    if (text != null) {
+                        categories.add(text);
+                    }
+                }
+            }
+            else {
+                String text = text(body, pointer, Integer.MAX_VALUE);
+                if (text != null) {
+                    categories.add(text);
+                }
+            }
+        }
+        return List.copyOf(categories);
     }
 
     /** The first test of a webhook trigger a body fails. */
@@ -214,9 +262,12 @@ final class WebhookMapping {
          *
          * @param index  its index among the trigger's conditions, from 0
          * @param actual what its pointer reads, as text, cut to {@value WebhookMapping#ACTUAL} characters; null for
-         *               nothing (or no string, number or boolean), and for a pointer that cannot be read
+         *               nothing (or no string, number or boolean), and for a pointer that cannot be read; every category
+         *               of a feed's item, separated by commas
+         * @param categories whether it is a condition on the categories of a feed's item
          */
-        record Condition(int index, WebhookCondition condition, @Nullable String actual) implements Mismatch {
+        record Condition(int index, WebhookCondition condition, @Nullable String actual, boolean categories)
+                implements Mismatch {
         }
     }
 

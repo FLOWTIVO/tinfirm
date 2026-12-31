@@ -71,7 +71,7 @@ class SystemToolsImplTest {
 
     private static CatalogueStore.ToolRow enabled(String name) {
         return new CatalogueStore.ToolRow(name, null, null, JSON.createObjectNode(), ToolEffect.READ, true, false,
-                true, true);
+                true, null, true);
     }
 
     @Test

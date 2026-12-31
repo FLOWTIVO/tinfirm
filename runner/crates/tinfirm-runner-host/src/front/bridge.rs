@@ -38,16 +38,13 @@ use super::serve::Writer;
 use super::wire::{
     self, Admission, Reply, Service, ToMain, WireHello, WireIdentity, WireTiming, WireTunnel,
 };
+use crate::util::lock;
 
 /// The front's services that a tunnel may reach, by service: each one's [`Handoff`], while
 /// it serves.
 pub(super) type Services = Arc<Mutex<HashMap<Service, Handoff>>>;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// What may be sent to the adapter at any time, in the order `run` sent it.
 enum Op {

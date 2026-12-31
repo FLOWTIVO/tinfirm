@@ -7,9 +7,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.AccountInfo;
@@ -39,9 +39,9 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * ({@code BOT_MISSING}, {@code BOT_RECONNECT}, {@code BOT_SUSPENDED}), and it goes on by itself once the bot is usable.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatBot {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatBot.class);
 
     static final Duration KEPT = Duration.ofMinutes(10);
 
@@ -89,15 +89,6 @@ class ChatBot {
     private final Principals principals;
 
     private final SystemTransactions transactions;
-
-    ChatBot(ChatSystems chatSystems, Accounts accounts, ChatAccounts chatAccounts, Principals principals,
-            SystemTransactions transactions) {
-        this.chatSystems = chatSystems;
-        this.accounts = accounts;
-        this.chatAccounts = chatAccounts;
-        this.principals = principals;
-        this.transactions = transactions;
-    }
 
     /** In the caller's transaction and tenant context. */
     State state(ChatSystemInfo system) {

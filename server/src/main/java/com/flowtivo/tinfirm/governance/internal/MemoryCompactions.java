@@ -8,8 +8,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentMemory;
@@ -27,9 +27,9 @@ import jakarta.annotation.PreDestroy;
  * restart, a company's memories stay due and its next sweep queues it again.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class MemoryCompactions {
-
-    private static final Logger log = LoggerFactory.getLogger(MemoryCompactions.class);
 
     private final AgentMemory memory;
 
@@ -40,11 +40,6 @@ class MemoryCompactions {
 
     private final ExecutorService executor = Executors
         .newSingleThreadExecutor(Thread.ofVirtual().name("memory-compaction-", 0).factory());
-
-    MemoryCompactions(AgentMemory memory, TimeSource time) {
-        this.memory = memory;
-        this.time = time;
-    }
 
     @PreDestroy
     void shutdown() {

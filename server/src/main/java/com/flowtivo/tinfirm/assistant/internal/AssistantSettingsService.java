@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * they spent today. Audited as {@code assistant_settings.changed}. Also the agent module's {@link BuiltInModel}.
  */
 @Service
+@RequiredArgsConstructor
 class AssistantSettingsService implements BuiltInModel {
 
     static final String TARGET = "assistant_settings";
@@ -62,18 +64,6 @@ class AssistantSettingsService implements BuiltInModel {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    AssistantSettingsService(AssistantSettingsStore store, Agents agents, Principals principals, Spend spend,
-            PlatformModel platform, CompanyAccessGuard companyAccess, AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.agents = agents;
-        this.principals = principals;
-        this.spend = spend;
-        this.platform = platform;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public AssistantSettings get(UUID companyId) {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the MCP endpoint call it ({@link WebhookReads}).
  */
 @Service
+@RequiredArgsConstructor
 class WebhookService implements WebhookReads {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -67,19 +69,6 @@ class WebhookService implements WebhookReads {
     private final AuditReads auditReads;
 
     private final FeedStore feeds;
-
-    WebhookService(CompanyAccessGuard guard, Systems systems, WebhookSystems webhookSystems, WebhookStore store,
-            WebhookReceiver receiver, TriggerStore triggers, TimeSource time, AuditReads auditReads, FeedStore feeds) {
-        this.guard = guard;
-        this.systems = systems;
-        this.webhookSystems = webhookSystems;
-        this.store = store;
-        this.receiver = receiver;
-        this.triggers = triggers;
-        this.time = time;
-        this.auditReads = auditReads;
-        this.feeds = feeds;
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -126,19 +115,31 @@ class WebhookService implements WebhookReads {
                 .event(event.event());
             case WebhookMapping.Mismatch.Condition condition -> new WebhookMismatch(
                     WebhookMismatch.KindEnum.CONDITION, "Condition " + (condition.index() + 1) + " does not hold: "
-                            + switch (condition.condition().op()) {
+                            + (condition.categories() ? categories(condition) : switch (condition.condition().op()) {
                                 case PRESENT -> "its pointer reads no value";
                                 case ABSENT -> "its pointer reads a value";
                                 case EQUALS -> condition.actual() == null ? "its pointer reads no text"
                                         : "the text its pointer reads is not its value";
                                 case IN -> condition.actual() == null ? "its pointer reads no text"
                                         : "the text its pointer reads is none of its values";
-                            })
+                            }))
                 .condition(condition.index())
                 .pointer(condition.condition().pointer())
                 .op(WebhookMismatch.OpEnum.fromValue(condition.condition().op().name()))
                 .values(new ArrayList<>(condition.condition().values()))
                 .actual(condition.actual());
+        };
+    }
+
+    /** Why a condition on the categories of a feed's item does not hold (ADR-0129). */
+    private static String categories(WebhookMapping.Mismatch.Condition condition) {
+        if (condition.actual() == null) {
+            return "the item has no category";
+        }
+        return switch (condition.condition().op()) {
+            case PRESENT, ABSENT -> "the item has a category";
+            case EQUALS -> "none of the item's categories is its value";
+            case IN -> "none of the item's categories is one of its values";
         };
     }
 

@@ -18,6 +18,7 @@ import type {
   SystemTool,
   ToolEffect,
 } from '../../../api/generated/models';
+import { plural } from '../../../shared/words';
 
 /**
  * The agent editor's draft (plan §4.3) and what it computes before one Save: the request of a new
@@ -61,7 +62,7 @@ export function twoApproversHint(admins: number | null): { text: string; warning
   const text =
     'Two approvers: each call waits for two people other than the person who started the conversation. In a person’s own conversation they are two of the company’s Owners and Admins; in a trigger’s, two members of its team, or two Owners or Admins when it has no team. They approve in Tinfirm.';
   if (admins === null || admins >= 3) return { text, warning: null };
-  const count = `This company has ${admins} ${admins === 1 ? 'Owner or Admin' : 'Owners and Admins'}`;
+  const count = `This company has ${plural(admins, 'Owner or Admin', 'Owners and Admins')}`;
   return {
     text,
     warning:
@@ -120,6 +121,8 @@ export interface AgentDraft {
   readonly turnTimeLimitMinutes: string;
   /** Whether its people and triggers may turn its memory on (ADR-0063). */
   readonly memoryAllowed: boolean;
+  /** Whether it may tell people things with its tool `notify` (ADR-0133). */
+  readonly notificationsAllowed: boolean;
   /** Where its runs go (ADR-0113): automatic, or a level its company's hosts report. */
   readonly isolation: AgentIsolationSetting;
   readonly systems: readonly DraftSystem[];
@@ -142,6 +145,9 @@ export const AGENT_SYSTEM_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
+  'LINEAR',
   'GIT',
   'MCP',
   'SLACK',
@@ -151,6 +157,8 @@ export const AGENT_SYSTEM_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
 export const CODE_HOST_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'GITHUB',
   'GITLAB',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
   'GIT',
 ]);
 
@@ -162,6 +170,7 @@ export const EMPTY_DRAFT: AgentDraft = {
   runtimes: ['CLAUDE_CODE'],
   turnTimeLimitMinutes: '',
   memoryAllowed: true,
+  notificationsAllowed: false,
   isolation: 'AUTOMATIC',
   systems: [],
   repositories: [],
@@ -183,6 +192,7 @@ export function draftOf(agent: Agent | null): AgentDraft {
     turnTimeLimitMinutes:
       agent.turnTimeLimitMinutes != null ? String(agent.turnTimeLimitMinutes) : '',
     memoryAllowed: agent.memoryAllowed !== false,
+    notificationsAllowed: agent.notificationsAllowed === true,
     isolation: agent.isolation?.setting ?? 'AUTOMATIC',
     systems: agent.systems.map((s) => ({
       systemId: s.systemId,
@@ -397,11 +407,14 @@ export function createRequest(draft: AgentDraft): AgentCreateRequest {
     // Left out for the deployment's default.
     ...(limit !== null ? { turnTimeLimitMinutes: limit } : {}),
     memoryAllowed: draft.memoryAllowed,
+    // Left out while off, which a new agent is anyway.
+    ...(draft.notificationsAllowed ? { notificationsAllowed: true } : {}),
     // Left out for automatic, which a new agent is anyway.
     ...(draft.isolation !== 'AUTOMATIC' ? { isolation: draft.isolation } : {}),
     systems: systemInputs(draft),
     repositories: repositoryInputs(draft),
     hosts: hostInputs(draft),
+    ...(draft.skills.length > 0 ? { skills: skillInputs(draft) } : {}),
     shareGroupIds: [...draft.shareGroupIds],
     sharePrincipalIds: [...draft.sharePrincipalIds],
   };
@@ -464,6 +477,10 @@ function aboutChange(saved: AgentDraft, draft: AgentDraft): AgentUpdateRequest |
     body.turnTimeLimitMinutes = limit ?? 0;
   }
   if (draft.memoryAllowed !== saved.memoryAllowed) body.memoryAllowed = draft.memoryAllowed;
+  // Not a widening: it reaches only the people its conversations belong to (ADR-0133).
+  if (draft.notificationsAllowed !== saved.notificationsAllowed) {
+    body.notificationsAllowed = draft.notificationsAllowed;
+  }
   // Isolation is not a widening either (ADR-0113): it chooses which hosts run its turns.
   if (draft.isolation !== saved.isolation) body.isolation = draft.isolation;
   return Object.keys(body).length > 0 ? body : undefined;
@@ -517,9 +534,9 @@ function toolCounts(tools: readonly DraftTool[]): string {
   const asks = tools.length - allowed;
   const parts = [
     allowed ? `${allowed} allowed` : '',
-    asks ? `${asks} ${asks === 1 ? 'needs' : 'need'} your approval` : '',
+    asks ? `${plural(asks, 'needs', 'need')} your approval` : '',
   ].filter(Boolean);
-  return `, with ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}: ${parts.join(', ')}`;
+  return `, with ${plural(tools.length, 'tool')}: ${parts.join(', ')}`;
 }
 
 /** One thing a change adds over the saved agent, in words. */

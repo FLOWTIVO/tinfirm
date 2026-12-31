@@ -4,6 +4,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
 
 /** The reports as instance admins read, download and delete them (ADR-0070, §6). */
 @Service
+@RequiredArgsConstructor
 class ErrorReports {
 
     private final ErrorReportStore store;
@@ -38,16 +40,6 @@ class ErrorReports {
     private final TimeSource time;
 
     private final ErrorReportProperties properties;
-
-    ErrorReports(ErrorReportStore store, ErrorReportingSettings reporting, AuditLog auditLog, BuildInfo build,
-            TimeSource time, ErrorReportProperties properties) {
-        this.store = store;
-        this.reporting = reporting;
-        this.auditLog = auditLog;
-        this.build = build;
-        this.time = time;
-        this.properties = properties;
-    }
 
     @Transactional(readOnly = true)
     ErrorReportPage list(@Nullable Integer limit, @Nullable String cursor) {

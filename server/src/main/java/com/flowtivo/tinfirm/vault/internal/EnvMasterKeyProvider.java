@@ -12,9 +12,8 @@ import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.flowtivo.tinfirm.shared.config.PublishedDevSecrets;
 import com.flowtivo.tinfirm.vault.MasterKeyProvider;
@@ -27,11 +26,10 @@ import com.flowtivo.tinfirm.vault.MasterKeyProvider;
  * read as a retired key, with a warning at every start, so that an installation that ran on it can rewrap its data to
  * a key of its own and then remove it.
  */
+@Slf4j
 final class EnvMasterKeyProvider implements MasterKeyProvider {
 
     static final int KEY_BYTES = 32;
-
-    private static final Logger log = LoggerFactory.getLogger(EnvMasterKeyProvider.class);
 
     private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
 

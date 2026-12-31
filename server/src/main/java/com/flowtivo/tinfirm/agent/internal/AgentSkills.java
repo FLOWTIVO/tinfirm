@@ -12,7 +12,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +36,7 @@ import com.flowtivo.tinfirm.skill.Skills;
  * reaches the pins through {@link AgentSkillUsage}.
  */
 @Component
+@RequiredArgsConstructor
 class AgentSkills {
 
     static final int MAX_SKILLS = 20;
@@ -41,11 +44,6 @@ class AgentSkills {
     private final AgentSkillStore store;
 
     private final Skills skills;
-
-    AgentSkills(AgentSkillStore store, Skills skills) {
-        this.store = store;
-        this.skills = skills;
-    }
 
     /**
      * What a replacement changed, for {@code agent.skills_changed}.
@@ -105,11 +103,64 @@ class AgentSkills {
      *                     moves to another version (L23)
      */
     Change replace(UUID companyId, UUID agentId, List<AgentSkillInput> input, UUID editorUserId, Instant at) {
+        Map<UUID, AgentSkillStore.Pin> current = current(companyId, agentId);
+        List<AgentSkillStore.Pin> wanted = wanted(companyId, current, input, editorUserId);
+        Map<UUID, SkillInfo> all = skills.findAll(companyId, union(current.keySet(),
+                wanted.stream().map(AgentSkillStore.Pin::skillId).collect(Collectors.toSet())));
+        List<Entry> added = new ArrayList<>();
+        List<Entry> removed = new ArrayList<>();
+        List<Move> moved = new ArrayList<>();
+        Map<UUID, AgentSkillStore.Pin> wantedById = new LinkedHashMap<>();
+        wanted.forEach(pin -> wantedById.put(pin.skillId(), pin));
+        List<UUID> gone = new ArrayList<>();
+        for (AgentSkillStore.Pin pin : current.values()) {
+            if (!wantedById.containsKey(pin.skillId())) {
+                gone.add(pin.skillId());
+                removed.add(new Entry(pin.skillId(), all.get(pin.skillId()).name(), pin.version()));
+            }
+        }
+        store.remove(companyId, agentId, gone);
+        for (AgentSkillStore.Pin pin : wanted) {
+            AgentSkillStore.Pin before = current.get(pin.skillId());
+            String name = all.get(pin.skillId()).name();
+            if (before == null) {
+                store.insert(companyId, agentId, pin, editorUserId, at);
+                added.add(new Entry(pin.skillId(), name, pin.version()));
+            }
+            else if (before.version() != pin.version()) {
+                store.move(companyId, agentId, pin, editorUserId, at);
+                moved.add(new Move(pin.skillId(), name, before.version(), pin.version()));
+            }
+        }
+        Comparator<Entry> byName = Comparator.comparing(Entry::name);
+        added.sort(byName);
+        removed.sort(byName);
+        moved.sort(Comparator.comparing(Move::name));
+        return new Change(added, removed, moved);
+    }
+
+    /**
+     * The pins a replacement with these skills would leave, by its rules, changing none: what a test of the agent
+     * pins with a change that is not saved (ADR-0138).
+     */
+    List<AgentContent.Pin> wanted(UUID companyId, UUID agentId, List<AgentSkillInput> input, UUID editorUserId) {
+        return wanted(companyId, current(companyId, agentId), input, editorUserId).stream()
+            .map(pin -> new AgentContent.Pin(pin.skillId(), pin.version()))
+            .toList();
+    }
+
+    private Map<UUID, AgentSkillStore.Pin> current(UUID companyId, UUID agentId) {
+        Map<UUID, AgentSkillStore.Pin> current = new LinkedHashMap<>();
+        store.pins(companyId, agentId).forEach(pin -> current.put(pin.skillId(), pin));
+        return current;
+    }
+
+    /** The pins the input asks for over the current ones, each checked. */
+    private List<AgentSkillStore.Pin> wanted(UUID companyId, Map<UUID, AgentSkillStore.Pin> current,
+            List<AgentSkillInput> input, UUID editorUserId) {
         if (input.size() > MAX_SKILLS) {
             throw ApiException.validation("An agent has at most " + MAX_SKILLS + " skills");
         }
-        Map<UUID, AgentSkillStore.Pin> current = new LinkedHashMap<>();
-        store.pins(companyId, agentId).forEach(pin -> current.put(pin.skillId(), pin));
         Set<UUID> requestedIds = new HashSet<>();
         for (AgentSkillInput entry : input) {
             if (!requestedIds.add(entry.getSkillId())) {
@@ -150,45 +201,15 @@ class AgentSkills {
             requireVersion(companyId, skill, joinAt);
             wanted.add(new AgentSkillStore.Pin(skillId, joinAt));
         }
-        Map<UUID, SkillInfo> all = skills.findAll(companyId, union(current.keySet(), requestedIds));
         Set<String> names = new HashSet<>();
         for (AgentSkillStore.Pin pin : wanted) {
-            String name = all.get(pin.skillId()).name();
+            String name = known.get(pin.skillId()).name();
             if (!names.add(name)) {
                 throw ApiException.badRequest(ProblemCode.SKILL_NAME_CONFLICT, "Two skills of the agent are named "
                         + name + ": their folders would be one; remove one of them");
             }
         }
-        List<Entry> added = new ArrayList<>();
-        List<Entry> removed = new ArrayList<>();
-        List<Move> moved = new ArrayList<>();
-        Map<UUID, AgentSkillStore.Pin> wantedById = new LinkedHashMap<>();
-        wanted.forEach(pin -> wantedById.put(pin.skillId(), pin));
-        List<UUID> gone = new ArrayList<>();
-        for (AgentSkillStore.Pin pin : current.values()) {
-            if (!wantedById.containsKey(pin.skillId())) {
-                gone.add(pin.skillId());
-                removed.add(new Entry(pin.skillId(), all.get(pin.skillId()).name(), pin.version()));
-            }
-        }
-        store.remove(companyId, agentId, gone);
-        for (AgentSkillStore.Pin pin : wanted) {
-            AgentSkillStore.Pin before = current.get(pin.skillId());
-            String name = all.get(pin.skillId()).name();
-            if (before == null) {
-                store.insert(companyId, agentId, pin, editorUserId, at);
-                added.add(new Entry(pin.skillId(), name, pin.version()));
-            }
-            else if (before.version() != pin.version()) {
-                store.move(companyId, agentId, pin, editorUserId, at);
-                moved.add(new Move(pin.skillId(), name, before.version(), pin.version()));
-            }
-        }
-        Comparator<Entry> byName = Comparator.comparing(Entry::name);
-        added.sort(byName);
-        removed.sort(byName);
-        moved.sort(Comparator.comparing(Move::name));
-        return new Change(added, removed, moved);
+        return wanted;
     }
 
     /** The agent's skills as the API shows them, by name (§5.2). */

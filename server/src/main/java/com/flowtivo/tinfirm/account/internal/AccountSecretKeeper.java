@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.account.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.system.SystemInfo;
@@ -15,16 +16,12 @@ import com.flowtivo.tinfirm.vault.SecretKeeper;
  * their audit and events; the credential is removed on its system's page instead.
  */
 @Component
+@RequiredArgsConstructor
 class AccountSecretKeeper implements SecretKeeper {
 
     private final AccountStore store;
 
     private final Systems systems;
-
-    AccountSecretKeeper(AccountStore store, Systems systems) {
-        this.store = store;
-        this.systems = systems;
-    }
 
     @Override
     public Optional<String> keeperOf(UUID companyId, UUID secretId) {

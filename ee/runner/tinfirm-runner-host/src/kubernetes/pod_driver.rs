@@ -52,7 +52,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::api::{Api, ApiError, DryRun, Failure};
 use super::config::{DiskVolume, PodConfig};
 use super::spec::{self, PodState, VmId};
-use crate::vm::{DRIVER_PROTOCOL, DriverFailure, HOST_LABEL, lock};
+use crate::util::lock;
+use crate::vm::{DRIVER_PROTOCOL, DriverFailure, HOST_LABEL, labels_param, str_param};
 
 /// The driver's name in `hello`.
 pub const DRIVER: &str = "pod";
@@ -940,19 +941,6 @@ fn hello() -> Value {
         "driver": DRIVER,
         "version": env!("CARGO_PKG_VERSION"),
     })
-}
-
-fn str_param<'a>(params: &'a Value, key: &str) -> Result<&'a str> {
-    params[key]
-        .as_str()
-        .with_context(|| format!("the parameter `{key}` is missing"))
-}
-
-fn labels_param(params: &Value) -> Result<BTreeMap<String, String>> {
-    match &params["labels"] {
-        Value::Null => Ok(BTreeMap::new()),
-        labels => serde_json::from_value(labels.clone()).context("`labels` is not a map of text"),
-    }
 }
 
 fn one_line(text: &str) -> String {

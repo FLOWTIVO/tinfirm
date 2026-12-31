@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -69,6 +70,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * edit the agent reads, removes and marks; an agent the caller does not see is 404.
  */
 @Service
+@RequiredArgsConstructor
 class AccessReviewService implements AgentAccessUsage, AccessReviews {
 
     /** The days {@code recentUses} counts. */
@@ -104,24 +106,6 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
 
     private final TenantScope tenants;
 
-    AccessReviewService(AccessReviewStore reviews, AgentStore store, AgentService agents, AgentCallers callers,
-            CompanyAccessGuard companyAccess, ObjectProvider<AgentTriggers> triggers, Principals principals,
-            UserDisplayNames users, AuditLog auditLog, TimeSource time, CompanyDirectory companies,
-            TenantScope tenants) {
-        this.companies = companies;
-        this.tenants = tenants;
-        this.reviews = reviews;
-        this.store = store;
-        this.agents = agents;
-        this.callers = callers;
-        this.companyAccess = companyAccess;
-        this.triggers = triggers;
-        this.principals = principals;
-        this.users = users;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
-
     // ---- usage, beside the audit records ---------------------------------------------------------------------------
 
     @Override
@@ -131,6 +115,12 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
         if (tool.length() <= 64) {
             count(new UsageKey(agentId, AccessReviewStore.TOOL, systemId, tool, today()), companyId);
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean calledSince(UUID companyId, UUID agentId, UUID systemId, String tool, LocalDate since) {
+        return reviews.usedSince(companyId, agentId, AccessReviewStore.TOOL, systemId, tool, since);
     }
 
     @Override

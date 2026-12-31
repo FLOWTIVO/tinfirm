@@ -10,9 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -59,9 +58,8 @@ import com.flowtivo.tinfirm.trigger.TriggerDirectory;
  * (G11).
  */
 @Component
+@Slf4j
 class RetentionSweep {
-
-    private static final Logger log = LoggerFactory.getLogger(RetentionSweep.class);
 
     /** Candidates read at a time, and runs purged a transaction. */
     static final int BATCH = 500;

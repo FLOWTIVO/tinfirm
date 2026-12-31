@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -17,6 +18,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 
 /** Starts and ends server-side sessions for the JSON login and logout endpoints. */
+@RequiredArgsConstructor
 final class LoginSessions {
 
     private final SecurityContextRepository contextRepository;
@@ -26,13 +28,6 @@ final class LoginSessions {
     private final CsrfTokenRepository csrfTokenRepository;
 
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
-
-    LoginSessions(SecurityContextRepository contextRepository, SessionAuthenticationStrategy sessionStrategy,
-            CsrfTokenRepository csrfTokenRepository) {
-        this.contextRepository = contextRepository;
-        this.sessionStrategy = sessionStrategy;
-        this.csrfTokenRepository = csrfTokenRepository;
-    }
 
     /**
      * Rotates the session id (session fixation) and the CSRF token, then stores the authentication in the session.

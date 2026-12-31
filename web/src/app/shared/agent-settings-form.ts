@@ -19,6 +19,7 @@ import type {
 } from '../api/generated/models';
 import { SettingRow } from '../pages/company/settings/setting-row';
 import {
+  ALL_PRICED,
   askOnEveryWrite,
   modelChoices,
   effectOfPick,
@@ -47,6 +48,7 @@ import {
   TOOL_CHOICES,
   TRIGGER_TOOL_CHOICES,
   withPayer,
+  type WithoutPrice,
   withToolChoice,
 } from './agent-settings-model';
 import {
@@ -58,6 +60,7 @@ import {
 } from './labels';
 import { Segmented } from './segmented';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from './security-levels';
+import { capitalised } from './words';
 
 /** The parts of the agent the form needs. */
 export type SettingsAgent = Pick<
@@ -74,6 +77,9 @@ const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ]);
 
 /** Whose settings these are: a person's own, or a trigger's (package 4). */
@@ -533,9 +539,7 @@ let nextId = 0;
                     autocomplete="off"
                     [id]="id + '-projects-' + s.systemId"
                     [value]="projectsText(s.systemId)"
-                    [placeholder]="
-                      s.kind === 'JIRA_DC' || s.kind === 'JIRA_CLOUD' ? 'SHOP, OPS' : 'acme/shop'
-                    "
+                    [placeholder]="projectsExample(s.kind)"
                     (change)="setProjects(s.systemId, $any($event.target).value)"
                   />
                 </div>
@@ -911,6 +915,8 @@ export class AgentSettingsForm {
   readonly gatewayModels = input<readonly string[]>([]);
   /** Where each model runs, as an admin confirmed it (`GatewayModelList.hosting`, ADR-0131). */
   readonly modelHosting = input<Readonly<Record<string, ModelHosting>>>({});
+  /** The models without a price, which no budget limits (`GatewayModelList.withoutPrice`, ADR-0135). */
+  readonly modelsWithoutPrice = input<WithoutPrice>(ALL_PRICED);
   /** The models the reader's key allows; empty allows every one. */
   readonly allowedModels = input<readonly string[]>([]);
   /** Why no model can be picked (the gateway is not configured), which disables the field. */
@@ -1013,6 +1019,7 @@ export class AgentSettingsForm {
       this.draft().model,
       this.modelHosting(),
       this.agent().securityLevel ?? 'STANDARD',
+      this.modelsWithoutPrice(),
     ),
   );
   /** What the agent's systems' level asks of the model (ADR-0131); null for Standard. */
@@ -1057,7 +1064,7 @@ export class AgentSettingsForm {
     const w = this.words();
     if (row.pending) {
       const pending = w.pending(this.pendingVersion() ?? 'not accepted yet');
-      return pending.charAt(0).toUpperCase() + pending.slice(1);
+      return capitalised(pending);
     }
     if (off) return w.systemOff;
     if (row.tools.length === 0) return 'Offers no tool';
@@ -1117,6 +1124,13 @@ export class AgentSettingsForm {
         ? [...d.defaultRepositoryIds.filter((id) => id !== repositoryId), repositoryId]
         : d.defaultRepositoryIds.filter((id) => id !== repositoryId),
     }));
+  }
+
+  /** Keys as the kind has them: a tracker's projects or teams, a code host's repositories. */
+  protected projectsExample(kind: SystemKind): string {
+    if (kind === 'LINEAR') return 'ENG, OPS';
+    if (kind === 'BITBUCKET_DC') return 'SHOP/web';
+    return kind === 'JIRA_DC' || kind === 'JIRA_CLOUD' ? 'SHOP, OPS' : 'acme/shop';
   }
 
   protected projectsText(systemId: string): string {

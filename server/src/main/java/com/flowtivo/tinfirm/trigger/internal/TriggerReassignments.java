@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.trigger.TriggerEvents;
  * its payer and its open events (the trigger's accept), which resumes it, and only they do.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerReassignments {
 
     /** The note the new author reads. */
@@ -31,12 +33,6 @@ class TriggerReassignments {
     private final Principals principals;
 
     private final TimeSource time;
-
-    TriggerReassignments(TriggerStore store, Principals principals, TimeSource time) {
-        this.store = store;
-        this.principals = principals;
-        this.time = time;
-    }
 
     @EventListener
     void reassigned(TriggerEvents.TriggerReassigned event) {

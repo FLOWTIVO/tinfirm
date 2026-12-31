@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
@@ -21,16 +22,12 @@ import tools.jackson.databind.JsonNode;
  */
 @Primary
 @Component
+@RequiredArgsConstructor
 class GatewayAdapters implements GatewayAdapter {
 
     private final LiteLlm litellm;
 
     private final GenericGateway generic;
-
-    GatewayAdapters(LiteLlm litellm, GenericGateway generic) {
-        this.litellm = litellm;
-        this.generic = generic;
-    }
 
     /** The adapter of the gateway's vendor. */
     GatewayAdapter of(Gateway gateway) {
@@ -112,6 +109,16 @@ class GatewayAdapters implements GatewayAdapter {
     }
 
     @Override
+    public Map<String, Listing> listed(Gateway gateway) {
+        return of(gateway).listed(gateway);
+    }
+
+    @Override
+    public Optional<Boolean> priced(Gateway gateway, String model) {
+        return of(gateway).priced(gateway, model);
+    }
+
+    @Override
     public List<Deployment> deployments(Gateway gateway) {
         return of(gateway).deployments(gateway);
     }
@@ -134,5 +141,10 @@ class GatewayAdapters implements GatewayAdapter {
     @Override
     public JsonNode chat(Gateway gateway, String key, String tags, JsonNode body, Duration chatTimeout) {
         return of(gateway).chat(gateway, key, tags, body, chatTimeout);
+    }
+
+    @Override
+    public JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout) {
+        return of(gateway).decide(gateway, key, tags, body, timeout);
     }
 }

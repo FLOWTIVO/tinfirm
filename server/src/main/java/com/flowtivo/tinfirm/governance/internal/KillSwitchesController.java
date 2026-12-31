@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,16 +24,12 @@ import com.flowtivo.tinfirm.shared.api.model.SystemResumeRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemResumeResult;
 
 @RestController
+@RequiredArgsConstructor
 class KillSwitchesController implements GovernanceApi {
 
     private final KillSwitchesService switches;
 
     private final DeparturesService departures;
-
-    KillSwitchesController(KillSwitchesService switches, DeparturesService departures) {
-        this.switches = switches;
-        this.departures = departures;
-    }
 
     @Override
     public ResponseEntity<KillSwitches> getKillSwitches(UUID companyId) {

@@ -1,8 +1,8 @@
 # Company settings
 
-This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
+This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, the channels on which agents notify people, which AI apps see confidential conversations, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
 
-Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Memory**, **Setup assistant**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
+Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Notifications**, **Memory**, **Setup assistant**, **AI apps**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
 
 How the company's people sign in is the deployment's configuration, not a setting: [Declare companies and how their people sign in](../operator-guide/sign-in.md). **Sign-in** shows the identity providers that fill your company, as their own company or through their claim ([One provider for several companies](../operator-guide/sign-in.md#one-provider-for-several-companies)), with the claim's values that give each role here, and holds SCIM provisioning, which the deployment allows.
 
@@ -73,6 +73,10 @@ Each is a whole number from 1. The default for webhooks is at most the maximum. 
 
 The size of a request is the operator's to set, not a limit here. [Receive webhooks](webhooks.md) and [Set up Slack and Microsoft Teams](chat-systems.md) say more about each kind of system.
 
+## Notifications
+
+Agents whose editor allows it can tell the people they work for that something is done or needs them. Every message is in the inbox; here you choose which channels carry it out of Tinfirm: **Email**, **Browser and phone push**, **Slack**, **Teams** and **Telegram**. [Let agents notify people](notifications.md) says what each needs and what leaves Tinfirm.
+
 ## Memory
 
 Agents keep short notes for the people and the triggers that turned memory on: [Agent memory](../user-guide/memory.md). Once every 30 days, Tinfirm tidies each memory that changed: a small model merges related notes and settles contradictions, and its answer is applied only when it passes every check.
@@ -99,7 +103,11 @@ Under **Setup assistant**:
 
 Each member pays for their own turns with it, from their own budget or subscription, as for any agent; the cap only limits it. The page links its agent page, where you see what it is told.
 
-The assistant does not draft what only an Owner or Admin may do, such as a company system, a credential or a member's budget: it tells the member to ask you. Every draft the member applies is audited as their own change, and the audit log also records `draft.created`, `draft.applied` and `draft.discarded`, and `assistant_settings.changed` for a change here.
+The assistant does not draft what only an Owner or Admin may do, such as a company system, a credential or a member's budget: it tells the member to ask you. Every draft the member applies is audited as their own change, and the audit log also records `draft.created`, `draft.applied`, `draft.discarded` and `draft.restored`, with the AI client's name when [a member's own client](../user-guide/ai-clients.md#have-it-set-things-up-drafts) drafted it, and `assistant_settings.changed` for a change here.
+
+## AI apps
+
+Which of the AI apps that members connect to Tinfirm are shown Confidential and Restricted conversations: no app until you change it, only those you choose, or every app except those you choose. [Show them to people's AI apps](security-levels.md#show-them-to-peoples-ai-apps) explains the choice.
 
 ## Secrets
 

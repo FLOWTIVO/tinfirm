@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -27,16 +28,12 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
  * OWNER and ADMIN every run. The CSV export, which the API audits, has no tool.
  */
 @Component
+@RequiredArgsConstructor
 class McpSpendTools implements McpToolSet {
 
     private final Spend spend;
 
     private final ToolInvoker invoker;
-
-    McpSpendTools(Spend spend, ToolInvoker invoker) {
-        this.spend = spend;
-        this.invoker = invoker;
-    }
 
     @McpTool(name = "get_spend", title = "Read spend",
             description = """

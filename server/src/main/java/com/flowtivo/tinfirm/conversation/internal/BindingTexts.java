@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * {@code # Accounts} line. Reads Tinfirm's rows only, in the caller's transaction.
  */
 @Component
+@RequiredArgsConstructor
 class BindingTexts {
 
     private final Systems systems;
@@ -41,15 +43,6 @@ class BindingTexts {
     private final Principals principals;
 
     private final PrincipalSwitches switches;
-
-    BindingTexts(Systems systems, Accounts accounts, GroupMembership groups, Principals principals,
-            PrincipalSwitches switches) {
-        this.switches = switches;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.groups = groups;
-        this.principals = principals;
-    }
 
     /** What a grant shows: its group's name, its holder's name and its access now. */
     record GrantView(UUID grantId, UUID groupId, @Nullable String groupName, @Nullable String credentialName,

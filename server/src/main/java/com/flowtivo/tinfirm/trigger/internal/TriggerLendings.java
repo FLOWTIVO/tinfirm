@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -36,6 +37,7 @@ import com.flowtivo.tinfirm.trigger.TriggerSource;
  * credential exposes it: whoever lent it is told the first time ({@link TriggerExposures}, D2).
  */
 @Component
+@RequiredArgsConstructor
 class TriggerLendings {
 
     private final TriggerStore store;
@@ -53,18 +55,6 @@ class TriggerLendings {
     private final TimeSource time;
 
     private final TriggerExposures exposures;
-
-    TriggerLendings(TriggerStore store, TriggerService triggers, Accounts accounts, Principals principals,
-            Systems systems, ApplicationEventPublisher events, TimeSource time, TriggerExposures exposures) {
-        this.exposures = exposures;
-        this.store = store;
-        this.triggers = triggers;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.systems = systems;
-        this.events = events;
-        this.time = time;
-    }
 
     @EventListener
     void lendingReplaced(AccountEvents.LendingReplaced event) {

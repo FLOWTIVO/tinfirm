@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * deliveries under its signing secret and holds no one's account ({@code 400 SYSTEM_KIND_INVALID} on a connect).
  */
 @Service
+@RequiredArgsConstructor
 class MyAccounts {
 
     private final AccountStore store;
@@ -48,18 +50,6 @@ class MyAccounts {
     private final CompanyAccessGuard guard;
 
     private final AccountMapper mapper;
-
-    MyAccounts(AccountStore store, AccountsImpl accounts, Principals principals, Systems systems, SystemCalls calls,
-            GroupMembership groups, CompanyAccessGuard guard, AccountMapper mapper) {
-        this.store = store;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.systems = systems;
-        this.calls = calls;
-        this.groups = groups;
-        this.guard = guard;
-        this.mapper = mapper;
-    }
 
     @Transactional(readOnly = true)
     public MyAccountList list(UUID companyId) {

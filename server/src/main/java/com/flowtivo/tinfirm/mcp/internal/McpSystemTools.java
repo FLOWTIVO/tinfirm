@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -25,23 +26,20 @@ import tools.jackson.databind.node.ObjectNode;
  * changes nothing else; no tool registers, changes or removes a system, its app or its tools.
  */
 @Component
+@RequiredArgsConstructor
 class McpSystemTools implements McpToolSet {
 
     private final SystemReads systems;
 
     private final ToolInvoker invoker;
 
-    McpSystemTools(SystemReads systems, ToolInvoker invoker) {
-        this.systems = systems;
-        this.invoker = invoker;
-    }
-
     @McpTool(name = "list_systems", title = "List systems",
             description = """
                     The company's systems the person sees (and their own personal MCP servers), by name: each with \
                     its id and @handle (its tools are @handle_{tool} in a run), kind (JIRA_DC, JIRA_CLOUD, GITHUB, \
-                    GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED), status (NEW, OK, ERROR), whether an admin paused \
-                    it, and its last test. Page with cursor and nextCursor. Systems are changed in Tinfirm only.""",
+                    GITLAB, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED), status \
+                    (NEW, OK, ERROR), whether an admin paused it, and its last test. Page with cursor and nextCursor. \
+                    Systems are changed in Tinfirm only.""",
             annotations = @McpAnnotations(title = "List systems", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
     @ToolScope(ApiScope.READ)
@@ -90,6 +88,22 @@ class McpSystemTools implements McpToolSet {
             @McpToolParam(description = "The system's id (a UUID)") UUID systemId) {
         return invoker.read(context, "list_system_tools", companyId -> systems.tools(companyId, systemId),
                 SetupRenderings::tools);
+    }
+
+    @McpTool(name = "list_system_repositories", title = "List a code host's repositories",
+            description = """
+                    The repositories of a code host (GITHUB, GITLAB, BITBUCKET_CLOUD, BITBUCKET_DC, GIT) that the \
+                    company's agents may be given, by name: each with its id, address and default branch. For the repositories of draft_agent. Page \
+                    with cursor and nextCursor.""",
+            annotations = @McpAnnotations(title = "List repositories", readOnlyHint = true, destructiveHint = false,
+                    idempotentHint = true, openWorldHint = false))
+    @ToolScope(ApiScope.READ)
+    CallToolResult listSystemRepositories(McpTransportContext context,
+            @McpToolParam(description = "The code host's id (a UUID)") UUID systemId,
+            @McpToolParam(required = false, description = "The nextCursor of the previous page; leave out for the first page") @Nullable String cursor,
+            @McpToolParam(required = false, description = "Repositories per page, 1 to 200; 50 when left out") @Nullable Integer limit) {
+        return invoker.read(context, "list_system_repositories",
+                companyId -> systems.repositories(companyId, systemId, limit, cursor), DraftRenderings::repositories);
     }
 
     @McpTool(name = "test_system", title = "Test whether Tinfirm reaches a system",

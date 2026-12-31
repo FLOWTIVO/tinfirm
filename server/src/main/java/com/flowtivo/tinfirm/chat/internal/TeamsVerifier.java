@@ -9,9 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.net.OutboundUrls;
@@ -45,9 +44,8 @@ import tools.jackson.databind.JsonNode;
  * matches. The dedupe and these checks are the mitigations; the TLS endpoint is inside the trust boundary (§5.2).
  */
 @Component
+@Slf4j
 class TeamsVerifier {
-
-    private static final Logger log = LoggerFactory.getLogger(TeamsVerifier.class);
 
     static final String ISSUER = "https://api.botframework.com";
 

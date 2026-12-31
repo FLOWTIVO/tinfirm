@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,6 +33,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * Rows are deleted 400 days after they were crossed, with the reconciliation of the company's keys.
  */
 @Repository
+@RequiredArgsConstructor
 class BudgetAlertStore implements BudgetAlerts, KeyReconciliation.CompanyCleanup {
 
     /** The thresholds before an admin chose others. */
@@ -44,12 +46,6 @@ class BudgetAlertStore implements BudgetAlerts, KeyReconciliation.CompanyCleanup
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    BudgetAlertStore(JdbcClient jdbc, SystemTransactions transactions, TimeSource time) {
-        this.jdbc = jdbc;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /** The company's alert settings; the defaults without a settings row. */
     record AlertSettings(List<Integer> thresholds, @Nullable BigDecimal monthlyAlertUsd) {

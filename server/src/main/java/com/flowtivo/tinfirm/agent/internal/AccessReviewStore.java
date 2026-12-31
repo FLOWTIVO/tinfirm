@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Repository;
  * (V098, ADR-0128), under row-level security.
  */
 @Repository
+@RequiredArgsConstructor
 class AccessReviewStore {
 
     static final String TOOL = "TOOL";
@@ -33,10 +35,6 @@ class AccessReviewStore {
              OR EXISTS (SELECT 1 FROM agent_host h WHERE h.agent_id = a.id))""";
 
     private final JdbcClient jdbc;
-
-    AccessReviewStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- usage -----------------------------------------------------------------------------------------------------
 
@@ -60,6 +58,17 @@ class AccessReviewStore {
      * @param lastUsed its latest use over every row kept
      */
     record Usage(String kind, UUID systemId, String item, long recent, Instant lastUsed) {
+    }
+
+    /** Whether the agent used the item on the day or later, by the table's key. */
+    boolean usedSince(UUID companyId, UUID agentId, String kind, UUID systemId, String item, LocalDate since) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM agent_access_usage
+                                WHERE agent_id = ? AND kind = ? AND system_id = ? AND item = ? AND used_on >= ?
+                                  AND company_id = ?)""")
+            .params(agentId, kind, systemId, item, since, companyId)
+            .query(Boolean.class)
+            .single();
     }
 
     /** The usage of everything the agent ever used, read by the table's key. */

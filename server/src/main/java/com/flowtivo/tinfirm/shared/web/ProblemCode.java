@@ -327,6 +327,8 @@ public enum ProblemCode {
     SUBJECT_NOT_VISIBLE,
     /** 409: the subject is outside the trigger's scope, subject kind or conditions; the detail names the clauses. */
     TRIGGER_CONDITIONS_FAIL,
+    /** A trigger's rounds with the triggers it hears do not wait for a person any more (ADR-0140). */
+    ROUNDS_NOT_WAITING,
     /** 409: a conversation on a tracker issue takes answers only; its place is the issue (§5.8, open point 4). */
     PLACE_IS_EXTERNAL,
     /**
@@ -467,8 +469,10 @@ public enum ProblemCode {
      * {@code details.required}, {@code details.licensed}.
      */
     LICENCE_SEATS_TOO_FEW,
-    /** 409: the Setup assistant's draft was applied or discarded already (ADR-0127). */
+    /** 409: the draft was applied or discarded already (ADR-0127, ADR-0132). */
     DRAFT_NOT_OPEN,
+    /** 409: 100 drafts of the person's AI clients wait to be applied or discarded (ADR-0132). */
+    TOO_MANY_DRAFTS,
     /** 409: the company's admins switched the Setup assistant off (ADR-0127). */
     ASSISTANT_OFF,
     /**
@@ -487,5 +491,23 @@ public enum ProblemCode {
      * which it never needs: {@code credentialMatches}, never the value. Nothing was stored; a secret goes in Tinfirm's
      * own forms.
      */
-    CREDENTIAL_IN_MESSAGE
+    CREDENTIAL_IN_MESSAGE,
+    /** 409: the deployment names no mail server ({@code TINFIRM_MAIL_HOST}), so email cannot be switched on (ADR-0133). */
+    MAIL_NOT_CONFIGURED,
+    /** 400: Telegram does not know the bot's token (ADR-0133). */
+    TELEGRAM_TOKEN_REFUSED,
+    /** 409: the bot delivers its messages to another program's webhook, so Tinfirm cannot read them (ADR-0133). */
+    TELEGRAM_BOT_BUSY,
+    /** 400: a browser's push subscription names a service that is none of the browsers' known ones (ADR-0133). */
+    PUSH_SERVICE_UNKNOWN,
+    /** 409: the company, or the caller, does not have the notification channel on (ADR-0133). */
+    NOTIFICATION_CHANNEL_OFF,
+    /** 409: the agent has the most test cases it may have (ADR-0138). */
+    AGENT_TEST_CASE_LIMIT,
+    /** 409: the agent has a test case with this name, ignoring case, or of this conversation (ADR-0138). */
+    AGENT_TEST_CASE_EXISTS,
+    /** 409: a test is judged once it has its result (ADR-0138). */
+    AGENT_TEST_RUNNING,
+    /** 409: a test takes answers to its agent's questions only: it repeats one turn (ADR-0138). */
+    CONVERSATION_IS_TEST
 }

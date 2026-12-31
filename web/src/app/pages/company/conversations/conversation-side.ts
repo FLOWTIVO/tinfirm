@@ -8,9 +8,9 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { Conversation, ConversationRepository } from '../../../api/generated/models';
-import { plural } from '../../../shared/labels';
 import { formatCost, formatTokens, RunStatusBadge } from '../../../shared/run-status';
 import { Time } from '../../../shared/time';
+import { capitalised, plural } from '../../../shared/words';
 import { ConversationFiles } from './conversation-files';
 import { ConversationOutputs } from './conversation-outputs';
 import {
@@ -65,7 +65,7 @@ export function costNotes(cost: CostSummary): string[] {
           `minutes after it ends: the relay’s tokens at the gateway’s prices.`
         : `${settled}${turns} still to settle, a few minutes after it ends: no estimate of its ` +
           `cost yet.`;
-    notes.push(note.charAt(0).toUpperCase() + note.slice(1));
+    notes.push(capitalised(note));
   } else if (cost.settledTurns > 0) {
     notes.push(`The settled spend of ${plural(cost.settledTurns, 'turn')}.`);
   }

@@ -287,6 +287,8 @@ async function startServer(webRoot: string | null): Promise<void> {
     TINFIRM_CONNECTION_TIMEOUT: 'PT5S',
     // A spec reads an MCP server's catalogue twice in a row; the limiter (one a minute, M9) is off, as in the tests.
     TINFIRM_SYSTEM_CATALOGUE_REFRESH_INTERVAL: 'PT0S',
+    // Tinfirm's own reads of the catalogues (ADR-0134) are looked for every two seconds, so that a spec sees one soon.
+    TINFIRM_SYSTEM_CATALOGUE_READ_TICK: 'PT2S',
     // The bundled gateway is the fake LiteLLM.
     TINFIRM_MODEL_GATEWAY_ADMIN_URL: urls.litellm,
     TINFIRM_MODEL_GATEWAY_ADMIN_KEY: litellmMasterKey,

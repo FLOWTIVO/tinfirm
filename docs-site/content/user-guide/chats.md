@@ -82,7 +82,8 @@ While the agent has open questions, your next message answers all of them. Other
 - A long answer is split into at most 4 messages, marked (1/3) and so on, at blank lines where it can. A part may end inside a code block: the block is closed at the end of that part and opened again in the next, so it stays a code block in both. A longer answer posts its first part, then the whole answer as `answer.md` in Slack, or a link to it in Tinfirm in Teams.
 - When the agent needs a system you have not connected: **… needs …: connect it in Tinfirm to go on.** with **Connect in Tinfirm**, which opens the conversation in Tinfirm. Once you connect, the card reads **Connected, continuing.**
 - When a turn fails: **… could not finish this (…). Open it in Tinfirm to retry it.**
-- The bot's posts never notify a channel or a person, and Slack shows no preview of their links.
+- What your agents want you to know, when you take their notifications here, under the agent's name: [Get notified outside Tinfirm](notifications.md#slack-and-microsoft-teams).
+- The bot's posts never mention a channel or a person, and Slack shows no preview of their links.
 
 ### Files
 

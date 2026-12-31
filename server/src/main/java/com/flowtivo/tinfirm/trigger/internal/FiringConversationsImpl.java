@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * trigger's row (and the subject's snapshot before it); the conversation is locked after.
  */
 @Component
+@RequiredArgsConstructor
 class FiringConversationsImpl implements FiringConversations {
 
     private final TriggerStore store;
@@ -37,12 +39,6 @@ class FiringConversationsImpl implements FiringConversations {
     private final TriggerConversations conversations;
 
     private final Settings settings;
-
-    FiringConversationsImpl(TriggerStore store, TriggerConversations conversations, Settings settings) {
-        this.store = store;
-        this.conversations = conversations;
-        this.settings = settings;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

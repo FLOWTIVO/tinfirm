@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -23,16 +24,12 @@ import com.flowtivo.tinfirm.shared.security.SystemContext;
  * applies when it appends it.
  */
 @Component
+@RequiredArgsConstructor
 class InstanceAdminPasswordResets {
 
     private final CompanyDirectory companies;
 
     private final AuditLog auditLog;
-
-    InstanceAdminPasswordResets(CompanyDirectory companies, AuditLog auditLog) {
-        this.companies = companies;
-        this.auditLog = auditLog;
-    }
 
     @EventListener
     void passwordSet(UserEvents.PasswordSetByInstanceAdmin event) {

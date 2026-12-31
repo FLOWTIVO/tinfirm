@@ -19,13 +19,17 @@ import {
   lucideCirclePlay,
   lucideKeyRound,
   lucideLogIn,
+  lucideFileInput,
+  lucideMonitorSmartphone,
   lucideShieldAlert,
+  lucideWandSparkles,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   decideDecision,
+  getDecision,
   startMyAccountSignIn,
   startSystemCredentialSignInAgain,
   updateSystemCredential,
@@ -43,6 +47,7 @@ import { BindingCard } from '../../../shared/binding-card';
 import { DecisionCard, decisionActions } from '../../../shared/decision-card';
 import { formatAbsolute } from '../../../shared/time';
 import { initials } from '../../../shared/forms';
+import { DRAFT_SOURCE_ICONS } from '../../../shared/labels';
 import { signInReturnTo } from '../../../shared/sign-in-result';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { accountProblemMessage } from '../../../shared/token-hints';
@@ -99,7 +104,9 @@ let nextId = 0;
  * settles it in one click: a question's options, an approval's Approve and Deny, Sign in with the
  * system of a Connect card, an admin's Sign in again. "Reply…", "Add a note" or a click on the ask
  * opens it in place as the whole card (`DecisionCard` or `BindingCard`, inline); the page keeps one
- * open at a time. Acted on, it emits what its row collapses to.
+ * open at a time. Of a call that needs two approvers in a conversation the reader may not read, the
+ * row names the tool alone, and "Show the call" reads it, which the server records and shows to the
+ * conversation's person (ADR-0124). Acted on, it emits what its row collapses to.
  */
 @Component({
   selector: 'app-inbox-need',
@@ -119,7 +126,10 @@ let nextId = 0;
       lucideCirclePlay,
       lucideKeyRound,
       lucideLogIn,
+      lucideFileInput,
+      lucideMonitorSmartphone,
       lucideShieldAlert,
+      lucideWandSparkles,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -263,7 +273,7 @@ let nextId = 0;
               data-testid="inbox-need-ask"
               [class]="rowTitle"
               class="focus-visible:ring-ring/50 cursor-pointer rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-              (click)="toggled.emit(true)"
+              (click)="show()"
             >
               {{ v.title }}
             </button>
@@ -271,6 +281,14 @@ let nextId = 0;
             <p [class]="rowTitle" data-testid="inbox-row-title">{{ v.title }}</p>
           }
           <ng-container [ngTemplateOutlet]="metaLine" [ngTemplateOutletContext]="{ full: false }" />
+          @if (unread()) {
+            <p
+              class="text-muted-foreground mt-1 text-xs text-pretty"
+              data-testid="inbox-unread-hint"
+            >
+              Showing it is recorded: the person who started the conversation sees that you read it.
+            </p>
+          }
           @if (error(); as message) {
             <p class="text-destructive mt-1 text-xs" role="alert" data-testid="inbox-row-error">
               {{ message }}
@@ -380,8 +398,11 @@ let nextId = 0;
               [class]="rowButton"
               [variant]="openerAlone() ? 'outline' : 'ghost'"
               [disabled]="!!busy()"
-              (click)="toggled.emit(true)"
+              (click)="show()"
             >
+              @if (busy() === 'read') {
+                <hlm-spinner class="size-3.5" aria-hidden="true" />
+              }
               {{ label }}
             </button>
           } @else if (!conversation() && v.link; as link) {
@@ -448,17 +469,41 @@ export class InboxNeed {
   private returnFocus = false;
 
   protected readonly view = computed(() => inboxRowView(this.item(), this.reader()));
-  protected readonly decision = computed<Decision | null>(() =>
-    this.item().kind === 'DECISION' || this.given() ? (this.item().decision ?? null) : null,
-  );
+  protected readonly decision = computed<Decision | null>(() => {
+    const d =
+      this.item().kind === 'DECISION' || this.given() ? (this.item().decision ?? null) : null;
+    const read = this.callRead();
+    // Its content does not change; everything else is the inbox's, which the page reads again.
+    return d?.contentWithheld && read?.id === d.id
+      ? {
+          ...d,
+          subject: read.subject,
+          reason: read.reason,
+          warning: read.warning,
+          contentWithheld: false,
+        }
+      : d;
+  });
+  /**
+   * The call of a decision whose content the inbox keeps back (`contentWithheld`, ADR-0124), once
+   * the reader asked to see it: the server records that read and shows it to the conversation's
+   * person, so it is read on their click only, once.
+   */
+  private readonly callRead = signal<Decision | null>(null);
+  /** The call is not shown yet: the row offers to show it, and no Approve before that. */
+  protected readonly unread = computed(() => this.decision()?.contentWithheld === true);
   /** A call the reader approved and may take back (`APPROVAL_GIVEN`): it does not need them. */
   protected readonly given = computed(() => this.item().kind === 'APPROVAL_GIVEN');
   protected readonly agent = computed(() => agentOf(this.item()) ?? 'The agent');
   protected readonly agentTile = computed(() => !!agentOf(this.item()));
   protected readonly initials = computed(() => initials(this.agent()));
-  protected readonly tileIcon = computed(() =>
-    this.item().kind === 'AUDIT_CHECK' ? 'lucideShieldAlert' : 'lucideKeyRound',
-  );
+  protected readonly tileIcon = computed(() => {
+    const { kind, drafts } = this.item();
+    if (drafts) return DRAFT_SOURCE_ICONS[drafts.source];
+    return kind === 'AUDIT_CHECK' || kind === 'SECURITY_FINDINGS'
+      ? 'lucideShieldAlert'
+      : 'lucideKeyRound';
+  });
   protected readonly tileClass = computed(
     () => `${TILE} ${this.agentTile() ? TILE_AGENT : TILE_NEUTRAL}`,
   );
@@ -513,7 +558,7 @@ export class InboxNeed {
   protected readonly quickActions = computed<readonly QuickAction[]>(() => {
     const d = this.decision();
     if (!d || d.kind !== 'APPROVAL' || !d.mayDecide || d.status !== 'OPEN') return [];
-    if (d.subject?.type === 'RESULT') return [];
+    if (d.subject?.type === 'RESULT' || d.contentWithheld) return [];
     return decisionActions(d, false)
       .filter((a) => !a.needsText && a.outcome !== 'ANSWERED')
       .map((a) => {
@@ -541,6 +586,7 @@ export class InboxNeed {
     const item = this.item();
     const d = this.decision();
     if (d) {
+      if (d.contentWithheld) return 'Show the call';
       if (!d.mayDecide || d.status !== 'OPEN') return 'Open';
       if (d.kind === 'QUESTION') return 'Reply…';
       switch (d.subject?.type) {
@@ -599,6 +645,30 @@ export class InboxNeed {
         { injector: this.injector },
       );
     });
+  }
+
+  /** Opens the card in place; a call the inbox keeps back is read first, which the server records. */
+  protected async show(): Promise<void> {
+    const d = this.decision();
+    if (d?.contentWithheld) {
+      if (this.busy()) return;
+      this.busy.set('read');
+      this.error.set(null);
+      try {
+        this.callRead.set(
+          await this.api.invoke(getDecision, { companyId: this.companyId(), decisionId: d.id }),
+        );
+      } catch (error) {
+        this.error.set(
+          problemMessage(error, { 'status:404': 'You are no longer asked to approve this call.' }),
+        );
+        if (toProblem(error).status === 404) this.changed.emit();
+        return;
+      } finally {
+        this.busy.set(null);
+      }
+    }
+    this.toggled.emit(true);
   }
 
   protected fold(): void {

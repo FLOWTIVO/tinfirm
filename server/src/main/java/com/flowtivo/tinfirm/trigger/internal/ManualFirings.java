@@ -26,4 +26,15 @@ public interface ManualFirings {
      * @param userId     the user who runs it
      */
     FiringView run(UUID companyId, UUID triggerId, @Nullable String subjectKey, UUID userId);
+
+    /**
+     * Lets a trigger go on whose rounds with the triggers it hears are used up on a subject (ADR-0140): the conversation
+     * that waits takes what came last. {@code 409 ROUNDS_NOT_WAITING} when it does not wait any more, because it went on
+     * since or the conversation ended; {@code 409 TRIGGER_PAUSED} when the gate, the agent or the rate stops
+     * it. Audited as {@code trigger.run} by the user, and as {@code trigger.fired}.
+     *
+     * @param firingId the {@code SKIPPED_ROUNDS} firing
+     * @param userId   the user who lets it go on
+     */
+    FiringView goOn(UUID companyId, UUID triggerId, UUID firingId, UUID userId);
 }

@@ -4,7 +4,6 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
@@ -157,7 +156,8 @@ final class TriggerViews {
             .manualBy(firing.manualBy())
             .reason(firing.reason())
             .conversationId(firing.conversationId())
-            .runId(firing.runId());
+            .runId(firing.runId())
+            .heardTriggerId(firing.heardTriggerId());
     }
 
     /** What package 2 answers for the payer, as the editor and the trigger show it. */
@@ -266,10 +266,10 @@ final class TriggerViews {
         details.put("results", Map.of("comment", trigger.results().comment(), "review", trigger.results().review(),
                 "onSuccess", trigger.results().onSuccess().size(), "onFailure", trigger.results().onFailure().size()));
         details.put("maxFiringsPerHour", trigger.maxFiringsPerHour());
+        if (trigger.hears().any()) {
+            details.put("hears", trigger.hears().triggerIds().stream().map(java.util.UUID::toString).toList());
+            details.put("maxRounds", trigger.hears().maxRounds());
+        }
         return details;
-    }
-
-    static String lower(Enum<?> value) {
-        return value.name().toLowerCase(Locale.ROOT);
     }
 }

@@ -1,15 +1,13 @@
 package com.flowtivo.tinfirm.system.internal;
 
+import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +49,8 @@ import com.flowtivo.tinfirm.system.SystemEvents;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
+import com.flowtivo.tinfirm.system.internal.CatalogueReadStore.With;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketRepository;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 
@@ -60,9 +60,10 @@ import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
  * each tool's effect or switch it off. A refresh keeps confirmed effects, except for a tool whose description, schema
  * or hints changed, which goes back to {@code UNKNOWN} (the security review of the redesign, row 13). Every change is
  * audited and announced ({@link SystemEvents}). The catalogue is read from the server outside any transaction,
- * between the one that authorises the caller and the one that stores what changed; at most once a minute per server
- * ({@link RefreshLimiter}, {@code 429 RATE_LIMITED}), and within the client's caps (500 tools, 64 KiB per schema,
- * 2 MiB in all, {@link McpClient}), a catalogue beyond them failing the refresh with the reason.
+ * between the one that authorises the caller and the one that stores what changed ({@link CatalogueWriter}); at most
+ * once a minute per server ({@link RefreshLimiter}, {@code 429 RATE_LIMITED}), and within the client's caps (500 tools,
+ * 64 KiB per schema, 2 MiB in all, {@link McpClient}), a catalogue beyond them failing the refresh with the reason.
+ * Tinfirm reads the catalogues by itself too ({@link CatalogueReads}).
  */
 @Service
 class CatalogueService {
@@ -95,13 +96,23 @@ class CatalogueService {
 
     private final RefreshLimiter refreshes;
 
+    private final CatalogueWriter writer;
+
+    private final CatalogueReadStore readStore;
+
+    private final CatalogueReads reads;
+
     /**
      * @param refreshInterval the shortest time between two reads of one server's catalogue
      *                        ({@code tinfirm.system.catalogue-refresh-interval}, a minute; zero: no limit, the tests)
      */
     CatalogueService(CatalogueStore catalogue, SystemStore systems, SystemAccess access, SystemClients clients,
             SystemService systemService, AuditLog auditLog, ApplicationEventPublisher events, SystemMapper mapper,
-            TimeSource time, @Value("${tinfirm.system.catalogue-refresh-interval:PT1M}") Duration refreshInterval) {
+            TimeSource time, CatalogueWriter writer, CatalogueReadStore readStore, CatalogueReads reads,
+            @Value("${tinfirm.system.catalogue-refresh-interval:PT1M}") Duration refreshInterval) {
+        this.writer = writer;
+        this.readStore = readStore;
+        this.reads = reads;
         this.refreshes = new RefreshLimiter(refreshInterval);
         this.catalogue = catalogue;
         this.systems = systems;
@@ -145,7 +156,7 @@ class CatalogueService {
         if (catalogue.repositoryExists(companyId, systemId, url)) {
             throw duplicateRepository();
         }
-        RepositoryInfo repository = new RepositoryInfo(Ids.newId(), companyId, systemId, url, repositoryName(url),
+        RepositoryInfo repository = new RepositoryInfo(Ids.newId(), companyId, systemId, url, repositoryName(system.kind(), url),
                 branch);
         try {
             catalogue.insertRepository(repository, time.now(), caller.userId());
@@ -207,7 +218,7 @@ class CatalogueService {
         if (segments.length == 0) {
             throw ApiException.validation("url must name a repository on its host");
         }
-        if (system.kind() == SystemKind.GITHUB || system.kind() == SystemKind.GITLAB) {
+        if (system.kind().codeHost()) {
             String host = repositoryHost(system);
             if (!host.equals(uri.getHost().toLowerCase(Locale.ROOT))) {
                 throw ApiException.validation("url must be on the system's host " + host);
@@ -219,18 +230,36 @@ class CatalogueService {
         if (system.kind() == SystemKind.GITLAB && segments.length < 2) {
             throw ApiException.validation("url must name a GitLab project, https://<host>/<group>/<project>(.git)");
         }
+        if (system.kind() == SystemKind.BITBUCKET_CLOUD
+                && (segments.length != 2 || BitbucketRepository.fromUrl(url).isEmpty())) {
+            throw ApiException.validation("url must name a Bitbucket repository, "
+                    + "https://<host>/<workspace>/<repository>(.git)");
+        }
+        if (system.kind() == SystemKind.BITBUCKET_DC && (segments.length < 3
+                || !segments[segments.length - 3].equals("scm") || BitbucketRepository.fromUrl(url).isEmpty())) {
+            throw ApiException.validation("url must be a repository's clone address, "
+                    + "https://<host>/scm/<project>/<repository>.git");
+        }
         return url;
     }
 
-    /** The host repositories of the system live on: {@code github.com} for {@code api.github.com}. */
+    /**
+     * The host repositories of the system live on: {@code github.com} for {@code api.github.com}, {@code bitbucket.org}
+     * for {@code api.bitbucket.org}.
+     */
     private static String repositoryHost(SystemStore.SystemRow system) {
         String host = URI.create(Objects.requireNonNull(system.baseUrl())).getHost().toLowerCase(Locale.ROOT);
-        return system.kind() == SystemKind.GITHUB && host.equals("api.github.com") ? "github.com" : host;
+        return system.kind() == SystemKind.GITHUB && host.equals("api.github.com") ? "github.com"
+                : system.kind() == SystemKind.BITBUCKET_CLOUD && host.equals("api.bitbucket.org") ? "bitbucket.org"
+                : host;
     }
 
-    /** The repository's path without {@code .git}, e.g. {@code acme/shop}. */
-    private static String repositoryName(String url) {
+    /** The repository's path without {@code .git}, and without Bitbucket Data Center's {@code scm/}: {@code acme/shop}. */
+    private static String repositoryName(SystemKind kind, String url) {
         String path = URI.create(url).getPath().replaceAll("^/+", "").replaceAll("\\.git$", "");
+        if (kind == SystemKind.BITBUCKET_DC) {
+            path = BitbucketRepository.path(path);
+        }
         return path.length() <= 200 ? path : path.substring(path.length() - 200);
     }
 
@@ -257,7 +286,18 @@ class CatalogueService {
         if (system.kind().hasFixedTools()) {
             return new SystemToolList(FixedTools.tools(system.kind()).stream().map(this::fixed).toList());
         }
-        return new SystemToolList(catalogue.tools(companyId, systemId).stream().map(this::catalogued).toList());
+        SystemToolList tools = new SystemToolList(catalogue.tools(companyId, systemId).stream()
+            .map(this::catalogued)
+            .toList());
+        if (!system.kind().hasCatalogue()) {
+            return tools;
+        }
+        CatalogueReadStore.Read last = readStore.find(companyId, systemId).orElse(null);
+        CatalogueReads.Next next = reads.next(system, last);
+        return tools.readAt(last != null ? ts(last.readAt()) : null)
+            .nextReadAt(ts(next.at()))
+            .readPending(next.pending())
+            .readError(last != null ? last.error() : null);
     }
 
     /**
@@ -298,89 +338,33 @@ class CatalogueService {
                 credential != null && !credential.oauth() ? system.authHeader() : null,
                 credential != null ? credential.token() : null);
         CallResult<McpClient.Listed> listed = clients.mcp(system).listTools(target);
+        CatalogueWriter.Reader reader = CatalogueWriter.Reader.asked(credential == null ? With.NONE
+                : reach.own() ? With.OWN : With.CREDENTIAL, reach.credentialId());
         return systemService.inTransaction(() -> {
-            access.relocked(caller, systemId);
-            return store(companyId, system, listed, credential != null, reach.own())
+            SystemStore.SystemRow now = access.relocked(caller, systemId);
+            if (!Objects.equals(now.baseUrl(), system.baseUrl()) || !Objects.equals(now.network(), system.network())) {
+                throw ApiException.conflict(ProblemCode.SYSTEM_MOVED, "The endpoint of " + now.name() + " changed while "
+                        + "its tools were read: refresh them again");
+            }
+            return stored(now, listed, reader)
                 .credentialId(reach.credentialId())
                 .credentialName(reach.credentialName());
         });
     }
 
-    /**
-     * Stores what the read found, in the transaction after it: the changes of the catalogue, or why it failed. A
-     * server that asks for a credential when none was given was reached, as a test without an account finds: its
-     * status is {@code OK}, and the answer says to add a credential (or connect one's own account) and refresh again.
-     *
-     * @param withAccount whether an account was used
-     * @param own         whether it was the caller's own
-     */
-    private SystemToolRefresh store(UUID companyId, SystemStore.SystemRow system, CallResult<McpClient.Listed> listed,
-            boolean withAccount, boolean own) {
-        UUID systemId = system.id();
-        if (listed.failure() != null) {
-            boolean credentialRequired = listed.failure().kind() == CallResult.Kind.UNAUTHORIZED;
-            String answer = Objects.requireNonNull(listed.failureMessage());
-            String reason;
-            if (credentialRequired && !withAccount) {
-                reason = Json.cut(system.name() + " asks for a token: add a credential, or connect your own account, "
-                        + "and refresh again (" + answer + ")", 500);
-                systems.updateStatus(companyId, systemId, "OK", null);
-            }
-            else {
-                reason = Json.cut(credentialRequired
-                        ? system.name() + " refused " + (own ? "your account" : "the credential") + ": " + answer
-                        : "The catalogue could not be read: " + answer, 500);
-                systems.updateStatus(companyId, systemId, "ERROR", reason);
-            }
-            return new SystemToolRefresh(false, withAccount, credentialRequired, List.of(), List.of(), List.of())
-                .message(reason);
+    /** Stores what the read found, in the transaction after it: the changes of the catalogue, or why it failed. */
+    private SystemToolRefresh stored(SystemStore.SystemRow system, CallResult<McpClient.Listed> listed,
+            CatalogueWriter.Reader reader) {
+        boolean withAccount = reader.with() != With.NONE;
+        CallResult.Failure failure = listed.failure();
+        if (failure != null) {
+            return new SystemToolRefresh(false, withAccount, failure.kind() == CallResult.Kind.UNAUTHORIZED, List.of(),
+                    List.of(), List.of())
+                .message(writer.failed(system, failure, reader).reason());
         }
-        Map<String, CatalogueStore.ToolRow> stored = new HashMap<>();
-        catalogue.tools(companyId, systemId).forEach(tool -> stored.put(tool.name(), tool));
-        Instant now = time.now();
-        List<String> added = new ArrayList<>();
-        List<String> unconfirmed = new ArrayList<>();
-        Set<String> changed = new LinkedHashSet<>();
-        Set<String> listedNames = new LinkedHashSet<>();
-        for (McpClient.ListedTool tool : Objects.requireNonNull(listed.value()).tools()) {
-            listedNames.add(tool.name());
-            CatalogueStore.ToolRow fresh = new CatalogueStore.ToolRow(tool.name(), tool.title(), tool.description(),
-                    tool.inputSchema(), ToolEffect.UNKNOWN, tool.readOnlyHint(), tool.destructiveHint(), false, true);
-            CatalogueStore.ToolRow known = stored.get(tool.name());
-            if (known == null) {
-                catalogue.insertTool(companyId, systemId, fresh, now);
-                added.add(tool.name());
-                changed.add(tool.name());
-                continue;
-            }
-            boolean differs = !Objects.equals(known.description(), fresh.description())
-                    || !known.inputSchema().equals(fresh.inputSchema())
-                    || !Objects.equals(known.hintReadOnly(), fresh.hintReadOnly())
-                    || !Objects.equals(known.hintDestructive(), fresh.hintDestructive());
-            if (differs || !Objects.equals(known.title(), fresh.title())) {
-                catalogue.updateTool(companyId, systemId, fresh, differs && known.confirmed(), now);
-                changed.add(tool.name());
-                if (differs && known.confirmed()) {
-                    unconfirmed.add(tool.name());
-                }
-            }
-        }
-        List<String> removed = stored.keySet().stream().filter(name -> !listedNames.contains(name)).sorted().toList();
-        for (String name : removed) {
-            catalogue.deleteTool(companyId, systemId, name);
-            changed.add(name);
-        }
-        systems.updateStatus(companyId, systemId, "OK", null);
-        if (!changed.isEmpty()) {
-            auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_TOOLS_REFRESHED, CurrentActor.actor())
-                .target(SystemService.TARGET, systemId)
-                .detail("added", added)
-                .detail("removed", removed)
-                .detail("unconfirmed", unconfirmed)
-                .build());
-            events.publishEvent(new SystemEvents.SystemToolsChanged(companyId, systemId, changed));
-        }
-        return new SystemToolRefresh(true, withAccount, false, added, removed, unconfirmed);
+        CatalogueWriter.Changes changes = writer.listed(system, Objects.requireNonNull(listed.value()), reader);
+        return new SystemToolRefresh(true, withAccount, false, changes.added(), changes.removed(),
+                changes.unconfirmed());
     }
 
     /** Confirms an MCP tool's effect, or switches it on or off. */
@@ -423,13 +407,13 @@ class CatalogueService {
 
     private SystemTool fixed(ToolInfo tool) {
         return mapper.toDto(new SystemMapper.ToolDetails(tool.name(), tool.title(), tool.description(),
-                Json.asMap(tool.inputSchema()), tool.effect(), null, null, null, true, true));
+                Json.asMap(tool.inputSchema()), tool.effect(), null, null, null, null, true, true));
     }
 
     private SystemTool catalogued(CatalogueStore.ToolRow tool) {
         return mapper.toDto(new SystemMapper.ToolDetails(tool.name(), tool.title(), tool.description(),
                 Json.asMap(tool.inputSchema()), tool.effect(), suggested(tool.hintReadOnly(), tool.hintDestructive()),
-                tool.hintReadOnly(), tool.hintDestructive(), tool.enabled(), false));
+                tool.hintReadOnly(), tool.hintDestructive(), tool.confirmationLostAt(), tool.enabled(), false));
     }
 
     /**

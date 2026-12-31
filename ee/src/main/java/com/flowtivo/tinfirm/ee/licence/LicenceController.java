@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.ee.licence;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,16 +17,12 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 
 /** {@code GET /api/licence} for every signed-in user, and the instance admins' {@code /api/admin/licence}. */
 @RestController
+@RequiredArgsConstructor
 class LicenceController implements LicenceApi {
 
     private final LicenceService licence;
 
     private final LicenceAdminService keys;
-
-    LicenceController(LicenceService licence, LicenceAdminService keys) {
-        this.licence = licence;
-        this.keys = keys;
-    }
 
     @Override
     public ResponseEntity<Licence> getLicence() {

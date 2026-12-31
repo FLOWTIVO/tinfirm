@@ -2,11 +2,13 @@ package com.flowtivo.tinfirm.system.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.SystemRepositoryPage;
 import com.flowtivo.tinfirm.shared.api.model.SystemTestResult;
 import com.flowtivo.tinfirm.shared.api.model.SystemToolList;
 import com.flowtivo.tinfirm.system.SystemReads;
@@ -16,16 +18,12 @@ import com.flowtivo.tinfirm.system.SystemReads;
  * {@link SystemsController}, to the same services, with the same inputs.
  */
 @Component
+@RequiredArgsConstructor
 class SystemClientReads implements SystemReads {
 
     private final SystemService systems;
 
     private final CatalogueService catalogue;
-
-    SystemClientReads(SystemService systems, CatalogueService catalogue) {
-        this.systems = systems;
-        this.catalogue = catalogue;
-    }
 
     @Override
     public ExternalSystemPage list(UUID companyId, @Nullable Integer limit, @Nullable String cursor) {
@@ -40,6 +38,12 @@ class SystemClientReads implements SystemReads {
     @Override
     public SystemToolList tools(UUID companyId, UUID systemId) {
         return catalogue.tools(companyId, systemId);
+    }
+
+    @Override
+    public SystemRepositoryPage repositories(UUID companyId, UUID systemId, @Nullable Integer limit,
+            @Nullable String cursor) {
+        return catalogue.repositories(companyId, systemId, limit, cursor);
     }
 
     @Override

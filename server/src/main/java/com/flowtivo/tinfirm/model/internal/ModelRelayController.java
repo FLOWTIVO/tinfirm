@@ -5,6 +5,7 @@ import java.io.IOException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code api/openapi.yaml}: the runtimes speak the providers' APIs here.
  */
 @RestController
+@RequiredArgsConstructor
 class ModelRelayController {
 
     private static final String ANTHROPIC = ModelRelayImpl.ROOT + "/anthropic";
@@ -23,10 +25,6 @@ class ModelRelayController {
     private static final String OPENAI = ModelRelayImpl.ROOT + "/openai";
 
     private final ModelRelayService relay;
-
-    ModelRelayController(ModelRelayService relay) {
-        this.relay = relay;
-    }
 
     @PostMapping(ANTHROPIC + "/v1/messages")
     void anthropicMessages(HttpServletRequest request, HttpServletResponse response) throws IOException {

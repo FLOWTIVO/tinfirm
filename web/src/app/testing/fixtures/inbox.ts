@@ -78,6 +78,21 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         conversations: 3,
       },
     }),
+  DRAFTS: () =>
+    anInboxItem({
+      kind: 'DRAFTS',
+      ...NO_CARD,
+      dismissible: false,
+      drafts: {
+        source: 'CLIENT',
+        clientName: 'Claude Code',
+        conversationId: null,
+        conversationTitle: null,
+        count: 4,
+        titles: ['Release notes', 'Release notes on Friday', 'Shop helper'],
+        firstDraftId: 'd1',
+      },
+    }),
   AUDIT_CHECK: () =>
     anInboxItem({
       kind: 'AUDIT_CHECK',
@@ -196,6 +211,46 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         lastReviewedAt: null,
       },
     }),
+  NOTIFICATION: () =>
+    anInboxItem({
+      kind: 'NOTIFICATION',
+      decision: null,
+      noticeKey: 'NOTIFICATION:n-release',
+      dismissible: true,
+      notification: {
+        id: 'n-release',
+        title: 'The release notes are ready',
+        message: 'Version 2.4 is out. Two tickets still miss a description.',
+      },
+    }),
+  TOOLS_CHANGED: () =>
+    anInboxItem({
+      kind: 'TOOLS_CHANGED',
+      ...NO_CARD,
+      noticeKey: 'TOOLS_CHANGED:sys-notes:1791936000000',
+      dismissible: false,
+      toolsChanged: {
+        systemId: 'sys-notes',
+        systemName: 'Notes',
+        personal: false,
+        count: 1,
+        tools: ['search_notes'],
+      },
+    }),
+  SECURITY_FINDINGS: () =>
+    anInboxItem({
+      kind: 'SECURITY_FINDINGS',
+      ...NO_CARD,
+      noticeKey: 'SECURITY_FINDINGS:f-write',
+      dismissible: false,
+      securityFindings: {
+        count: 1,
+        newestId: 'f-write',
+        newestRuleTitle: 'Unapproved write on a system the agent never wrote to',
+        newestAgentId: IDS.agent,
+        newestAgentName: 'Business analyst',
+      },
+    }),
   SCIM_LAST_OWNER: () =>
     anInboxItem({
       kind: 'SCIM_LAST_OWNER',
@@ -220,7 +275,15 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
 /** An admin's inbox with one item of every kind. */
 export function aFullInbox(overrides: Partial<Inbox> = {}): Inbox {
   return {
-    counts: { decisions: 1, bindings: 1, failed: 1, waiting: 1, accounts: 1, notices: 7 },
+    counts: {
+      decisions: 1,
+      bindings: 1,
+      failed: 1,
+      waiting: 1,
+      accounts: 1,
+      drafts: 4,
+      notices: 7,
+    },
     items: Object.values(INBOX_ITEMS).map((make) => make()),
     ...overrides,
   };

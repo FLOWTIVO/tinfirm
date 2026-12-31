@@ -12,9 +12,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -53,9 +52,8 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * </ul>
  */
 @Component
+@Slf4j
 class ChatInbox {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatInbox.class);
 
     static final int MAX_ATTEMPTS = 5;
 

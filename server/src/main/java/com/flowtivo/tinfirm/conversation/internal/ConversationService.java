@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +24,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.agent.AgentCandidates;
+import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.company.CompanySwitches;
 import com.flowtivo.tinfirm.account.AccountBinding;
 import com.flowtivo.tinfirm.account.Accounts;
@@ -85,6 +88,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * ({@code CONVERSATION_BOUND}, I15). OWNER's reads of another person's conversation are audited ({@link OwnerReads}).
  */
 @Service
+@RequiredArgsConstructor
 class ConversationService {
 
     static final String TARGET = "conversation";
@@ -140,8 +144,6 @@ class ConversationService {
 
     private final ObjectProvider<QuestionAnswers> questionAnswers;
 
-    private final ObjectProvider<ConversationAdmission> admissions;
-
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
@@ -162,53 +164,13 @@ class ConversationService {
 
     private final GitRevocations gitRevocations;
 
+    private final ObjectProvider<ConversationAdmission> admissions;
+
     private final ConversationLevels levels;
 
     private final ModelHostings hostings;
 
-    ConversationService(ConversationStore store, BindingStore bindingStore, ConversationsImpl conversations,
-            BindingService bindings, TurnService turnService, ConversationViews views,
-            ConversationMessagesImpl messages, DecisionReads decisions, CompanyAccessGuard companyAccess,
-            Agents agents, Settings settings, Systems systems, Accounts accounts, ModelAccess modelAccess, Hosts hosts,
-            RunnerDirectory runners, Turns turns, ObjectProvider<OpenDecisions> openDecisions,
-            ObjectProvider<QuestionAnswers> questionAnswers, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time, AttachmentService attachments, OwnerReads ownerReads, PlaceStore places,
-            CompanySwitches companySwitches, SubmissionKeys keys, ConversationHolds holds,
-            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions, ConversationLevels levels,
-            ModelHostings hostings) {
-        this.levels = levels;
-        this.hostings = hostings;
-        this.admissions = admissions;
-        this.gitRevocations = gitRevocations;
-        this.holds = holds;
-        this.companySwitches = companySwitches;
-        this.store = store;
-        this.bindingStore = bindingStore;
-        this.conversations = conversations;
-        this.bindings = bindings;
-        this.turnService = turnService;
-        this.views = views;
-        this.messages = messages;
-        this.decisions = decisions;
-        this.companyAccess = companyAccess;
-        this.agents = agents;
-        this.settings = settings;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.modelAccess = modelAccess;
-        this.hosts = hosts;
-        this.runners = runners;
-        this.turns = turns;
-        this.openDecisions = openDecisions;
-        this.questionAnswers = questionAnswers;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-        this.attachments = attachments;
-        this.ownerReads = ownerReads;
-        this.places = places;
-        this.keys = keys;
-    }
+    private final AgentTestStore tests;
 
     // ---- start -----------------------------------------------------------------------------------------------------
 
@@ -389,6 +351,85 @@ class ConversationService {
         Optional<UUID> runId = turnService.request(companyId, id, TurnReason.FIRST);
         events.publishEvent(new ConversationEvents.ConversationStarted(companyId, id, agent.id(), person));
         return new StartedTurn(id, key, runId.orElse(null));
+    }
+
+    /**
+     * What a test's start takes (ADR-0138): the tester, what it tries, the case, its words, and the conversation it was
+     * saved from.
+     *
+     * @param source null for a written request
+     */
+    record TestInput(UUID companyId, UUID testerPrincipalId, UUID testerUserId, AgentInfo agent,
+            AgentCandidates.Candidate candidate, AgentTestStore.CaseRow testCase, TestRequests.Words words,
+            @Nullable ConversationInfo source) {
+    }
+
+    /**
+     * Starts a test (ADR-0138, decision 3): a conversation of the tester's own that repeats how the case began, once,
+     * and writes nothing outside Tinfirm. It is refused as a conversation's start is, and its level is no less than its
+     * source's. Nothing of the source is copied: the turn reads the request where it is kept.
+     */
+    UUID startTest(TestInput input) {
+        UUID companyId = input.companyId();
+        UUID person = input.testerPrincipalId();
+        AgentInfo agent = input.agent();
+        ConversationInfo source = input.source();
+        requireRunsNotStopped(companyId);
+        admit(companyId, agent.id(), person, null, input.words().text());
+        EffectiveSettings effective = settings.effective(companyId, agent.id(),
+                new SettingsOwner.Candidate(person, input.candidate().id()));
+        ModelAccessChoice choice = effective.modelAccess().choice()
+            .orElseThrow(() -> unavailable("SUBSCRIPTION_GONE", "The personal runner host of the subscription your "
+                    + "settings name was removed: choose a model access in your settings of " + agent.name()));
+        // The repositories it worked in, as far as the agent has them; a change of them is tried from the start.
+        List<UUID> repositories = source == null
+                || input.candidate().changed().contains(AgentCandidates.Part.REPOSITORIES) ? null
+                        : source.workspace().stream()
+                            .map(ConversationInfo.WorkspaceEntry::repositoryId)
+                            .filter(id -> effective.repositories().stream()
+                                .anyMatch(entry -> entry.repositoryId().equals(id)))
+                            .toList();
+        List<ConversationInfo.WorkspaceEntry> workspace = workspace(effective, repositories);
+        refuseWhatCannotRun(companyId, person, choice, effective, workspace);
+        ConversationInfo.Subject subject = source != null ? source.subject() : null;
+        Strictest level = levels.of(companyId, subject, null, effective.systems(), source);
+        hostings.require(companyId, choice, effective.model(), level);
+
+        Instant now = time.now();
+        UUID id = Ids.newId();
+        String key = key(companyId, null, "test-" + agent.handle());
+        String label = choice instanceof ModelAccessChoice.Subscription subscription ? subscription.label() : null;
+        UUID subscriptionHost = choice instanceof ModelAccessChoice.Subscription subscription
+                ? subscription.runnerHostId() : null;
+        ConversationInfo conversation = new ConversationInfo(id, companyId, agent.id(), key,
+                "Test: " + input.testCase().name(), ConversationInfo.Place.TINFIRM_THREAD, ConversationInfo.Origin.APP,
+                person, subject, effective.runtime(), person, choice, label, workspace, List.of(),
+                ConversationInfo.State.OPEN, null, null, null, ConversationInfo.WaitingOn.NONE, null, null, 0, null,
+                null, null, now, now).withNewBranch().withSecurityLevel(level.level()).asTestOf(input.candidate().id());
+        store.insert(conversation, subscriptionHost, input.testerUserId(), null);
+        tests.insertTest(companyId, id, input.candidate().id(), input.testCase(), now);
+        auditLog.record(AuditRecord.company(companyId, AuditAction.CONVERSATION_STARTED, CurrentActor.actor())
+            .target(TARGET, id)
+            .detail("agentId", agent.id().toString())
+            .detail("personPrincipalId", person.toString())
+            .detail("key", key)
+            .detail("place", conversation.place().name())
+            .detail("origin", conversation.origin().name())
+            .detail("testCaseId", input.testCase().id().toString())
+            .detail("payerPrincipalId", person.toString())
+            .detail("modelAccess", label != null ? "SUBSCRIPTION" : "BUDGET")
+            .detail("runtime", effective.runtime().name())
+            .build());
+        turnService.request(companyId, id, TurnReason.FIRST);
+        events.publishEvent(new ConversationEvents.ConversationStarted(companyId, id, agent.id(), person));
+        return id;
+    }
+
+    /** Cancels a test that has not ended: its case is deleted. */
+    void cancelTest(UUID companyId, UUID conversationId) {
+        store.lock(companyId, conversationId);
+        turns.cancelActive(companyId, conversationId);
+        end(store.lock(companyId, conversationId).orElseThrow().info(), ConversationInfo.EndedReason.TEST_DONE, null);
     }
 
     /**
@@ -734,8 +775,12 @@ class ConversationService {
                 : Objects.requireNonNull(conversation.personPrincipalId());
         boolean external = conversation.place() == ConversationInfo.Place.TRACKER_ISSUE
                 || conversation.place() == ConversationInfo.Place.CHAT_THREAD;
-        if (external && (!answersOpenQuestions
+        if ((external || conversation.test()) && (!answersOpenQuestions
                 || decisions.open(companyId, conversationId).stream().noneMatch(open -> "QUESTION".equals(open.kind())))) {
+            if (conversation.test()) {
+                throw ApiException.conflict(ProblemCode.CONVERSATION_IS_TEST, "This is a test: it repeats one turn, "
+                        + "and takes answers to the agent's open questions only");
+            }
             throw ApiException.conflict(ProblemCode.PLACE_IS_EXTERNAL, conversation.place()
                     == ConversationInfo.Place.CHAT_THREAD ? "This conversation's place is its chat thread: write "
                             + "there, or answer the agent's open questions here"
@@ -780,6 +825,11 @@ class ConversationService {
                     ConversationInfo.WaitingOn.NONE, null, time.now());
         }
         turnService.refreshWaiting(companyId, conversationId);
+        ConversationInfo after = store.find(companyId, conversationId).orElseThrow().info();
+        if (after.test() && after.activeRunId() == null) {
+            // It waited for its tester: no turn's end is there to end it (ADR-0138).
+            end(after, ConversationInfo.EndedReason.TEST_DONE, null);
+        }
         return views.conversation(store.find(companyId, conversationId).orElseThrow());
     }
 
@@ -871,10 +921,11 @@ class ConversationService {
 
     /**
      * The agent was deleted (in its transaction): its conversations end ({@code AGENT_DELETED}, §5.1), locked in the
-     * order of their ids (CONVENTIONS §10).
+     * order of their ids (CONVENTIONS §10). Its test cases go with it (ADR-0138).
      */
     @EventListener
     void agentDeleted(AgentEvents.AgentDeleted event) {
+        tests.deleteCasesOf(event.companyId(), event.agentId());
         for (ConversationStore.ConversationRow row : inLockOrder(store.openOfAgent(event.companyId(),
                 event.agentId()))) {
             end(store.lock(event.companyId(), row.id()).orElseThrow().info(), ConversationInfo.EndedReason.AGENT_DELETED,

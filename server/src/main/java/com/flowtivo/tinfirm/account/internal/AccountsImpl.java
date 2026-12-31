@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * of its own ({@link AccountCredentials}).
  */
 @Component
+@RequiredArgsConstructor
 class AccountsImpl implements Accounts {
 
     private final AccountStore store;
@@ -44,16 +46,6 @@ class AccountsImpl implements Accounts {
     private final GroupMembership groups;
 
     private final ChatSystems chatSystems;
-
-    AccountsImpl(AccountStore store, AccountCredentials credentials, Principals principals, Systems systems,
-            GroupMembership groups, ChatSystems chatSystems) {
-        this.store = store;
-        this.credentials = credentials;
-        this.principals = principals;
-        this.systems = systems;
-        this.groups = groups;
-        this.chatSystems = chatSystems;
-    }
 
     // ---- The binding rule ------------------------------------------------------------------------------------------
 

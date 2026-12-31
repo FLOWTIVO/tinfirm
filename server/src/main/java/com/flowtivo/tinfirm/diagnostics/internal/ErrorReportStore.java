@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,6 +33,7 @@ import com.flowtivo.tinfirm.shared.pagination.PageRequest;
  * security.
  */
 @Repository
+@RequiredArgsConstructor
 class ErrorReportStore {
 
     private static final String COLUMNS = "id, fingerprint, source, title, message, logger, log_message, route,"
@@ -47,11 +49,6 @@ class ErrorReportStore {
     private final JdbcClient jdbc;
 
     private final JsonMapper json;
-
-    ErrorReportStore(JdbcClient jdbc, JsonMapper json) {
-        this.jdbc = jdbc;
-        this.json = json;
-    }
 
     /** One report. */
     record ReportRow(UUID id, String fingerprint, Source source, String title, @Nullable String message,

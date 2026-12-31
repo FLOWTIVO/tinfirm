@@ -13,9 +13,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -33,9 +34,9 @@ import com.flowtivo.tinfirm.shared.security.SystemContext;
  * against the client address; and ends a sign-in on the session, the way an OIDC login ends.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class SamlSignIns {
-
-    private static final Logger log = LoggerFactory.getLogger(SamlSignIns.class);
 
     /**
      * The request attribute that holds the OAuth authorization request a sign-in interrupted, saved with the
@@ -60,14 +61,6 @@ public class SamlSignIns {
         .maximumSize(10_000)
         .expireAfterWrite(Duration.ofMinutes(1))
         .build();
-
-    SamlSignIns(ExternalProvisioning provisioning, LoginAudit loginAudit, LoginThrottle throttle,
-            SamlSettings settings) {
-        this.provisioning = provisioning;
-        this.loginAudit = loginAudit;
-        this.throttle = throttle;
-        this.settings = settings;
-    }
 
     /**
      * An assertion the library and Tinfirm's checks accepted.

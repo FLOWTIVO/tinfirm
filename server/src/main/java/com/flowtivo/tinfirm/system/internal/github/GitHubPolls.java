@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.system.internal.github;
 
-import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -9,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BiFunction;
 
 import org.jspecify.annotations.Nullable;
 
@@ -19,7 +17,9 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.PollSupport;
+import com.flowtivo.tinfirm.system.internal.tools.Subject;
 
 import tools.jackson.databind.JsonNode;
 
@@ -40,18 +40,13 @@ public final class GitHubPolls implements SystemPolls.Session {
     /** Comments per page: GitHub's largest. */
     private static final int COMMENT_PAGE = 100;
 
-    private final OutboundHttp http;
-
     private final String baseUrl;
 
-    private final String token;
-
-    private SystemPolls.@Nullable RateLimit rate;
+    private final JsonApi api;
 
     public GitHubPolls(OutboundHttp http, String baseUrl, String token) {
-        this.http = http;
         this.baseUrl = baseUrl;
-        this.token = token.strip();
+        this.api = GitHubTracker.api(http, baseUrl, token, JsonApi.Refusal.forPolls(GitHubTracker::failure));
     }
 
     @Override
@@ -61,7 +56,7 @@ public final class GitHubPolls implements SystemPolls.Session {
 
     @Override
     public SystemPolls.@Nullable RateLimit rate() {
-        return rate;
+        return api.rate();
     }
 
     @Override
@@ -90,25 +85,24 @@ public final class GitHubPolls implements SystemPolls.Session {
                 return CallResult.failed(CallResult.Kind.INVALID, listing.scopes().getFirst()
                         + " is not a repository owner/repo");
             }
-            uri = repos(repository) + "/issues?" + query;
+            uri = GitHubTracker.repos(baseUrl, repository) + "/issues?" + query;
         }
-        HttpRequest.Builder request = request(uri);
+        HttpRequest.Builder request = api.request(uri);
         boolean conditional = etag != null && page == 1 && skip == 0;
         if (conditional) {
             request.header("If-None-Match", etag);
         }
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, request.GET().build());
+        CallResult<OutboundHttp.Response> sent = api.send(request.GET().build());
         OutboundHttp.Response response = sent.value();
         if (response == null) {
             return sent.failedAs();
         }
-        keepRate(response);
         if (response.status() == 304 && conditional) {
             return CallResult.ok(SystemPolls.Page.unchanged(from, etag));
         }
         JsonNode parsed = Json.parse(response.body());
         if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(GitHubTracker.failure(response, parsed), response));
+            return api.refused(response, parsed);
         }
         if (parsed == null || !parsed.isArray()) {
             return CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without a list of issues");
@@ -146,8 +140,8 @@ public final class GitHubPolls implements SystemPolls.Session {
             read = read.withComments(comments.value());
         }
         if (subject.kind() == SystemPolls.SubjectKind.CHANGE_REQUEST) {
-            CallResult<String> head = call(get(repos(ref.repository()) + "/pulls/" + ref.number()),
-                    (body, headers) -> CallResult.ok(Json.text(body.get("head"), "sha")));
+            CallResult<String> head = api.call(api.get(GitHubTracker.repos(baseUrl, ref.repository())
+                    + "/pulls/" + ref.number()), body -> CallResult.ok(Json.text(body.get("head"), "sha")));
             if (!head.succeeded()) {
                 return head.failedAs();
             }
@@ -159,10 +153,10 @@ public final class GitHubPolls implements SystemPolls.Session {
     /** A page of the subject's comments written since the time, oldest first, with the links of its header. */
     private CallResult<GitHubTracker.Page<SystemPolls.Comment>> comments(GitHubTracker.Ref ref,
             @Nullable Instant since, int page) {
-        String uri = repos(ref.repository()) + "/issues/" + ref.number() + "/comments?per_page=" + COMMENT_PAGE
+        String uri = issue(ref) + "/comments?per_page=" + COMMENT_PAGE
                 + (since != null ? "&since=" + Json.encode(SINCE.format(since.truncatedTo(ChronoUnit.SECONDS))) : "")
                 + "&page=" + page;
-        return call(get(uri), (body, headers) -> body.isArray()
+        return api.call(api.get(uri), (body, headers) -> body.isArray()
                 ? CallResult.ok(GitHubTracker.page(comments(body), headers))
                 : CallResult.failed(CallResult.Kind.INVALID, "GitHub answered without a list of comments"));
     }
@@ -185,12 +179,11 @@ public final class GitHubPolls implements SystemPolls.Session {
         if (ref == null) {
             return CallResult.failed(CallResult.Kind.NOT_FOUND, "`" + key + "` is not a GitHub key owner/repo#number");
         }
-        CallResult<SystemPolls.Subject> read = call(get(repos(ref.repository()) + "/issues/" + ref.number()),
-                (body, headers) -> {
-                    SystemPolls.Subject subject = subject(body);
-                    return subject != null ? CallResult.ok(subject)
-                            : CallResult.failed(CallResult.Kind.INVALID, "GitHub returned no usable issue");
-                });
+        CallResult<SystemPolls.Subject> read = api.call(api.get(issue(ref)), body -> {
+            SystemPolls.Subject subject = subject(body);
+            return subject != null ? CallResult.ok(subject)
+                    : CallResult.failed(CallResult.Kind.INVALID, "GitHub returned no usable issue");
+        });
         return read.value() != null ? complete(read.value(), null) : read;
     }
 
@@ -216,7 +209,7 @@ public final class GitHubPolls implements SystemPolls.Session {
         int max = Math.clamp(limit, 1, SystemPolls.PAGE_SIZE);
         String uri = baseUrl + "/search/issues?q=" + Json.encode(q.toString()) + "&sort=updated&order=desc&per_page="
                 + max;
-        return call(get(uri), (body, headers) -> {
+        return api.call(api.get(uri), body -> {
             JsonNode items = body.get("items");
             List<SystemPolls.Subject> subjects = new ArrayList<>();
             if (items != null && items.isArray()) {
@@ -231,46 +224,8 @@ public final class GitHubPolls implements SystemPolls.Session {
         });
     }
 
-    // ---- HTTP ------------------------------------------------------------------------------------------------------
-
-    private <T> CallResult<T> call(HttpRequest request, BiFunction<JsonNode, HttpHeaders, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        keepRate(response);
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(GitHubTracker.failure(response, parsed), response));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "GitHub answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed, response.headers());
-    }
-
-    private void keepRate(OutboundHttp.Response response) {
-        SystemPolls.RateLimit said = PollSupport.rate(response);
-        if (said != null) {
-            rate = said;
-        }
-    }
-
-    private HttpRequest get(String uri) {
-        return request(uri).GET().build();
-    }
-
-    private HttpRequest.Builder request(String uri) {
-        return http.request(uri)
-            .header("Accept", "application/vnd.github+json")
-            .header("Authorization", "Bearer " + token)
-            .header("X-GitHub-Api-Version", GitHubTracker.API_VERSION);
-    }
-
-    private String repos(GitHubRepository repository) {
-        return baseUrl + "/repos/" + Json.encode(repository.owner()) + "/" + Json.encode(repository.name());
+    private String issue(GitHubTracker.Ref ref) {
+        return GitHubTracker.repos(baseUrl, ref.repository()) + "/issues/" + ref.number();
     }
 
     // ---- parsing ---------------------------------------------------------------------------------------------------
@@ -281,41 +236,21 @@ public final class GitHubPolls implements SystemPolls.Session {
      */
     static SystemPolls.@Nullable Subject subject(JsonNode item) {
         String id = Json.textOrNumber(item, "id");
-        JsonNode number = item.get("number");
-        Instant updated = Json.time(Json.text(item, "updated_at"));
-        String htmlUrl = Json.text(item, "html_url");
-        GitHubRepository repository = GitHubTracker.repository(Json.text(item, "repository_url"), htmlUrl);
-        if (id == null || number == null || !number.isIntegralNumber() || updated == null || repository == null) {
+        Subject issue = GitHubTracker.subject(item);
+        if (id == null || issue == null) {
             return null;
         }
-        String key = repository + "#" + number.longValue();
-        String title = Json.text(item, "title");
-        List<String> labels = new ArrayList<>();
-        JsonNode labelNodes = item.get("labels");
-        if (labelNodes != null && labelNodes.isArray()) {
-            labelNodes.forEach(label -> {
-                String name = label.isString() ? label.stringValue() : Json.text(label, "name");
-                if (name != null) {
-                    labels.add(name);
-                }
-            });
-        }
         List<SystemPolls.User> assignees = new ArrayList<>();
-        JsonNode assigneeNodes = item.get("assignees");
-        if (assigneeNodes != null && assigneeNodes.isArray()) {
-            assigneeNodes.forEach(assignee -> {
-                SystemPolls.User user = user(assignee);
-                if (user != null) {
-                    assignees.add(user);
-                }
-            });
-        }
-        Instant created = Json.time(Json.text(item, "created_at"));
-        return new SystemPolls.Subject(id, key, item.has("pull_request") ? SystemPolls.SubjectKind.CHANGE_REQUEST
-                : SystemPolls.SubjectKind.ISSUE, repository.toString(), GitHubTracker.httpsUrl(htmlUrl),
-                title != null && !title.isBlank() ? title : key, Texts.blankToNull(Json.text(item, "body")), null,
-                Json.text(item.get("type"), "name"), !"closed".equals(Json.text(item, "state")), assignees, labels,
-                created != null ? created : updated, updated, List.of(), Json.integer(item, "comments", 0),
+        item.path("assignees").forEach(assignee -> {
+            SystemPolls.User user = user(assignee);
+            if (user != null) {
+                assignees.add(user);
+            }
+        });
+        return new SystemPolls.Subject(id, issue.key(), issue.changeRequest() ? SystemPolls.SubjectKind.CHANGE_REQUEST
+                : SystemPolls.SubjectKind.ISSUE, issue.key().substring(0, issue.key().lastIndexOf('#')), issue.url(),
+                issue.title(), Texts.blankToNull(issue.body()), null, issue.type(), !issue.closed(), assignees,
+                issue.labels(), issue.created(), issue.updated(), List.of(), issue.commentTotal(),
                 user(item.get("user")), null);
     }
 

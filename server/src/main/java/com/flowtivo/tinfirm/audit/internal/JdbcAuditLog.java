@@ -7,9 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.ConfigurableTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -61,9 +60,8 @@ import tools.jackson.databind.JsonNode;
  * call site: the chain shows which actions came from a person's client. A key the caller already set is kept.
  */
 @Component
+@Slf4j
 class JdbcAuditLog implements AuditLog {
-
-    private static final Logger log = LoggerFactory.getLogger(JdbcAuditLog.class);
 
     private final AuditEventStore store;
 

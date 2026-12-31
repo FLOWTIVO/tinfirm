@@ -3,13 +3,13 @@ package com.flowtivo.tinfirm.conversation.internal;
 import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
  * characters.
  */
 @Repository
+@RequiredArgsConstructor
 class ToolNameStore {
 
     /** The platform tools the runner host serves itself; a system's tool never takes their names. */
@@ -35,10 +36,6 @@ class ToolNameStore {
     private static final Pattern WIRE = Pattern.compile("^[a-z0-9][a-z0-9_-]{0,63}$");
 
     private final JdbcClient jdbc;
-
-    ToolNameStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A tool of a system, by the system's name for it. */
     record Target(UUID systemId, String tool) {
@@ -81,14 +78,6 @@ class ToolNameStore {
             .params(conversationId, name)
             .query((rs, row) -> new Target(rs.getObject("system_id", UUID.class), rs.getString("tool")))
             .optional();
-    }
-
-    /** The names the conversation holds, for its tools. */
-    List<String> names(UUID conversationId) {
-        return jdbc.sql("SELECT name FROM conversation_tool_name WHERE conversation_id = ? ORDER BY name")
-            .param(conversationId)
-            .query(String.class)
-            .list();
     }
 
     private Optional<String> held(UUID conversationId, UUID systemId, String tool) {

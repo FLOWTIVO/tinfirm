@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,7 @@ import com.flowtivo.tinfirm.trigger.TriggerDirectory;
  * every edition.
  */
 @Service
+@RequiredArgsConstructor
 class RetentionService {
 
     private final RetentionStore store;
@@ -60,20 +62,6 @@ class RetentionService {
     private final RetentionPolicy policy;
 
     private final ObjectProvider<RetentionChanges> changes;
-
-    RetentionService(RetentionStore store, ConversationPurge conversations, RunPurge runs,
-            CompanyAccessGuard companyAccess, TimeSource time, AgentMemory memory, TriggerDirectory triggers,
-            RetentionPolicy policy, ObjectProvider<RetentionChanges> changes) {
-        this.policy = policy;
-        this.changes = changes;
-        this.store = store;
-        this.conversations = conversations;
-        this.runs = runs;
-        this.companyAccess = companyAccess;
-        this.time = time;
-        this.memory = memory;
-        this.triggers = triggers;
-    }
 
     @Transactional(readOnly = true)
     public RetentionSettings get(UUID companyId) {

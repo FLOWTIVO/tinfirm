@@ -4,9 +4,11 @@ import type {
   Decision,
   InboxBinding,
   InboxCounts,
+  InboxDrafts,
   InboxItem,
   InboxItemKind,
   InboxLicence,
+  InboxToolsChanged,
   InboxTrigger,
   MyAccount,
   QueueReasonCode,
@@ -20,8 +22,9 @@ import {
 } from '../../../shared/decision-card';
 import type { QueuedRun } from '../../../shared/queue-reason';
 import { failureClassLabel, stoppedAtTimeLimit } from '../../../shared/run-status';
-import { formatDay, formatUsd, plural } from '../../../shared/labels';
+import { formatDay, formatUsd } from '../../../shared/labels';
 import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
+import { joinWords, plural } from '../../../shared/words';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
 /** The inbox's three groups (plan §5): what needs the reader, the turns that stopped, notices. */
@@ -33,6 +36,10 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   BINDING: 'needs',
   ACCOUNT: 'needs',
   AUDIT_CHECK: 'needs',
+  // Serious findings of the security review of runs, which only an owner or admin decides on (ADR-0125).
+  SECURITY_FINDINGS: 'needs',
+  // Changes an AI client or the Setup assistant proposes, which only the reader applies (ADR-0132).
+  DRAFTS: 'needs',
   FAILED: 'turns',
   WAITING: 'turns',
   RETENTION_OPEN: 'notices',
@@ -49,6 +56,10 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   // A call the reader approved, which waits for its second approver: it needs nothing from them.
   APPROVAL_GIVEN: 'given',
   ACCESS_REVIEW: 'notices',
+  // What an agent told the reader with its tool `notify` (ADR-0133).
+  NOTIFICATION: 'notices',
+  // Tools of an MCP server that changed after the reader or another admin confirmed them (ADR-0134).
+  TOOLS_CHANGED: 'notices',
 };
 
 export interface InboxGroupView {
@@ -123,6 +134,9 @@ export function inboxItemKey(item: InboxItem): string {
       item.departure?.principalId ??
       item.chat?.systemId ??
       item.auditCheck?.id ??
+      (item.drafts
+        ? (item.drafts.conversationId ?? item.drafts.clientName ?? item.drafts.source)
+        : null) ??
       item.conversation?.id ??
       item.since,
   ].join(':');
@@ -275,6 +289,54 @@ function bindingView(item: InboxItem): InboxRowView {
   };
   const [kind, title] = words[b.reason] ?? words.NONE;
   return { kind, title, body: null, tone: 'human', link: conversationLink(item), action: null };
+}
+
+/** The drafts of one AI client, of one conversation with the Setup assistant, or of the imports. */
+function draftsView(drafts: InboxDrafts): InboxRowView {
+  const by =
+    drafts.source === 'IMPORT'
+      ? 'You imported'
+      : `${drafts.source === 'CLIENT' ? (drafts.clientName ?? 'An AI client') : 'The Setup assistant'} drafted`;
+  const [first] = drafts.titles;
+  const more = drafts.count - drafts.titles.length;
+  return {
+    kind: drafts.count === 1 ? 'Draft' : 'Drafts',
+    title:
+      drafts.count === 1 && first
+        ? `${by} “${first}”`
+        : `${by} ${drafts.count} ${drafts.source === 'IMPORT' ? 'agents' : 'changes'}`,
+    body:
+      drafts.count === 1
+        ? 'Nothing changes until you apply it'
+        : drafts.titles.join(', ') + (more > 0 ? ` and ${more} more` : ''),
+    tone: 'human',
+    link: { label: 'Review', commands: ['drafts', drafts.firstDraftId] },
+    action: null,
+  };
+}
+
+/** An MCP server's confirmed tools that changed on the server, which the reader confirms again (ADR-0134). */
+function toolsChangedView(changed: InboxToolsChanged): InboxRowView {
+  const [first] = changed.tools;
+  const more = changed.count - changed.tools.length;
+  const names = more > 0 ? [...changed.tools, `${more} more`] : changed.tools;
+  const one = changed.count === 1 && first;
+  return {
+    kind: 'Tools changed',
+    title: one
+      ? `${changed.systemName} changed its tool ${first}`
+      : `${changed.systemName} changed ${changed.count} of its tools`,
+    body: one
+      ? 'It counts as a write until you confirm it again.'
+      : `${joinWords(names)} count as writes until you confirm them again.`,
+    tone: 'human',
+    link: {
+      label: 'Review',
+      commands: ['systems', changed.systemId],
+      queryParams: { tab: 'tools' },
+    },
+    action: null,
+  };
 }
 
 /** The words, tone, link and action of a row by its kind (plan §5). */
@@ -439,6 +501,9 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: 'sign-in',
       };
     }
+    case 'DRAFTS':
+      if (!item.drafts) break;
+      return draftsView(item.drafts);
     case 'AUDIT_CHECK': {
       const check = item.auditCheck;
       const why =
@@ -544,7 +609,13 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         link:
           t.reason === 'MEMORY_REVIEW'
             ? { label: 'Review notes', commands: ['triggers', t.triggerId], fragment: 'memory' }
-            : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
+            : t.reason === 'ROUNDS_ENDED'
+              ? {
+                  label: 'Open its firings',
+                  commands: ['triggers', t.triggerId],
+                  fragment: 'firings',
+                }
+              : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
         action: null,
       };
     }
@@ -561,6 +632,46 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: null,
       };
     }
+    case 'SECURITY_FINDINGS': {
+      // One item however many are open: the newest says what it is about (ADR-0125).
+      const f = item.securityFindings!;
+      const newest = `${f.newestAgentName ?? 'An agent that is gone'}: ${f.newestRuleTitle}`;
+      return {
+        kind: 'Security',
+        title:
+          f.count === 1
+            ? 'A serious security finding waits for you'
+            : `${f.count} serious security findings wait for you`,
+        body:
+          f.count === 1
+            ? `${newest}. Look at what the run did, then set the finding’s status.`
+            : `The newest is ${newest}. Look at what each run did, then set the finding’s status.`,
+        tone: 'human',
+        link:
+          f.count === 1
+            ? { label: 'Review', commands: ['findings', f.newestId] }
+            : {
+                label: 'Review',
+                commands: ['findings'],
+                queryParams: { severity: 'HIGH', status: 'OPEN' },
+              },
+        action: null,
+      };
+    }
+    case 'NOTIFICATION': {
+      const n = item.notification!;
+      return {
+        kind: 'Message',
+        title: n.title ? `${agent}: ${n.title}` : `${agent} says`,
+        body: n.message,
+        tone: 'muted',
+        link: conversationLink(item),
+        action: null,
+      };
+    }
+    case 'TOOLS_CHANGED':
+      if (!item.toolsChanged) break;
+      return toolsChangedView(item.toolsChanged);
     case 'DEPARTURE': {
       const d = item.departure!;
       return {

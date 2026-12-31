@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.run.RunPurge;
  * conversation's texts or events also deletes its session bundles (ADR-0097), which hold the same words.
  */
 @Component
+@RequiredArgsConstructor
 class RunPurgeImpl implements RunPurge {
 
     /** An ended run whose events are kept: what a purge of events takes. */
@@ -37,11 +39,6 @@ class RunPurgeImpl implements RunPurge {
     private final JdbcClient jdbc;
 
     private final SessionBundleCleanup bundles;
-
-    RunPurgeImpl(JdbcClient jdbc, SessionBundleCleanup bundles) {
-        this.jdbc = jdbc;
-        this.bundles = bundles;
-    }
 
     @Override
     public List<EndedRun> eventsKept(Instant endedBefore, @Nullable EndedRun after, int limit) {

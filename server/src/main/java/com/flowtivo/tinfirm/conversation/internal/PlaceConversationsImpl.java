@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * (CONVENTIONS §10).
  */
 @Component
+@RequiredArgsConstructor
 class PlaceConversationsImpl implements PersonalConversations, PlaceConversations {
 
     private final ConversationService conversations;
@@ -51,23 +53,6 @@ class PlaceConversationsImpl implements PersonalConversations, PlaceConversation
     private final RunReads runs;
 
     private final Principals principals;
-
-    PlaceConversationsImpl(ConversationService conversations, ConversationStore store, PlaceStore places,
-            TurnService turns, DecisionReads decisions, ObjectProvider<QuestionAnswers> questionAnswers,
-            ConversationMessagesImpl messages, OutputStore outputs, AttachmentStore attachments, RunReads runs,
-            Principals principals) {
-        this.conversations = conversations;
-        this.store = store;
-        this.places = places;
-        this.turns = turns;
-        this.decisions = decisions;
-        this.questionAnswers = questionAnswers;
-        this.messages = messages;
-        this.outputs = outputs;
-        this.attachments = attachments;
-        this.runs = runs;
-        this.principals = principals;
-    }
 
     // ---- PersonalConversations -------------------------------------------------------------------------------------
 
@@ -154,13 +139,6 @@ class PlaceConversationsImpl implements PersonalConversations, PlaceConversation
         }
         turns.refreshWaiting(companyId, conversationId);
         return new Stored(messageId, answered, runId);
-    }
-
-    @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public UUID system(UUID companyId, UUID conversationId, String body) {
-        store.lock(companyId, conversationId).orElseThrow();
-        return messages.system(companyId, conversationId, body, null);
     }
 
     @Override

@@ -1,6 +1,7 @@
 # ADR-0071: An MCP server that needs no account: runs call it without a credential, and nobody connects one
 
 - Status: Accepted
+- Amended by: [ADR-0134](0134-mcp-servers-read-by-themselves.md) (the setting in the registration; the tools that the check lists are stored)
 - Date: 2026-10-16
 - Decided by: the owner, 2026-10-16
 - Sources: [ADR-0058](0058-authority-from-the-audience.md) (systems and accounts, the binding rule), [ADR-0066](0066-internal-hosts.md) (company systems on the deployment's own network); [CONVENTIONS.md](../CONVENTIONS.md) §15.2, §15.3, §15.7 and §15.15; [operations/alerts.md](../operations/alerts.md), sections 3 and 4

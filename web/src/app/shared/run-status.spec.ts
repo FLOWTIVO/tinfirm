@@ -124,6 +124,7 @@ describe('failureClassLabel', () => {
     expect(failureClassLabel('TIME_LIMIT')).toBe('Time limit reached');
     expect(failureClassLabel('MODEL_REQUIRED')).toBe('No model chosen');
     expect(failureClassLabel('MODEL_NOT_SERVED')).toBe('The gateway does not serve the model');
+    expect(failureClassLabel('MODEL_PRICE_MISSING')).toBe('The model has no price');
     expect(failureClassLabel('SOMETHING_NEW')).toBe('SOMETHING_NEW');
     expect(failureClassLabel(null)).toBeNull();
   });

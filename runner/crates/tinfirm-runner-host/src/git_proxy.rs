@@ -77,11 +77,14 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bollard::Docker;
 use bollard::models::NetworkInspect;
-use http_body_util::{BodyExt, Empty, Full, LengthLimitError, Limited};
+#[cfg(test)]
+use http_body_util::Full;
+use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode, Uri};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use tinfirm_bridge::secret_eq;
 use tinfirm_protocol::Secret;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
@@ -95,8 +98,9 @@ use crate::front::head::{
 use crate::front::sandbox::{SandboxFront, Serving};
 use crate::front::wire::{FrontLimits, GitRouteSpec, McpRouteSpec};
 use crate::mcp::{self, RunTools};
+use crate::proxy_http::caused_by;
 use crate::sandbox::Executor;
-use crate::secret_eq::secret_eq;
+use crate::util::lock;
 
 /// Largest request body passed upstream. A fetch negotiation is far smaller.
 pub const MAX_REQUEST_BODY: u64 = 64 * 1024 * 1024;
@@ -168,10 +172,6 @@ impl Default for ListenerLimits {
             idle_timeout: IDLE_TIMEOUT,
         }
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // ----- where the proxy listens ---------------------------------------------------------
@@ -561,20 +561,7 @@ impl GitProxy {
             )
         })?;
         let addr = listener.local_addr()?;
-        let inner = Arc::new(Inner {
-            routes: Mutex::new(HashMap::new()),
-            mcp_routes: Mutex::new(HashMap::new()),
-            next_route: AtomicU64::new(1),
-            addr,
-            endpoint,
-            allow_http,
-            tls: OnceLock::new(),
-            shutdown: CancellationToken::new(),
-            limits,
-            peers: Mutex::new(HashMap::new()),
-            front: None,
-            published: tokio::sync::Mutex::new(None),
-        });
+        let inner = Arc::new(Inner::new(addr, endpoint, allow_http, limits, None));
         tokio::spawn(accept_loop(listener, inner.clone()));
         Ok(GitProxy { inner })
     }
@@ -607,20 +594,13 @@ impl GitProxy {
                 (Some(listener), addr)
             }
         };
-        let inner = Arc::new(Inner {
-            routes: Mutex::new(HashMap::new()),
-            mcp_routes: Mutex::new(HashMap::new()),
-            next_route: AtomicU64::new(1),
+        let inner = Arc::new(Inner::new(
             addr,
             endpoint,
             allow_http,
-            tls: OnceLock::new(),
-            shutdown: CancellationToken::new(),
             limits,
-            peers: Mutex::new(HashMap::new()),
-            front: Some(Arc::downgrade(front)),
-            published: tokio::sync::Mutex::new(None),
-        });
+            Some(Arc::downgrade(front)),
+        ));
         let front_limits = FrontLimits {
             max_connections: u32::try_from(limits.max_connections).unwrap_or(u32::MAX),
             header_read_ms: u64::try_from(limits.header_read_timeout.as_millis())
@@ -787,6 +767,29 @@ pub(crate) fn host_port(host: &str, port: u16) -> String {
 }
 
 impl Inner {
+    fn new(
+        addr: SocketAddr,
+        endpoint: Endpoint,
+        allow_http: bool,
+        limits: ListenerLimits,
+        front: Option<std::sync::Weak<SandboxFront>>,
+    ) -> Inner {
+        Inner {
+            routes: Mutex::new(HashMap::new()),
+            mcp_routes: Mutex::new(HashMap::new()),
+            next_route: AtomicU64::new(1),
+            addr,
+            endpoint,
+            allow_http,
+            tls: OnceLock::new(),
+            shutdown: CancellationToken::new(),
+            limits,
+            peers: Mutex::new(HashMap::new()),
+            front,
+            published: tokio::sync::Mutex::new(None),
+        }
+    }
+
     fn tls(&self) -> Arc<rustls::ClientConfig> {
         self.tls.get_or_init(tls_config).clone()
     }
@@ -1245,16 +1248,7 @@ impl Body for Deadline {
 }
 
 fn text(status: StatusCode, message: &str) -> Response<ProxyBody> {
-    let body = Full::new(Bytes::from(format!("{message}\n")))
-        .map_err(|never| match never {})
-        .boxed_unsync();
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    response
+    crate::proxy_http::text_answer(status, format!("{message}\n"))
 }
 
 async fn forward(
@@ -1322,7 +1316,7 @@ async fn forward(
 
     let response = match send(inner, upstream, outgoing).await {
         Ok(response) => response,
-        Err(e) if body_too_large(e.as_ref()) => {
+        Err(e) if caused_by::<LengthLimitError>(e.as_ref()) => {
             return text(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "the request body is too large",
@@ -1335,7 +1329,7 @@ async fn forward(
                 "the request body does not have the length its head declared",
             );
         }
-        Err(e) if body_timed_out(e.as_ref()) => {
+        Err(e) if caused_by::<BodyTimeout>(e.as_ref()) => {
             tracing::warn!(run_id = %route.run_id, "git proxy: the request body was not sent in time");
             return text(
                 StatusCode::REQUEST_TIMEOUT,
@@ -1394,30 +1388,6 @@ pub(crate) fn authorization_value(authorization: &Secret) -> Option<HeaderValue>
     let mut value = HeaderValue::from_str(authorization.expose()).ok()?;
     value.set_sensitive(true);
     Some(value)
-}
-
-/// `true` when the request body hit [`MAX_REQUEST_BODY`] while it was sent.
-fn body_too_large(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if e.is::<LengthLimitError>() {
-            return true;
-        }
-        current = e.source();
-    }
-    false
-}
-
-/// `true` when the request body missed its deadline ([`Deadline`]).
-fn body_timed_out(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if e.is::<BodyTimeout>() {
-            return true;
-        }
-        current = e.source();
-    }
-    false
 }
 
 /// One request on a new connection to the upstream (git sends only a few per fetch).

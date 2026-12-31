@@ -9,9 +9,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -27,7 +26,6 @@ import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
-import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.model.Hosts;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
@@ -96,9 +94,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * A queue reason is written only when it changes, and every write signals the run's live streams.
  */
 @Component
+@Slf4j
 class RunDispatcher {
-
-    private static final Logger log = LoggerFactory.getLogger(RunDispatcher.class);
 
     private static final int BATCH = 100;
 
@@ -377,10 +374,8 @@ class RunDispatcher {
         }
         TurnSource.TurnRef turn = turnRef(run, choice);
         // The settings in effect for this turn: the conversation's person's, or its trigger's (the package 4
-        // contract, §5.7).
-        EffectiveSettings effective = settings.effective(run.companyId(), run.agentId(),
-                run.triggerId() != null ? new SettingsOwner.Trigger(run.triggerId())
-                        : new SettingsOwner.Person(run.actingPrincipalId()));
+        // contract, §5.7), or what a test tries (ADR-0138).
+        EffectiveSettings effective = settings.effective(run.companyId(), run.agentId(), source.settingsOwner(turn));
 
         // 2. The conversation: a workspace binding that waits.
         TurnSource.TurnPlan.Ready ready;

@@ -10,12 +10,11 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -26,6 +25,7 @@ import org.springframework.stereotype.Repository;
  * method takes the {@link KeyHolder} and reaches its table.
  */
 @Repository
+@RequiredArgsConstructor
 class ModelKeyStore {
 
     private static final String STATE = """
@@ -44,10 +44,6 @@ class ModelKeyStore {
     static final String NOT_PROVIDED = "No key has been entered yet: the company's gateway team provides it";
 
     private final JdbcClient jdbc;
-
-    ModelKeyStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A key's status (contract §3.2). */
     enum KeyStatus {
@@ -113,15 +109,6 @@ class ModelKeyStore {
             .query(ModelKeyStore::row)
             .list());
         find(KeyHolder.company(companyId)).ifPresent(rows::add);
-        return rows;
-    }
-
-    /** The company's principals' key rows, by principal. */
-    Map<UUID, KeyRow> principals(UUID companyId) {
-        Map<UUID, KeyRow> rows = new HashMap<>();
-        all(companyId).stream()
-            .filter(row -> !row.holder().isCompany())
-            .forEach(row -> rows.put(row.holder().requirePrincipal(), row));
         return rows;
     }
 

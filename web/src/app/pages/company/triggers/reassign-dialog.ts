@@ -10,9 +10,6 @@ import {
   resource,
   signal,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmLabel } from '@spartan-ng/helm/label';
@@ -24,6 +21,7 @@ import type { Trigger, TriggerAccount, TriggerAccountInput } from '../../../api/
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { type RowOption, rowOptions } from './trigger-draft';
 
 /** `KEEP`: the row stays as it is when it passes for the new author. */
@@ -41,16 +39,7 @@ const KEEP = '';
  */
 @Component({
   selector: 'app-reassign-dialog',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmButton,
-    HlmDialogImports,
-    HlmLabel,
-    HlmNativeSelectImports,
-    HlmSpinner,
-  ],
-  providers: [provideIcons({ lucideCircleAlert })],
+  imports: [HlmButton, HlmDialogImports, HlmLabel, HlmNativeSelectImports, HlmSpinner, ErrorAlert],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -149,12 +138,7 @@ const KEEP = '';
             </hlm-native-select>
           </div>
 
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="reassign-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="reassign-error" />
         </form>
 
         <hlm-dialog-footer>

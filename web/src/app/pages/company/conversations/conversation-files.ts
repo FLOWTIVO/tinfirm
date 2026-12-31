@@ -20,7 +20,6 @@ import {
   lucideTrash2,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -28,6 +27,7 @@ import { deleteAttachment, uploadAttachment } from '../../../api/generated/funct
 import type { Attachment, CredentialMatch } from '../../../api/generated/models';
 import { credentialMatches, hasProblemCode, problemMessage, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { AttachmentPreview } from '../../../shared/files/attachment-preview';
 import { attachmentUrl, fileSize } from '../../../shared/files/file-labels';
 import { Time } from '../../../shared/time';
@@ -81,15 +81,7 @@ const MESSAGES: Record<string, string> = {
  */
 @Component({
   selector: 'app-conversation-files',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
-    HlmButton,
-    HlmSpinner,
-    AttachmentPreview,
-    Time,
-  ],
+  imports: [ConfirmDialog, NgIcon, HlmAlertImports, HlmButton, HlmSpinner, AttachmentPreview, Time],
   providers: [
     provideIcons({
       lucideCircleAlert,
@@ -332,41 +324,22 @@ const MESSAGES: Record<string, string> = {
       (closed)="previewing.set(null)"
     />
 
-    <hlm-alert-dialog
+    <app-confirm-dialog
       class="absolute"
-      [state]="deleting() ? 'open' : 'closed'"
+      [open]="!!deleting()"
+      heading="Delete {{ deleting()?.fileName }}?"
+      confirmLabel="Delete file"
+      [busy]="deleteBusy()"
+      [blocked]="!!deleteError()"
+      [error]="deleteError()"
+      testId="delete-file-dialog"
+      confirmTestId="confirm-delete-file"
+      errorTestId="delete-file-error"
+      (confirm)="confirmDelete()"
       (closed)="deleting.set(null); deleteError.set(null)"
     >
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="delete-file-dialog">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle class="break-all">Delete {{ deleting()?.fileName }}?</h2>
-          <p hlmAlertDialogDescription>
-            The next turns no longer see it under /attachments. You can't undo this.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="delete-file-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="deleteBusy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete-file"
-            [disabled]="deleteBusy() || !!deleteError()"
-            (click)="confirmDelete()"
-          >
-            @if (deleteBusy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete file
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+      The next turns no longer see it under /attachments. You can't undo this.
+    </app-confirm-dialog>
   `,
 })
 export class ConversationFiles {

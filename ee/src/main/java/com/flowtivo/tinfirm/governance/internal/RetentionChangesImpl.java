@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * the next sweep purges under them in every edition).
  */
 @Component
+@RequiredArgsConstructor
 class RetentionChangesImpl implements RetentionChanges {
 
     private final RetentionStore store;
@@ -38,16 +40,6 @@ class RetentionChangesImpl implements RetentionChanges {
     private final TimeSource time;
 
     private final Licensing licensing;
-
-    RetentionChangesImpl(RetentionStore store, RetentionWrites writes, RetentionService retention,
-            AuditLog auditLog, TimeSource time, Licensing licensing) {
-        this.store = store;
-        this.writes = writes;
-        this.retention = retention;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.licensing = licensing;
-    }
 
     @Override
     public void update(UUID companyId, RetentionPeriods request) {

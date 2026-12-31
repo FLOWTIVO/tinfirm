@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.system.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,7 @@ import com.flowtivo.tinfirm.shared.api.model.GitHubAppInstallationList;
 import com.flowtivo.tinfirm.shared.api.model.GitHubAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.NetworkList;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.FeedTokenRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemRepository;
@@ -28,6 +30,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemToolUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class SystemsController implements SystemsApi {
 
     private final SystemService systems;
@@ -35,12 +38,6 @@ class SystemsController implements SystemsApi {
     private final CatalogueService catalogue;
 
     private final GitHubAppService gitHubApps;
-
-    SystemsController(SystemService systems, CatalogueService catalogue, GitHubAppService gitHubApps) {
-        this.gitHubApps = gitHubApps;
-        this.systems = systems;
-        this.catalogue = catalogue;
-    }
 
     @Override
     public ResponseEntity<ExternalSystemPage> listSystems(UUID companyId, Integer limit, @Nullable String cursor) {
@@ -76,6 +73,17 @@ class SystemsController implements SystemsApi {
     @Override
     public ResponseEntity<Void> removeSystemApp(UUID companyId, UUID systemId) {
         systems.removeApp(companyId, systemId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Override
+    public ResponseEntity<ExternalSystem> setFeedToken(UUID companyId, UUID systemId, FeedTokenRequest request) {
+        return ResponseEntity.ok(systems.setFeedToken(companyId, systemId, request));
+    }
+
+    @Override
+    public ResponseEntity<Void> removeFeedToken(UUID companyId, UUID systemId) {
+        systems.removeFeedToken(companyId, systemId);
         return ResponseEntity.noContent().build();
     }
 

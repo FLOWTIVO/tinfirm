@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.identity.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * UserEvents.PasswordSetByInstanceAdmin}; the owner's decision Q7 of 2026-10-27).
  */
 @Service
+@RequiredArgsConstructor
 class PasswordService {
 
     private final UserRepository users;
@@ -39,17 +41,6 @@ class PasswordService {
     private final BearerRevocations bearers;
 
     private final ApplicationEventPublisher events;
-
-    PasswordService(UserRepository users, PasswordHasher hasher, AuditLog auditLog, UserSessions sessions,
-            TimeSource time, BearerRevocations bearers, ApplicationEventPublisher events) {
-        this.users = users;
-        this.hasher = hasher;
-        this.auditLog = auditLog;
-        this.sessions = sessions;
-        this.time = time;
-        this.bearers = bearers;
-        this.events = events;
-    }
 
     @Transactional
     public void changeOwn(String currentPassword, String newPassword, @Nullable String currentSessionId) {

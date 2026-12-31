@@ -5,9 +5,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -47,9 +46,8 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  */
 @Service
 @EnableConfigurationProperties(DeclaredCompaniesProperties.class)
+@Slf4j
 class DeclaredCompaniesService implements DeclaredCompanies {
-
-    private static final Logger log = LoggerFactory.getLogger(DeclaredCompaniesService.class);
 
     /** Arbitrary constant key of the declarations' advisory lock (the bootstrap's is ...01). */
     private static final long DECLARATIONS_LOCK_KEY = 0x7469_6e66_6972_6d02L;

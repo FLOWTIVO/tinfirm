@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,21 +21,15 @@ import com.flowtivo.tinfirm.agent.AgentRuns;
  * (CONVENTIONS §10), since a queued run's end tells its conversation.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class AgentRunsPort implements AgentRuns {
-
-    private static final Logger log = LoggerFactory.getLogger(AgentRunsPort.class);
 
     private final RunStore runs;
 
     private final RunLocks locks;
 
     private final TurnStarter starter;
-
-    AgentRunsPort(RunStore runs, RunLocks locks, TurnStarter starter) {
-        this.runs = runs;
-        this.locks = locks;
-        this.starter = starter;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

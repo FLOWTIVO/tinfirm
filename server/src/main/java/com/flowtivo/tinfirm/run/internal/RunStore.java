@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -43,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * of V004, which return only (run id, company id); the caller then works on each run in its company context.
  */
 @Repository
+@RequiredArgsConstructor
 class RunStore {
 
     /** A run that occupies a slot: running, or assigned and awaiting {@code run.accepted}. */
@@ -69,10 +71,6 @@ class RunStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    RunStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A run: one turn of a conversation. Its repositories, with their git results, are in {@link RunRepositoryStore}.
@@ -647,13 +645,6 @@ class RunStore {
     /** Records the host's {@code run.finished.sessionBundle} (R20-7). */
     void recordSessionBundle(UUID runId, String outcome) {
         jdbc.sql("UPDATE run SET session_bundle = ? WHERE id = ?").params(outcome, runId).update();
-    }
-
-    /** Records why the server refused the run's session bundle: names, never a value (R20-7). */
-    void recordSessionBundleRefusal(UUID runId, String why) {
-        jdbc.sql("UPDATE run SET session_bundle_refusal = ? WHERE id = ?")
-            .params(why.length() > 500 ? why.substring(0, 500) : why, runId)
-            .update();
     }
 
     /** Why the server refused the run's session bundle; empty when it refused nothing. */

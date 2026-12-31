@@ -7,8 +7,7 @@ import java.util.concurrent.Future;
 
 import jakarta.annotation.PreDestroy;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,9 +17,8 @@ import org.springframework.stereotype.Component;
  * for MVC async requests.
  */
 @Component
+@Slf4j
 class RunWorkers {
-
-    private static final Logger log = LoggerFactory.getLogger(RunWorkers.class);
 
     private final ExecutorService executor = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("tinfirm-run-", 0).factory());

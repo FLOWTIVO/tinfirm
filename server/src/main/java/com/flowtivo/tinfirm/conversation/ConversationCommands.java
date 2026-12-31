@@ -44,15 +44,6 @@ public interface ConversationCommands {
     Submitted<Conversation> start(UUID companyId, ConversationStartRequest request, @Nullable String idempotencyKey);
 
     /**
-     * A start through the person's AI client (open point 14): origin {@code CLIENT}, as the app's start in everything
-     * else. At most {@code perHour} such starts per member in the past hour, counted from the company's conversations
-     * under a lock per member, so the limit holds across replicas; beyond it {@code 429 RATE_LIMITED} with
-     * {@code retryAfter}. {@code perHour} 0 turns the limit off. A replay counts no start.
-     */
-    Submitted<Conversation> startFromClient(UUID companyId, ConversationStartRequest request, int perHour,
-            @Nullable String idempotencyKey);
-
-    /**
      * As {@link #startFromClient(UUID, ConversationStartRequest, int, String)}, with files the caller held for it
      * ({@link StagedFiles}, ADR-0084): moved into the conversation before its first turn, as files its person added,
      * after any of {@code attachmentIds}, within a conversation's limits. A file that is not one the caller holds, or

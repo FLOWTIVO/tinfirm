@@ -9,9 +9,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -70,9 +70,9 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * a reassignment) make their waiting rows due at once.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class OutboxQueue implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(OutboxQueue.class);
 
     private final OutboxStore store;
 
@@ -108,29 +108,6 @@ class OutboxQueue implements DisposableBean {
 
     private final ExecutorService executor = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("trigger-outbox-queue-", 0).factory());
-
-    OutboxQueue(OutboxStore store, TriggerStore triggers, Conversations conversations,
-            TriggerConversations triggerConversations, ConversationBindings bindings, ConversationLock locks,
-            Systems systems, Agents agents, RunReads runs, Principals principals, OutboxDelivery delivery,
-            PlaceOutboxImpl placeOutbox, TinfirmProperties tinfirm, SystemTransactions transactions,
-            AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.triggers = triggers;
-        this.conversations = conversations;
-        this.triggerConversations = triggerConversations;
-        this.bindings = bindings;
-        this.locks = locks;
-        this.systems = systems;
-        this.agents = agents;
-        this.runs = runs;
-        this.principals = principals;
-        this.delivery = delivery;
-        this.placeOutbox = placeOutbox;
-        this.tinfirm = tinfirm;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     public void destroy() {
@@ -275,18 +252,18 @@ class OutboxQueue implements DisposableBean {
             delivery.requestPassAfterCommit();
             return;
         }
+        drop(store.waiting(conversationId), "the conversation ended (" + reason + ")");
+    }
+
+    /** Drops the rows not delivered yet, audited; the caller holds their conversations' locks. */
+    void drop(List<OutboxStore.Stored> waiting, String why) {
         Instant now = time.now();
-        String why = "the conversation ended (" + reason + ")";
-        List<OutboxStore.Stored> dropped = new java.util.ArrayList<>();
-        for (OutboxStore.Stored stored : store.ofConversation(companyId, conversationId)) {
-            if (("PENDING".equals(stored.status()) || "HELD".equals(stored.status()))
-                    && store.drop(companyId, stored.row().id(), why, stored.row().attempts(), now)) {
-                dropped.add(stored);
-            }
-        }
+        List<OutboxStore.Stored> dropped = waiting.stream()
+            .filter(stored -> store.drop(stored.row().companyId(), stored.row().id(), why, stored.row().attempts(), now))
+            .toList();
         for (OutboxStore.Stored stored : dropped) {
             Map<String, @Nullable Object> details = new HashMap<>();
-            details.put("conversationId", conversationId.toString());
+            details.put("conversationId", stored.row().conversationId().toString());
             details.put("systemId", stored.row().systemId().toString());
             details.put("subjectKey", stored.row().subjectKey());
             details.put("kind", stored.row().kind().name());
@@ -294,7 +271,8 @@ class OutboxQueue implements DisposableBean {
             details.put("attempts", stored.row().attempts());
             details.put("outcome", "DROPPED");
             details.put("reason", why);
-            auditLog.record(AuditRecord.company(companyId, AuditAction.SOURCE_WRITTEN, CurrentActor.actor())
+            auditLog.record(AuditRecord.company(stored.row().companyId(), AuditAction.SOURCE_WRITTEN,
+                    CurrentActor.actor())
                 .target(OutboxDelivery.TARGET, stored.row().id())
                 .details(details)
                 .build());

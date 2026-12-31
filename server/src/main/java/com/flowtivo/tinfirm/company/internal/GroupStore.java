@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,15 +26,12 @@ import org.springframework.stereotype.Repository;
  * groups of members of ADR-0049 §2.
  */
 @Repository
+@RequiredArgsConstructor
 class GroupStore {
 
     private static final String COLUMNS = "id, company_id, name, description, created_at, updated_at";
 
     private final JdbcClient jdbc;
-
-    GroupStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A group row; {@code name} is unique in the company ignoring case. */
     record GroupRow(UUID id, UUID companyId, String name, @Nullable String description, Instant createdAt,

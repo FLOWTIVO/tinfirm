@@ -10,9 +10,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.run.ActiveRun;
@@ -57,9 +57,9 @@ import tools.jackson.databind.json.JsonMapper;
  * checked before this router ({@link RunnerSessionHandler}).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunRequestRouter {
-
-    private static final Logger log = LoggerFactory.getLogger(RunRequestRouter.class);
 
     static final String RUN_NOT_ACTIVE = "RUN_NOT_ACTIVE";
 
@@ -105,26 +105,6 @@ class RunRequestRouter {
 
     /** The runs with a GIT_TOKEN request that waits for its answer on this replica: at most one each (ADR-0116). */
     private final java.util.Set<UUID> gitTokensInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    RunRequestRouter(RunStore runs, RunLocks locks, RunPorts ports, RunnerConnections connections,
-            RunWorkers workers, SystemTransactions transactions, RunnerProperties runnerProperties,
-            RunProperties properties, TimeSource time, RunnerFloodControl flood, RunMetrics metrics,
-            RunRepositoryStore repositories, RunCommandStore commands, RunGitRevocations revocations) {
-        this.repositories = repositories;
-        this.commands = commands;
-        this.revocations = revocations;
-        this.flood = flood;
-        this.metrics = metrics;
-        this.runs = runs;
-        this.locks = locks;
-        this.ports = ports;
-        this.connections = connections;
-        this.workers = workers;
-        this.transactions = transactions;
-        this.runnerProperties = runnerProperties;
-        this.properties = properties;
-        this.time = time;
-    }
 
     /** A request of a kind other than {@code TOOL}, in the caller's transaction (the host's frame). */
     List<RunnerMessages.Outbound> request(ConnectedHost host, RunnerMessages.RunRequest request) {

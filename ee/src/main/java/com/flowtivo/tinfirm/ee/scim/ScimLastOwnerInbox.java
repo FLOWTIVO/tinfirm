@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * next refusal.
  */
 @Component
+@RequiredArgsConstructor
 class ScimLastOwnerInbox implements InboxItems {
 
     static final Duration SHOWN = Duration.ofDays(30);
@@ -26,11 +28,6 @@ class ScimLastOwnerInbox implements InboxItems {
     private final ScimMembers members;
 
     private final TimeSource time;
-
-    ScimLastOwnerInbox(ScimMembers members, TimeSource time) {
-        this.members = members;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.agent.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -10,13 +11,10 @@ import com.flowtivo.tinfirm.shared.api.model.MemorySettings;
 import com.flowtivo.tinfirm.shared.api.model.MemorySettingsRequest;
 
 @RestController
+@RequiredArgsConstructor
 class MemorySettingsController implements MemorySettingsApi {
 
     private final MemorySettingsService settings;
-
-    MemorySettingsController(MemorySettingsService settings) {
-        this.settings = settings;
-    }
 
     @Override
     public ResponseEntity<MemorySettings> getMemorySettings(UUID companyId) {

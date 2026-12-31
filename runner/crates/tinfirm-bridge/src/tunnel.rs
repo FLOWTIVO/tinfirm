@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 use crate::control::{Control, Tunnel};
 use crate::frame::{Frame, Kind, STREAM_DYNAMIC};
 use crate::link::{Inbound, InboundReceiver, LinkHandle};
+use crate::lock;
 
 /// The bytes one direction of a stream may carry before its receiver's next credit.
 pub const WINDOW: u32 = 128 * 1024;
@@ -136,10 +137,6 @@ impl Drop for Entry {
         lock(&self.incoming.state).gone = true;
         self.incoming.ready.notify_one();
     }
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The streams of one link, on either side: the tunnels' and the files'.

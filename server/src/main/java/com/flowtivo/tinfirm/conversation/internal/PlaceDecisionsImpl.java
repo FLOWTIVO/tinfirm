@@ -4,6 +4,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * {@code AGENT}, a repository's {@code WRITE} and a denial's note are given in the app.
  */
 @Component
+@RequiredArgsConstructor
 class PlaceDecisionsImpl implements PlaceDecisions {
 
     private final DecisionStore store;
@@ -51,22 +54,6 @@ class PlaceDecisionsImpl implements PlaceDecisions {
 
     private final com.flowtivo.tinfirm.company.GroupMembership groups;
 
-    PlaceDecisionsImpl(DecisionStore store, DecisionService decisions, ConversationStore conversations,
-            PlaceStore places, Agents agents, Principals principals, Systems systems, DecisionOps ops,
-            DecisionPresenter presenter, ConversationTurns turns, com.flowtivo.tinfirm.company.GroupMembership groups) {
-        this.ops = ops;
-        this.presenter = presenter;
-        this.turns = turns;
-        this.groups = groups;
-        this.store = store;
-        this.decisions = decisions;
-        this.conversations = conversations;
-        this.places = places;
-        this.agents = agents;
-        this.principals = principals;
-        this.systems = systems;
-    }
-
     @Override
     @Transactional(readOnly = true)
     public Optional<Card> find(UUID companyId, UUID decisionId) {
@@ -75,11 +62,16 @@ class PlaceDecisionsImpl implements PlaceDecisions {
             .map(row -> {
                 PlaceStore.Via via = places.via(row.id());
                 return new Card(row.id(), row.conversationId(), row.kind().name(), row.status().name(),
-                        row.question(), row.options(), what(row), row.reason(),
+                        row.question(), row.options(), what(row), reason(row),
                         row.outcome() != null ? row.outcome().name() : null, row.answer(), via.name(), via.via(),
                         row.subject() != null ? row.subject().type().name() : null, row.decidedByPrincipalId(),
                         row.approverGroupId(), row.twoApprovers());
             });
+    }
+
+    /** The agent's reason, or why Tinfirm held a tool call (ADR-0142), which says so. */
+    private static @Nullable String reason(DecisionStore.DecisionRow row) {
+        return row.toolCall() && row.reason() != null ? "Tinfirm held this call. " + row.reason() : row.reason();
     }
 
     /** An approval's subject in words: the call, the repository, the host. */

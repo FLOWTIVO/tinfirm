@@ -79,6 +79,35 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
         ApiResponse models = member.get(company.path("/model-settings/models"));
         assertThat(models.status()).isEqualTo(200);
         assertThat(models.json().get("models")).hasSize(3);
+        assertThat(models.json().get("withoutPrice")).isEmpty();
+        assertThat(models.json().get("withoutPriceAllowed")).isEmpty();
+
+        // A model without a price is refused until an admin allows it by its name (ADR-0135): every member's list names
+        // it, the admins see who allowed it, and the audit has each change once.
+        String withoutPrice = company.path("/model-settings/models-without-price");
+        assertThat(admin.get(withoutPrice).json().get("items")).isEmpty();
+        for (int i = 0; i < 2; i++) {
+            ApiResponse allowed = admin.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", true));
+            assertThat(allowed.status()).as("%s", allowed).isEqualTo(200);
+            assertThat(allowed.json().get("items")).singleElement().satisfies(item -> {
+                assertThat(item.get("model").asString()).isEqualTo("ollama/qwen3");
+                assertThat(item.get("allowedByName").asString()).isNotBlank();
+            });
+        }
+        assertThat(member.get(company.path("/model-settings/models")).json().get("withoutPriceAllowed"))
+            .extracting(JsonNode::asString).containsExactly("ollama/qwen3");
+        assertThat(member.get(withoutPrice).status()).isEqualTo(403);
+        assertThat(member.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", false)).status()).isEqualTo(403);
+        for (String bad : List.of("ollama/*", "a b", " ")) {
+            assertThat(admin.put(withoutPrice, Map.of("model", bad, "allowed", true)).status()).as(bad).isEqualTo(400);
+        }
+        assertThat(admin.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", false)).json().get("items"))
+            .isEmpty();
+        assertThat(auditEvents(owner, company, "model_without_price.changed")).extracting(event -> event.get("details")
+            .get("model").asString() + " " + event.get("details").get("allowed").asBoolean())
+            .containsExactly("ollama/qwen3 false", "ollama/qwen3 true");
+        // It touches neither the gateway nor its settings.
+        assertThat(admin.get(company.path("/model-settings")).json().get("relayEnabled").asBoolean()).isTrue();
 
         // Invalid values.
         for (Map<String, Object> bad : List.of(Map.<String, Object>of("gateway", "BUNDLED", "defaultBudgetUsd", -1),
@@ -159,6 +188,12 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
             FakeLiteLlm.Key ownKey = ModelGateways.awaitKey(own, company, member);
             assertThat(ownKey.teamId).isEqualTo("tinfirm-" + company.id());
             ModelGateways.awaitStatus(owner, company, member, "OK");
+            // Every member's list names the served models without a price (ADR-0135); one of 0 is a price.
+            own.price("claude-sonnet-4-5", 0, 0);
+            own.deployment("gpt-5.4", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+            own.deployment("not-served", "hosted_vllm/llama-3", "http://10.0.0.9:8000");
+            assertThat(loginAs(company.email("MEMBER")).get(company.path("/model-settings/models")).json()
+                .get("withoutPrice")).extracting(JsonNode::asString).containsExactly("gpt-5.4");
             // The admin key is a company secret that the audit and the settings never show.
             ApiResponse secrets = owner.get(company.path("/secrets"));
             assertThat(secrets.body()).contains("MODEL_GATEWAY_ADMIN_KEY").doesNotContain(externalKey);

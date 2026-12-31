@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.AccountInfo;
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * channel's roster with the author's Entra object id, at the channel's last {@code serviceUrl}.
  */
 @Component
+@RequiredArgsConstructor
 class ChatChannelSources implements ChannelSources {
 
     private final ChatSystems chatSystems;
@@ -42,17 +44,6 @@ class ChatChannelSources implements ChannelSources {
     private final Accounts accounts;
 
     private final SystemTransactions transactions;
-
-    ChatChannelSources(ChatSystems chatSystems, ChatBot bot, ChatStore store, ChatPoster poster,
-            com.flowtivo.tinfirm.system.ChatCalls calls, Accounts accounts, SystemTransactions transactions) {
-        this.chatSystems = chatSystems;
-        this.bot = bot;
-        this.store = store;
-        this.poster = poster;
-        this.calls = calls;
-        this.accounts = accounts;
-        this.transactions = transactions;
-    }
 
     @Override
     public Optional<WaitingReason> botWait(UUID companyId, UUID systemId) {

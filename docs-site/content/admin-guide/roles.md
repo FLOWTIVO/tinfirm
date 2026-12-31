@@ -18,7 +18,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Task | Owner | Admin | Member | Viewer |
 |---|---|---|---|---|
 | Talk to agents, make agents, write triggers | Yes | Yes | Yes | No |
-| Talk to the Setup assistant and apply its drafts in their own conversations | Yes | Yes | Yes | No |
+| Talk to the Setup assistant, and apply the drafts it or their own AI client proposes to them | Yes | Yes | Yes | No |
 | Switch the Setup assistant off, choose its model and set its daily cap | Yes | Yes | No | No |
 | Connect your own accounts, add a personal runner host | Yes | Yes | Yes | No |
 | Add your own MCP servers, when the company allows it | Yes | Yes | Yes | No |
@@ -33,7 +33,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Stop all of the company's runs, pause systems | Yes | Yes | No | No |
 | Pause agents and triggers | Every one | Every one | Their own agents; triggers they wrote or whose team they are in | No |
 | Read the audit log | Yes | Yes | No | No |
-| Read and triage the [findings](findings.md) of the security review of runs | Yes | Yes | No | No |
+| Read and triage the [findings](findings.md) of the security review of runs, set how [tool calls are checked](findings.md#check-tool-calls) | Yes | Yes | No | No |
 | See spend | Every run; another person's personal conversation by its key, without its title | Every run; other people's personal conversations summed per person | Their own, and their triggers' | No |
 | Read other people's conversations | Yes, in full; each read is recorded and shown to the person | No | No | No |
 | Appoint or remove Owners | Yes | No | No | No |

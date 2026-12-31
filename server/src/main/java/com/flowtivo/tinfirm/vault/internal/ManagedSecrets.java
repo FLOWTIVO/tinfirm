@@ -32,7 +32,9 @@ final class ManagedSecrets {
             new Kind("SLACK_APP_TOKEN", "a chat system's"),
             // A webhook system's generated secret, rotated on the system's page (the package 5 contract, §3.1), named
             // WEBHOOK_SECRET_{HANDLE} from package 5b's review: matched by the prefix.
-            new Kind("WEBHOOK_SECRET", "a webhook system's"));
+            new Kind("WEBHOOK_SECRET", "a webhook system's"),
+            // A feed's token (ADR-0129), stored and removed on the system's page: FEED_TOKEN_{HANDLE}.
+            new Kind("FEED_TOKEN", "a feed's"));
 
     /** The names the account and system modules give the secrets they keep. */
     static final List<String> NAMES = KINDS.stream().map(Kind::name).toList();

@@ -7,11 +7,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.flowtivo.tinfirm.system.ChangedTools;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
@@ -20,16 +22,12 @@ import com.flowtivo.tinfirm.system.Systems;
 
 /** {@link Systems} over the system stores, in the caller's tenant context. */
 @Component
+@RequiredArgsConstructor
 class SystemsImpl implements Systems {
 
     private final SystemStore store;
 
     private final CatalogueStore catalogue;
-
-    SystemsImpl(SystemStore store, CatalogueStore catalogue) {
-        this.store = store;
-        this.catalogue = catalogue;
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -79,6 +77,15 @@ class SystemsImpl implements Systems {
                         tool.effect(), tool.enabled(), false))
                 .toList();
         }).orElse(List.of());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ChangedTools> changedTools(UUID companyId, boolean companys, @Nullable UUID memberPrincipalId,
+            int limit) {
+        UUID owner = memberPrincipalId != null && store.personalSystemsOn(companyId) ? memberPrincipalId : null;
+        return companys || owner != null
+                ? catalogue.changed(companyId, companys, owner, ChangedTools.NAMES, limit) : List.of();
     }
 
     @Override

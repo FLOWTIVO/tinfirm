@@ -21,6 +21,7 @@ import type {
 } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 
 const ORIGIN_LABELS: Record<ConversationProposal['origin'], string> = {
   TOOL: 'Tool call',
@@ -63,6 +64,20 @@ export function proposalTitle(p: ConversationProposal): string {
   return `${p.tool} on ${p.systemName ?? 'a removed system'}`;
 }
 
+/** What a push that was not carried out held: its branch, its commits and its head. */
+export function pushText(a: Readonly<Record<string, unknown>>): string {
+  const commits = typeof a['commits'] === 'number' ? a['commits'] : null;
+  const head = typeof a['headSha'] === 'string' ? a['headSha'].slice(0, 12) : null;
+  return [
+    `Branch ${String(a['branch'] ?? '')}`,
+    commits === null ? null : plural(commits, 'commit'),
+    head ? `head ${head}` : null,
+    'The commits were not kept.',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /**
  * What would have been sent, for reading: a comment's text as it is, a transition's or a label's
  * value, anything else as indented JSON.
@@ -77,18 +92,7 @@ export function proposalContent(p: ConversationProposal): string {
     );
     if (parts.length) return parts.join('\n\n');
   }
-  if (p.origin === 'PUSH' || p.origin === 'CHANGE_REQUEST') {
-    const commits = typeof a['commits'] === 'number' ? a['commits'] : null;
-    const head = typeof a['headSha'] === 'string' ? a['headSha'].slice(0, 12) : null;
-    return [
-      `Branch ${String(a['branch'] ?? '')}`,
-      commits === null ? null : `${commits} ${commits === 1 ? 'commit' : 'commits'}`,
-      head ? `head ${head}` : null,
-      'The commits were not kept.',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-  }
+  if (p.origin === 'PUSH' || p.origin === 'CHANGE_REQUEST') return pushText(a);
   return JSON.stringify(a, null, 2);
 }
 
@@ -130,11 +134,18 @@ export function observationTitle(o: ConversationObservation): string {
           aria-hidden="true"
         />
         <div class="flex min-w-0 flex-col gap-0.5">
-          <h2 class="font-semibold" id="proposals-title">Shadow mode: proposals</h2>
+          <h2 class="font-semibold" id="proposals-title">
+            {{ test() ? 'What this test would have written' : 'Shadow mode: proposals' }}
+          </h2>
           <p class="text-muted-foreground text-pretty">
-            Nothing in this conversation is written outside Tinfirm. Each write the agent or its
-            trigger would have made is listed here as it would have been sent. Compare it with what
-            people did, and mark it.
+            @if (test()) {
+              Each write the agent would have made is listed here as it would have been sent. None
+              was carried out.
+            } @else {
+              Nothing in this conversation is written outside Tinfirm. Each write the agent or its
+              trigger would have made is listed here as it would have been sent. Compare it with
+              what people did, and mark it.
+            }
           </p>
         </div>
       </div>
@@ -143,10 +154,10 @@ export function observationTitle(o: ConversationObservation): string {
       } @else if (loadError(); as message) {
         <p class="text-muted-foreground text-xs" data-testid="proposals-error">{{ message }}</p>
       } @else {
-        <div class="grid min-w-0 gap-4 lg:grid-cols-2">
+        <div class="grid min-w-0 gap-4" [class.lg:grid-cols-2]="!test()">
           <div class="flex min-w-0 flex-col gap-2">
             <h3 class="text-muted-foreground text-xs font-semibold">
-              What it would have written ({{ proposals().length }})
+              {{ test() ? 'Writes' : 'What it would have written' }} ({{ proposals().length }})
             </h3>
             @if (proposals().length === 0) {
               <p class="text-muted-foreground text-xs" data-testid="no-proposals">
@@ -190,7 +201,9 @@ export function observationTitle(o: ConversationObservation): string {
                       }
                       Not carried out.
                     </p>
-                    @if (marks()) {
+                    @if (test()) {
+                      <!-- A test is judged as a whole, beside the old result (ADR-0138). -->
+                    } @else if (marks()) {
                       <div
                         class="flex flex-wrap items-center gap-1.5"
                         role="group"
@@ -251,48 +264,50 @@ export function observationTitle(o: ConversationObservation): string {
               </ol>
             }
           </div>
-          <div class="flex min-w-0 flex-col gap-2">
-            <h3 class="text-muted-foreground text-xs font-semibold">
-              What people did{{ subjectKey() ? ' on ' + subjectKey() : '' }} ({{
-                observations().length
-              }})
-            </h3>
-            @if (observations().length === 0) {
-              <p class="text-muted-foreground text-xs text-pretty" data-testid="no-observations">
-                @if (tracked()) {
-                  Nothing seen yet. Tinfirm lists what its poll of the tracker sees while this
-                  conversation is open: comments, status changes, labels, change requests and the
-                  close.
-                } @else {
-                  Tinfirm sees what people do only for a trigger on a tracker’s issues and change
-                  requests.
-                }
-              </p>
-            } @else {
-              <ol class="flex min-w-0 flex-col gap-2">
-                @for (o of observations(); track $index) {
-                  <li
-                    class="flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2"
-                    data-testid="observation"
-                    [attr.data-event]="o.event"
-                  >
-                    <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span class="font-medium break-words">{{ seen(o) }}</span>
-                      <span class="text-muted-foreground text-xs">
-                        @if (o.actor) {
-                          {{ o.actor }} ·
-                        }
-                        <app-time [value]="o.at" />
-                      </span>
-                    </div>
-                    @if (o.event === 'COMMENTED' && o.value) {
-                      <p class="text-xs break-words whitespace-pre-wrap">{{ o.value }}</p>
-                    }
-                  </li>
-                }
-              </ol>
-            }
-          </div>
+          @if (!test()) {
+            <div class="flex min-w-0 flex-col gap-2">
+              <h3 class="text-muted-foreground text-xs font-semibold">
+                What people did{{ subjectKey() ? ' on ' + subjectKey() : '' }} ({{
+                  observations().length
+                }})
+              </h3>
+              @if (observations().length === 0) {
+                <p class="text-muted-foreground text-xs text-pretty" data-testid="no-observations">
+                  @if (tracked()) {
+                    Nothing seen yet. Tinfirm lists what its poll of the tracker sees while this
+                    conversation is open: comments, status changes, labels, change requests and the
+                    close.
+                  } @else {
+                    Tinfirm sees what people do only for a trigger on a tracker’s issues and change
+                    requests.
+                  }
+                </p>
+              } @else {
+                <ol class="flex min-w-0 flex-col gap-2">
+                  @for (o of observations(); track $index) {
+                    <li
+                      class="flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2"
+                      data-testid="observation"
+                      [attr.data-event]="o.event"
+                    >
+                      <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span class="font-medium break-words">{{ seen(o) }}</span>
+                        <span class="text-muted-foreground text-xs">
+                          @if (o.actor) {
+                            {{ o.actor }} ·
+                          }
+                          <app-time [value]="o.at" />
+                        </span>
+                      </div>
+                      @if (o.event === 'COMMENTED' && o.value) {
+                        <p class="text-xs break-words whitespace-pre-wrap">{{ o.value }}</p>
+                      }
+                    </li>
+                  }
+                </ol>
+              }
+            </div>
+          }
         </div>
       }
       @if (markError(); as message) {
@@ -310,6 +325,8 @@ export class ConversationProposals {
   readonly subjectKey = input<string | null>(null);
   /** Whether a tracker's poll watches the subject (`TRACKER_ISSUE`). */
   readonly tracked = input(false);
+  /** The conversation is a test of its agent (ADR-0138): nobody did it beside, and no trigger asks. */
+  readonly test = input(false);
   /** Changes when the conversation does: the lists are read again. */
   readonly revision = input<unknown>(null);
 

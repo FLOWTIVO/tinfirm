@@ -121,16 +121,23 @@ class ModelSettingsService {
 
     private final ModelHostingService hostings;
 
+    private final ModelPricing pricing;
+
+    private final ModelsWithoutPriceStore allowedWithoutPrice;
+
     ModelSettingsService(PlatformTransactionManager transactionManager, CompanyAccessGuard companyAccess,
             CompanyDirectory companies, ModelSettingsStore store, ModelKeyStore keys, Gateways gateways,
             GatewayHttp gatewayHttp, GatewayAdapter adapter, KeyWork work, KeyReconciliation reconciliation,
             SecretWriter secrets, AuditLog auditLog, ApplicationEventPublisher events, ModelProperties properties,
-            TinfirmProperties tinfirm, TimeSource time, BudgetAlertStore alerts, ModelHostingService hostings) {
+            TinfirmProperties tinfirm, TimeSource time, BudgetAlertStore alerts, ModelHostingService hostings,
+            ModelPricing pricing, ModelsWithoutPriceStore allowedWithoutPrice) {
         this.transactions = new TransactionTemplate(transactionManager);
         this.lookups = new TransactionTemplate(transactionManager);
         this.lookups.setName(AfterTransaction.BOOKKEEPING);
         this.alerts = alerts;
         this.hostings = hostings;
+        this.pricing = pricing;
+        this.allowedWithoutPrice = allowedWithoutPrice;
         this.companyAccess = companyAccess;
         this.companies = companies;
         this.store = store;
@@ -148,7 +155,8 @@ class ModelSettingsService {
         this.time = time;
     }
 
-    private record CachedModels(Instant updatedAt, List<String> names, Instant until) {
+    private record CachedModels(Instant updatedAt, List<String> names, List<String> withoutPrice, List<String> deciding,
+            Instant until) {
     }
 
     /** The settings a save answers with, and the keys it syncs before the answer. */
@@ -421,14 +429,14 @@ class ModelSettingsService {
                 .orElseThrow(ModelSettingsService::notTested);
             return new Target(settings.updatedAt(), gateways.of(settings).orElseThrow(ModelSettingsService::notTested));
         }));
+        Instant now = time.now();
         if (!target.gateway().managed()) {
             // Each provided key lists its own models; the gateway's whole list is its team's.
-            return withHosting(companyId, new ArrayList<>());
+            return list(companyId, new CachedModels(target.updatedAt(), List.of(), List.of(), List.of(), now));
         }
-        Instant now = time.now();
         CachedModels cached = models.get(companyId);
         if (cached != null && cached.updatedAt().equals(target.updatedAt()) && now.isBefore(cached.until())) {
-            return withHosting(companyId, cached.names());
+            return list(companyId, cached);
         }
         List<String> names;
         try {
@@ -437,14 +445,32 @@ class ModelSettingsService {
         catch (LiteLlmException ex) {
             throw unreachable(ex.getMessage());
         }
-        models.put(companyId, new CachedModels(target.updatedAt(), names, now.plus(MODELS_CACHE)));
-        return withHosting(companyId, names);
+        List<String> withoutPrice = pricing.withoutPrice(companyId, target.updatedAt(), target.gateway())
+            .stream()
+            .filter(names::contains)
+            .toList();
+        List<String> deciding = pricing.deciding(companyId, target.updatedAt(), target.gateway())
+            .stream()
+            .filter(names::contains)
+            .toList();
+        CachedModels read = new CachedModels(target.updatedAt(), names, withoutPrice, deciding,
+                now.plus(MODELS_CACHE));
+        models.put(companyId, read);
+        return list(companyId, read);
     }
 
-    /** The models with where each runs, and every hosting the company's admins confirmed (ADR-0131). */
-    private GatewayModelList withHosting(UUID companyId, List<String> names) {
-        return Objects.requireNonNull(lookups.execute(status -> new GatewayModelList(new ArrayList<>(names),
-                hostings.hostingOf(companyId, names))));
+    /**
+     * The models with where each runs, every hosting the company's admins confirmed (ADR-0131), those of them the gateway
+     * has no price for, every model the company allows without one (ADR-0135), and the decision models among them
+     * (ADR-0142).
+     */
+    private GatewayModelList list(UUID companyId, CachedModels read) {
+        return Objects.requireNonNull(lookups.execute(status -> new GatewayModelList(new ArrayList<>(read.names()),
+                hostings.hostingOf(companyId, read.names()), new ArrayList<>(read.withoutPrice()),
+                new ArrayList<>(allowedWithoutPrice.all(companyId).stream()
+                    .map(ModelsWithoutPriceStore.Allowed::model)
+                    .toList()),
+                new ArrayList<>(read.deciding()))));
     }
 
     // ---- rules -----------------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,15 +26,21 @@ import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.audit.AuditRunEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
+import com.flowtivo.tinfirm.model.PlatformModel;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.api.model.RunFinding;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingPage;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatus;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewAfterCall;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewBeforeCall;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewCheckFailure;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettings;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 import com.flowtivo.tinfirm.shared.directory.AgentDisplayNames;
 import com.flowtivo.tinfirm.shared.directory.UserDisplayNames;
@@ -42,6 +50,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -58,6 +67,7 @@ import tools.jackson.databind.json.JsonMapper;
  * who may open the conversation ({@link Conversations#maySee}); everyone else gets the id, as the audit log shows it.
  */
 @Component
+@RequiredArgsConstructor
 class RunReviewsImpl implements RunReviews {
 
     /** The longest period one job covers. */
@@ -75,6 +85,10 @@ class RunReviewsImpl implements RunReviews {
 
     private final RunRules rules;
 
+    private final RunReviewSettingsStore settings;
+
+    private final PlatformModel platform;
+
     private final Conversations conversations;
 
     private final AgentDisplayNames agents;
@@ -90,21 +104,6 @@ class RunReviewsImpl implements RunReviews {
     private final Licensing licensing;
 
     private final TimeSource time;
-
-    RunReviewsImpl(RunReviewStore store, RunRules rules, Conversations conversations, AgentDisplayNames agents,
-            UserDisplayNames users, TriggerDirectory triggers, ObjectProvider<AuditRunEvents> events,
-            AuditLog auditLog, Licensing licensing, TimeSource time) {
-        this.store = store;
-        this.rules = rules;
-        this.conversations = conversations;
-        this.agents = agents;
-        this.users = users;
-        this.triggers = triggers;
-        this.events = events;
-        this.auditLog = auditLog;
-        this.licensing = licensing;
-        this.time = time;
-    }
 
     @Override
     public RunFindingPage findings(CompanyAccess access, @Nullable RunFindingStatus status,
@@ -243,6 +242,61 @@ class RunReviewsImpl implements RunReviews {
             .map(review -> new RunReviewStatus(review.runsSkipped())
                 .reviewedAt(review.reviewedAt().atOffset(ZoneOffset.UTC)))
             .orElseGet(() -> new RunReviewStatus(0L));
+    }
+
+    @Override
+    public RunReviewSettings settings(UUID companyId) {
+        licensing.require(Feature.RUN_REVIEW);
+        RunReviewSettingsStore.SettingsRow row = settings.of(companyId);
+        RunReviewSettingsStore.Checks checks = row.checks();
+        RunReviewSettings answer = new RunReviewSettings(
+                new RunReviewBeforeCall(new ArrayList<>(checks.rules()), checks.everyCall())
+                    .decisionModel(checks.decisionModel())
+                    .model(checks.beforeModel()),
+                new RunReviewAfterCall().model(checks.afterModel()), new ArrayList<>(checks.models().stream()
+                    .filter(model -> !platform.allows(companyId, model))
+                    .toList()));
+        RunReviewSettingsStore.Failure failure = row.failure();
+        if (failure != null) {
+            answer.lastFailure(new RunReviewCheckFailure(failure.at().atOffset(ZoneOffset.UTC), failure.model(),
+                    failure.code(), failure.detail()));
+        }
+        return answer;
+    }
+
+    @Override
+    public RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request) {
+        licensing.require(Feature.RUN_REVIEW);
+        RunReviewBeforeCall beforeCall = request.getBefore();
+        RunReviewSettingsStore.Checks checks = new RunReviewSettingsStore.Checks(beforeCall.getRules(),
+                Texts.stripToNull(beforeCall.getDecisionModel()), Texts.stripToNull(beforeCall.getModel()),
+                beforeCall.getEveryCall(), Texts.stripToNull(request.getAfter().getModel()));
+        if (checks.first() != null && !checks.everyCall() && checks.rules().isEmpty()) {
+            throw ApiException.invalid("No rule is chosen, so the model before a call would never be asked: choose a "
+                    + "rule, or let it look at every call", "before.rules", "before.everyCall");
+        }
+        if (checks.first() != null && checks.first().equals(checks.second())) {
+            throw ApiException.invalid("The model looks again at what the decision model flags: choose another one",
+                    "before.decisionModel", "before.model");
+        }
+        RunReviewSettingsStore.Checks before = settings.of(companyId).checks();
+        for (String model : checks.models()) {
+            // One the key no longer allows does not keep an admin from changing the rest; it is not asked.
+            if (!platform.allows(companyId, model) && !before.models().contains(model)) {
+                throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
+                        + model + ": choose one of its models, or widen them under Model access");
+            }
+        }
+        if (!checks.equals(before)) {
+            settings.put(companyId, checks, time.now(), CurrentActor.requireUser().id());
+            auditLog.record(AuditRecord
+                .company(companyId, AuditAction.RUN_REVIEW_SETTINGS_CHANGED, CurrentActor.actor())
+                .target("run_review_settings", companyId)
+                .detail("from", before.details())
+                .detail("to", checks.details())
+                .build());
+        }
+        return settings(companyId);
     }
 
     /** The findings as the API shows them to the caller: with the names it may see. */

@@ -11,9 +11,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -66,9 +66,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code error RUN_EVENTS_FULL}.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunnerSessionHandler implements RunnerSessionListener {
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerSessionHandler.class);
 
     private static final int MAX_SUMMARY_LENGTH = 65_536;
 
@@ -122,7 +122,7 @@ class RunnerSessionHandler implements RunnerSessionListener {
 
     private final RunnerFloodControl flood;
 
-    private final RunnerConnections connections;
+    private final GitRevocationService revocations;
 
     /**
      * How long a host that lists {@code run.event.retry} waits before it sends a refused event again: a second refills
@@ -130,36 +130,7 @@ class RunnerSessionHandler implements RunnerSessionListener {
      */
     static final java.time.Duration EVENT_RETRY_AFTER = java.time.Duration.ofSeconds(1);
 
-    private final GitRevocationService revocations;
-
-    RunnerSessionHandler(RunStore runs, RunLocks locks, RunEventStore events, RunCommandStore commands,
-            RunCompletion completion, RunResumption resumption, RunRequestRouter requests, RunDispatcher dispatcher,
-            RunEventHub hub, RunMetrics metrics, ApplicationEventPublisher publisher, SystemTransactions transactions,
-            RunnerProperties runnerProperties, RunProperties properties, TimeSource time,
-            PublicSuffixPush publicSuffixes, RunPorts ports, SessionBundleCleanup bundles, RunnerFloodControl flood,
-            GitRevocationService revocations, RunnerConnections connections) {
-        this.revocations = revocations;
-        this.connections = connections;
-        this.flood = flood;
-        this.ports = ports;
-        this.bundles = bundles;
-        this.runs = runs;
-        this.locks = locks;
-        this.events = events;
-        this.commands = commands;
-        this.completion = completion;
-        this.resumption = resumption;
-        this.requests = requests;
-        this.dispatcher = dispatcher;
-        this.hub = hub;
-        this.metrics = metrics;
-        this.publisher = publisher;
-        this.transactions = transactions;
-        this.runnerProperties = runnerProperties;
-        this.properties = properties;
-        this.time = time;
-        this.publicSuffixes = publicSuffixes;
-    }
+    private final RunnerConnections connections;
 
     /** The host confirmed its capacity: it may take runs now (the first time on a connection) or fewer or more. */
     @Override

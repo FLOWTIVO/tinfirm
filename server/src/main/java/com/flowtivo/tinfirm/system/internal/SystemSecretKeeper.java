@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.SecretKeeper;
@@ -14,9 +15,11 @@ import com.flowtivo.tinfirm.vault.SecretKeeper;
  * app-level token the same way (the package 5 contract, §3.1): they change on the system's page
  * ({@code PUT /systems/{id}/chat/secrets}) and go with the system; a webhook system keeps its generated secret, which it
  * rotates ({@code POST /systems/{id}/webhook/rotate}); a {@code GITHUB} system keeps its GitHub App's private key
- * (ADR-0116), which an admin replaces or removes on the system's page.
+ * (ADR-0116), which an admin replaces or removes on the system's page; a {@code FEED} system keeps the token its reads
+ * send (ADR-0129), the same way.
  */
 @Component
+@RequiredArgsConstructor
 class SystemSecretKeeper implements SecretKeeper {
 
     private final SystemStore store;
@@ -27,13 +30,7 @@ class SystemSecretKeeper implements SecretKeeper {
 
     private final GitHubAppStore gitHubApps;
 
-    SystemSecretKeeper(SystemStore store, ChatSystemsImpl chatSystems, WebhookSystemsImpl webhookSystems,
-            GitHubAppStore gitHubApps) {
-        this.gitHubApps = gitHubApps;
-        this.store = store;
-        this.chatSystems = chatSystems;
-        this.webhookSystems = webhookSystems;
-    }
+    private final FeedTokens feedTokens;
 
     @Override
     public Optional<String> keeperOf(UUID companyId, UUID secretId) {
@@ -47,6 +44,8 @@ class SystemSecretKeeper implements SecretKeeper {
                         + "on the system's page"))
             .or(() -> webhookSystems.keeperOf(companyId, secretId)
                 .map(name -> "the webhook system `" + name + "`: rotate it on the system's page, or remove the "
-                        + "system"));
+                        + "system"))
+            .or(() -> feedTokens.keeperOf(companyId, secretId)
+                .map(name -> "the feed `" + name + "`: store another token or remove it on the system's page"));
     }
 }

@@ -21,7 +21,15 @@ import type {
  */
 
 /** Trackers a trigger may belong to (`TriggerSource` `TRACKER`). */
-export const TRACKER_KINDS: readonly SystemKind[] = ['JIRA_DC', 'JIRA_CLOUD', 'GITHUB', 'GITLAB'];
+export const TRACKER_KINDS: readonly SystemKind[] = [
+  'JIRA_DC',
+  'JIRA_CLOUD',
+  'GITHUB',
+  'GITLAB',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
+];
 
 export function isTracker(kind: SystemKind | null | undefined): boolean {
   return !!kind && TRACKER_KINDS.includes(kind);
@@ -58,7 +66,7 @@ export const SOURCE_LABELS: Record<TriggerSource, string> = {
 
 /** What each source covers: under "It starts when", and as each option's second line. */
 export const SOURCE_DETAILS: Record<TriggerSource, string> = {
-  TRACKER: 'In Jira, GitHub or GitLab',
+  TRACKER: 'In Jira, Linear, GitHub, GitLab or Bitbucket',
   CHANNEL: 'In Slack or Teams',
   WEBHOOK: 'Any other software calls Tinfirm',
   FEED: 'An RSS, Atom or JSON feed, such as CVEs',
@@ -95,6 +103,16 @@ export function isJira(kind: SystemKind | null | undefined): boolean {
   return kind === 'JIRA_DC' || kind === 'JIRA_CLOUD';
 }
 
+/** Whether its issues move through the statuses of a workflow: Jira's and Linear's (ADR-0137). */
+export function hasWorkflow(kind: SystemKind | null | undefined): boolean {
+  return isJira(kind) || kind === 'LINEAR';
+}
+
+/** Bitbucket, of either edition (ADR-0141): pull requests only, without labels. */
+export function isBitbucket(kind: SystemKind | null | undefined): boolean {
+  return kind === 'BITBUCKET_CLOUD' || kind === 'BITBUCKET_DC';
+}
+
 export const EVENT_LABELS: Record<TriggerEvent, string> = {
   CREATED: 'Created',
   UPDATED: 'Title, description or type changed',
@@ -110,6 +128,13 @@ export const EVENT_LABELS: Record<TriggerEvent, string> = {
   SCHEDULE: 'On schedule',
   DELIVERED: 'A webhook delivery',
 };
+
+/** The event in the words of its kind of system: Bitbucket asks people to review and assigns nobody. */
+export function eventLabel(event: TriggerEvent, kind: SystemKind | null | undefined): string {
+  return event === 'ASSIGNED' && isBitbucket(kind)
+    ? 'The trigger’s account asked to review'
+    : EVENT_LABELS[event];
+}
 
 /** Short words for lists: "assigned", "commented". */
 export const EVENT_SHORT: Record<TriggerEvent, string> = {
@@ -151,9 +176,12 @@ export const OPEN_EVENTS: ReadonlySet<TriggerEvent> = new Set<TriggerEvent>([
   'MENTIONED',
 ]);
 
-/** The events a tracker of a kind raises: Jira has statuses and no change requests. */
+/**
+ * The events a tracker of a kind raises: Jira and Linear have statuses and no change requests,
+ * Bitbucket nothing but change requests, without labels.
+ */
 export function eventsFor(kind: SystemKind | null | undefined): TriggerEvent[] {
-  if (isJira(kind)) {
+  if (hasWorkflow(kind)) {
     return [
       'ASSIGNED',
       'MENTIONED',
@@ -163,6 +191,17 @@ export function eventsFor(kind: SystemKind | null | undefined): TriggerEvent[] {
       'STATUS_ENTERED',
       'LABEL_ADDED',
       'LABEL_REMOVED',
+      'CLOSED',
+    ];
+  }
+  if (isBitbucket(kind)) {
+    return [
+      'CHANGE_REQUEST_OPENED',
+      'CHANGE_REQUEST_UPDATED',
+      'ASSIGNED',
+      'MENTIONED',
+      'COMMENTED',
+      'UPDATED',
       'CLOSED',
     ];
   }
@@ -186,9 +225,10 @@ export const SUBJECT_LABELS: Record<TriggerSubject, string> = {
   CHANGE_REQUEST: 'Change requests',
 };
 
-/** The subjects a tracker of a kind has: Jira has issues only. */
+/** The subjects a tracker of a kind has: Jira and Linear have issues only, Bitbucket change requests. */
 export function subjectsFor(kind: SystemKind | null | undefined): TriggerSubject[] {
-  return isJira(kind) ? ['ISSUE'] : ['ANY', 'ISSUE', 'CHANGE_REQUEST'];
+  if (isBitbucket(kind)) return ['CHANGE_REQUEST'];
+  return hasWorkflow(kind) ? ['ISSUE'] : ['ANY', 'ISSUE', 'CHANGE_REQUEST'];
 }
 
 /** What the scope is called, and an example, per kind. */
@@ -205,6 +245,12 @@ export function scopeHint(kind: SystemKind | null | undefined): {
         placeholder: 'SHOP',
         hint: 'A project key. Empty: every project the trigger’s account sees.',
       };
+    case 'LINEAR':
+      return {
+        label: 'Team',
+        placeholder: 'ENG',
+        hint: 'A team’s key, which its issues start with. Empty: every team the trigger’s account sees.',
+      };
     case 'GITHUB':
       return {
         label: 'Repository',
@@ -216,6 +262,18 @@ export function scopeHint(kind: SystemKind | null | undefined): {
         label: 'Project or group',
         placeholder: 'acme/shop',
         hint: 'A project’s or a group’s path. Empty: everything the trigger’s account sees.',
+      };
+    case 'BITBUCKET_CLOUD':
+      return {
+        label: 'Repository',
+        placeholder: 'acme/shop',
+        hint: '`workspace/repository`. Bitbucket is read one repository at a time, so this is needed.',
+      };
+    case 'BITBUCKET_DC':
+      return {
+        label: 'Repository',
+        placeholder: 'SHOP/web',
+        hint: '`PROJECT/repository`. Bitbucket is read one repository at a time, so this is needed.',
       };
     default:
       return { label: 'Scope', placeholder: '', hint: '' };
@@ -285,6 +343,7 @@ export const OUTCOME_LABELS: Record<TriggerFiringOutcome, string> = {
   SKIPPED_CHAIN: 'Skipped: too many triggered conversations in a chain',
   SKIPPED_RATE: 'Skipped: over its firings per hour',
   SKIPPED_AGENT_PAUSED: 'Skipped: the agent is paused',
+  SKIPPED_ROUNDS: 'Waits for a person',
   FAILED: 'Failed',
 };
 
@@ -308,7 +367,9 @@ export const ACTIONS_WITH_VALUE: ReadonlySet<TriggerAction['kind']> = new Set<
 /** The write-back's actions a tracker of a kind has. */
 export function actionsFor(kind: SystemKind | null | undefined): TriggerAction['kind'][] {
   if (isJira(kind)) return ['TRANSITION', 'ATTACH_DOCUMENTS'];
+  if (kind === 'LINEAR') return ['TRANSITION', 'LABEL_ADD', 'LABEL_REMOVE'];
   if (kind === 'GITHUB' || kind === 'GITLAB') return ['LABEL_ADD', 'LABEL_REMOVE', 'CLOSE'];
+  if (isBitbucket(kind)) return ['CLOSE'];
   return [];
 }
 
@@ -347,6 +408,7 @@ export const INBOX_TRIGGER_LABELS: Record<InboxTrigger['reason'], string> = {
   TO_REASSIGN: 'Its author left: reassign it',
   POLL_WAITING: 'Its system is not read',
   MEMORY_REVIEW: 'Memory notes to review',
+  ROUNDS_ENDED: 'Its work with other agents waits for a person',
   TRIGGER_REASSIGNED_TO_YOU: 'Reassigned to you: accept it',
   CREDENTIAL_EXPOSED_TO_OPEN_SOURCE: 'A credential you lent acts for anyone',
 };
@@ -385,6 +447,8 @@ export function inboxTriggerText(item: InboxTrigger): string {
       return item.count && item.count > 1
         ? `${item.count} notes for its memory wait for your review`
         : 'A note for its memory waits for your review';
+    case 'ROUNDS_ENDED':
+      return `Other agents woke it ${item.count === 1 ? 'once' : `${item.count ?? 'several'} times`}${detail ? ` on ${detail}` : ''}: it waits until a person lets it go on`;
     case 'TRIGGER_REASSIGNED_TO_YOU':
       return (
         detail ||
@@ -404,6 +468,7 @@ export function inboxTriggerNeedsYou(item: InboxTrigger): boolean {
     item.reason === 'TO_REASSIGN' ||
     item.reason === 'TRIGGER_REASSIGNED_TO_YOU' ||
     item.reason === 'MEMORY_REVIEW' ||
+    item.reason === 'ROUNDS_ENDED' ||
     (item.reason === 'PAUSED' && item.detail === 'ACCOUNT_BROKEN') ||
     (item.reason === 'WAITING' && item.detail === 'RECONNECT_YOURS')
   );

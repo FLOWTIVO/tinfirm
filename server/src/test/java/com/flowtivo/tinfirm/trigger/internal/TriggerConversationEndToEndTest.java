@@ -97,7 +97,7 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
             // Part b's firing: the issue assigned; it starts the conversation with its first turn.
             UUID first = firing(company.id(), triggerId, null, "ASSIGNED",
                     "SHOP-1 was assigned to alice by Bob Jira at 10:02.", "Type: Story\nStatus: To do\n"
-                            + "Description: Checkout fails for EUR.");
+                            + "Description: Checkout fails for EUR.", "u-1");
             TriggerConversations.Started started = transactions.inCompany(company.id(), () -> firings.start(
                     company.id(), triggerId, new FiringConversations.Place.Subject(new TriggerConversations
                         .TrackerSubject(system, "10001", "SHOP-1", "ISSUE", jira.baseUrl() + "/browse/SHOP-1",
@@ -129,7 +129,7 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
 
             // A comment during the run: its firing waits, and the run's end starts its EVENT turn.
             UUID second = firing(company.id(), triggerId, UUID.fromString(conversationId), "COMMENTED",
-                    "Carol Jira commented: \"Please also check the tax.\"", null);
+                    "Carol Jira commented: \"Please also check the tax.\"", null, "u-9");
             assertThat(transactions.inCompany(company.id(), () -> firings.continueWith(company.id(),
                     UUID.fromString(conversationId)))).isEmpty();
             runner.expectNone("run.assign", NONE_WITHIN);
@@ -250,6 +250,10 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
             assertThat(erased.json().get("erased")).isEqualTo(preview.get("erases"));
             assertThat(erased.json().get("erased").get("other").get("messages").asLong()).isEqualTo(1);
             assertThat(erased.json().get("erased").get("other").get("decisions").asLong()).isEqualTo(1);
+            // The firing of their comment loses it too, and the assignment's, somebody else's, keeps its words.
+            assertThat(erased.json().get("erased").get("other").get("firings").asLong()).isEqualTo(1);
+            assertThat(firingTexts(company.id(), second)).isEmpty();
+            assertThat(firingTexts(company.id(), first)).contains("Bob Jira").contains("Checkout fails for EUR.");
             JsonNode erasedQuestion = bob.get(company.path("/decisions/" + questionId)).json();
             assertThat(erasedQuestion.path("purgedAt").isNull() || erasedQuestion.path("purgedAt").isMissingNode())
                 .isFalse();
@@ -274,16 +278,27 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
         }
     }
 
+    /** The words a firing holds, {@code ""} once they were removed. */
+    private static String firingTexts(UUID companyId, UUID firingId) throws SQLException {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            return (String) sql.rows("""
+                    SELECT concat(request, subject_summary, actor::text) AS texts FROM trigger_firing
+                     WHERE id = ?""", firingId).getFirst().get("texts");
+        }
+    }
+
     /** A firing as part b writes it: a subject's event, waiting for a turn (its conversation, no run yet). */
     private static UUID firing(UUID companyId, UUID triggerId, @Nullable UUID conversationId, String event,
-            String request, @Nullable String summary) throws SQLException {
+            String request, @Nullable String summary, String actor) throws SQLException {
         UUID id = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(companyId)) {
             sql.accepted("""
                     INSERT INTO trigger_firing (id, company_id, trigger_id, subject_id, subject_key, event, outcome,
-                                                request, subject_summary, conversation_id, changed_at, created_at)
-                    VALUES (?, ?, ?, '10001', 'SHOP-1', ?, ?, ?, ?, ?, ?, ?)""", id, companyId, triggerId, event,
-                    conversationId == null ? "STARTED" : "CONTINUED", request, summary, conversationId,
+                                                request, subject_summary, actor, conversation_id, changed_at,
+                                                created_at)
+                    VALUES (?, ?, ?, '10001', 'SHOP-1', ?, ?, ?, ?, jsonb_build_object('id', ?::text), ?, ?, ?)""",
+                    id, companyId, triggerId, event, conversationId == null ? "STARTED" : "CONTINUED", request,
+                    summary, actor, conversationId,
                     OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
             sql.commit();
         }

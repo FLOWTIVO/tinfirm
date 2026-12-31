@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -20,7 +21,6 @@ import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.ToolEffect;
 
@@ -42,6 +42,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class OutputTurnEnd implements TurnEndHook {
 
     private final OutputService outputs;
@@ -61,20 +62,6 @@ class OutputTurnEnd implements TurnEndHook {
     private final TriggerPorts triggers;
 
     private final Settings settings;
-
-    OutputTurnEnd(OutputService outputs, ChangeRequestStore changeRequests, ChangeRequestPolicy policy,
-            Systems systems, RunReads runs, ApplicationEventPublisher events, Proposals proposals,
-            TriggerPorts triggers, Settings settings) {
-        this.proposals = proposals;
-        this.triggers = triggers;
-        this.settings = settings;
-        this.events = events;
-        this.outputs = outputs;
-        this.changeRequests = changeRequests;
-        this.policy = policy;
-        this.systems = systems;
-        this.runs = runs;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -112,7 +99,7 @@ class OutputTurnEnd implements TurnEndHook {
             proposals.heldPush(conversation, end.runId(), repositoryId, systemId, repository.name(),
                     repository.branch(), repository.commits(), repository.headSha());
             SystemInfo system = systems.find(end.companyId(), systemId).orElse(null);
-            if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB
+            if (system == null || !system.kind().codeHost()
                     || end.status() != RunStatus.SUCCEEDED && end.status() != RunStatus.CANCELLED) {
                 continue;
             }
@@ -180,13 +167,13 @@ class OutputTurnEnd implements TurnEndHook {
     }
 
     /**
-     * The push of a repository of a GitHub or GitLab system, fresh when the conversation's previous push there had
+     * The push of a repository of a code host's system, fresh when the conversation's previous push there had
      * another head commit; empty for another code host.
      */
     private Optional<ChangeRequestPolicy.Push> push(TurnEnded.TurnEnd end,
             TurnEnded.RepositoryResult repository) {
         SystemInfo system = systems.find(end.companyId(), repository.systemId()).orElse(null);
-        if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+        if (system == null || !system.kind().codeHost()) {
             return Optional.empty();
         }
         UUID repositoryId = Objects.requireNonNull(repository.repositoryId());

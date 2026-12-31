@@ -81,6 +81,7 @@
 //! which never holds the key: the head goes over its wire, and each body on a socket of its
 //! own (crate::front::sandbox). Elsewhere both halves run here, with the same code.
 
+#[cfg(test)]
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
@@ -92,22 +93,24 @@ use std::time::Duration;
 
 use aho_corasick::AhoCorasick;
 use anyhow::{Context, Result, anyhow, bail};
-use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+#[cfg(test)]
+use http_body_util::Full;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::{Body, Bytes, Frame, Incoming};
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode, Uri};
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
+use tinfirm_bridge::secret_eq;
 use tinfirm_protocol::{ModelAccess, ModelFormat};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::egress_proxy::{EgressSettings, is_local_address, refused_address, strip_hop_by_hop};
 use crate::front::sandbox::{SandboxFront, Serving};
 use crate::git_proxy::{Endpoint, host_port, new_secret, tls_config};
-use crate::secret_eq::secret_eq;
+use crate::proxy_http::{self, CONNECT_TIMEOUT, Listener, NotConnected, caused_by};
 
 /// The key the sandbox's runtime gets instead of the real one: no secret, and never sent on.
 pub const DUMMY_KEY: &str = "tinfirm-model-proxy-dummy-key";
@@ -119,10 +122,6 @@ pub const MAX_CONNECTIONS: usize = 64;
 /// Between two parts of the gateway's answer (and until its headers): a streaming answer has no
 /// total limit, but one that stops moving ends. Above the runtimes' own idle limits (Codex: 5 min).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(600);
-const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
-const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The TCP connection and the TLS handshake.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The header in which the proxy sends the host's own runner token to the Tinfirm server's model
 /// relay, next to the run's token as the bearer ([`HostToken`]).
@@ -780,51 +779,16 @@ impl FrontHalf {
 /// most [`MAX_CONNECTIONS`] connections at once; more wait. A TCP connection should come with
 /// no-delay ([`crate::front::conn::Acceptor::new`]): an answer's last part then goes at once,
 /// not after the client's acknowledgement of the one before (Nagle).
-pub async fn serve(mut acceptor: crate::front::conn::Acceptor, half: Arc<FrontHalf>) {
-    let limit = Arc::new(Semaphore::new(MAX_CONNECTIONS));
-    loop {
-        let permit = tokio::select! {
-            _ = half.shutdown.cancelled() => break,
-            permit = limit.clone().acquire_owned() => match permit {
-                Ok(permit) => permit,
-                Err(_) => break,
-            },
-        };
-        let stream = tokio::select! {
-            _ = half.shutdown.cancelled() => break,
-            accepted = acceptor.accept() => match accepted {
-                None => break,
-                Some(Ok(stream)) => stream,
-                Some(Err(e)) => {
-                    tracing::warn!(error = %e, "model proxy: accept failed");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            },
-        };
-        let half = half.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let shutdown = half.shutdown.clone();
-            let service = hyper::service::service_fn(move |req| {
-                let half = half.clone();
-                async move { Ok::<_, Infallible>(handle(half, req).await) }
-            });
-            let mut builder = hyper::server::conn::http1::Builder::new();
-            builder
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADER_READ_TIMEOUT);
-            let connection = builder.serve_connection(TokioIo::new(stream), service);
-            tokio::select! {
-                result = connection => {
-                    if let Err(e) = result {
-                        tracing::debug!(error = %e, "model proxy: connection ended with an error");
-                    }
-                }
-                _ = shutdown.cancelled() => {}
-            }
-        });
-    }
+pub async fn serve(acceptor: crate::front::conn::Acceptor, half: Arc<FrontHalf>) {
+    let listener = Listener {
+        name: "model proxy",
+        connections: MAX_CONNECTIONS,
+        tunnels: false,
+    };
+    proxy_http::serve(acceptor, half.shutdown.clone(), listener, move |req| {
+        handle(half.clone(), req)
+    })
+    .await;
 }
 
 /// An answer of the proxy itself, in the error shape both APIs use (`error.message`).
@@ -833,16 +797,7 @@ fn error(status: StatusCode, message: &str) -> Response<ProxyBody> {
         "type": "error",
         "error": {"type": "tinfirm_model_proxy", "message": message},
     });
-    let body = Full::new(Bytes::from(body.to_string()))
-        .map_err(|never| match never {})
-        .boxed_unsync();
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
-    response
+    proxy_http::answer(status, "application/json", body.to_string())
 }
 
 fn method_not_allowed(allowed: &Method) -> Response<ProxyBody> {
@@ -1081,7 +1036,7 @@ impl RunState {
         };
         let response = match send(state, stream, outgoing).await {
             Ok(response) => response,
-            Err(e) if body_too_large(e.as_ref()) => {
+            Err(e) if caused_by::<LengthLimitError>(e.as_ref()) => {
                 state.refused.fetch_add(1, Ordering::Relaxed);
                 return error(StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE);
             }
@@ -1179,40 +1134,16 @@ fn upstream_headers(gateway: &Gateway, mut headers: HeaderMap) -> HeaderMap {
 /// A connection to an address of the gateway that the address rules allow.
 async fn connect(state: &RunState) -> std::result::Result<TcpStream, String> {
     let gateway = &state.gateway;
-    let addrs: Vec<SocketAddr> = match gateway.ip {
-        Some(ip) => vec![SocketAddr::new(ip, gateway.port)],
-        None => {
-            let lookup = tokio::net::lookup_host((gateway.host.as_str(), gateway.port));
-            match tokio::time::timeout(RESOLVE_TIMEOUT, lookup).await {
-                Ok(Ok(addrs)) => addrs.collect(),
-                Ok(Err(e)) => return Err(format!("cannot resolve {}: {e}", gateway.host)),
-                Err(_) => return Err(format!("resolving {} timed out", gateway.host)),
-            }
+    proxy_http::connect_vetted(&gateway.host, gateway.ip, gateway.port, |addr| {
+        refusal(state, addr)
+    })
+    .await
+    .map_err(|e| match e {
+        NotConnected::Unresolved(why) => why,
+        NotConnected::Unreachable(error) => {
+            format!("cannot connect to {}: {error}", gateway.label())
         }
-    };
-    if addrs.is_empty() {
-        return Err(format!("{} has no address", gateway.host));
-    }
-    let mut refused = None;
-    let mut last_error = None;
-    for addr in addrs {
-        if let Some(why) = refusal(state, addr) {
-            refused = Some(why);
-            continue;
-        }
-        match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await {
-            Ok(Ok(stream)) => {
-                let _ = stream.set_nodelay(true);
-                return Ok(stream);
-            }
-            Ok(Err(e)) => last_error = Some(e.to_string()),
-            Err(_) => last_error = Some("timed out".to_string()),
-        }
-    }
-    Err(match (last_error, refused) {
-        (Some(error), _) => format!("cannot connect to {}: {error}", gateway.label()),
-        (None, why) => {
-            let why = why.unwrap_or("refused");
+        NotConnected::Refused(why) => {
             let hint = match why {
                 PRIVATE => "; a gateway inside your network needs --egress-allow-private",
                 LOOPBACK | THIS_HOST if !state.local_gateway => {
@@ -1309,18 +1240,6 @@ where
         .await
         .map_err(|_| "the model gateway did not answer in time")??;
     Ok(response)
-}
-
-/// `true` when the request body hit [`MAX_REQUEST_BODY`] while it was sent.
-fn body_too_large(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(e) = current {
-        if e.is::<LengthLimitError>() {
-            return true;
-        }
-        current = e.source();
-    }
-    false
 }
 
 // ----- the answer --------------------------------------------------------------------------

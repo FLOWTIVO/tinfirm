@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.run.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,13 +14,10 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
  * (the skills contract, §3.6), which its runner host may download.
  */
 @Repository
+@RequiredArgsConstructor
 class RunSkillStore {
 
     private final JdbcClient jdbc;
-
-    RunSkillStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Replaces the run's skills with those of its assignment (a run assigned again gets its new ones). */
     void replace(UUID companyId, UUID runId, List<RunnerMessages.AssignedSkill> skills) {

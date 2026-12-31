@@ -1,5 +1,4 @@
 import type { RunEvent, RunEventType, RunFailureClass } from '../../../api/generated/models';
-import { plural } from '../../../shared/labels';
 import {
   has,
   type LogLevel,
@@ -17,6 +16,7 @@ import {
   type ToolCallStatus,
   type UsagePayload,
 } from '../../../api/run-events';
+import { plural } from '../../../shared/words';
 
 /*
  * Turns the flat run-event log into the rows of a transcript, for the run page and for the work

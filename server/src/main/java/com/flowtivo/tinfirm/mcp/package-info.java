@@ -19,8 +19,10 @@
  * test ({@link com.flowtivo.tinfirm.system.SystemReads}), a webhook system's deliveries and the try of its mapping
  * ({@link com.flowtivo.tinfirm.trigger.WebhookReads}), and spend ({@link com.flowtivo.tinfirm.governance.Spend}). Of
  * those, only a system's test does anything, and it changes nothing but the system's last test: no tool creates,
- * changes, pauses or runs a trigger, or changes an agent, a system, an account or a secret. The module holds the endpoint, the credential's rate limit, the scope check on the
- * HTTP request (with the challenge the identity module formats, {@link com.flowtivo.tinfirm.identity.McpChallenges}),
+ * changes, pauses or runs a trigger, or changes an agent, a system, an account or a secret. A client drafts such a
+ * change for its person ({@link com.flowtivo.tinfirm.assistant.ClientDrafts}, ADR-0132), who applies it in the app.
+ * The module holds the endpoint, the credential's rate limit, the scope check on the HTTP request (with the challenge
+ * the identity module formats, {@link com.flowtivo.tinfirm.identity.McpChallenges}),
  * the invocation of a tool as the member the credential belongs to (an instance admin who is not a member gets
  * nothing), the Owner's notice and the renderings of results for the client's model.
  * <p>
@@ -33,9 +35,12 @@
  * {@link com.flowtivo.tinfirm.system.GmailMessages}, and act as the person through the same services, in the
  * {@code CLIENT} view, with the link as the bearer grant.
  * <p>
- * At the top of the module graph: nothing depends on it. It owns the Gmail add-on's tables ({@code gmail_link},
+ * It holds which of people's AI apps are shown conversations above Standard ({@code ai_app_policy}, ADR-0131), and
+ * answers {@code conversation}'s port {@link com.flowtivo.tinfirm.conversation.ClientLevels} with it.
+ * <p>
+ * At the top of the module graph: nothing depends on it. It owns that table and the Gmail add-on's ({@code gmail_link},
  * {@code gmail_link_request}, {@code gmail_email_conversation}).
  */
 @org.springframework.modulith.ApplicationModule(displayName = "MCP", allowedDependencies = { "identity", "shared",
-        "conversation", "agent", "trigger", "system", "governance", "audit" })
+        "conversation", "agent", "trigger", "system", "governance", "audit", "assistant", "company" })
 package com.flowtivo.tinfirm.mcp;

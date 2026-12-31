@@ -12,8 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -35,9 +35,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * company's keys.
  */
 @Repository
+@RequiredArgsConstructor
+@Slf4j
 class RelayUsageStore implements KeyReconciliation.CompanyCleanup {
-
-    private static final Logger log = LoggerFactory.getLogger(RelayUsageStore.class);
 
     private static final Duration KEEP = Duration.ofDays(30);
 
@@ -48,13 +48,6 @@ class RelayUsageStore implements KeyReconciliation.CompanyCleanup {
     private final TimeSource time;
 
     private final SpendLogsImpl prices;
-
-    RelayUsageStore(JdbcClient jdbc, SystemTransactions transactions, TimeSource time, SpendLogsImpl prices) {
-        this.jdbc = jdbc;
-        this.transactions = transactions;
-        this.time = time;
-        this.prices = prices;
-    }
 
     @EventListener
     void answered(RelayUsageMeter.Answered answer) {

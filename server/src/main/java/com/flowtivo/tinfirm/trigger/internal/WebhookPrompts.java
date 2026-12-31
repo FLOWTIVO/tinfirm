@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.system.WebhookSystems;
  * sender is named "{actor} (the webhook's sender, unverified)".
  */
 @Component
+@RequiredArgsConstructor
 class WebhookPrompts implements PlacePrompts {
 
     private final PlaceConversations places;
@@ -25,12 +27,6 @@ class WebhookPrompts implements PlacePrompts {
     private final WebhookSystems webhookSystems;
 
     private final SystemTransactions transactions;
-
-    WebhookPrompts(PlaceConversations places, WebhookSystems webhookSystems, SystemTransactions transactions) {
-        this.places = places;
-        this.webhookSystems = webhookSystems;
-        this.transactions = transactions;
-    }
 
     @Override
     public Optional<String> where(ConversationInfo conversation) {

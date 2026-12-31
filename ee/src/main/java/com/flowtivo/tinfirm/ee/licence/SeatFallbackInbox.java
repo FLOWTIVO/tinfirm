@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * it: giving them a seat role, once a seat is free, is theirs to choose.
  */
 @Component
+@RequiredArgsConstructor
 class SeatFallbackInbox implements InboxItems {
 
     static final Duration SHOWN = Duration.ofDays(30);
@@ -33,12 +35,6 @@ class SeatFallbackInbox implements InboxItems {
     private final UserDirectory users;
 
     private final TimeSource time;
-
-    SeatFallbackInbox(SeatFallbacks fallbacks, UserDirectory users, TimeSource time) {
-        this.fallbacks = fallbacks;
-        this.users = users;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

@@ -132,6 +132,19 @@ spec:
                   key: {{ $.Values.errorReports.dsnSecret.key }}
                   optional: true
             {{- end }}
+            {{- if and .Values.mail.host .Values.mail.existingSecret }}
+            # The sign-in at the mail server (ADR-0133).
+            - name: TINFIRM_MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mail.existingSecret }}
+                  key: {{ .Values.mail.secretKeys.username }}
+            - name: TINFIRM_MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.mail.existingSecret }}
+                  key: {{ .Values.mail.secretKeys.password }}
+            {{- end }}
             {{- range .Values.auth.oidc.providers }}
             - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_{{ upper .id }}_CLIENT_SECRET
               valueFrom:

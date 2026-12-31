@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,16 +37,12 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * the chat platform, outside any transaction, which of its channels the author is in (package 5, §5.7).
  */
 @RestController
+@RequiredArgsConstructor
 class TriggersController implements TriggersApi {
 
     private final TriggerService triggers;
 
     private final TriggerMemory memory;
-
-    TriggersController(TriggerService triggers, TriggerMemory memory) {
-        this.triggers = triggers;
-        this.memory = memory;
-    }
 
     @Override
     public ResponseEntity<TriggerPage> listTriggers(UUID companyId, @Nullable UUID systemId, @Nullable UUID agentId,
@@ -167,6 +164,11 @@ class TriggersController implements TriggersApi {
     public ResponseEntity<TriggerFiring> runTrigger(UUID companyId, UUID triggerId,
             @Nullable TriggerRunRequest request) {
         return ResponseEntity.ok(triggers.run(companyId, triggerId, request != null ? request.getSubjectKey() : null));
+    }
+
+    @Override
+    public ResponseEntity<TriggerFiring> continueTriggerRounds(UUID companyId, UUID triggerId, UUID firingId) {
+        return ResponseEntity.ok(triggers.goOn(companyId, triggerId, firingId));
     }
 
     @Override

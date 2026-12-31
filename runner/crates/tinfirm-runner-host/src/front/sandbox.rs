@@ -43,6 +43,7 @@ use super::wire::{FrontLimits, GitRouteSpec, McpRouteSpec};
 use super::wire::{Service, ToFront};
 use crate::egress_proxy::{Connector, Refusal};
 use crate::model_proxy::ModelApi;
+use crate::util::lock;
 
 /// How much of a body one read takes.
 const CHUNK: usize = 64 * 1024;
@@ -50,10 +51,6 @@ const CHUNK: usize = 64 * 1024;
 /// whole: it says so on the control channel right after, so a front that does not is stuck or
 /// hostile, and the request ends without its body.
 const BODY_END_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// What answers the front's requests: the services its listeners stand for.
 #[derive(Default)]

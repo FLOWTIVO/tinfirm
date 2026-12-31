@@ -85,7 +85,7 @@ class TriggerQuestionsIntegrationTest extends PollingTestSupport {
             JsonNode asked = runner.requestAndAck(runId, epoch, "ASK", Map.of("question", "Which currency?"));
             String questionId = asked.get("payload").get("decisionId").asString();
             transactions.runInCompany(bench.id(), () -> writes.record(bench.id(), system, "SHOP-7", "COMMENT",
-                    "30001", null, List.of(), List.of(), conversation, null));
+                    "30001", null, List.of(), List.of(), conversation, null, null));
             readAgo(bench, poll, Duration.ofMinutes(20));
             jira.searchFor(svcToken, List.of(JiraStub.issue("10001", "SHOP-7", "Refunds", "Refund in *EUR*.",
                     "svc-ba", List.of(), "To Do", jiraAgo(Duration.ofMinutes(30)), jiraAgo(Duration.ofMinutes(5)),

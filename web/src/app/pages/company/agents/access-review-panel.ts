@@ -10,9 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideShieldCheck, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideShieldCheck, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -30,10 +28,12 @@ import type {
 } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { ACCESS_LABELS, plural, TOOL_MODE_LABELS } from '../../../shared/labels';
+import { ACCESS_LABELS, TOOL_MODE_LABELS } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 
 const PROBLEMS = {
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can do this.',
@@ -205,17 +205,16 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
 @Component({
   selector: 'app-access-review-panel',
   imports: [
+    ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     ErrorState,
     ListSkeleton,
     Time,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideShieldCheck, lucideTrash2 })],
+  providers: [provideIcons({ lucideShieldCheck, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -361,70 +360,53 @@ export function accessReviewRows(agent: Agent, review: AccessReview): AccessRevi
       }
     </section>
 
-    <hlm-alert-dialog [state]="pending() ? 'open' : 'closed'" (closed)="pending.set(null)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Remove {{ pending()?.name }} from {{ agent().name }}?</h2>
-          <p hlmAlertDialogDescription>
-            Everyone who uses the agent loses it from their next turn, and so does every trigger.
-            Nobody has to accept. Adding it back later asks each of them again.
-          </p>
-        </hlm-alert-dialog-header>
-        @if (review(); as r) {
-          <div class="flex flex-col gap-1.5 text-sm" data-testid="removal-triggers">
-            @if (r.triggers.length + r.hiddenTriggers === 0) {
-              <p class="text-muted-foreground">No trigger uses this agent.</p>
-            } @else {
-              <p class="font-semibold">
-                {{ triggerCount(r) }} this agent. Check that none needs {{ pending()?.name }}.
-              </p>
-              <ul class="flex flex-col gap-1">
-                @for (t of r.triggers; track t.id) {
-                  <li>
-                    <a
-                      class="text-primary font-semibold underline underline-offset-4"
-                      [routerLink]="['/c', companyId(), 'triggers', t.id]"
-                      >{{ t.name }}</a
-                    >
-                    @if (t.status === 'PAUSED') {
-                      <span class="text-muted-foreground"> · paused</span>
-                    }
-                  </li>
-                }
-                @if (r.hiddenTriggers > 0) {
-                  <li class="text-muted-foreground">
-                    {{ r.triggers.length > 0 ? 'and ' : '' }}{{ r.hiddenTriggers }}
-                    {{ r.triggers.length > 0 ? 'more ' : '' }}of other people, which you do not see.
-                    An admin sees them all.
-                  </li>
-                }
-              </ul>
-            }
-          </div>
-        }
-        @if (removeError(); as message) {
-          <div hlmAlert variant="destructive" data-testid="removal-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-removal"
-            [disabled]="busy()"
-            (click)="remove()"
-          >
-            @if (removing()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Remove
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      [open]="!!pending()"
+      heading="Remove {{ pending()?.name }} from {{ agent().name }}?"
+      confirmLabel="Remove"
+      [busy]="busy()"
+      [error]="removeError()"
+      confirmTestId="confirm-removal"
+      errorTestId="removal-error"
+      (confirm)="remove()"
+      (closed)="pending.set(null)"
+    >
+      Everyone who uses the agent loses it from their next turn, and so does every trigger. Nobody
+      has to accept. Adding it back later asks each of them again.
+
+      @if (review(); as r) {
+        <div confirmDetails class="flex flex-col gap-1.5 text-sm" data-testid="removal-triggers">
+          @if (r.triggers.length + r.hiddenTriggers === 0) {
+            <p class="text-muted-foreground">No trigger uses this agent.</p>
+          } @else {
+            <p class="font-semibold">
+              {{ triggerCount(r) }} this agent. Check that none needs {{ pending()?.name }}.
+            </p>
+            <ul class="flex flex-col gap-1">
+              @for (t of r.triggers; track t.id) {
+                <li>
+                  <a
+                    class="text-primary font-semibold underline underline-offset-4"
+                    [routerLink]="['/c', companyId(), 'triggers', t.id]"
+                    >{{ t.name }}</a
+                  >
+                  @if (t.status === 'PAUSED') {
+                    <span class="text-muted-foreground"> · paused</span>
+                  }
+                </li>
+              }
+              @if (r.hiddenTriggers > 0) {
+                <li class="text-muted-foreground">
+                  {{ r.triggers.length > 0 ? 'and ' : '' }}{{ r.hiddenTriggers }}
+                  {{ r.triggers.length > 0 ? 'more ' : '' }}of other people, which you do not see.
+                  An admin sees them all.
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
+    </app-confirm-dialog>
   `,
 })
 export class AccessReviewPanel {

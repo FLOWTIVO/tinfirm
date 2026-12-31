@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * history shown, who reads it, and its events with the names they refer to.
  */
 @Component
+@RequiredArgsConstructor
 class AuditPages {
 
     /** How far back the app shows the audit without {@code AUDIT_FULL_HISTORY}. */
@@ -40,15 +42,6 @@ class AuditPages {
     private final Licensing licensing;
 
     private final TimeSource time;
-
-    AuditPages(AuditNames names, AuditEventMapper mapper, ObjectProvider<AuditPrincipals> principals,
-            Licensing licensing, TimeSource time) {
-        this.names = names;
-        this.mapper = mapper;
-        this.principals = principals;
-        this.licensing = licensing;
-        this.time = time;
-    }
 
     /** The last 90 days of the audit, without {@code AUDIT_FULL_HISTORY} (ADR-0077, decision 4). */
     AuditQuery withinHistory(AuditQuery query) {

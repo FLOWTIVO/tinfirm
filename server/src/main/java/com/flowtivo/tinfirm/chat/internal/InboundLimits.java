@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
  * event ({@link #outsider}) counts in a small bucket of its own, a tenth of the system's rate, never in the system's.
  */
 @Component
+@RequiredArgsConstructor
 class InboundLimits {
 
     static final Duration RATES_KEPT = Duration.ofSeconds(30);
@@ -56,13 +58,6 @@ class InboundLimits {
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    InboundLimits(ChatStore store, ChatProperties properties, SystemTransactions transactions, TimeSource time) {
-        this.store = store;
-        this.properties = properties;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /** The company's rates: its own, else the instance's. */
     ChatStore.Rates rates(UUID companyId) {

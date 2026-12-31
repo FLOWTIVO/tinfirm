@@ -6,9 +6,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.identity.ProvisionedMemberships;
@@ -25,9 +24,8 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * The metadata itself is {@code ee/}'s to read and check, the entity ID it names included.
  */
 @Component
+@Slf4j
 public class SamlSettings {
-
-    private static final Logger log = LoggerFactory.getLogger(SamlSettings.class);
 
     private final SamlProperties properties;
 

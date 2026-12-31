@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.vault.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.SecretPage;
 import com.flowtivo.tinfirm.shared.api.model.SecretUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class SecretsController implements SecretsApi {
 
     private final SecretService secretService;
-
-    SecretsController(SecretService secretService) {
-        this.secretService = secretService;
-    }
 
     @Override
     public ResponseEntity<SecretPage> listSecrets(UUID companyId, Integer limit, @Nullable String cursor) {

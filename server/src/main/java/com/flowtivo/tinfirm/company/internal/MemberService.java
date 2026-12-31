@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,6 +50,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * same transaction.
  */
 @Service
+@RequiredArgsConstructor
 class MemberService {
 
     private static final String TARGET = "user";
@@ -80,27 +82,6 @@ class MemberService {
     private final IdentityProviderNames providerNames;
 
     private final BearerCredentials bearers;
-
-    MemberService(MembershipRepository memberships, CompanyQueries queries, CompanyAccessGuard companyAccess,
-            UserDirectory users, MemberPrincipals principals, AuditLog auditLog, CompanyMapper mapper,
-            TimeSource time, ObjectProvider<MemberStatuses> statuses, GroupMembership groups,
-            ApplicationEventPublisher events, Licensing licensing, IdentityProviderNames providerNames,
-            BearerCredentials bearers) {
-        this.bearers = bearers;
-        this.licensing = licensing;
-        this.providerNames = providerNames;
-        this.statuses = statuses;
-        this.groups = groups;
-        this.events = events;
-        this.memberships = memberships;
-        this.queries = queries;
-        this.companyAccess = companyAccess;
-        this.users = users;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.mapper = mapper;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public MemberPage list(UUID companyId, @Nullable Integer limit, @Nullable String cursor) {

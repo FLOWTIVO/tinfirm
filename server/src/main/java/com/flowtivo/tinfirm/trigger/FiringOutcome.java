@@ -14,6 +14,8 @@ public enum FiringOutcome {
     SKIPPED_CHAIN,
     /** Past the trigger's {@code max_firings_per_hour}. */
     SKIPPED_RATE,
+    /** Another trigger's comment or push past its {@code max_rounds} (ADR-0140): a person lets them go on. */
+    SKIPPED_ROUNDS,
     /** A schedule's firing while its agent is paused. */
     SKIPPED_AGENT_PAUSED,
     /** It could not start: the reason says why. */

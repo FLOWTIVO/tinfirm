@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -25,10 +26,14 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * context.
  */
 @Component
+@RequiredArgsConstructor
 class RunFactsReader {
 
     /** The most events of one run that are read; a run past it is judged on its first ones. */
     static final int MAX_RUN_EVENTS = 10_000;
+
+    /** The most checks by the company's model that are read of one run (ADR-0142). */
+    static final int MAX_CHECKS = 1_000;
 
     /** The agent's usual volume is read from its last tool calls, at most this many. */
     static final int BASELINE_CALLS = 50_000;
@@ -37,10 +42,6 @@ class RunFactsReader {
     static final Duration BASELINE_PERIOD = Duration.ofDays(90);
 
     private final ObjectProvider<AuditRunEvents> events;
-
-    RunFactsReader(ObjectProvider<AuditRunEvents> events) {
-        this.events = events;
-    }
 
     /**
      * The facts of the run from its events up to {@code uptoSeq}; empty for a run that has not ended by then, or
@@ -77,7 +78,8 @@ class RunFactsReader {
                 ofRun.stream().filter(event -> "tool.called".equals(event.action())).toList(),
                 ofRun.stream().filter(event -> "tool.denied".equals(event.action())).toList(),
                 // A request is raised by a running turn: between the run's start and its end.
-                chain.accessRequestsOfRun(companyId, runId, start.seq(), end.seq(), MAX_RUN_EVENTS), baseline,
+                chain.accessRequestsOfRun(companyId, runId, start.seq(), end.seq(), MAX_RUN_EVENTS),
+                chain.checksOfRun(companyId, runId, MAX_CHECKS).stream().map(RunFacts.Check::of).toList(), baseline,
                 wroteBefore));
     }
 

@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -47,6 +48,7 @@ import tools.jackson.databind.JsonNode;
  * ({@link ToolNameStore}), its description ending with whom it runs as once bound.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationTools implements TurnTools {
 
     /** The most tools a run lists (the protocol's {@code run.assign.tools}). */
@@ -77,25 +79,6 @@ class ConversationTools implements TurnTools {
     private final MemoryTools memory;
 
     private final ObjectProvider<ServerTools> serverTools;
-
-    ConversationTools(Systems systems, Agents agents, Accounts accounts, Principals principals,
-            GroupMembership groups, ConversationCore core, ToolNameStore names, SystemTransactions transactions,
-            TimeSource time, TriggerPorts triggers, PlaceStore places, MemoryTools memory,
-            ObjectProvider<ServerTools> serverTools) {
-        this.serverTools = serverTools;
-        this.triggers = triggers;
-        this.places = places;
-        this.systems = systems;
-        this.agents = agents;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.groups = groups;
-        this.core = core;
-        this.names = names;
-        this.transactions = transactions;
-        this.time = time;
-        this.memory = memory;
-    }
 
     /** A tool a run lists. */
     record Listed(String name, UUID systemId, String tool, ToolRules.Decision decision,

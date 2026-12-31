@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -24,6 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
  * accepts or rejects one (as a team's approval, {@code DECIDE_IN_APP}).
  */
 @Component
+@RequiredArgsConstructor
 class McpMemoryTools implements McpToolSet {
 
     private final PersonalMemory personal;
@@ -37,16 +39,6 @@ class McpMemoryTools implements McpToolSet {
     private final ToolInvoker invoker;
 
     private final Withholding withholding;
-
-    McpMemoryTools(PersonalMemory personal, TriggerMemoryReads triggers, McpReferences references,
-            TinfirmProperties properties, ToolInvoker invoker, Withholding withholding) {
-        this.personal = personal;
-        this.triggers = triggers;
-        this.references = references;
-        this.properties = properties;
-        this.invoker = invoker;
-        this.withholding = withholding;
-    }
 
     @McpTool(name = "list_memory_notes", title = "List the person's memory notes of an agent",
             description = """
@@ -62,7 +54,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The agent's id (a UUID) or its handle (dev or @dev)") String agent) {
         return invoker.read(context, "list_memory_notes",
                 companyId -> personal.notes(companyId, references.agent(companyId, agent)),
-                (companyId, json) -> withholding.memoryNotes(json), Renderings::memory);
+                withholding::memoryNotes, Renderings::memory);
     }
 
     @McpTool(name = "delete_memory_note", title = "Delete one of the person's memory notes",
@@ -79,7 +71,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The note's number: 3 for m3") int number) {
         return invoker.write(context, "delete_memory_note",
                 companyId -> personal.delete(companyId, references.agent(companyId, agent), number),
-                (companyId, json) -> withholding.memoryNotes(json), Renderings::memory);
+                withholding::memoryNotes, Renderings::memory);
     }
 
     @McpTool(name = "list_trigger_memory_notes", title = "List a trigger's memory notes and proposals",
@@ -96,7 +88,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The trigger's id (a UUID)") UUID triggerId) {
         return invoker.call(context, "list_trigger_memory_notes", companyId -> {
             ObjectNode structured = (ObjectNode) withholding
-                .memoryNotes(invoker.structured(triggers.notes(companyId, triggerId)));
+                .memoryNotes(companyId, invoker.structured(triggers.notes(companyId, triggerId)));
             String link = properties.publicBaseUrl() + "/c/" + companyId + "/triggers/" + triggerId + "#memory";
             structured.put("link", link);
             JsonNode result = structured;

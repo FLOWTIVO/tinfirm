@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.run.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -35,6 +36,7 @@ import com.flowtivo.tinfirm.skill.Skills;
  * else is 404, so a host learns nothing of other runs or other versions.
  */
 @RestController
+@RequiredArgsConstructor
 class RunnerSkillsController {
 
     static final String DOWNLOAD_PATH = "/api/runner/v1/runs/{runId}/skills/{skillId}/versions/{version}";
@@ -48,15 +50,6 @@ class RunnerSkillsController {
     private final RunSkillStore assigned;
 
     private final Skills skills;
-
-    RunnerSkillsController(RunnerAuthentication authentication, SystemTransactions transactions, RunReads runs,
-            RunSkillStore assigned, Skills skills) {
-        this.authentication = authentication;
-        this.transactions = transactions;
-        this.runs = runs;
-        this.assigned = assigned;
-        this.skills = skills;
-    }
 
     @GetMapping(path = DOWNLOAD_PATH, produces = "application/zip")
     ResponseEntity<Resource> download(@PathVariable UUID runId, @PathVariable UUID skillId, @PathVariable int version,

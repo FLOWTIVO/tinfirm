@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.identity.internal;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -18,16 +19,12 @@ import com.flowtivo.tinfirm.shared.security.Actor;
  * only {@code {"reason":"unknown_user"}}. A successful login is also published as {@link UserEvents.UserSignedIn}.
  */
 @Component
+@RequiredArgsConstructor
 class LoginAudit {
 
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
-
-    LoginAudit(AuditLog auditLog, ApplicationEventPublisher events) {
-        this.auditLog = auditLog;
-        this.events = events;
-    }
 
     void succeeded(UUID userId, String method, @Nullable String provider) {
         succeeded(userId, method, provider, Set.of());

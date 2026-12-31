@@ -54,12 +54,20 @@ describe('MemorySettingsSection', () => {
     for (const req of http.match((r) => r.url === `${BASE}/assistant`)) {
       req.flush({ enabled: true, dailyCapUsd: 2, spentTodayUsd: 0, state: 'READY' });
     }
+    for (const req of http.match(`${BASE}/notifications/settings`)) req.flush(null);
+    for (const req of http.match(`${BASE}/ai-apps/policy`)) req.flush(null);
     http.expectOne(`${BASE}/model-access/company-key`).flush(options.key ?? companyKey());
     const served = http.expectOne(`${BASE}/model-settings/models`);
     if (options.served === 'unconfigured') {
       served.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
-      served.flush({ models: options.served ?? SERVED });
+      served.flush({
+        models: options.served ?? SERVED,
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: [],
+        decisionModels: [],
+      });
     }
     await settle();
     await fixture.whenStable();

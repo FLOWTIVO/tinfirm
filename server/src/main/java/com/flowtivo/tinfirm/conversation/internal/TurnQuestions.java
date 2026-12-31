@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,16 +18,12 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
  * (ADR-0036: they are asks of that one message), so none gets a card of its own.
  */
 @Component
+@RequiredArgsConstructor
 class TurnQuestions implements TurnEndHook {
 
     private final DecisionStore store;
 
     private final DecisionOps decisions;
-
-    TurnQuestions(DecisionStore store, DecisionOps decisions) {
-        this.store = store;
-        this.decisions = decisions;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

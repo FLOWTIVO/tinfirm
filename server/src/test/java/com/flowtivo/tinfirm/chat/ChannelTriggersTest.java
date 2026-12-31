@@ -551,6 +551,7 @@ class ChannelTriggersTest extends ChatTestBench {
             assertThat(counts.get("decisions").asLong()).isEqualTo(1);
             assertThat(counts.get("titles").asLong()).isEqualTo(1);
             assertThat(counts.get("chatUsers").asLong()).isEqualTo(1);
+            assertThat(counts.get("firings").asLong()).isEqualTo(1);
             assertThat(counts.get("chatEvents").asLong()).isPositive();
             assertThat(counts.get("chatLinks").asLong()).isEqualTo(1);
 
@@ -566,6 +567,11 @@ class ChannelTriggersTest extends ChatTestBench {
                             .containsEntry("purged", false));
             assertThat(rows(bench.id(), "SELECT title, state FROM conversation WHERE id = ?", conversationId)
                 .getFirst()).containsEntry("title", null).containsEntry("state", "OPEN");
+            // Nor is there a copy: not in the firing, the place, or what the bot posted of their answer.
+            for (String table : List.of("trigger_firing", "outbox", "conversation")) {
+                assertThat(rows(bench.id(), "SELECT t::text AS words FROM " + table + " t").toString()).as(table)
+                    .doesNotContain("Ann Asker").doesNotContain("Ship the order");
+            }
             // The question their press answered loses its texts, as a purge does, and their id and name there.
             assertThat(rows(bench.id(), "SELECT decided_via, decided_by_external_id, decided_by_name, option,"
                     + " purged_at IS NOT NULL AS purged FROM decision WHERE id = ?", question).getFirst())

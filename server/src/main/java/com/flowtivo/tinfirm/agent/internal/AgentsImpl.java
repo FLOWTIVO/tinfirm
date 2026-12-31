@@ -3,12 +3,12 @@ package com.flowtivo.tinfirm.agent.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.agent.AgentAccess;
-import com.flowtivo.tinfirm.agent.AgentDefinition;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.EffectiveAgent;
@@ -26,6 +26,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * for good from approvals are the approver's edits: their own settings follow when they were up to date.
  */
 @Component
+@RequiredArgsConstructor
 class AgentsImpl implements Agents, Settings {
 
     private final AgentStore store;
@@ -39,16 +40,6 @@ class AgentsImpl implements Agents, Settings {
     private final SettingsService settings;
 
     private final Principals principals;
-
-    AgentsImpl(AgentStore store, AgentVersions versions, AgentCallers callers, AgentService agents,
-            SettingsService settings, Principals principals) {
-        this.store = store;
-        this.versions = versions;
-        this.callers = callers;
-        this.agents = agents;
-        this.settings = settings;
-        this.principals = principals;
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -112,12 +103,6 @@ class AgentsImpl implements Agents, Settings {
     public Optional<AgentInfo> byHandle(UUID companyId, String handle) {
         return store.findLiveByHandle(companyId, handle.toLowerCase(java.util.Locale.ROOT))
             .map(AgentStore.AgentRow::info);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<AgentDefinition> definition(UUID companyId, UUID agentId) {
-        return store.findLive(companyId, agentId).map(row -> store.definition(companyId, agentId));
     }
 
     @Override

@@ -68,8 +68,9 @@ import com.flowtivo.tinfirm.system.Systems;
  * failed turns of a trigger's conversations are its people's: its team's approvals, and its questions and failures for
  * its author and team (T12). Everything but the admins' list is the caller's own: another member's
  * conversation never shows, OWNER's included. An approver of a call that needs two approvers gets the decision of a
- * conversation that is not theirs, and then the decision alone: no conversation, no title, no result, for an OWNER as
- * for an ADMIN, since the inbox records no read. At most {@value #LIMIT} items of each kind; the counts are exact.
+ * conversation that is not theirs, and then the decision alone, for an OWNER as for an ADMIN: no conversation, no
+ * title, no result, and not what the call would do ({@link #unread}), since the inbox is polled and records no read;
+ * {@code GET /decisions/{id}} shows it and records the read. At most {@value #LIMIT} items of each kind; the counts are exact.
  * <p>
  * The higher modules' items are notices, one per {@code noticeKey}. A member dismisses one that only informs them, for
  * themselves ({@link #dismiss}, CONVENTIONS §15.7): it leaves their inbox and {@code counts.notices} while its key
@@ -183,8 +184,7 @@ class InboxService {
                     .map(row -> named.test(row.info()))
                     .orElse(false));
                 items.add(new Item(open.get(i).createdAt(), new InboxItem(InboxItemKind.DECISION,
-                        ts(open.get(i).createdAt())).decision(sees ? presented.get(i)
-                                : presented.get(i).conversationTitle(null))
+                        ts(open.get(i).createdAt())).decision(sees ? presented.get(i) : unread(presented.get(i)))
                     .conversation(sees ? names.conversation(conversationId) : null)));
             }
             if (!client) {
@@ -210,7 +210,7 @@ class InboxService {
                         .findFirst()
                         .orElse(approved.get(i).createdAt());
                     items.add(new Item(since, new InboxItem(InboxItemKind.APPROVAL_GIVEN, ts(since))
-                        .decision(sees ? given.get(i) : given.get(i).conversationTitle(null))
+                        .decision(sees ? given.get(i) : unread(given.get(i)))
                         .conversation(sees ? names.conversation(conversationId) : null)));
                 }
             }
@@ -282,17 +282,41 @@ class InboxService {
         // The caller's dismissed notices leave their inbox and its count while their keys stand.
         Set<String> dismissed = caller != null ? dismissals.keys(companyId, caller) : Set.of();
         int notices = 0;
+        int drafts = 0;
         for (InboxItems.Item other : notices(who)) {
             String key = other.item().getNoticeKey();
             if (key != null && dismissed.contains(key)) {
                 continue;
             }
             items.add(new Item(other.since(), other.item()));
-            notices++;
+            if (other.item().getDrafts() != null) {
+                // The drafts wait for the caller to act, as a decision does (ADR-0132): each counts, not the item.
+                drafts += other.item().getDrafts().getCount();
+            }
+            else {
+                notices++;
+            }
         }
-        counts.notices(notices);
+        counts.notices(notices).drafts(drafts);
         items.sort(Comparator.comparing(Item::since));
         return new Inbox(items.stream().map(Item::item).toList(), counts);
+    }
+
+    /**
+     * The decision of a conversation that is not the caller's to read, for their inbox: without the conversation's
+     * title and, of a call that needs two approvers, without what it would do, its arguments, the agent's reason and
+     * Tinfirm's warning ({@code contentWithheld}). Those are read with {@code GET /decisions/{id}}, which records the
+     * read (ADR-0124, decision 4).
+     */
+    private static Decision unread(Decision decision) {
+        decision.conversationTitle(null);
+        if (Boolean.TRUE.equals(decision.getTwoApprovers())) {
+            decision.reason(null).warning(null).contentWithheld(true);
+            if (decision.getSubject() != null) {
+                decision.getSubject().what(null).arguments(null);
+            }
+        }
+        return decision;
     }
 
     /**

@@ -275,6 +275,10 @@ tinfirm:
     # Feeds (ADR-0129), on worker replicas: how often the feeds due for a read are looked for (each feed at its
     # system's pollIntervalSeconds, 300 unless set).
     feed-tick: ${TINFIRM_TRIGGER_FEED_TICK:PT30S}
+  system:
+    # Tinfirm's own reads of MCP servers' tools (ADR-0134), on worker replicas: each server's again after this long, at
+    # least PT5M, and within seconds of its registration and of a credential added; PT0S: only a refresh reads them.
+    catalogue-read-interval: ${TINFIRM_SYSTEM_CATALOGUE_READ_INTERVAL:PT6H}
   webhook:
     # The instance's deliveries a minute per webhook system (the package 5 contract, §5.12): a system's when it names
     # none, and the most one may name, until a company's admins set their own (PUT /settings).
@@ -320,6 +324,19 @@ tinfirm:
     # act for the request (mcp-client-*, code-execution-*, web-fetch-*, skills-*, files-api-*).
     # relay-anthropic-betas: ${TINFIRM_MODEL_RELAY_ANTHROPIC_BETAS}
     # relay-openai-betas: ${TINFIRM_MODEL_RELAY_OPENAI_BETAS}
+  mail:
+    # The operator's mail server for the agents' notifications by email (ADR-0133). Without a host no company can switch
+    # email on. The port follows the security unless it is set: STARTTLS 587, TLS 465, NONE 25. NONE sends in clear
+    # text, for a relay inside the deployment's network, and takes no password.
+    host: ${TINFIRM_MAIL_HOST:}
+    port: ${TINFIRM_MAIL_PORT:0}
+    security: ${TINFIRM_MAIL_SECURITY:STARTTLS}
+    username: ${TINFIRM_MAIL_USERNAME:}
+    password: ${TINFIRM_MAIL_PASSWORD:}
+    # The sender: an address, or a name with one, such as "Tinfirm <agents@example.com>".
+    from: ${TINFIRM_MAIL_FROM:}
+    # Of the connection, and of each answer; at most PT1M.
+    timeout: ${TINFIRM_MAIL_TIMEOUT:PT20S}
   mcp:
     # The MCP endpoint of each company (ADR-0045): requests per minute per credential (a personal access token or an
     # OAuth grant), a token bucket with a burst of the same size, in memory per replica; 0 turns the limit off.

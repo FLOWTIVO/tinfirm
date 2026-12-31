@@ -43,6 +43,7 @@ import com.flowtivo.tinfirm.system.ChatSystemInfo;
  * <li>An existing conversation: its person must be the sender's member now ({@code NOT_YOURS}), and it is open
  * ({@code THREAD_ENDED}, C8); the message is the person's, which answers every open question (ADR-0033), else is the
  * next turn's, or waits.</li>
+ * <li>A reply in the thread of a notification (ADR-0133) starts none: the bot says where to answer it.</li>
  * <li>A new conversation: the agent of a leading {@code @handle}, else the member's default, else a picker of the
  * agents they use; the message waits for a press of the same chat user ({@code AWAITING_AGENT}, an hour, at most 5).
  * The first conversation of a chat user carries the Owner notice (row 18).</li>
@@ -208,6 +209,16 @@ class DirectMessages implements ChatInbox.Handler {
         }
         if (existing != null) {
             return continueIn(system, event, dm, who, person, existing);
+        }
+        if (dm.slack() && dm.threadTs() != null) {
+            UUID notified = transactions.inCompany(companyId, () -> store.notified(system.id(), dm.channel(), threadId)
+                .orElse(null));
+            if (notified != null) {
+                // A reply to a notification (ADR-0133): its agent would not read it, and another one must not get it.
+                inbox.tell(system, event, "The agent does not read replies here. Answer in Tinfirm: "
+                        + tinfirm.conversationUrl(companyId, notified));
+                return ChatInbox.Outcome.ignored("NOT_ADDRESSED");
+            }
         }
         if (transactions.inCompany(companyId, () -> switches.runsStopped(companyId).isPresent())) {
             // G4: nothing starts, nor waits for the picker, while the company's runs are stopped.

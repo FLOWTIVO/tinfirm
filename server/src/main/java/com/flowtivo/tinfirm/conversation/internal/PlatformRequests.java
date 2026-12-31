@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -41,6 +42,7 @@ import tools.jackson.databind.JsonNode;
  * At most 10 approvals are open at once ({@code TOO_MANY_REQUESTS}).
  */
 @Component
+@RequiredArgsConstructor
 class PlatformRequests {
 
     static final String INVALID_REQUEST = "INVALID_REQUEST";
@@ -72,17 +74,6 @@ class PlatformRequests {
     private final Systems systems;
 
     private final ObjectProvider<ArtifactRequests> artifacts;
-
-    PlatformRequests(ConversationCore core, ConversationTools tools, DecisionStore store, DecisionOps decisions,
-            Settings settings, Systems systems, ObjectProvider<ArtifactRequests> artifacts) {
-        this.core = core;
-        this.tools = tools;
-        this.store = store;
-        this.decisions = decisions;
-        this.settings = settings;
-        this.systems = systems;
-        this.artifacts = artifacts;
-    }
 
     RunnerMessages.RunRequestAck request(ActiveRun run, RunnerMessages.RequestKind kind, UUID requestId,
             JsonNode payload) {

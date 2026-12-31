@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.principal.PrincipalKind;
  * holds, lent to groups and to service accounts (ADR-0072).
  */
 @Repository
+@RequiredArgsConstructor
 class AccountStore {
 
     private static final String ACCOUNT_COLUMNS = "id, company_id, system_id, principal_id, principal_kind, name,"
@@ -42,10 +44,6 @@ class AccountStore {
     static final String SYSTEM_KIND = "SYSTEM";
 
     private final JdbcClient jdbc;
-
-    AccountStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * An account row: what {@link AccountInfo} shows, and where its credential is.
@@ -165,6 +163,20 @@ class AccountStore {
             .params(companyId, systemId, externalId)
             .query(AccountStore::account)
             .optional();
+    }
+
+    /** The members' own accounts on the system: of these principals, or of every member for null. */
+    List<AccountRow> ofMembers(UUID companyId, UUID systemId, @Nullable Collection<UUID> principalIds) {
+        List<Object> params = new ArrayList<>(List.of(companyId, systemId));
+        if (principalIds != null) {
+            params.add(principalIds.toArray(UUID[]::new));
+        }
+        return jdbc.sql("SELECT " + ACCOUNT_COLUMNS + " FROM account WHERE company_id = ? AND system_id = ?"
+                + (principalIds != null ? " AND principal_id = ANY (?)" : " AND principal_id IS NOT NULL")
+                + " ORDER BY id")
+            .params(params)
+            .query(AccountStore::account)
+            .list();
     }
 
     /** The system's credentials, by name. */

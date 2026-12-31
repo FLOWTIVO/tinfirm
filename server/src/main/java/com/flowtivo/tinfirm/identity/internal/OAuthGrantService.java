@@ -13,9 +13,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
@@ -57,9 +56,8 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * a company the user could act in.
  */
 @Service
+@Slf4j
 class OAuthGrantService {
-
-    private static final Logger log = LoggerFactory.getLogger(OAuthGrantService.class);
 
     private static final OAuth2TokenType STATE = new OAuth2TokenType(OAuth2ParameterNames.STATE);
 

@@ -2,11 +2,13 @@
  * A stub of a company's MCP server for the e2e runs, in the spirit of the server's `McpStub`
  * (server/src/test/java/.../support/McpStub.java): MCP Streamable HTTP with JSON answers, on the stubs' port under
  * `/mcp` (any path below it is an endpoint of its own, so a spec may register a server of its own at
- * `/mcp/<anything>`). It needs no token, so a system on it reads its tools without an account, and offers no OAuth
- * (its discovery finds nothing).
+ * `/mcp/<anything>`). It needs no token, so a system on it reads its tools without an account, except below
+ * `/mcp/token/`, where a request without an `Authorization` header is `401`. It offers no OAuth (its discovery finds
+ * nothing).
  *
  * It serves `initialize`, `notifications/initialized`, `tools/list` with the catalogue below (one page) and
- * `tools/call` with a text result that names the tool. The catalogue covers the effects an admin confirms (the web
+ * `tools/call` with a text result that names the tool. A `PUT` of `{"tool": …, "description": …}` to an endpoint
+ * describes that tool so from then on, as a server that changed does. The catalogue covers the effects an admin confirms (the web
  * plan §5, Systems): a tool whose hints say it only reads, one whose hints say it writes, and one without hints.
  * TEST FIXTURE ONLY.
  */
@@ -48,6 +50,9 @@ export const MCP_TOOLS = [
   },
 ] as const;
 
+/** The descriptions a spec changed, by endpoint and tool. */
+const changed = new Map<string, Map<string, string>>();
+
 /** Whether the request is for the MCP stub. */
 export function isMcpPath(path: string): boolean {
   return path === '/mcp' || path.startsWith('/mcp/');
@@ -60,10 +65,21 @@ export function handleMcp(request: Request, response: ServerResponse): void {
     response.end();
     return;
   }
-  if (request.method !== 'POST') {
-    response.writeHead(405, { allow: 'POST, DELETE' });
+  if (request.method === 'PUT') {
+    const { tool, description } = request.json<{ tool: string; description: string }>();
+    const tools = changed.get(request.path) ?? new Map<string, string>();
+    changed.set(request.path, tools.set(tool, description));
+    response.writeHead(204);
     response.end();
     return;
+  }
+  if (request.method !== 'POST') {
+    response.writeHead(405, { allow: 'POST, PUT, DELETE' });
+    response.end();
+    return;
+  }
+  if (request.path.startsWith('/mcp/token/') && !request.headers.authorization) {
+    return sendJson(response, 401, { error: 'invalid_token' });
   }
   let message: { id?: number | string; method?: string; params?: { name?: string } };
   try {
@@ -90,7 +106,12 @@ export function handleMcp(request: Request, response: ServerResponse): void {
       response.end();
       return;
     case 'tools/list':
-      return answer({ tools: MCP_TOOLS });
+      return answer({
+        tools: MCP_TOOLS.map((tool) => ({
+          ...tool,
+          description: changed.get(request.path)?.get(tool.name) ?? tool.description,
+        })),
+      });
     case 'tools/call':
       return answer({
         content: [{ type: 'text', text: `called ${message.params?.name ?? 'nothing'}` }],

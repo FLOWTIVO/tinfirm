@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * of the conversation.
  */
 @Service
+@RequiredArgsConstructor
 class ConversationReaders {
 
     private final ConversationStore store;
@@ -37,15 +39,6 @@ class ConversationReaders {
     private final UserDisplayNames users;
 
     private final CompanyAccessGuard companyAccess;
-
-    ConversationReaders(ConversationStore store, ConversationsImpl conversations, AuditReads reads,
-            UserDisplayNames users, CompanyAccessGuard companyAccess) {
-        this.store = store;
-        this.conversations = conversations;
-        this.reads = reads;
-        this.users = users;
-        this.companyAccess = companyAccess;
-    }
 
     @Transactional(readOnly = true)
     public List<ConversationReader> readers(UUID companyId, UUID conversationId) {

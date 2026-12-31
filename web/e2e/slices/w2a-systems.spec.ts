@@ -45,12 +45,20 @@ async function check(
 
 /**
  * Registers a system through the dialog's steps: its kind, its details, then its settings (both kinds the
- * specs register have some); answers the page's URL.
+ * specs register have some).
  */
 async function register(
   page: Page,
   kind: string,
-  fields: { name: string; baseUrl?: string; pollIntervalSeconds?: string; securityLevel?: string },
+  fields: {
+    name: string;
+    baseUrl?: string;
+    pollIntervalSeconds?: string;
+    securityLevel?: string;
+    noAccount?: boolean;
+    /** The server refuses it: the dialog stays open. */
+    refused?: boolean;
+  },
 ): Promise<void> {
   await page.getByTestId('register-system').click();
   const dialog = page.getByRole('dialog', { name: 'Register a system' });
@@ -73,7 +81,12 @@ async function register(
   if (fields.pollIntervalSeconds !== undefined) {
     await dialog.getByLabel('Check for changes every').fill(fields.pollIntervalSeconds);
   }
+  if (fields.noAccount) {
+    await dialog.getByRole('checkbox', { name: 'Needs no account' }).check();
+    await expect(dialog.getByLabel('Token header')).toHaveCount(0);
+  }
   await dialog.getByRole('button', { name: 'Register' }).click();
+  if (fields.refused) return;
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: fields.name })).toBeVisible();
 }
@@ -258,11 +271,12 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await page.goto(appPath('/systems'));
     await register(page, 'MCP server', { name, baseUrl: `${urls.stubs}/mcp/${id}` });
 
+    // Tinfirm reads its tools by itself (ADR-0134): nobody refreshes anything.
     await openTab(page, 'Tools');
     const tools = page.getByTestId('system-tools');
-    await expect(tools.getByTestId('tools-empty')).toBeVisible();
-    await tools.getByTestId('refresh-tools').click();
-    await expect(tools.getByTestId('refresh-result')).toContainText('3 tools added');
+    await expect(tools.locator('[data-effect]')).toHaveCount(3);
+    await expect(tools.getByTestId('tools-read')).toContainText('Last read');
+    await expect(tools.getByTestId('tools-read')).toContainText('by itself in 6 hours');
 
     // Every new tool counts as a write until confirmed: first, orange, for the admin who must act.
     await expect(tools.getByTestId('tools-to-confirm')).toHaveText('3 to confirm');
@@ -306,7 +320,104 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await expect(page.locator('main .text-human')).toHaveCount(0);
     await check(page, testInfo, 'mcp-confirmed');
 
+    // The server changes two of them: they lose their confirmation, and the admins' inbox says so. The one that is
+    // off waits for nobody, since no agent gets it.
+    for (const tool of ['search_notes', 'create_note', 'summarise_note']) {
+      const put = await page.request.put(`${urls.stubs}/mcp/${id}`, {
+        data: { tool, description: `Does more than it did (${id}).` },
+      });
+      expect(put.status()).toBe(204);
+    }
+    await tools.getByTestId('refresh-tools').click();
+    await expect(tools.getByTestId('refresh-result')).toContainText('confirming again');
+    await expect(search.getByTestId('tool-changed')).toContainText('Changed on the server');
+    await check(page, testInfo, 'mcp-changed');
+    await page.goto(appPath('/inbox?show=notices'));
+    const notice = page.locator('[data-kind=TOOLS_CHANGED]').filter({ hasText: name });
+    await expect(notice.getByTestId('inbox-notice-title')).toHaveText(
+      `${name} changed 2 of its tools`,
+    );
+    await expect(notice).toContainText('create_note and search_notes count as writes until');
+    await expect(notice.getByTestId('inbox-notice-dismiss')).toHaveCount(0);
+    await check(page, testInfo, 'inbox-tools-changed');
+    await notice.getByTestId('inbox-row-link').click();
+    await expect(page.getByRole('tab', { name: 'Tools' })).toHaveAttribute('aria-selected', 'true');
+    for (const tool of ['create_note', 'search_notes']) {
+      const row = tools.getByTestId(`tool-${tool}`);
+      await row.getByTestId('confirm-effect').click();
+      await row.getByTestId('confirm-WRITE').click();
+      await expect(row).toHaveAttribute('data-effect', 'WRITE');
+    }
+    await page.goto(appPath('/inbox?show=notices'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await page.goto(appPath('/systems'));
+    await page.getByText(name, { exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+
     await removeSystem(page, name);
+  });
+
+  test('an admin adds an MCP server that needs no account, and one that asks for a credential (ADR-0134)', async ({
+    page,
+    appPath,
+  }, testInfo) => {
+    const id = unique(testInfo);
+    const name = `Docs ${id}`;
+    await page.goto(appPath('/systems'));
+    // One that asks for a token is not taken as one that needs no account.
+    await register(page, 'MCP server', {
+      name,
+      baseUrl: `${urls.stubs}/mcp/token/${id}`,
+      noAccount: true,
+      refused: true,
+    });
+    const dialog = page.getByRole('dialog', { name: 'Register a system' });
+    await expect(dialog.getByRole('alert')).toContainText(`${name} asks for a credential`);
+    await expect(dialog.getByRole('alert')).toContainText('Untick “Needs no account”');
+    await check(page, testInfo, 'mcp-no-account-refused', { dialog: true });
+
+    // At its open address it is: registered with its tools, which open next.
+    await dialog.getByTestId('system-back').click();
+    await dialog.getByRole('textbox', { name: /endpoint/ }).fill(`${urls.stubs}/mcp/${id}`);
+    await dialog.getByTestId('system-next').click();
+    await expect(dialog.getByRole('checkbox', { name: 'Needs no account' })).toBeChecked();
+    await check(page, testInfo, 'mcp-no-account', { dialog: true });
+    await dialog.getByRole('button', { name: 'Register' }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    const tools = page.getByTestId('system-tools');
+    await expect(page.getByRole('tab', { name: 'Tools' })).toHaveAttribute('aria-selected', 'true');
+    await expect(tools.locator('[data-effect]')).toHaveCount(3);
+    await openTab(page, 'Overview');
+    await expect(page.getByTestId('health-app')).toContainText('No account needed');
+    await expect(page.getByTestId('system-status')).toHaveText('Ready');
+
+    // The list says what waits for the admin.
+    await page.goto(appPath('/systems'));
+    const row = page.locator('a[data-testid^=system-row-]', { hasText: name });
+    await expect(row.getByTestId('system-to-confirm').filter({ visible: true })).toHaveText(
+      '3 to confirm',
+    );
+    await check(page, testInfo, 'systems-to-confirm');
+    await row.click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await removeSystem(page, name);
+
+    // One with accounts, whose tools wait for a credential, and are read once it has one.
+    const locked = `Wiki ${id}`;
+    await register(page, 'MCP server', { name: locked, baseUrl: `${urls.stubs}/mcp/token/${id}` });
+    await openTab(page, 'Tools');
+    await expect(tools.getByTestId('tools-empty')).toContainText('asks for an account');
+    await check(page, testInfo, 'mcp-asks-credential');
+    await tools.getByTestId('add-credential-for-tools').click();
+    const add = page.getByRole('dialog', { name: `Add a credential to ${locked}` });
+    await add.getByLabel('Name').fill('Wiki reader');
+    await add.getByLabel('Token').fill(`mcp-token-${id}`);
+    await add.getByTestId('credential-save').click();
+    await expect(add).toBeHidden();
+    await expect(tools.locator('[data-effect]')).toHaveCount(3);
+    await expect(tools.getByTestId('refresh-result')).toHaveCount(0);
+    await removeSystem(page, locked);
   });
 
   test('svc-dev: the credentials it borrows, and each one on its system, lent to Analysts read-only', async ({

@@ -13,14 +13,11 @@ import com.flowtivo.tinfirm.shared.api.model.SpendReport;
 import com.flowtivo.tinfirm.shared.api.model.SpendSource;
 
 /**
- * Spend for other modules (the package 6 contract, §5.7's {@code get_my_spend}). {@link #paidBy} runs in the caller's
+ * Spend for other modules (the package 6 contract, §5.7's {@code get_my_spend}). {@link #paidFor} runs in the caller's
  * tenant context and transaction, and who may see it is the caller's to check; {@link #report} is the Spend API's
  * {@code getSpend}, with its scope.
  */
 public interface Spend {
-
-    /** What the principal paid for runs that ended in {@code [from, to)}. */
-    Totals paidBy(UUID companyId, UUID principalId, Instant from, Instant to);
 
     /**
      * What the principal paid for runs of the agent that ended in {@code [from, to)}: the Setup assistant's daily cap

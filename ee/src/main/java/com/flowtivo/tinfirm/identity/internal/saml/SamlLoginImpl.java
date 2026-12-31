@@ -12,6 +12,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.opensaml.core.xml.config.XMLObjectProviderRegistrySupport;
 import org.opensaml.saml.common.xml.SAMLConstants;
@@ -58,6 +59,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * IdP-initiated sign-in and no single logout.
  */
 @Component
+@RequiredArgsConstructor
 class SamlLoginImpl implements SamlLogin {
 
     private final SamlSettings settings;
@@ -71,16 +73,6 @@ class SamlLoginImpl implements SamlLogin {
     private final Licensing licensing;
 
     private final Clock clock;
-
-    SamlLoginImpl(SamlSettings settings, SamlRegistrations registrations, SamlAuthnRequests requests,
-            SamlResponseChecks checks, Licensing licensing, Clock clock) {
-        this.settings = settings;
-        this.registrations = registrations;
-        this.requests = requests;
-        this.checks = checks;
-        this.licensing = licensing;
-        this.clock = clock;
-    }
 
     @Override
     public void configure(HttpSecurity http, SamlSignIns signIns) throws Exception {

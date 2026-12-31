@@ -25,6 +25,7 @@ import org.yaml.snakeyaml.Yaml;
 import com.flowtivo.tinfirm.ee.licence.EnterpriseLicence;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
+import com.flowtivo.tinfirm.support.FakePushService;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.JiraStub;
@@ -50,7 +51,9 @@ class TenantIsolationTest extends IntegrationTest {
     private static final List<String> METHODS = List.of("get", "put", "post", "patch", "delete");
 
     private static final List<String> STRING_CANDIDATES = List.of("ABC", "ISOLATION_TEST", "Isolation test",
-            "isolation-test-value", "https://isolation.test/repo.git");
+            "isolation-test-value", "https://isolation.test/repo.git",
+            // A push subscription's two keys, in base64url.
+            "k".repeat(87), "a".repeat(22));
 
     @Test
     void everyCompanyScopedOperationIsNotFoundForMembersOfAnotherCompany() throws IOException, SQLException {
@@ -114,6 +117,32 @@ class TenantIsolationTest extends IntegrationTest {
         pathValues.put("{conversationId}", conversationOfB.toString());
         // A conversation's key, as a hold's lookup takes it.
         pathValues.put("{key}", "b-only-1");
+        // A template of agents that ships with Tinfirm (ADR-0139): the same in every company.
+        pathValues.put("{templateKey}", "issue-triager");
+        // A test case of company B's agent, and a test of it: a conversation of its member's (ADR-0138).
+        ApiResponse testCaseOfB = ownerOfB.post(b.path("/agents/" + pathValues.get("{agentId}") + "/test-cases"),
+                Map.of("name", "B only", "request", "B only"));
+        assertThat(testCaseOfB.status()).as("test case: %s", testCaseOfB).isEqualTo(201);
+        pathValues.put("{testCaseId}", testCaseOfB.json().get("id").asString());
+        UUID testOfB = UUID.randomUUID();
+        TestConversations.bare(b.id(), testOfB, "b-only-2", UUID.fromString(pathValues.get("{agentId}")),
+                memberPrincipal(b, b.userId("MEMBER")), "CLAUDE_CODE");
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            UUID candidateOfB = UUID.randomUUID();
+            sql.accepted("""
+                    INSERT INTO agent_candidate (id, company_id, agent_id, base_version, definition, instructions,
+                                                 skills, changed, created_at)
+                    VALUES (?, ?, ?, 1, '{}', '', '[]', '{}', now())""", candidateOfB, b.id(),
+                    UUID.fromString(pathValues.get("{agentId}")));
+            sql.accepted("""
+                    INSERT INTO agent_test (conversation_id, company_id, agent_id, candidate_id, case_id, request,
+                                            created_at)
+                    VALUES (?, ?, ?, ?, ?, 'B only', now())""", testOfB, b.id(),
+                    UUID.fromString(pathValues.get("{agentId}")), candidateOfB,
+                    UUID.fromString(pathValues.get("{testCaseId}")));
+            sql.commit();
+        }
+        pathValues.put("{testId}", testOfB.toString());
         // A file of that conversation (contract §3.13), uploaded with an idempotency key (package R, §3.5).
         ApiResponse attachmentOfB = loginAs(b.email("MEMBER")).send("POST", b.path("/conversations/" + conversationOfB
                 + "/attachments"), new ApiClient.Multipart("b-only.txt", "text/plain",
@@ -152,6 +181,13 @@ class TenantIsolationTest extends IntegrationTest {
         UUID triggerOfB = TestTriggers.schedule(b.id(), UUID.fromString(pathValues.get("{agentId}")), memberOfB,
                 memberOfB);
         pathValues.put("{triggerId}", triggerOfB.toString());
+        UUID firingOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.update("INSERT INTO trigger_firing (id, company_id, trigger_id, event, outcome, created_at)"
+                    + " VALUES (?, ?, ?, 'SCHEDULE', 'FAILED', now())", firingOfB, b.id(), triggerOfB);
+            sql.commit();
+        }
+        pathValues.put("{firingId}", firingOfB.toString());
         // A SCIM token of company B (ADR-0087): B serves no SCIM, so it is stored as the store keeps one.
         UUID scimTokenOfB = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(b.id())) {
@@ -224,6 +260,13 @@ class TenantIsolationTest extends IntegrationTest {
             sql.commit();
         }
         pathValues.put("{linkId}", linkOfB.toString());
+        // A browser of its OWNER that takes push notifications (ADR-0133).
+        assertThat(ownerOfB.put(b.path("/notifications/settings"), Map.of("pushEnabled", true)).status())
+            .isEqualTo(200);
+        ApiResponse devices = ownerOfB.put(b.path("/me/notifications/devices"),
+                FakePushService.browser().subscription("B's browser"));
+        assertThat(devices.status()).as("device: %s", devices).isBetween(200, 201);
+        pathValues.put("{deviceId}", devices.json().get("push").get("devices").get(0).get("id").asString());
         ApiClient ownerOfA = loginAs(a.email("OWNER"));
 
         List<String> checked = new ArrayList<>();
@@ -255,6 +298,7 @@ class TenantIsolationTest extends IntegrationTest {
         // Nothing in company B changed.
         assertThat(ownerOfB.get(b.path("/secrets")).json().get("items").get(0).get("version").asInt()).isEqualTo(1);
         assertThat(ownerOfB.get(b.path("/members")).json().get("items")).hasSize(3);
+        assertThat(ownerOfB.get(b.path("/me/notifications")).json().get("push").get("devices")).hasSize(1);
         JsonNode hostOfBNow = ownerOfB.get(b.path("/runner-hosts")).json().get("items").get(0);
         assertThat(hostOfBNow.has("desiredMaxConcurrentRuns")).isFalse();
         assertThat(hostOfBNow.get("configPending").asBoolean()).isFalse();
@@ -266,6 +310,8 @@ class TenantIsolationTest extends IntegrationTest {
         assertThat(agentOfBNow.get("name").asString()).isEqualTo("B agent");
         assertThat(agentOfBNow.get("status").asString()).isEqualTo("ACTIVE");
         assertThat(agentOfBNow.get("version").asInt()).isEqualTo(1);
+        assertThat(ownerOfB.get(b.path("/agents/" + pathValues.get("{agentId}") + "/test-cases")).json().get("items"))
+            .singleElement().satisfies(item -> assertThat(item.get("name").asString()).isEqualTo("B only"));
         JsonNode skillOfBNow = ownerOfB.get(b.path("/skills/" + pathValues.get("{skillId}"))).json();
         assertThat(skillOfBNow.get("latestVersion").asInt()).isEqualTo(1);
         assertThat(skillOfBNow.get("deleted").asBoolean()).isFalse();

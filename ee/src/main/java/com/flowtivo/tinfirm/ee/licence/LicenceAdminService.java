@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +35,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * takes the seat lock, as a grant of a role does, and is audited in the instance chain.
  */
 @Service
+@RequiredArgsConstructor
 class LicenceAdminService {
 
     private final LicenceKeyStore store;
@@ -49,17 +51,6 @@ class LicenceAdminService {
     private final TimeSource time;
 
     private final ApplicationEventPublisher events;
-
-    LicenceAdminService(LicenceKeyStore store, LicenceService licence, LicenceTrust trust, UserDirectory users,
-            AuditLog auditLog, TimeSource time, ApplicationEventPublisher events) {
-        this.events = events;
-        this.store = store;
-        this.licence = licence;
-        this.trust = trust;
-        this.users = users;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public AdminLicence view() {

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -86,6 +87,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * gate passes again.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerGateImpl implements TriggerGate {
 
     private final TriggerStore store;
@@ -111,24 +113,6 @@ class TriggerGateImpl implements TriggerGate {
     private final CompanyDirectory companies;
 
     private final ModelHostings hostings;
-
-    TriggerGateImpl(TriggerStore store, TriggerStates states, Principals principals, Agents agents,
-            Accounts accounts, Settings settings, ModelAccess modelAccess, CompanySwitches companySwitches,
-            Systems systems, ObjectProvider<ChannelSources> channelSources, CompanyDirectory companies,
-            ModelHostings hostings) {
-        this.hostings = hostings;
-        this.companies = companies;
-        this.companySwitches = companySwitches;
-        this.systems = systems;
-        this.channelSources = channelSources;
-        this.store = store;
-        this.states = states;
-        this.principals = principals;
-        this.agents = agents;
-        this.accounts = accounts;
-        this.settings = settings;
-        this.modelAccess = modelAccess;
-    }
 
     /** What the checks find, before anything is changed. */
     sealed interface Verdict {

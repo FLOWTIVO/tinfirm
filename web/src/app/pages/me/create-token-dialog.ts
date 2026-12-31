@@ -26,9 +26,10 @@ import type { PersonalAccessToken, TokenOwnerNotice, TokenScope } from '../../ap
 import { hasProblemCode, mapSubmissionError } from '../../api/problem';
 import { Session } from '../../core/session';
 import { CopyButton } from '../../shared/copy-button';
+import { ErrorAlert } from '../../shared/error-alert';
 import { firstError } from '../../shared/forms';
-import { ownerNames } from '../../shared/owner-notice';
 import { Time } from '../../shared/time';
+import { ownerNames } from '../../shared/owner-notice';
 
 /** The three scopes, lowest first, each with what it allows in one line. */
 export const TOKEN_SCOPES: readonly { value: TokenScope; label: string; explanation: string }[] = [
@@ -40,7 +41,8 @@ export const TOKEN_SCOPES: readonly { value: TokenScope; label: string; explanat
   {
     value: 'WRITE',
     label: 'Write',
-    explanation: 'Also start conversations, send messages, cancel, retry and end. Never decide.',
+    explanation:
+      'Also start conversations, send messages, cancel, retry and end, and draft agents and triggers that you apply in Tinfirm. Never decide.',
   },
   {
     value: 'DECIDE',
@@ -117,6 +119,7 @@ const EMPTY = {
     HlmNativeSelectImports,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
     Time,
   ],
   providers: [provideIcons({ lucideCircleAlert, lucideEye, lucideTriangleAlert })],
@@ -206,12 +209,7 @@ const EMPTY = {
             novalidate
             (submit)="onSubmit($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" />
             <div hlmField>
               <label hlmFieldLabel for="token-name">Name</label>
               <input

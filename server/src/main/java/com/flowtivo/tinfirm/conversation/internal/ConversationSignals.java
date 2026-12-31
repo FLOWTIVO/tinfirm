@@ -10,8 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -29,9 +28,8 @@ import com.flowtivo.tinfirm.run.RunEvents;
  * attachments) and by the events it already publishes or hears (its bindings and decisions, the run module's).
  */
 @Component
+@Slf4j
 class ConversationSignals {
-
-    private static final Logger log = LoggerFactory.getLogger(ConversationSignals.class);
 
     /** What changed, as {@code conversation-changed} names it. */
     enum Part {

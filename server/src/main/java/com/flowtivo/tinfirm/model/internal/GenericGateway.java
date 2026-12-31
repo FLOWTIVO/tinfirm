@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.model.SpendLogs;
@@ -28,6 +29,7 @@ import tools.jackson.databind.JsonNode;
  * {@code x-tinfirm-tags}, which a gateway's own logs can record.
  */
 @Component
+@RequiredArgsConstructor
 class GenericGateway implements GatewayAdapter {
 
     private static final String WHO = "The gateway";
@@ -41,10 +43,6 @@ class GenericGateway implements GatewayAdapter {
             "model[^.]{0,80}(not found|does not exist|unknown|not supported|invalid)|(unknown|invalid) model");
 
     private final GatewayHttp http;
-
-    GenericGateway(GatewayHttp http) {
-        this.http = http;
-    }
 
     @Override
     public GatewayVendor vendor() {
@@ -79,6 +77,12 @@ class GenericGateway implements GatewayAdapter {
     @Override
     public JsonNode chat(Gateway gateway, String key, String tags, JsonNode body, Duration chatTimeout) {
         return GatewayAnswers.chat(http, gateway, key, tagHeaders(gateway, tags), body, chatTimeout, WHO);
+    }
+
+    /** No model of it is known to be a decision model ({@link #listed}), so nothing asks. */
+    @Override
+    public JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout) {
+        throw LiteLlmException.refused("Tinfirm does not know which models of this gateway are decision models");
     }
 
     // ---- what only a gateway Tinfirm manages answers ----------------------------------------------------------
@@ -152,6 +156,18 @@ class GenericGateway implements GatewayAdapter {
     @Override
     public Map<String, SpendLogs.Price> prices(Gateway gateway) {
         return Map.of();
+    }
+
+    /** None known: its team keeps the budgets, and the prices they count by (ADR-0135). */
+    @Override
+    public Map<String, Listing> listed(Gateway gateway) {
+        return Map.of();
+    }
+
+    /** Not known. */
+    @Override
+    public Optional<Boolean> priced(Gateway gateway, String model) {
+        return Optional.empty();
     }
 
     /** None: the gateway's deployments are its team's (ADR-0131: no suggestion, an admin's word alone). */

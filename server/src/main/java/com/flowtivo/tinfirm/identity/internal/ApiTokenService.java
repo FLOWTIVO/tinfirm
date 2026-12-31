@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * names ({@link BearerRevocations}).
  */
 @Service
+@RequiredArgsConstructor
 class ApiTokenService {
 
     /** Active (neither revoked nor expired) tokens a user may hold. */
@@ -81,16 +83,6 @@ class ApiTokenService {
     private final PasswordHasher hasher;
 
     private final MembershipDirectory memberships;
-
-    ApiTokenService(ApiTokenRepository tokens, UserRepository users, AuditLog auditLog, TimeSource time,
-            PasswordHasher hasher, MembershipDirectory memberships) {
-        this.tokens = tokens;
-        this.users = users;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.hasher = hasher;
-        this.memberships = memberships;
-    }
 
     /**
      * What a creation asks for: the name, scope and expiry, the companies (null for every company of the user), and

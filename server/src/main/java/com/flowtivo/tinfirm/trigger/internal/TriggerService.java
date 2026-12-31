@@ -40,7 +40,6 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
-import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalKind;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
@@ -63,6 +62,8 @@ import com.flowtivo.tinfirm.shared.api.model.TriggerChoices;
 import com.flowtivo.tinfirm.shared.api.model.TriggerCreateRequest;
 import com.flowtivo.tinfirm.shared.api.model.TriggerFiring;
 import com.flowtivo.tinfirm.shared.api.model.TriggerFiringPage;
+import com.flowtivo.tinfirm.shared.api.model.TriggerHeardRef;
+import com.flowtivo.tinfirm.shared.api.model.TriggerHearsInput;
 import com.flowtivo.tinfirm.shared.api.model.TriggerHostCheck;
 import com.flowtivo.tinfirm.shared.api.model.TriggerOpenToAnyone;
 import com.flowtivo.tinfirm.shared.api.model.TriggerOpenWrite;
@@ -99,6 +100,7 @@ import com.flowtivo.tinfirm.trigger.ChannelSources;
 import com.flowtivo.tinfirm.trigger.PausedReason;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
 import com.flowtivo.tinfirm.trigger.TriggerEvents;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
 import com.flowtivo.tinfirm.trigger.TriggerRepeat;
 import com.flowtivo.tinfirm.trigger.TriggerSchedule;
@@ -484,6 +486,14 @@ class TriggerService {
         if (trigger.source().delivered()) {
             view.webhookConditions(savedWebhookConditions(trigger));
         }
+        if (trigger.source() == TriggerSource.TRACKER) {
+            List<TriggerHeardRef> heard = new ArrayList<>();
+            for (UUID id : trigger.hears().triggerIds()) {
+                store.find(companyId, id).filter(TriggerInfo::live).ifPresent(other -> heard.add(
+                        new TriggerHeardRef(id).name(caller.rights(other).sees() ? other.name() : null)));
+            }
+            view.hears(new com.flowtivo.tinfirm.shared.api.model.TriggerHears(heard, trigger.hears().maxRounds()));
+        }
         TriggerSchedule schedule = trigger.schedule();
         if (schedule != null) {
             List<Instant> next = List.of();
@@ -565,7 +575,7 @@ class TriggerService {
     @Transactional(readOnly = true)
     public TriggerFiringPage firings(UUID companyId, UUID triggerId, @Nullable Integer limit,
             @Nullable String cursor) {
-        seen(companyId, triggerId, false);
+        Seen seen = seen(companyId, triggerId, false);
         PageRequest request = PageRequest.of(limit, cursor);
         List<FiringView> rows = request.firstPage()
                 ? store.firings(companyId, triggerId, null, null, request.fetchSize())
@@ -573,8 +583,28 @@ class TriggerService {
                         request.fetchSize());
         Page<FiringView> page = Page.of(rows, request,
                 row -> List.of(row.createdAt().toString(), row.id().toString()));
-        return new TriggerFiringPage(new ArrayList<>(page.items().stream().map(TriggerViews::firing).toList()))
-            .nextCursor(page.nextCursor());
+        Set<UUID> waiting = new HashSet<>();
+        List<FiringView> held = store.roundsWaiting(seen.trigger(), time.now().minus(Firings.ROUNDS_WAIT));
+        if (!held.isEmpty()) {
+            // They go on in the conversation that waits, so only while it is open.
+            Set<UUID> open = new HashSet<>();
+            conversations.openOf(companyId, triggerId).forEach(conversation -> open.add(conversation.id()));
+            held.stream().filter(firing -> firing.conversationId() != null && open.contains(firing.conversationId()))
+                .forEach(firing -> waiting.add(firing.id()));
+        }
+        Map<UUID, @Nullable String> names = new HashMap<>();
+        List<TriggerFiring> items = new ArrayList<>();
+        for (FiringView row : page.items()) {
+            TriggerFiring item = TriggerViews.firing(row).waitsForPerson(waiting.contains(row.id()));
+            if (row.heardTriggerId() != null) {
+                item.heardTriggerName(names.computeIfAbsent(row.heardTriggerId(), id -> store.find(companyId, id)
+                    .filter(heard -> seen.caller().rights(heard).sees())
+                    .map(TriggerInfo::name)
+                    .orElse(null)));
+            }
+            items.add(item);
+        }
+        return new TriggerFiringPage(items).nextCursor(page.nextCursor());
     }
 
     @Transactional(readOnly = true)
@@ -759,6 +789,7 @@ class TriggerService {
             author = new TriggerEditor.Author(caller.requirePrincipal(), caller.userId());
         }
         TriggerCreateRequest draft = Objects.requireNonNull(request.getDraft(), "draft");
+        requireHeardSeen(caller, draft.getHears(), existing);
         TriggerEditor.Checked checked = editor.check(companyId, author, draft(draft, existing, joined), existing,
                 time.now(), true, onBehalf);
         Names names = new Names(companyId);
@@ -853,7 +884,33 @@ class TriggerService {
                 request.getPayerPrincipalId(), request.getSettings(), request.getTeamGroupId(),
                 TriggerViews.results(request.getResults()), request.getMaxFiringsPerHour(),
                 Boolean.TRUE.equals(request.getAcknowledgeOpenEvents()), channelInputs(request.getChannels()), joined,
-                webhookConditions(request.getWebhookConditions()));
+                webhookConditions(request.getWebhookConditions()), hears(request.getHears(), existing));
+    }
+
+    /** What it hears as requested; without a limit on the rounds the trigger's own, or the default. */
+    private static TriggerHears hears(@Nullable TriggerHearsInput requested, @Nullable TriggerInfo existing) {
+        if (requested == null) {
+            return TriggerHears.NONE;
+        }
+        return new TriggerHears(requested.getTriggerIds(), requested.getMaxRounds() != null ? requested.getMaxRounds()
+                : existing != null ? existing.hears().maxRounds() : TriggerHears.DEFAULT_ROUNDS);
+    }
+
+    /**
+     * A trigger names only others that its editor sees (ADR-0140); one it hears already stays, whoever edits it. The
+     * answer does not tell a trigger the caller may not see from one that does not exist.
+     */
+    private void requireHeardSeen(TriggerCallers.Caller caller, @Nullable TriggerHearsInput requested,
+            @Nullable TriggerInfo existing) {
+        if (requested == null) {
+            return;
+        }
+        for (UUID id : requested.getTriggerIds()) {
+            if ((existing == null || !existing.hears().triggerIds().contains(id))
+                    && store.find(caller.companyId(), id).filter(heard -> caller.rights(heard).sees()).isEmpty()) {
+                throw TriggerRules.invalid("it hears live triggers on a tracker only, not " + id);
+            }
+        }
     }
 
     /** A webhook trigger's conditions as requested. */
@@ -993,7 +1050,8 @@ class TriggerService {
                 checked.acknowledgementNeeded() ? now : existing != null ? existing.openEventsAcknowledgedAt() : null,
                 null, null, existing != null ? existing.createdAt() : now, now)
             // Shadow mode is a switch of its own (ADR-0126), never part of a definition's change.
-            .withShadow(existing != null && existing.shadow());
+            .withShadow(existing != null && existing.shadow())
+            .withHears(definition.hears());
     }
 
     private AgentInfo usableAgent(UUID companyId, UUID agentId, UUID userId) {
@@ -1032,6 +1090,7 @@ class TriggerService {
         }
         TriggerEditor.Author author = new TriggerEditor.Author(principalId, caller.userId());
         Instant now = time.now();
+        requireHeardSeen(caller, request.getHears(), null);
         TriggerEditor.Checked checked = editor.check(companyId, author, draft(request, null, joined), null, now);
         TriggerEditor.Definition definition = checked.definition();
         if (store.nameTaken(companyId, definition.name(), null)) {
@@ -1118,7 +1177,7 @@ class TriggerService {
                 trigger.status(), trigger.pausedReason(), trigger.pausedAt(), trigger.waitingReason(),
                 trigger.waitingSince(), trigger.armedAt(), trigger.missedCount(), trigger.rateSkippedCount(), at,
                 trigger.deletedAt(), trigger.deletedCause(), trigger.createdAt(), trigger.updatedAt(),
-                trigger.shadow());
+                trigger.shadow(), trigger.hears());
     }
 
     private TriggerSettings.Owner owner(TriggerInfo trigger, TriggerEditor.Checked checked) {
@@ -1197,6 +1256,7 @@ class TriggerService {
         Seen seen = editable(companyId, triggerId);
         TriggerInfo existing = seen.trigger();
         TriggerEditor.Author author = author(existing);
+        requireHeardSeen(seen.caller(), request.getHears(), existing);
         TriggerCreateRequest merged = merged(existing, request);
         Instant now = time.now();
         TriggerEditor.Checked checked = editor.check(companyId, author, draft(merged, existing, joined), existing,
@@ -1290,7 +1350,10 @@ class TriggerService {
                     ? Integer.valueOf(limits(existing.companyId())[0])
                     : request.getMaxFiringsPerHour() != null ? request.getMaxFiringsPerHour()
                             : existing.maxFiringsPerHour())
-            .acknowledgeOpenEvents(request.getAcknowledgeOpenEvents());
+            .acknowledgeOpenEvents(request.getAcknowledgeOpenEvents())
+            .hears(request.getHears() != null ? request.getHears() : existing.hears().any()
+                    ? new TriggerHearsInput(new ArrayList<>(existing.hears().triggerIds()))
+                        .maxRounds(existing.hears().maxRounds()) : null);
         if (existing.source() == TriggerSource.CHANNEL) {
             merged.channels(request.getChannels() != null ? new ArrayList<>(request.getChannels())
                     : savedChannels(existing));
@@ -1346,6 +1409,9 @@ class TriggerService {
         }
         if (!before.results().equals(after.results())) {
             fields.add("results");
+        }
+        if (!before.hears().equals(after.hears())) {
+            fields.add("hears");
         }
         if (before.maxFiringsPerHour() != after.maxFiringsPerHour()) {
             fields.add("maxFiringsPerHour");
@@ -1638,6 +1704,16 @@ class TriggerService {
         return TriggerViews.firing(manual.run(companyId, triggerId, subjectKey, seen.caller().userId()));
     }
 
+    /** A person lets rounds that are used up go on (ADR-0140): whoever may run the trigger. */
+    public TriggerFiring goOn(UUID companyId, UUID triggerId, UUID firingId) {
+        Seen seen = Objects.requireNonNull(readOnly.execute(status -> seen(companyId, triggerId, false)));
+        ManualFirings manual = manualFirings.getIfAvailable();
+        if (!seen.rights().runs() || manual == null) {
+            throw notFound();
+        }
+        return TriggerViews.firing(manual.goOn(companyId, triggerId, firingId, seen.caller().userId()));
+    }
+
     @Transactional
     public Trigger reassign(UUID companyId, UUID triggerId, TriggerReassignRequest request) {
         return reassign(companyId, triggerId, request, null);
@@ -1873,11 +1949,6 @@ class TriggerService {
             return groupId == null ? null : groupNames.computeIfAbsent(groupId,
                     id -> Optional.ofNullable(groups.groupNames(companyId, List.of(id)).get(id))).orElse(null);
         }
-    }
-
-    /** The run's model access, for the preview's payer: what package 2 answered. */
-    static @Nullable RunModelAccess payment(TriggerEditor.Checked checked) {
-        return checked.payment();
     }
 
     /**

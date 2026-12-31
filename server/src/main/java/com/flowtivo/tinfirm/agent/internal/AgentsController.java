@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.agent.internal;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.api.model.Agent;
 import com.flowtivo.tinfirm.shared.api.model.AgentOwnerRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentAcceptRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentCreateRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentDefinitionRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentHostsRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.AgentPauseRequest;
@@ -32,9 +34,12 @@ import com.flowtivo.tinfirm.shared.api.model.MemoryNotes;
 import com.flowtivo.tinfirm.shared.api.model.AgentSharesRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentSkillsRequest;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemsRequest;
+import com.flowtivo.tinfirm.shared.api.model.AgentTemplate;
+import com.flowtivo.tinfirm.shared.api.model.AgentTemplateList;
 import com.flowtivo.tinfirm.shared.api.model.AgentUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class AgentsController implements AgentsApi, SettingsApi {
 
     private final AgentService agents;
@@ -45,12 +50,9 @@ class AgentsController implements AgentsApi, SettingsApi {
 
     private final MemoryPages memory;
 
-    AgentsController(AgentService agents, SettingsService settings, AgentReads reads, MemoryPages memory) {
-        this.agents = agents;
-        this.settings = settings;
-        this.reads = reads;
-        this.memory = memory;
-    }
+    private final AgentFiles files;
+
+    private final AgentTemplates templates;
 
     @Override
     public ResponseEntity<AgentPage> listAgents(UUID companyId, Boolean usable, Integer limit,
@@ -151,15 +153,42 @@ class AgentsController implements AgentsApi, SettingsApi {
     @Override
     public ResponseEntity<Resource> downloadAgentSkill(UUID companyId, UUID agentId, UUID skillId) {
         AgentService.SkillContent download = agents.skillContent(companyId, agentId, skillId);
+        return file(MediaType.parseMediaType("application/zip"), download.fileName(), download.content());
+    }
+
+    @Override
+    public ResponseEntity<Agent> replaceAgentDefinition(UUID companyId, UUID agentId,
+            AgentDefinitionRequest request) {
+        return ResponseEntity.ok(agents.replaceDefinition(companyId, agentId, request));
+    }
+
+    @Override
+    public ResponseEntity<Resource> exportAgent(UUID companyId, UUID agentId) {
+        AgentFiles.Export export = files.export(companyId, agentId);
+        return file(new MediaType("text", "markdown", StandardCharsets.UTF_8), export.fileName(),
+                export.text().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public ResponseEntity<AgentTemplateList> listAgentTemplates(UUID companyId) {
+        return ResponseEntity.ok(templates.list(companyId));
+    }
+
+    @Override
+    public ResponseEntity<AgentTemplate> getAgentTemplate(UUID companyId, String templateKey) {
+        return ResponseEntity.ok(templates.get(companyId, templateKey));
+    }
+
+    /** A file to save, never shown in the page's origin. */
+    private static ResponseEntity<Resource> file(MediaType type, String name, byte[] content) {
         return ResponseEntity.ok()
-            .contentType(MediaType.parseMediaType("application/zip"))
-            .contentLength(download.content().length)
+            .contentType(type)
+            .contentLength(content.length)
             .header(HttpHeaders.CONTENT_DISPOSITION,
-                    ContentDisposition.attachment().filename(download.fileName(), StandardCharsets.UTF_8).build()
-                        .toString())
+                    ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build().toString())
             .header("X-Content-Type-Options", "nosniff")
             .cacheControl(CacheControl.noStore())
-            .body(new ByteArrayResource(download.content()));
+            .body(new ByteArrayResource(content));
     }
 
     @Override

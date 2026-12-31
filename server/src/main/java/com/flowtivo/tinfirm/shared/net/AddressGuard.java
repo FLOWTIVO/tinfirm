@@ -92,11 +92,6 @@ public final class AddressGuard {
         return null;
     }
 
-    /** What is wrong with the address, or null for a public one. */
-    public static @Nullable String problem(InetAddress address) {
-        return problem(address, Reach.PUBLIC);
-    }
-
     /** What is wrong with the address within the reach, or null when the reach allows it. */
     public static @Nullable String problem(InetAddress address, Reach reach) {
         if (reach == Reach.ANY) {

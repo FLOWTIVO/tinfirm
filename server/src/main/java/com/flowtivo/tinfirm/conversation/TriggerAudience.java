@@ -24,12 +24,6 @@ public interface TriggerAudience {
     Optional<TriggerView> trigger(UUID companyId, UUID triggerId);
 
     /**
-     * Whether the caller sees the trigger, its firings and its conversations: its author, a member of its team, OWNER
-     * and ADMIN (an instance admin acting in the company too).
-     */
-    boolean sees(CompanyAccess access, UUID userId, UUID triggerId);
-
-    /**
      * The triggers whose conversations the caller sees through their audience (as {@link #sees}), for lists, counts
      * and the inbox. {@link Seen#all()} for OWNER and ADMIN.
      */
@@ -54,10 +48,12 @@ public interface TriggerAudience {
      * @param deleted           whether it was deleted
      * @param shadow            whether it is in shadow mode now (ADR-0126): no conversation of it writes outside
      *                          Tinfirm, whatever the conversation's own mark says
+     * @param source            what starts it, as the API names it ({@code TRACKER}, {@code WEBHOOK}, {@code FEED}, …):
+     *                          a feed's conversations have a webhook's place (ADR-0129)
      */
     record TriggerView(UUID id, UUID companyId, String name, UUID agentId, UUID authorPrincipalId,
             @Nullable UUID teamGroupId, String instruction, @Nullable String pausedReason, boolean deleted,
-            boolean shadow) {
+            boolean shadow, String source) {
 
         public boolean paused() {
             return pausedReason != null;

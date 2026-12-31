@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.agent.internal;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.AgentSettingsRequest;
 
 /** {@link TriggerSettings} for the trigger module, on {@link SettingsService}: in the caller's transaction. */
 @Component
+@RequiredArgsConstructor
 class TriggerSettingsImpl implements TriggerSettings {
 
     private final SettingsService settings;
-
-    TriggerSettingsImpl(SettingsService settings) {
-        this.settings = settings;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
