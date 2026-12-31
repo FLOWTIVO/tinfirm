@@ -389,18 +389,19 @@ class ParkedCalls implements BindingHook {
             ParkedCallStore.Parked parked = store.find(bindingId).orElse(null);
             ConversationInfo conversation = parked != null
                     ? core.conversations().find(companyId, parked.conversationId()).orElse(null) : null;
-            // A shadow conversation's writes are held at the gate anyway (ADR-0126).
             if (conversation == null || !conversation.open()) {
                 return List.<Allowed>of();
             }
+            // A shadow conversation's writes are held at the gate anyway (ADR-0126).
             boolean shadow = holds.shadow(conversation);
             ConversationTools.Texts texts = tools.texts(conversation);
             List<Allowed> found = new ArrayList<>();
             for (ParkedCallStore.ParkedCall call : parked.calls()) {
                 if (call.status() == ParkedCallStore.Status.ALLOWED) {
-                    ToolRunner.Prepared prepared = shadow ? null : tools.resolve(conversation, call.name())
+                    ToolRunner.Prepared prepared = tools.resolve(conversation, call.name())
                         .filter(target -> target.served() != null)
                         .map(target -> prepared(conversation, parked, call, target, texts))
+                        .filter(ready -> !shadow || ready.effect() == ToolEffect.READ)
                         .orElse(null);
                     found.add(new Allowed(call, prepared));
                 }

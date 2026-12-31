@@ -91,8 +91,10 @@ class ParkedCallsTest {
 
     private final DecisionOps decisions = mock(DecisionOps.class);
 
+    private final CheckedCalls checks = mock(CheckedCalls.class);
+
     private final ParkedCalls parked = new ParkedCalls(store, conversationStore, core, tools, decisions,
-            runner, settings, workers, transactions, holds, mock(DecisionStore.class), time, mock(CheckedCalls.class));
+            runner, settings, workers, transactions, holds, mock(DecisionStore.class), time, checks);
 
     private final ConversationInfo conversation = mock(ConversationInfo.class);
 
@@ -241,6 +243,27 @@ class ParkedCallsTest {
     }
 
     @Test
+    void aShadowConversationsWriteIsShownToNoCheckAndItsReadIs() {
+        when(checks.any()).thenReturn(true);
+        when(holds.shadow(conversation)).thenReturn(true);
+        when(runner.run(any(), any())).thenReturn(new ToolRunner.Ran.Held(binding, "the company's runs are stopped"));
+        parkedOn(call(ParkedCallStore.Status.ALLOWED));
+
+        parked.runAllowed(COMPANY, BINDING);
+        verify(checks, never()).held(any(), any(), any());
+
+        ConversationTools.Target target = tools.resolve(conversation, NAME).orElseThrow();
+        ToolInfo read = new ToolInfo("comment", null, null, JSON.createObjectNode().put("type", "object"),
+                ToolEffect.READ, true, false);
+        when(tools.resolve(conversation, NAME)).thenReturn(Optional.of(new ConversationTools.Target(target.system(),
+                "comment", read)));
+        parkedOn(call(ParkedCallStore.Status.ALLOWED));
+
+        parked.runAllowed(COMPANY, BINDING);
+        verify(checks).held(any(), any(), any());
+    }
+
+    @Test
     void anAllowedCallIsParkedAgainAtItsTakeWhileTheCompanysRunsAreStopped() {
         when(holds.of(conversation)).thenReturn(Optional.of(STOPPED));
         parkedOn(call(ParkedCallStore.Status.ALLOWED));
@@ -308,8 +331,10 @@ class ParkedCallsTest {
     }
 
     private void parkedOn(ParkedCallStore.ParkedCall call) {
-        when(store.lock(BINDING)).thenReturn(Optional.of(new ParkedCallStore.Parked(BINDING, COMPANY, CONVERSATION,
-                SYSTEM, List.of(call))));
+        Optional<ParkedCallStore.Parked> parkedCalls = Optional.of(new ParkedCallStore.Parked(BINDING, COMPANY,
+                CONVERSATION, SYSTEM, List.of(call)));
+        when(store.find(BINDING)).thenReturn(parkedCalls);
+        when(store.lock(BINDING)).thenReturn(parkedCalls);
     }
 
     private static ParkedCallStore.ParkedCall call(ParkedCallStore.Status status) {

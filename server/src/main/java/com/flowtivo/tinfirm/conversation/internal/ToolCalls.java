@@ -147,11 +147,11 @@ class ToolCalls {
     }
 
     /**
-     * The checks' outcome: the answer at once, or a call to run with its tool's replay class; {@code shadow} for a call
-     * of a shadow conversation, whose writes the gate holds anyway (ADR-0126).
+     * The checks' outcome: the answer at once, or a call to run with its tool's replay class; {@code proposed} for a
+     * write of a shadow conversation, which the gate holds anyway (ADR-0126).
      */
     private record Checked(RunnerMessages.@Nullable RunRequestAck answer, ToolRunner.@Nullable Prepared call,
-            @Nullable String what, @Nullable ToolReplay replay, boolean shadow) {
+            @Nullable String what, @Nullable ToolReplay replay, boolean proposed) {
 
         static Checked answer(RunnerMessages.RunRequestAck answer) {
             return new Checked(answer, null, null, null, false);
@@ -190,7 +190,7 @@ class ToolCalls {
             return again(run, requestId, name, given, argumentsSha256, known.get(), deadline);
         }
         Checked checked = transactions.inCompany(run.companyId(), () -> check(run, requestId, name, given, null));
-        if (checked.answer() == null && !checked.shadow()) {
+        if (checked.answer() == null && !checked.proposed()) {
             checked = judged(run, requestId, name, given, checked, deadline);
         }
         if (checked.answer() != null) {
@@ -540,7 +540,7 @@ class ToolCalls {
         return new Checked(null, new ToolRunner.Prepared(run.companyId(), conversation.id(), run.runId(),
                 conversation.agentId(), binding.id(), target.system().id(), name, target.tool(), valid.arguments(),
                 served.effect().effective(), texts.agent(), texts.person()), what, served.replay(),
-                tools.shadow(conversation));
+                served.effect().effective() == ToolEffect.WRITE && tools.shadow(conversation));
     }
 
     /**
