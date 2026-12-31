@@ -6,13 +6,11 @@ import {
   linkedSignal,
   output,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
+import { ErrorAlert } from './error-alert';
 
 /**
  * A confirmation that asks why (the package 6 contract, §5.4): stopping the company's runs, pausing a
@@ -22,15 +20,7 @@ import { HlmTextarea } from '@spartan-ng/helm/textarea';
  */
 @Component({
   selector: 'app-reason-dialog',
-  imports: [
-    HlmAlertImports,
-    HlmAlertDialogImports,
-    HlmFieldImports,
-    HlmSpinner,
-    HlmTextarea,
-    NgIcon,
-  ],
-  providers: [provideIcons({ lucideCircleAlert })],
+  imports: [HlmAlertDialogImports, HlmFieldImports, HlmSpinner, HlmTextarea, ErrorAlert],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-alert-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
@@ -62,12 +52,7 @@ import { HlmTextarea } from '@spartan-ng/helm/textarea';
             {{ required() ? 'Required.' : 'Optional.' }} {{ note() }}
           </p>
         </div>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" role="alert">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" />
         <hlm-alert-dialog-footer>
           <button hlmAlertDialogCancel [disabled]="busy()">Cancel</button>
           <button

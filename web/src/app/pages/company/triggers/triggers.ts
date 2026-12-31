@@ -13,7 +13,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { listTriggers } from '../../../api/generated/functions';
 import type { TriggerStatus, TriggerSummary } from '../../../api/generated/models';
@@ -22,6 +21,7 @@ import { pagedResource } from '../../../core/paged-resource';
 import { isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
@@ -50,9 +50,9 @@ const SHOWN: readonly SegmentedOption[] = [
     NgIcon,
     HlmButton,
     HlmEmptyImports,
-    HlmSpinner,
     ErrorState,
     ListSkeleton,
+    LoadMore,
     PageHeader,
     ViewerNotice,
     Segmented,
@@ -209,19 +209,7 @@ const SHOWN: readonly SegmentedOption[] = [
           />
         } @else if (triggers.hasMore()) {
           <div class="flex justify-center">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              [disabled]="triggers.loadingMore()"
-              (click)="triggers.loadMore()"
-            >
-              @if (triggers.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="triggers" />
           </div>
         }
       }

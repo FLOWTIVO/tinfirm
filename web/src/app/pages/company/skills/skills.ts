@@ -14,7 +14,6 @@ import { lucideLibraryBig, lucidePlus, lucideSearch } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { listGroups, listSkills } from '../../../api/generated/functions';
 import type { SkillSummary } from '../../../api/generated/models';
@@ -24,6 +23,7 @@ import { pagedResource } from '../../../core/paged-resource';
 import { mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { PageHeader } from '../../../shared/page-header';
 import { capitalised } from '../../../shared/words';
 import { ownerText, skillSharingText, usedByText } from './skill-labels';
@@ -47,9 +47,9 @@ const SEARCH_DELAY_MS = 300;
     HlmButton,
     HlmEmptyImports,
     HlmInput,
-    HlmSpinner,
     ErrorState,
     ListSkeleton,
+    LoadMore,
     PageHeader,
   ],
   providers: [provideIcons({ lucideLibraryBig, lucidePlus, lucideSearch })],
@@ -175,19 +175,7 @@ const SEARCH_DELAY_MS = 300;
           />
         } @else if (skills.hasMore()) {
           <div class="flex justify-center">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              [disabled]="skills.loadingMore()"
-              (click)="skills.loadMore()"
-            >
-              @if (skills.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="skills" />
           </div>
         }
       }

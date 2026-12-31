@@ -7,9 +7,6 @@ import {
   signal,
 } from '@angular/core';
 import { disabled, form, FormField, maxLength, required, submit } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -21,6 +18,7 @@ import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
 import { Session } from '../../../core/session';
 import { CopyButton } from '../../../shared/copy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { firstError } from '../../../shared/forms';
 import { Time } from '../../../shared/time';
 import { AccessReviewSetting } from './access-review-setting';
@@ -42,12 +40,11 @@ const NAME_MAX = 100;
   selector: 'app-general-settings',
   imports: [
     FormField,
-    NgIcon,
-    HlmAlertImports,
     HlmFieldImports,
     HlmInput,
     HlmSkeleton,
     CopyButton,
+    ErrorAlert,
     Time,
     AccessReviewSetting,
     OutlookAddInSetting,
@@ -57,7 +54,6 @@ const NAME_MAX = 100;
     TriggerSubscriptionsSetting,
     UnsavedChangesBar,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-5">
@@ -72,12 +68,7 @@ const NAME_MAX = 100;
           <form id="rename-form" novalidate (submit)="onSubmit($event)">
             <app-setting-row rowId="company-name" label="Name" for="company-name">
               <span help>Shown to members everywhere in Tinfirm and on the sign-in page.</span>
-              @if (formError(); as message) {
-                <div hlmAlert variant="destructive" class="w-full">
-                  <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                  <p hlmAlertDescription>{{ message }}</p>
-                </div>
-              }
+              <app-error-alert [message]="formError()" />
               <div hlmField class="sm:max-w-md">
                 <input
                   hlmInput

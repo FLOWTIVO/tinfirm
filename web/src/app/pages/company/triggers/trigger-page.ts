@@ -13,7 +13,6 @@ import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
-  lucideCircleAlert,
   lucideClock,
   lucidePause,
   lucidePencil,
@@ -22,7 +21,6 @@ import {
   lucideUserRoundCog,
   lucideZap,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
@@ -44,6 +42,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { focusFragmentWhenReady } from '../../../core/fragment-focus';
 import { Notify } from '../../../core/notify';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Markdown } from '../../../shared/markdown';
@@ -87,10 +86,10 @@ import { TriggerWideningCard } from './trigger-widening-card';
     ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmSpinner,
     HlmSwitch,
+    ErrorAlert,
     ErrorState,
     ListSkeleton,
     Markdown,
@@ -108,7 +107,6 @@ import { TriggerWideningCard } from './trigger-widening-card';
   providers: [
     provideIcons({
       lucideArrowLeft,
-      lucideCircleAlert,
       lucideClock,
       lucidePause,
       lucidePencil,
@@ -262,12 +260,7 @@ import { TriggerWideningCard } from './trigger-widening-card';
             </div>
           </header>
 
-          @if (actionError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="trigger-action-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="actionError()" testId="trigger-action-error" />
 
           @if (lastRun(); as f) {
             <p

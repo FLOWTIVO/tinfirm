@@ -17,7 +17,6 @@ import {
   lucideRefreshCw,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../../api/generated/api';
 import { listWebhookDeliveries } from '../../../../api/generated/functions';
 import type {
@@ -29,6 +28,7 @@ import type {
 import { pagedResource, sameParams } from '../../../../core/paged-resource';
 import { ErrorState } from '../../../../shared/error-state';
 import { ListSkeleton } from '../../../../shared/list-skeleton';
+import { LoadMore } from '../../../../shared/load-more';
 import { Time } from '../../../../shared/time';
 import { plural } from '../../../../shared/words';
 
@@ -91,7 +91,7 @@ export function weekLine(week: WebhookDeliveryCounts): string {
  */
 @Component({
   selector: 'app-webhook-deliveries',
-  imports: [NgIcon, HlmButton, HlmSpinner, ErrorState, ListSkeleton, Time],
+  imports: [NgIcon, HlmButton, ErrorState, ListSkeleton, LoadMore, Time],
   providers: [
     provideIcons({ lucideChevronDown, lucideChevronRight, lucideInbox, lucideRefreshCw }),
   ],
@@ -216,21 +216,7 @@ export function weekLine(week: WebhookDeliveryCounts): string {
         </ul>
         @if (deliveries.hasMore()) {
           <div class="flex justify-center border-t px-4 py-3">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              class="max-sm:h-11"
-              type="button"
-              data-testid="deliveries-more"
-              [disabled]="deliveries.loadingMore()"
-              (click)="deliveries.loadMore()"
-            >
-              @if (deliveries.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="deliveries" buttonClass="max-sm:h-11" testId="deliveries-more" />
           </div>
         }
       }

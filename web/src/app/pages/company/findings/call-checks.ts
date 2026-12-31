@@ -10,8 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideTriangleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -23,6 +22,7 @@ import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { formatAbsolute } from '../../../shared/time';
 
@@ -77,14 +77,14 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
     NgTemplateOutlet,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmNativeSelectImports,
     HlmSkeleton,
     HlmSpinner,
+    ErrorAlert,
     ErrorState,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideTriangleAlert })],
+  providers: [provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -304,12 +304,7 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
               </p>
             }
 
-            @if (error(); as message) {
-              <div hlmAlert variant="destructive" role="alert" data-testid="checks-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="error()" testId="checks-error" />
             @if (dirty()) {
               <div>
                 <button

@@ -9,9 +9,6 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -26,6 +23,7 @@ import type {
   FeedTokenScheme,
 } from '../../../../api/generated/models';
 import { problemMessage } from '../../../../api/problem';
+import { ErrorAlert } from '../../../../shared/error-alert';
 
 /** How a feed's token may be sent (ADR-0129), as the dialog's choice names it. */
 export const FEED_TOKEN_SCHEMES: Record<FeedTokenScheme, string> = {
@@ -45,16 +43,14 @@ const HEADER = /^[A-Za-z0-9-]{1,64}$/;
 @Component({
   selector: 'app-feed-token-dialog',
   imports: [
-    NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmNativeSelectImports,
     HlmSpinner,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -137,12 +133,7 @@ const HEADER = /^[A-Za-z0-9-]{1,64}$/;
               Tinfirm removes it.
             </p>
           </div>
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="feed-token-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="feed-token-error" />
         </form>
         <hlm-dialog-footer>
           <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>

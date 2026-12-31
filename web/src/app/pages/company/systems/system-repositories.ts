@@ -11,8 +11,7 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideFolderGit2, lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideFolderGit2, lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -33,6 +32,7 @@ import { mapSubmissionError } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { pagedResource, sameParams } from '../../../core/paged-resource';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError } from '../../../shared/forms';
 import { systemKind } from './system-kinds';
@@ -55,15 +55,15 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
     ConfirmDialog,
     FormField,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
+    ErrorAlert,
     ErrorState,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideFolderGit2, lucidePlus, lucideTrash2 })],
+  providers: [provideIcons({ lucideFolderGit2, lucidePlus, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -185,12 +185,7 @@ const REPOSITORY_URL = /^https:\/\/[^\s/@?#]+\/[^\s?#]+$/;
           novalidate
           (submit)="onAddSubmit($event)"
         >
-          @if (addError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="addError()" />
           <div hlmField>
             <label hlmFieldLabel for="repository-url">URL</label>
             <input

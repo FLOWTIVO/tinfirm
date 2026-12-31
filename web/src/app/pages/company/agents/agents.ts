@@ -16,7 +16,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { listAgents } from '../../../api/generated/functions';
 import type { AgentSummary } from '../../../api/generated/models';
@@ -26,6 +25,7 @@ import { canEditAgent, canUseAgent, isViewer, mayWork } from '../../../core/perm
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
@@ -57,10 +57,10 @@ const SHOWN: readonly SegmentedOption[] = [
     NgIcon,
     HlmButton,
     HlmEmptyImports,
-    HlmSpinner,
     AgentImportDialog,
     ErrorState,
     ListSkeleton,
+    LoadMore,
     PageHeader,
     ViewerNotice,
     Segmented,
@@ -310,19 +310,7 @@ const SHOWN: readonly SegmentedOption[] = [
           />
         } @else if (agents.hasMore()) {
           <div class="flex justify-center">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              [disabled]="agents.loadingMore()"
-              (click)="agents.loadMore()"
-            >
-              @if (agents.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="agents" />
           </div>
         }
       }

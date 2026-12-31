@@ -9,8 +9,7 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideDownload, lucideKeyRound, lucidePencil } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideDownload, lucideKeyRound, lucidePencil } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -26,6 +25,7 @@ import type {
 import { mapSubmissionError } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
 import { CopyButton } from '../../../../shared/copy-button';
+import { ErrorAlert } from '../../../../shared/error-alert';
 import { saveFile } from '../../../../shared/files/save-file';
 import { firstError } from '../../../../shared/forms';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
@@ -128,15 +128,15 @@ export function manifestFile(manifest: ChatManifest): Blob {
   imports: [
     FormField,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideDownload, lucideKeyRound, lucidePencil })],
+  providers: [provideIcons({ lucideDownload, lucideKeyRound, lucidePencil })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -305,12 +305,7 @@ export function manifestFile(manifest: ChatManifest): Blob {
           </p>
         </hlm-dialog-header>
         <form id="secret-form" class="flex flex-col gap-4" novalidate (submit)="onSecret($event)">
-          @if (secretError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="secret-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="secretError()" testId="secret-error" />
           <div hlmField>
             <label hlmFieldLabel for="chat-secret">{{ secretFor()?.label }}</label>
             <input

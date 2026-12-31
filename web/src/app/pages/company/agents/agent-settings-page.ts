@@ -14,13 +14,11 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideChevronDown,
-  lucideCircleAlert,
   lucideCircleCheck,
   lucideInfo,
   lucideRefreshCw,
   lucideRotateCcw,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
 import {
@@ -47,6 +45,7 @@ import {
   settingsRequest,
 } from '../../../shared/agent-settings-model';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
 import { gatewayModels, ownServers } from '../../../shared/gateway-models';
@@ -79,9 +78,9 @@ const GATEWAY_REASONS: Record<string, string> = {
     ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     AgentSettingsForm,
+    ErrorAlert,
     ErrorState,
     ListSkeleton,
     MemoryNotesPanel,
@@ -94,7 +93,6 @@ const GATEWAY_REASONS: Record<string, string> = {
     provideIcons({
       lucideArrowLeft,
       lucideChevronDown,
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideInfo,
       lucideRefreshCw,
@@ -199,12 +197,7 @@ const GATEWAY_REASONS: Record<string, string> = {
               Nothing saved yet: these are the defaults.
             </p>
           }
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="settings-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="formError()" testId="settings-error" />
 
           <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
             <!-- First on a phone, as a summary that opens; the sticky column from lg. -->

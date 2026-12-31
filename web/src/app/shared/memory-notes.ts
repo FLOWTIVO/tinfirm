@@ -11,8 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../api/generated/api';
@@ -28,6 +27,7 @@ import {
 import type { Agent, MemoryNote, MemoryNotes as Memory } from '../api/generated/models';
 import { problemMessage } from '../api/problem';
 import { ConfirmDialog } from './confirm-dialog';
+import { ErrorAlert } from './error-alert';
 import { ListSkeleton } from './list-skeleton';
 import { Time } from './time';
 
@@ -115,13 +115,13 @@ const numbers = new Intl.NumberFormat('en');
     ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmSpinner,
+    ErrorAlert,
     ListSkeleton,
     Time,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideTrash2 })],
+  providers: [provideIcons({ lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -164,12 +164,7 @@ const numbers = new Intl.NumberFormat('en');
         <p class="text-muted-foreground text-xs text-pretty">{{ intro() }}</p>
       </div>
 
-      @if (error(); as message) {
-        <div hlmAlert variant="destructive" data-testid="memory-error">
-          <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-          <p hlmAlertDescription>{{ message }}</p>
-        </div>
-      }
+      <app-error-alert [message]="error()" testId="memory-error" />
 
       @if (memory(); as m) {
         @if (offNote(); as note) {

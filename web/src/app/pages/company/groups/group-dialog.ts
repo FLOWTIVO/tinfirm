@@ -14,14 +14,12 @@ import { form, FormField, maxLength, required, submit, validate } from '@angular
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
   lucidePlus,
   lucideSearch,
   lucideTrash2,
   lucideUsersRound,
   lucideX,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -45,6 +43,7 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { firstError, initials } from '../../../shared/forms';
 import { plural } from '../../../shared/words';
@@ -80,7 +79,6 @@ export type GroupTarget = GroupSummary | 'new';
     FormField,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -88,11 +86,11 @@ export type GroupTarget = GroupSummary | 'new';
     HlmSkeleton,
     HlmSpinner,
     HlmTextarea,
+    ErrorAlert,
     ErrorState,
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucidePlus,
       lucideSearch,
       lucideTrash2,
@@ -156,12 +154,7 @@ export type GroupTarget = GroupSummary | 'new';
             novalidate
             (submit)="onSubmit($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" data-testid="group-form-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" testId="group-form-error" />
             <div hlmField>
               <label hlmFieldLabel for="group-name">Name</label>
               <input

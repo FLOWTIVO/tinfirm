@@ -7,9 +7,6 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
@@ -19,6 +16,7 @@ import { validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
@@ -44,15 +42,13 @@ const SAVE_ERRORS = { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED };
   selector: 'app-memory-settings',
   imports: [
     RouterLink,
-    NgIcon,
-    HlmAlertImports,
     HlmNativeSelectImports,
     HlmSkeleton,
+    ErrorAlert,
     ErrorState,
     SettingRow,
     UnsavedChangesBar,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-5" data-testid="memory-settings">
@@ -117,12 +113,7 @@ const SAVE_ERRORS = { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED };
             </app-setting-row>
           </form>
         </section>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" data-testid="memory-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" testId="memory-error" />
         @if (dirty()) {
           <app-unsaved-changes-bar
             form="memory-settings-form"

@@ -13,7 +13,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBot,
   lucideChevronLeft,
-  lucideCircleAlert,
   lucideInfo,
   lucidePause,
   lucidePencil,
@@ -22,7 +21,6 @@ import {
   lucideUsers,
   lucideWallet,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -46,6 +44,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
 import { NotFound } from '../../not-found';
@@ -76,10 +75,10 @@ const DEFAULT_DESCRIPTION =
   selector: 'app-service-identity-page',
   imports: [
     ConfirmDialog,
+    ErrorAlert,
     IdentityTriggers,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
@@ -100,7 +99,6 @@ const DEFAULT_DESCRIPTION =
       ...SYSTEM_KIND_ICONS,
       lucideBot,
       lucideChevronLeft,
-      lucideCircleAlert,
       lucideInfo,
       lucidePause,
       lucidePencil,
@@ -421,12 +419,7 @@ const DEFAULT_DESCRIPTION =
               included, without a group.
             </p>
           </hlm-dialog-header>
-          @if (usersError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="usersError()" />
           <fieldset class="flex flex-col gap-2" data-testid="users-picker">
             <legend class="sr-only">Groups</legend>
             @if (groups.isLoading()) {
@@ -490,12 +483,7 @@ const DEFAULT_DESCRIPTION =
               placeholder="Optional, kept with it"
             />
           </div>
-          @if (suspendError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="suspendError()" />
           <hlm-alert-dialog-footer>
             <button hlmAlertDialogCancel [disabled]="statusBusy()">Cancel</button>
             <button

@@ -10,14 +10,7 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideCircleCheck,
-  lucideKeyRound,
-  lucidePencil,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideCircleCheck, lucideKeyRound, lucidePencil, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -30,6 +23,7 @@ import { mapSubmissionError, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { firstError } from '../../../shared/forms';
 import { SettingRow } from '../settings/setting-row';
 import { callbackUrlFor, SLACK_HISTORY_SCOPES, systemKind } from './system-kinds';
@@ -76,18 +70,17 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
     FormField,
     NgTemplateOutlet,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
     SettingRow,
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideCircleCheck,
       lucideKeyRound,
       lucidePencil,
@@ -265,12 +258,7 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
           </p>
         </hlm-dialog-header>
         <form id="app-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="app-form-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="formError()" testId="app-form-error" />
           <div hlmField>
             <label hlmFieldLabel for="app-client-id">Client ID</label>
             <input

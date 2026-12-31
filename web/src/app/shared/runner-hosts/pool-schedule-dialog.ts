@@ -11,8 +11,7 @@ import {
   untracked,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -23,6 +22,7 @@ import { updateRunnerHost } from '../../api/generated/functions';
 import type { RunnerHost, RunnerHostUpdateRequest } from '../../api/generated/models';
 import { validationMessage } from '../../api/problem';
 import { browserTimeZone, knownTimeZone, timeZones } from '../cron';
+import { ErrorAlert } from '../error-alert';
 import {
   MAX_POOL_WINDOWS,
   POOL_DAY_LABELS,
@@ -51,8 +51,8 @@ const SAVE_ERRORS = {
  */
 @Component({
   selector: 'app-pool-schedule-dialog',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmDialogImports, HlmInput, HlmLabel, HlmSpinner],
-  providers: [provideIcons({ lucideCircleAlert, lucidePlus, lucideTrash2 })],
+  imports: [NgIcon, HlmButton, HlmDialogImports, HlmInput, HlmLabel, HlmSpinner, ErrorAlert],
+  providers: [provideIcons({ lucidePlus, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -74,12 +74,7 @@ const SAVE_ERRORS = {
           novalidate
           (submit)="onSave($event)"
         >
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="pool-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="pool-error" />
           @let d = draft();
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="flex min-w-0 flex-col gap-1.5">

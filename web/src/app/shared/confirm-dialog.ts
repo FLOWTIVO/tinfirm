@@ -1,10 +1,8 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { problemMessage } from '../api/problem';
+import { ErrorAlert } from './error-alert';
 
 /**
  * The question before a step that takes something away or cannot be undone: its heading, what the
@@ -16,8 +14,8 @@ import { problemMessage } from '../api/problem';
  */
 @Component({
   selector: 'app-confirm-dialog',
-  imports: [HlmAlertImports, HlmAlertDialogImports, HlmSpinner, NgIcon],
-  viewProviders: [provideIcons({ lucideCircleAlert })],
+  imports: [HlmAlertDialogImports, HlmSpinner, ErrorAlert],
+  viewProviders: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-alert-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
@@ -33,12 +31,7 @@ import { problemMessage } from '../api/problem';
           <p hlmAlertDialogDescription><ng-content /></p>
         </hlm-alert-dialog-header>
         <ng-content select="[confirmDetails]" />
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" [attr.data-testid]="errorTestId()">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" [testId]="errorTestId()" />
         <hlm-alert-dialog-footer>
           <button hlmAlertDialogCancel [disabled]="busy()">{{ cancelLabel() }}</button>
           <button

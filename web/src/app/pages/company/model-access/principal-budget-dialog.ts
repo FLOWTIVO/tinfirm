@@ -10,9 +10,6 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -29,6 +26,7 @@ import {
 import type { ModelAccessView } from '../../../api/generated/models';
 import { hasProblemCode, problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { formatDay, formatUsd } from '../../../shared/labels';
 import {
   type BudgetForm,
@@ -76,8 +74,7 @@ const ERRORS = {
  */
 @Component({
   selector: 'app-principal-budget-dialog',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmDialogImports, HlmInput, HlmSpinner],
-  providers: [provideIcons({ lucideCircleAlert })],
+  imports: [HlmButton, HlmDialogImports, HlmInput, HlmSpinner, ErrorAlert],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -107,12 +104,7 @@ const ERRORS = {
           novalidate
           (submit)="onSubmit($event)"
         >
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="budget-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="budget-error" />
 
           @if (provided()) {
             <!-- The key the gateway team made (ADR-0094) -->

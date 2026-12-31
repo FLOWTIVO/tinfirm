@@ -5,7 +5,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucidePlug, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { listSystems } from '../../../api/generated/functions';
 import type { ExternalSystem } from '../../../api/generated/models';
@@ -15,6 +14,7 @@ import { pagedResource } from '../../../core/paged-resource';
 import { can } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { PageHeader } from '../../../shared/page-header';
 import { SystemDialog } from './system-dialog';
 import { SYSTEM_GROUP_LABELS, type SystemGroup, systemKind } from './system-kinds';
@@ -59,10 +59,10 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
     NgTemplateOutlet,
     RouterLink,
     NgIcon,
+    LoadMore,
     SecurityLevelChip,
     HlmButton,
     HlmEmptyImports,
-    HlmSpinner,
     ErrorState,
     ListSkeleton,
     PageHeader,
@@ -160,19 +160,7 @@ export function systemSections(systems: readonly ExternalSystem[]): SystemSectio
 
       @if (systems.hasMore()) {
         <div class="flex justify-center">
-          <button
-            hlmBtn
-            variant="outline"
-            size="sm"
-            type="button"
-            [disabled]="systems.loadingMore()"
-            (click)="systems.loadMore()"
-          >
-            @if (systems.loadingMore()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Load more
-          </button>
+          <app-load-more [list]="systems" />
         </div>
       }
     }

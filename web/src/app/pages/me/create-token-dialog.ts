@@ -26,6 +26,7 @@ import type { PersonalAccessToken, TokenOwnerNotice, TokenScope } from '../../ap
 import { hasProblemCode, mapSubmissionError } from '../../api/problem';
 import { Session } from '../../core/session';
 import { CopyButton } from '../../shared/copy-button';
+import { ErrorAlert } from '../../shared/error-alert';
 import { firstError } from '../../shared/forms';
 import { Time } from '../../shared/time';
 import { ownerNames } from '../../shared/owner-notice';
@@ -118,6 +119,7 @@ const EMPTY = {
     HlmNativeSelectImports,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
     Time,
   ],
   providers: [provideIcons({ lucideCircleAlert, lucideEye, lucideTriangleAlert })],
@@ -207,12 +209,7 @@ const EMPTY = {
             novalidate
             (submit)="onSubmit($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" />
             <div hlmField>
               <label hlmFieldLabel for="token-name">Name</label>
               <input

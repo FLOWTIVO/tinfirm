@@ -37,6 +37,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { CopyButton } from '../../../shared/copy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { Time } from '../../../shared/time';
 import { expiresAtFor } from '../../me/create-token-dialog';
@@ -94,6 +95,7 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
     HlmSkeleton,
     HlmSpinner,
     CopyButton,
+    ErrorAlert,
     ErrorState,
     SettingRow,
     Time,
@@ -351,12 +353,7 @@ export function scimTokenActive(token: ScimToken, now: Date = new Date()): boole
             novalidate
             (submit)="issue($event)"
           >
-            @if (createError(); as message) {
-              <div hlmAlert variant="destructive">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="createError()" />
             <div hlmField>
               <label hlmFieldLabel for="scim-token-name">Name</label>
               <input

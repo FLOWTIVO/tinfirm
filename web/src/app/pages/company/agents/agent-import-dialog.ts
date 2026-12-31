@@ -11,8 +11,7 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideFileText, lucideX } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideFileText, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -22,6 +21,7 @@ import { Api } from '../../../api/generated/api';
 import { importAgent } from '../../../api/generated/functions';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { InboxCounts } from '../../../core/inbox-counts';
+import { ErrorAlert } from '../../../shared/error-alert';
 
 /** The longest text of an agent's file (`AgentImportRequest.text`). */
 const TEXT_MAX = 200_000;
@@ -41,14 +41,14 @@ interface PickedFile {
   selector: 'app-agent-import-dialog',
   imports: [
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmSpinner,
     HlmTextarea,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideFileText, lucideX })],
+  providers: [provideIcons({ lucideFileText, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
@@ -62,12 +62,7 @@ interface PickedFile {
           <p hlmDialogDescription>{{ description() }}</p>
         </hlm-dialog-header>
         <form id="agent-import-form" class="flex flex-col gap-4" novalidate (submit)="send($event)">
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" role="alert" data-testid="agent-import-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="agent-import-error" />
           <input
             #picker
             type="file"

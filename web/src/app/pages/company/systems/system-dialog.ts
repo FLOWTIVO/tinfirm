@@ -23,13 +23,7 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCheck,
-  lucideChevronLeft,
-  lucideChevronRight,
-  lucideCircleAlert,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideCheck, lucideChevronLeft, lucideChevronRight } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -51,6 +45,7 @@ import type {
 } from '../../../api/generated/models';
 import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { firstError } from '../../../shared/forms';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from '../../../shared/security-levels';
 import { credentialRequiredMessage, NoAccountField } from './no-account-field';
@@ -486,8 +481,8 @@ export function networkChoices(
   imports: [
     FormField,
     NgIcon,
+    ErrorAlert,
     NoAccountField,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
@@ -496,9 +491,7 @@ export function networkChoices(
     HlmSpinner,
     WebhookSecret,
   ],
-  providers: [
-    provideIcons({ lucideCheck, lucideChevronLeft, lucideChevronRight, lucideCircleAlert }),
-  ],
+  providers: [provideIcons({ lucideCheck, lucideChevronLeft, lucideChevronRight })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -590,12 +583,7 @@ export function networkChoices(
             novalidate
             (submit)="onSubmit($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" data-testid="system-form-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" testId="system-form-error" />
 
             @if (shows().kinds) {
               <fieldset class="flex flex-col gap-3" data-testid="kind-picker">

@@ -80,6 +80,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { Session } from '../../../core/session';
 import { canEditAgent } from '../../../core/permissions';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { matchesPerson, sharePeople } from '../../../shared/share-people';
 import { initials } from '../../../shared/forms';
@@ -420,6 +421,7 @@ interface Loaded<T> {
     AgentStartNote,
     AgentTestCases,
     EditedDraftNote,
+    ErrorAlert,
     ErrorState,
     ListSkeleton,
     MarkdownEditor,
@@ -564,12 +566,7 @@ interface Loaded<T> {
               </div>
             </div>
 
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" data-testid="editor-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="formError()" testId="editor-error" />
 
             @if (testing() && companyId && saved(); as saved) {
               <section
