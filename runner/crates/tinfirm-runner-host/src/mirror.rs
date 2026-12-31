@@ -48,6 +48,8 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tinfirm_bridge::to_hex;
+#[cfg(test)]
+use tinfirm_bridge::to_hex as hex;
 use tinfirm_protocol::Secret;
 use tokio::sync::OwnedMutexGuard;
 
@@ -736,7 +738,7 @@ mod tests {
             mirror_key("https://github.com/acme/other.git", Some(&alice))
         );
         // The key of a URL alone (the keying before Q8) is never reused.
-        let url_only = sha256_hex(url.as_bytes());
+        let url_only = hex(ring::digest::digest(&ring::digest::SHA256, url.as_bytes()).as_ref());
         assert_ne!(anonymous, url_only[..KEY_LEN]);
         // The key holds no part of the credential.
         assert!(!of_alice.contains("YWxp"));
@@ -764,7 +766,7 @@ mod tests {
         );
         // Never the key of a token whose hash happened to be the credential's key.
         let hashed = Secret::new("x");
-        let digest = sha256_hex(b"x");
+        let digest = hex(ring::digest::digest(&ring::digest::SHA256, b"x").as_ref());
         assert_ne!(
             mirror_key(url, Some(&hashed)),
             credential_mirror_key(url, &digest)

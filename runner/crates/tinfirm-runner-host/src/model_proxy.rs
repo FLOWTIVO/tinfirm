@@ -81,6 +81,8 @@
 //! which never holds the key: the head goes over its wire, and each body on a socket of its
 //! own (crate::front::sandbox). Elsewhere both halves run here, with the same code.
 
+#[cfg(test)]
+use std::convert::Infallible;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -91,6 +93,8 @@ use std::time::Duration;
 
 use aho_corasick::AhoCorasick;
 use anyhow::{Context, Result, anyhow, bail};
+#[cfg(test)]
+use http_body_util::Full;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::{Body, Bytes, Frame, Incoming};
 use hyper::header::{self, HeaderMap, HeaderValue};
@@ -1374,15 +1378,26 @@ impl Body for GatewayBody {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proxy_http::testing::{FakeServer, Mode, Seen, in_both, read_head};
-    use http_body_util::Full;
     use hyper::header::HeaderName;
-    use std::convert::Infallible;
+    use std::sync::Mutex;
     use tinfirm_protocol::Secret;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::mpsc;
 
     const REAL_KEY: &str = "sk-TEST-ONLY-real-gateway-key-7f3a";
+
+    fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+        m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the fake gateway received.
+    #[derive(Debug, Clone)]
+    struct Seen {
+        method: Method,
+        uri: String,
+        headers: HeaderMap,
+        body: Bytes,
+    }
 
     /// The fake gateway's answer: a status, headers and the parts of its body. A part `None`
     /// waits for the test's go (see [`FakeGateway::go`]).
@@ -1407,7 +1422,7 @@ mod tests {
 
     struct FakeGateway {
         addr: SocketAddr,
-        server: FakeServer,
+        seen: Arc<Mutex<Vec<Seen>>>,
         go: mpsc::UnboundedSender<()>,
     }
 
@@ -1418,41 +1433,67 @@ mod tests {
 
         /// A gateway on `ip`, as one on the proxy's own address with another port.
         async fn start_on(ip: &str, replier: Replier) -> FakeGateway {
+            let listener = TcpListener::bind((ip, 0)).await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let seen = Arc::new(Mutex::new(Vec::new()));
             let (go, go_rx) = mpsc::unbounded_channel::<()>();
             let go_rx = Arc::new(tokio::sync::Mutex::new(go_rx));
-            let server = FakeServer::start(ip, move |seen| {
-                let reply = replier(seen);
-                let go_rx = go_rx.clone();
-                let (tx, rx) =
-                    mpsc::unbounded_channel::<std::result::Result<Frame<Bytes>, Infallible>>();
-                tokio::spawn(async move {
-                    for part in reply.parts {
-                        match part {
-                            Some(text) => {
-                                let _ = tx.send(Ok(Frame::data(Bytes::from(text))));
+            let seen_task = seen.clone();
+            tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let seen = seen_task.clone();
+                    let replier = replier.clone();
+                    let go_rx = go_rx.clone();
+                    tokio::spawn(async move {
+                        let service = hyper::service::service_fn(move |req: Request<Incoming>| {
+                            let seen = seen.clone();
+                            let replier = replier.clone();
+                            let go_rx = go_rx.clone();
+                            async move {
+                                let (parts, body) = req.into_parts();
+                                let body = body.collect().await.unwrap().to_bytes();
+                                let request = Seen {
+                                    method: parts.method,
+                                    uri: parts.uri.to_string(),
+                                    headers: parts.headers,
+                                    body,
+                                };
+                                let reply = replier(&request);
+                                lock(&seen).push(request);
+                                let (tx, rx) = mpsc::unbounded_channel::<
+                                    std::result::Result<Frame<Bytes>, Infallible>,
+                                >();
+                                tokio::spawn(async move {
+                                    for part in reply.parts {
+                                        match part {
+                                            Some(text) => {
+                                                let _ = tx.send(Ok(Frame::data(Bytes::from(text))));
+                                            }
+                                            None => {
+                                                go_rx.lock().await.recv().await;
+                                            }
+                                        }
+                                    }
+                                });
+                                let body = http_body_util::StreamBody::new(tokio_stream_from(rx));
+                                let mut response = Response::new(body);
+                                *response.status_mut() = reply.status;
+                                for (name, value) in reply.headers {
+                                    response.headers_mut().append(
+                                        name,
+                                        HeaderValue::from_bytes(value.as_bytes()).unwrap(),
+                                    );
+                                }
+                                Ok::<_, Infallible>(response)
                             }
-                            None => {
-                                go_rx.lock().await.recv().await;
-                            }
-                        }
-                    }
-                });
-                let mut response =
-                    Response::new(http_body_util::StreamBody::new(tokio_stream_from(rx)));
-                *response.status_mut() = reply.status;
-                for (name, value) in reply.headers {
-                    response
-                        .headers_mut()
-                        .append(name, HeaderValue::from_bytes(value.as_bytes()).unwrap());
+                        });
+                        let _ = hyper::server::conn::http1::Builder::new()
+                            .serve_connection(TokioIo::new(stream), service)
+                            .await;
+                    });
                 }
-                response
-            })
-            .await;
-            FakeGateway {
-                addr: server.addr,
-                server,
-                go,
-            }
+            });
+            FakeGateway { addr, seen, go }
         }
 
         fn url(&self, path: &str) -> String {
@@ -1460,7 +1501,7 @@ mod tests {
         }
 
         fn seen(&self) -> Vec<Seen> {
-            self.server.seen()
+            lock(&self.seen).clone()
         }
 
         /// Lets the answer go on past its next `None` part.
@@ -1505,6 +1546,13 @@ mod tests {
             sandbox_host: "127.0.0.2".into(),
             extra_hosts: Vec::new(),
         }
+    }
+
+    /// Where a test's front half runs: in this process, or in a front of its own.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        Run,
+        Front,
     }
 
     /// What serves the proxy for `mode`: this process, or a front on a listener of its own.
@@ -2289,6 +2337,24 @@ mod tests {
         assert!(gateway.seen().is_empty());
     }
 
+    /// An answer's head: what comes until its blank line, the connection's end or an error,
+    /// however many reads it takes.
+    async fn read_head(stream: &mut TcpStream) -> String {
+        let mut out = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut buf = [0u8; 4096];
+            while !out.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                }
+            }
+        })
+        .await
+        .expect("the proxy answers");
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
     async fn the_gateways_address_is_checked(mode: Mode) {
         // Production rules: loopback, link-local (metadata) and reserved addresses are refused,
         // and private ones without --egress-allow-private; nothing is connected to.
@@ -3026,6 +3092,28 @@ mod tests {
             assert!(error.is_some(), "an abrupt end, not a whole answer: {got}");
             assert!(!got.contains(start), "{got}");
         }
+    }
+
+    /// The tests of the proxy's traffic, with the front half in this process and in a front.
+    macro_rules! in_both {
+        ($($name:ident),* $(,)?) => {
+            mod in_run {
+                $(
+                    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                    async fn $name() {
+                        super::$name(super::Mode::Run).await
+                    }
+                )*
+            }
+            mod in_a_front {
+                $(
+                    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                    async fn $name() {
+                        super::$name(super::Mode::Front).await
+                    }
+                )*
+            }
+        };
     }
 
     in_both!(

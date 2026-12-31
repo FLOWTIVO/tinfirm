@@ -48,6 +48,8 @@ use std::fs::{self, DirBuilder, OpenOptions, Permissions};
 use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, anyhow, bail};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -899,10 +901,7 @@ fn plain_dir(path: &Path, shown_path: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
     use super::*;
-    use crate::util::sha256_hex;
     use std::io::{Cursor, Write};
     use std::os::unix::fs::symlink;
     use zip::write::SimpleFileOptions;
@@ -1577,7 +1576,7 @@ mod tests {
             skill_id: Uuid::new_v4(),
             version: 3,
             name: name.into(),
-            sha256: sha256_hex(zip),
+            sha256: attachments::hex(ring::digest::digest(&ring::digest::SHA256, zip).as_ref()),
             size_bytes: zip.len() as u64,
         }
     }

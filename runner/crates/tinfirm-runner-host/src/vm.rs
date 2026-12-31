@@ -37,7 +37,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::util::lock;
+pub(crate) use crate::util::lock;
 
 /// The version of the driver protocol that this host speaks (`hello.protocol`).
 pub const DRIVER_PROTOCOL: u32 = 1;

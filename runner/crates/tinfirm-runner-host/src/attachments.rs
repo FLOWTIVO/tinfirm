@@ -31,6 +31,8 @@ use hyper::body::{Bytes, Frame, Incoming};
 use hyper::{Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use tinfirm_bridge::to_hex;
+#[cfg(test)]
+pub(crate) use tinfirm_bridge::to_hex as hex;
 use tinfirm_protocol::{AttachmentSpec, RunAssign};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, SemaphorePermit};

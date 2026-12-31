@@ -1095,7 +1095,7 @@ mod tests {
                                     json!({"id": "unauthorized", "message": "Unable to authenticate you"}),
                                 )
                             } else {
-                                answer(&mut crate::util::lock(&state), &method, &path, body)
+                                answer(&mut crate::vm::lock(&state), &method, &path, body)
                             };
                             let body = if value.is_null() {
                                 Vec::new()
@@ -1250,7 +1250,7 @@ mod tests {
             format!("{error:#}").contains("refusing to create"),
             "{error:#}"
         );
-        assert!(crate::util::lock(&state).droplets.is_empty());
+        assert!(crate::vm::lock(&state).droplets.is_empty());
     }
 
     #[tokio::test]
@@ -1266,7 +1266,7 @@ mod tests {
             .await
             .unwrap();
         let id = created["id"].as_str().unwrap().to_string();
-        let seen = crate::util::lock(&state).seen.clone();
+        let seen = crate::vm::lock(&state).seen.clone();
         let (_, _, body) = seen.iter().find(|(m, _, _)| m == "POST").unwrap();
         assert_eq!(
             body,
@@ -1287,7 +1287,7 @@ mod tests {
         // Starting, then running at its VPC address, with its labels back.
         let vm = driver.describe(&id).await.unwrap();
         assert_eq!(vm["state"], "starting");
-        crate::util::lock(&state).droplets.get_mut(&id).unwrap()["status"] = json!("active");
+        crate::vm::lock(&state).droplets.get_mut(&id).unwrap()["status"] = json!("active");
         let vm = driver.describe(&id).await.unwrap();
         assert_eq!(vm["state"], "running");
         assert_eq!(vm["address"], "10.120.0.7");
@@ -1311,7 +1311,7 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(crate::util::lock(&state).droplets.len(), 1);
+        assert_eq!(crate::vm::lock(&state).droplets.len(), 1);
         assert!(
             driver
                 .create("nope", "ok", "{}", &labels("r"))
@@ -1338,16 +1338,16 @@ mod tests {
             refused.contains("lets udp 67 out to 10.0.0.0/8"),
             "{refused}"
         );
-        assert!(crate::util::lock(&state).droplets.is_empty());
+        assert!(crate::vm::lock(&state).droplets.is_empty());
         // Narrowed to the VPC's own range, the next create reads the firewall again and goes.
-        crate::util::lock(&state).firewalls[0]["outbound_rules"] = json!([
+        crate::vm::lock(&state).firewalls[0]["outbound_rules"] = json!([
             {"protocol": "udp", "ports": "67", "destinations": {"addresses": ["10.120.0.0/20", "255.255.255.255"]}}
         ]);
         driver
             .create("sandbox-4c8g", "tinfirm-run-1", "{}", &labels("run-1"))
             .await
             .unwrap();
-        assert_eq!(crate::util::lock(&state).droplets.len(), 1);
+        assert_eq!(crate::vm::lock(&state).droplets.len(), 1);
     }
 
     #[tokio::test]
@@ -1387,7 +1387,7 @@ mod tests {
             format!("{error:#}").contains("covers the sandboxes' VPC"),
             "{error:#}"
         );
-        assert!(crate::util::lock(&state).droplets.is_empty());
+        assert!(crate::vm::lock(&state).droplets.is_empty());
     }
 
     #[tokio::test]
@@ -1432,7 +1432,7 @@ mod tests {
         driver.delete("10", &host_only()).await.unwrap();
         // Gone already: no error, and nothing more to delete.
         driver.delete("10", &host_only()).await.unwrap();
-        let state = crate::util::lock(&state);
+        let state = crate::vm::lock(&state);
         let deletes: Vec<&Seen> = state
             .seen
             .iter()
@@ -1478,7 +1478,7 @@ mod tests {
             .map(|v| v["id"].as_str().unwrap())
             .collect();
         assert_eq!(ids, ["20", "21", "22", "23", "24"]);
-        let seen = crate::util::lock(&state).seen.clone();
+        let seen = crate::vm::lock(&state).seen.clone();
         let pages: Vec<&String> = seen
             .iter()
             .filter(|(m, p, _)| m == "GET" && p.starts_with("/v2/droplets?"))
