@@ -76,8 +76,8 @@ jobs:
           files="$(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" | curl -fsSL --retry 3 -H @- \
             -H 'Accept: application/vnd.github.diff' \
             "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/compare/${BEFORE}...${AFTER}" \
-            | sed -n 's|^diff --git a/.* b/||p')" || files=''
-          if [ -n "$files" ] && ! grep -qvE '(^|/)(package-lock\.json|Cargo\.lock)$' <<< "$files"; then
+            | sed -n '/^diff --git /p')" || files=''
+          if [ -n "$files" ] && ! grep -qvE '/(package-lock\.json|Cargo\.lock)"?$' <<< "$files"; then
             echo '::notice title=Not reviewed::The push changed only lock files.'
             echo 'skip=true' >> "$GITHUB_OUTPUT"
           fi
