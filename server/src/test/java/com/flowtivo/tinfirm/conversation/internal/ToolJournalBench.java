@@ -48,7 +48,7 @@ abstract class ToolJournalBench extends ConversationBench {
     ParkedCalls parked;
 
     @Autowired
-    UnusualCalls unusual;
+    CheckedCalls checks;
 
     @Autowired
     ParkedCallStore parkedStore;
@@ -130,7 +130,7 @@ abstract class ToolJournalBench extends ConversationBench {
         ToolJournal own = new ToolJournal(toolCallStore, decisionStore, core, tools, auditLog, transactions,
                 new TimeSource(clock), runReads, toolTimeout, answerWithin);
         return new ToolCalls(core, tools, decisionStore, decisionOps, parked, parkedStore, calls, toolAudit, settings,
-                systemTools, transactions, own, workers, unusual);
+                systemTools, transactions, own, workers, checks);
     }
 
     /** What a test's {@link ToolRunner} does around a call: before it runs, and when it is recorded. */

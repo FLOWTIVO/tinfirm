@@ -627,6 +627,11 @@ export function withoutPriceOf(list: GatewayModelList | null | undefined): Witho
   return list ? { models: list.withoutPrice, allowed: list.withoutPriceAllowed } : ALL_PRICED;
 }
 
+/** The gateway's models an agent can run with: a decision model writes no text (ADR-0142). */
+export function writingModelsOf(list: GatewayModelList | null | undefined): string[] {
+  return list?.models.filter((model) => !list.decisionModels.includes(model)) ?? [];
+}
+
 /** The models to pick from: the gateway's that the key allows, and the current one if it is not. */
 export function modelChoices(
   gateway: readonly string[],

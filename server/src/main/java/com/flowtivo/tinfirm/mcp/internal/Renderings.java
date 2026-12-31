@@ -278,8 +278,7 @@ final class Renderings {
             }
         }
         if (s(decision, "warning") != null) {
-            text.line("  Warning: Tinfirm held this call, because an AI model found it suspicious: "
-                    + s(decision, "warning"));
+            text.line("  Warning: Tinfirm held this call. " + s(decision, "warning"));
         }
         if (s(decision, "reason") != null) {
             text.line("  Reason: " + s(decision, "reason"));

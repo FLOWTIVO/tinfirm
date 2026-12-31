@@ -55,9 +55,9 @@ interface RunReviews {
     /** How far the review of the company's runs is, and how many runs it gave up on. */
     RunReviewStatus status(UUID companyId);
 
-    /** The model that checks unusual calls, and why its latest check gave no answer (ADR-0142). */
+    /** How the company's tool calls are checked, and why the latest check gave no answer (ADR-0142). */
     RunReviewSettings settings(UUID companyId);
 
-    /** Chooses that model, or none, as the signed-in user, and audits a change; {@code 400 MODEL_NOT_ALLOWED}. */
+    /** Changes that, as the signed-in user, and audits a change; {@code 400 MODEL_NOT_ALLOWED}. */
     RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request);
 }

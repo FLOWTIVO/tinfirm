@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -172,13 +173,23 @@ class ModelPricing {
 
     /** The models the gateway lists without a price, sorted; none when its list cannot be read. */
     List<String> withoutPrice(UUID companyId, Instant settingsAt, Gateway gateway) {
-        NoTransaction.require("Reading the gateway's model prices");
+        return those(companyId, settingsAt, gateway, listing -> !listing.priced());
+    }
+
+    /** The decision models the gateway lists (ADR-0142), sorted; none when its list cannot be read. */
+    List<String> deciding(UUID companyId, Instant settingsAt, Gateway gateway) {
+        return those(companyId, settingsAt, gateway, GatewayAdapter.Listing::decides);
+    }
+
+    private List<String> those(UUID companyId, Instant settingsAt, Gateway gateway,
+            Predicate<GatewayAdapter.Listing> which) {
+        NoTransaction.require("Reading the gateway's models");
         if (!gateway.managed()) {
             return List.of();
         }
         Listed list = list(companyId, settingsAt, gateway, time.now());
         return list == null ? List.of()
-                : list.models().entrySet().stream().filter(model -> !model.getValue().priced()).map(Map.Entry::getKey)
+                : list.models().entrySet().stream().filter(model -> which.test(model.getValue())).map(Map.Entry::getKey)
                     .sorted().toList();
     }
 

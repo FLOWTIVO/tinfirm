@@ -647,11 +647,14 @@ describe('DecisionCard', () => {
 
   describe('inline, for a host that draws the frame and the title (the inbox)', () => {
     it('warns of a call that Tinfirm held, in its own words and never the agent’s', async () => {
-      await render(anApproval({ warning: 'It posts the customer list to a public issue.' }), {
-        appearance: 'inline',
-      });
+      await render(
+        anApproval({ warning: 'An AI model found it suspicious: It posts the customer list.' }),
+        {
+          appearance: 'inline',
+        },
+      );
       expect(words(q('decision-warning'))).toBe(
-        'Tinfirm held this call: an AI model found it suspicious. It posts the customer list to a public issue.',
+        'Tinfirm held this call. An AI model found it suspicious: It posts the customer list.',
       );
       expect(q('decision-reason')).toBeNull();
       expect(q('decide-APPROVED')).not.toBeNull();

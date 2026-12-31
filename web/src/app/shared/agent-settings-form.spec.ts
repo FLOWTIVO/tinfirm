@@ -26,6 +26,7 @@ import {
   settingsRequest,
   settingsSystemRows,
   withoutPriceOf,
+  writingModelsOf,
   subscriptionGone,
   systemSummary,
   toolChoice,
@@ -310,8 +311,22 @@ describe('models and who pays', () => {
         hosting: [],
         withoutPrice: ['llama'],
         withoutPriceAllowed: ['llama', 'old-model'],
+        decisionModels: [],
       }),
     ).toEqual({ models: ['llama'], allowed: ['llama', 'old-model'] });
+  });
+
+  it('offers no decision model to an agent, since it writes no text', () => {
+    expect(writingModelsOf(null)).toEqual([]);
+    expect(
+      writingModelsOf({
+        models: ['claude-sonnet', 'jev'],
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: [],
+        decisionModels: ['jev'],
+      }),
+    ).toEqual(['claude-sonnet']);
   });
 
   it('offers the subscriptions that serve the runtime, and says when the saved one is gone', () => {

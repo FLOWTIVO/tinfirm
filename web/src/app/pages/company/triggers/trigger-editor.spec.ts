@@ -52,6 +52,7 @@ function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> 
       hosting: [],
       withoutPrice: [],
       withoutPriceAllowed: [],
+      decisionModels: [],
     },
     [`GET ${API}/me/model-access`]: aModelAccess(),
     [`GET ${API}/triggers`]: { items: [] },

@@ -17,8 +17,17 @@ import { CallChecks } from './call-checks';
 const BASE = '/api/companies/c1';
 const SETTINGS = `${BASE}/run-review/settings`;
 
+/** A company that never chose anything: off, with what an admin finds chosen when they turn it on. */
+const OFF: RunReviewSettings = {
+  checked: 'OFF',
+  rules: ['NEW_TOOL', 'SECRET', 'HIDDEN_TEXT'],
+  checkReads: true,
+  holdUnanswered: true,
+  modelsNotAllowed: [],
+};
+
 const companyKey = (overrides: Partial<ModelAccessView> = {}): ModelAccessView => ({
-  ...aModelAccess({ models: ['claude-haiku-4-5'], modelsOverridden: true, ...overrides }),
+  ...aModelAccess({ models: ['claude-haiku-4-5', 'jev'], modelsOverridden: true, ...overrides }),
   principalId: undefined,
 });
 
@@ -53,10 +62,11 @@ describe('CallChecks', () => {
       served.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
       served.flush({
-        models: ['claude-haiku-4-5', 'gpt-5.4'],
+        models: ['claude-haiku-4-5', 'gpt-5.4', 'jev', 'clef'],
         hosting: [],
         withoutPrice: [],
         withoutPriceAllowed: [],
+        decisionModels: ['clef', 'jev'],
       });
     }
     await settle();
@@ -64,13 +74,22 @@ describe('CallChecks', () => {
   }
 
   const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
-  const select = () => el.querySelector<HTMLSelectElement>('#check-model')!;
-  const choose = async (value: string) => {
-    select().value = value;
-    select().dispatchEvent(new Event('change'));
+  const select = (id: string) => el.querySelector<HTMLSelectElement>(`#checks-${id}`);
+  const options = (id: string) => Array.from(select(id)!.options).map((o) => [o.value, words(o)]);
+  const changed = async () => {
     await settle();
     await fixture.whenStable();
   };
+  const choose = async (id: string, value: string) => {
+    select(id)!.value = value;
+    select(id)!.dispatchEvent(new Event('change'));
+    await changed();
+  };
+  const tick = async (box: HTMLInputElement) => {
+    box.click();
+    await changed();
+  };
+  const rule = (name: string) => el.querySelector<HTMLInputElement>(`[data-rule=${name}]`)!;
   const save = async () => {
     submitForm(el.querySelector('form'));
     await settle();
@@ -79,74 +98,129 @@ describe('CallChecks', () => {
 
   afterEach(() => http.verify());
 
-  it('chooses a model the company key allows, and takes it away again', async () => {
-    await open({ checkModelAllowed: false });
-    expect(Array.from(select().options).map((o) => [o.value, words(o)])).toEqual([
-      ['', 'None: no call is checked'],
+  it('is off at first, and turns on with every rule and the models chosen', async () => {
+    await open(OFF);
+    expect(options('when')).toEqual([
+      ['OFF', 'Off'],
+      ['BEFORE_CALL', 'Before the call runs'],
+      ['AFTER_CALL', 'Without waiting'],
+    ]);
+    expect(select('every')).toBeNull();
+    expect(q('save-checks')).toBeNull();
+
+    await choose('when', 'BEFORE_CALL');
+    expect(options('every')).toEqual([
+      ['', 'None: only the rules look'],
+      ['jev', 'jev (decision model)'],
       ['claude-haiku-4-5', 'claude-haiku-4-5'],
     ]);
-    expect(q('save-check-model')).toBeNull();
-    expect(q('check-warning')).toBeNull();
+    expect(options('flagged')).toEqual([
+      ['', 'None'],
+      ['claude-haiku-4-5', 'claude-haiku-4-5'],
+      ['jev', 'jev (decision model)'],
+    ]);
+    expect(q('checks-reads')).toBeNull();
+    await choose('every', 'jev');
+    expect(q('checks-slow')).toBeNull();
+    expect(options('flagged')[0]).toEqual(['', 'None: the model above decides']);
+    await tick(q('checks-reads') as HTMLInputElement);
+    await choose('flagged', 'claude-haiku-4-5');
+    await choose('unanswered', 'RUN');
+    await tick(rule('HIDDEN_TEXT'));
 
-    await choose('claude-haiku-4-5');
-    let put = await save();
-    expect(put.request.body).toEqual({ checkModel: 'claude-haiku-4-5' });
+    const put = await save();
+    expect(put.request.body).toEqual({
+      checked: 'BEFORE_CALL',
+      rules: ['NEW_TOOL', 'SECRET'],
+      everyCallModel: 'jev',
+      checkReads: false,
+      flaggedCallModel: 'claude-haiku-4-5',
+      holdUnanswered: false,
+    });
     // A second press while it saves asks nothing.
     submitForm(el.querySelector('form'));
-    put.flush({ checkModel: 'claude-haiku-4-5', checkModelAllowed: true });
-    await settle();
-    await fixture.whenStable();
-    expect(notify.success).toHaveBeenCalledWith(
-      'Saved',
-      'claude-haiku-4-5 checks unusual calls before they run.',
-    );
-    expect(q('save-check-model')).toBeNull();
-
-    await choose('');
-    put = await save();
-    expect(put.request.body).toEqual({ checkModel: null });
-    put.flush({ checkModelAllowed: false });
-    await settle();
-    expect(notify.success).toHaveBeenLastCalledWith('Saved', 'No call is checked before it runs.');
+    put.flush({ ...put.request.body, modelsNotAllowed: [] });
+    await changed();
+    expect(notify.success).toHaveBeenCalledWith('Saved', 'Tool calls are checked before they run.');
+    expect(q('save-checks')).toBeNull();
   });
 
-  it('says why calls run unchecked: the key no longer allows the model', async () => {
-    await open({ checkModel: 'gpt-5.4', checkModelAllowed: false });
-    expect(words(q('check-warning'))).toBe(
-      'The company key no longer allows gpt-5.4: calls run unchecked until you choose another model or widen the key’s models.',
+  it('warns that every call waits for a model that is no decision model, unless none waits', async () => {
+    await open({ ...OFF, checked: 'BEFORE_CALL', everyCallModel: 'claude-haiku-4-5' });
+    expect(words(q('checks-slow'))).toBe(
+      'claude-haiku-4-5 is no decision model: every call waits for it, a few seconds each time.',
     );
+    await choose('when', 'AFTER_CALL');
+    expect(q('checks-slow')).toBeNull();
+    // Nothing is held then, so there is nothing to say about a call nobody judged.
+    expect(select('unanswered')).toBeNull();
   });
 
-  it('says why the latest check gave no answer', async () => {
+  it('asks for a rule or a model that looks at every call', async () => {
+    await open({ ...OFF, checked: 'BEFORE_CALL', rules: ['SECRET'] });
+    await tick(rule('SECRET'));
+    submitForm(el.querySelector('form'));
+    await changed();
+    expect(words(q('checks-error'))).toBe(
+      'Choose a rule, or a model that looks at every call. Or turn the checks off.',
+    );
+    await tick(rule('SECRET'));
+    expect(q('checks-error')).toBeNull();
+    expect(q('save-checks')).toBeNull();
+  });
+
+  it('says why nobody asks a model: the key no longer allows it', async () => {
     await open({
-      checkModel: 'claude-haiku-4-5',
-      checkModelAllowed: true,
+      ...OFF,
+      checked: 'AFTER_CALL',
+      flaggedCallModel: 'gpt-5.4',
+      modelsNotAllowed: ['gpt-5.4'],
+    });
+    expect(options('flagged')[1]).toEqual(['gpt-5.4', 'gpt-5.4 (not offered now)']);
+    expect(words(q('checks-warning'))).toBe(
+      'The company key no longer allows gpt-5.4, so nobody asks it. Choose another model, or widen the key’s models.',
+    );
+  });
+
+  it('says why a model gave no answer', async () => {
+    await open({
+      ...OFF,
+      checked: 'BEFORE_CALL',
+      everyCallModel: 'jev',
       lastFailure: {
         at: '2026-12-31T05:00:00Z',
+        model: 'jev',
         code: 'BUDGET_SPENT',
         detail: 'The company’s own key’s budget is spent',
       },
     });
-    expect(words(q('check-warning'))).toMatch(
-      /^The latest check, .+, gave no answer, and its call ran unchecked\. The company’s own key’s budget is spent$/,
+    expect(words(q('checks-warning'))).toMatch(
+      /^jev gave no answer on .+\. The company’s own key’s budget is spent$/,
     );
-    await choose('');
-    expect(q('check-warning')).toBeNull();
+    await choose('every', '');
+    expect(q('checks-warning')).toBeNull();
   });
 
   it('offers no model without a gateway, and shows a refusal', async () => {
     await open(
-      { checkModel: 'claude-haiku-4-5', checkModelAllowed: false },
+      {
+        ...OFF,
+        checked: 'BEFORE_CALL',
+        flaggedCallModel: 'claude-haiku-4-5',
+        modelsNotAllowed: ['claude-haiku-4-5'],
+      },
       { key: companyKey({ gatewayConfigured: false, models: [] }), unconfigured: true },
     );
-    expect(words(q('check-model-note'))).toBe('Set up the model gateway under Model access first.');
-    // The model chosen before can still be taken away.
-    expect(select().disabled).toBe(false);
-    await choose('');
+    expect(words(q('checks-model-note'))).toBe(
+      'Set up the model gateway under Model access to choose a model.',
+    );
+    // The model chosen before can still be taken away, and the rules work without one.
+    expect(select('flagged')!.disabled).toBe(false);
+    await choose('flagged', '');
     const put = await save();
+    expect(put.request.body.flaggedCallModel).toBeNull();
     put.flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
-    await settle();
-    await fixture.whenStable();
-    expect(words(q('check-error'))).toBe('Only owners and admins can choose the model.');
+    await changed();
+    expect(words(q('checks-error'))).toBe('Only owners and admins can change this.');
   });
 });

@@ -66,6 +66,7 @@ describe('MemorySettingsSection', () => {
         hosting: [],
         withoutPrice: [],
         withoutPriceAllowed: [],
+        decisionModels: [],
       });
     }
     await settle();

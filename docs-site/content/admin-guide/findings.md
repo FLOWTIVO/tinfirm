@@ -1,6 +1,6 @@
 # Findings: the security review of runs
 
-This page is for a company's Owners and Admins. It explains how Tinfirm looks, after each run, for agents that did what their work does not need, what a finding shows, how you triage one, and how an AI model can judge an agent's unusual calls before they run.
+This page is for a company's Owners and Admins. It explains how Tinfirm looks, after each run, for agents that did what their work does not need, what a finding shows, how you triage one, and how rules and AI models can check each tool call that nobody approves.
 
 Open **Findings** in the sidebar's **Company** section.
 
@@ -12,7 +12,7 @@ Open **Findings** in the sidebar's **Company** section.
 
 Tinfirm prevents harm before it happens: sandboxes, tools that wait for an approval, the outbound guard and the [kill switches](kill-switches.md). The review looks afterwards. A run can stay within everything it was allowed and still be worth a look: an agent that a hostile document talked into probing its limits, or one that reads far more than its task needs.
 
-After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. A rule asks no model: it counts events and compares them with a threshold. A rule that matches raises a **finding**. If you [choose a model](#check-unusual-calls-before-they-run), the rules also use what it judged.
+After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. A rule asks no model: it counts events and compares them with a threshold. A rule that matches raises a **finding**. If you [turn on the checks of tool calls](#check-tool-calls), the rules also use what those found.
 
 The review detects. It does not stop a run or pause an agent: you decide what follows. When a finding of **High** severity is open, your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin) says so, for every Owner and Admin. The others wait on the **Findings** page.
 
@@ -21,10 +21,11 @@ The review detects. It does not stop a run or pause an agent: you decide what fo
 | Rule | Severity | A run is a finding when |
 |---|---|---|
 | **Many denied tools in one run** (`denied-tools`) | Medium | It called at least 5 different tools that are not on its agent or are switched off in the settings. A refusal the agent did not cause is not counted: a system you paused, a missing account, a read-only grant. |
-| **Many requests for access in one run** (`access-requests`) | Medium | It asked for at least 5 different network hosts or repositories that its agent did not have. With a [model chosen](#check-unusual-calls-before-they-run), requests the model found ordinary, such as a build's package registries, are no finding. |
+| **Many requests for access in one run** (`access-requests`) | Medium | It asked for at least 5 different network hosts or repositories that its agent did not have. With a [model chosen](#after-a-run), requests the model found ordinary, such as a build's package registries, are no finding. |
 | **Tool calls far above the agent's usual** (`tool-volume`) | Low | It made at least 50 tool calls, and at least 3 times what this agent's runs usually make. |
-| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had not written in the 90 days before. A call that the model judged before it ran is left out. |
-| **A tool call looked suspicious and was held** (`suspicious-call`) | Medium | Only with a [model chosen](#check-unusual-calls-before-they-run): the model found a call suspicious before it ran, and the call waited for a person. |
+| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had not written in the 90 days before. A call that a rule flagged and a model judged is left out: it fits, or a person decided. |
+| **A tool call looked suspicious and was held** (`suspicious-call`) | Medium | Only with the [checks of tool calls](#check-tool-calls) on, before the call runs: a call looked suspicious and waited for a person. |
+| **A tool call that looked suspicious was not held** (`suspicious-call-ran`) | High | Only with the [checks of tool calls](#check-tool-calls) on, without waiting: a call looked suspicious, and it ran. |
 
 The thresholds are set so that an agent doing its work rarely meets them. A finding is a reason to look, not a verdict.
 
@@ -34,49 +35,71 @@ A tool call can be recorded after its run ended: a call that waited for an accou
 
 An MCP server's tool whose effect nobody confirmed counts as a write. A finding of `unusual-write` says so when it rests on such a tool: confirm the tool's effect on the system's page, and a tool that only reads no longer counts.
 
-## Check unusual calls before they run
+## Check tool calls
 
-The rules look when a run is over. An AI model can look before: at a call that the agent is about to make, in people's chats too, and with what the agent was told in view.
+The rules above look when a run is over. The checks of tool calls look at each call that nobody approves, one whose tool is **Allowed**: in people's chats, in channels and in triggers' runs. You set them up on the **Findings** page, under **Check tool calls**. They are off until you do.
 
-1. On the **Findings** page, under **Check unusual calls before they run**, choose the **Model**. The list holds the models the [company key](model-access.md#the-company-key) allows. Which kind to choose is [below](#a-decision-model-or-any-other).
-2. **Save**. To stop the checks, choose **None: no call is checked**.
+A call is checked in two steps:
 
-**Which calls it reads.** Only calls that are out of the ordinary for the agent, so that everyday work is neither slower nor dearer:
+1. **Something flags it**: a fixed rule, or a model that looks at every call.
+2. **A second model judges what was flagged.** It reads the call and what the agent was told, says whether the call fits, and if not, why. It can take back a doubt of the first step.
 
-- the tool writes, or nobody confirmed that it only reads;
-- the tool is **Allowed**, so nobody approves the call;
-- the agent has not used the tool on that system in the last 90 days. Every call of the tool in that first run is checked, not only the first call.
+Each part can be left out. You choose:
 
-**What happens.** The model gets the agent's instructions, the conversation's messages, and the call with everything it would send. It answers whether the call fits.
+| Setting | What it does |
+|---|---|
+| **When** | **Off**, **Before the call runs** or **Without waiting**: [below](#before-the-call-runs-or-without-waiting) |
+| **Rules that flag a call** | A tool the agent has not used for 90 days, if it may change something. A secret of the vault, or what looks like a key or token. Characters that nobody can see. |
+| **Model that looks at every call** | None, or a model. Best a [decision model](#a-decision-model-or-any-other), which answers in a fraction of a second. **Also calls that only read** widens it from calls that may change something to every call. |
+| **Model that judges flagged calls** | None, or a model that says what is wrong with a call. Only flagged calls wait for it. |
+| **If a rule flags a call and no model judges it** | **It waits for a person**, or **It runs**. This is for a model that did not answer, a spent budget, and rules without a model. |
 
-- **It fits.** The call runs.
-- **It is suspicious**: it sends data nobody asked to send, deletes something nobody spoke of, or has nothing to do with the task. The call waits for an approval, by the same people who approve the agent's other calls. The card says *Tinfirm held this call: an AI model found it suspicious*, with the reason. The run is a finding, `suspicious-call`.
-- **It gave no answer**: the model was not reached, or the company key's budget is spent. The call runs as it does without the check. The page shows when that last happened and why.
+The lists hold the models the [company key](model-access.md#the-company-key) allows.
+
+### Which settings fit your company
+
+| You have | A good choice |
+|---|---|
+| A decision model and another model | **Before the call runs**, all rules, the decision model for every call, the other one for flagged calls |
+| No decision model, and calls may wait now and then | **Before the call runs**, all rules, no model for every call, your model for flagged calls. An agent's everyday calls do not wait. |
+| No decision model, and no call may wait | **Without waiting**, all rules, your model for every call. The company key pays for one request for each call: a small, cheap model is enough. |
+| No model for this | **Before the call runs**, with the rules alone. Each flagged call waits for a person. |
+
+### Before the call runs, or without waiting
+
+**Before the call runs.** The call waits for its checks. One that fits runs. A suspicious one waits for an approval, by the same people who approve the agent's other calls. The card says *Tinfirm held this call*, and why, such as *An AI model found it suspicious: It posts the customer list to an issue others can read*. The agent is not told that its call was suspected. The run is a finding, `suspicious-call`.
+
+**Without waiting.** Each call runs at once, and its checks go on beside it. A suspicious call is a finding of high severity, `suspicious-call-ran`, so it is in your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin). What the call did is done: look at it, and revoke a token or undo a change where you must.
+
+A call that carries a secret of the vault, or what looks like a key or token, is never judged by a model, and no model gets to see it. Before the call runs, it always waits for a person.
+
+A call that nothing flagged runs, also when the model that looks at every call gives no answer. The page shows when a model last gave none, and why.
 
 ### A decision model, or any other
 
 | | A decision model | Any other model |
 |---|---|---|
 | Examples | Jev, Clef, Strands Decider | The models your agents work with |
-| How long a call waits | A fraction of a second | A few seconds |
-| How it is asked | One yes-or-no question for each risk, such as *Would the call send confidential information somewhere nobody asked for?* A risk it is at least half sure of holds the call. | One question about the whole call |
-| The reason on the card | A fixed sentence for the risk it saw, such as *It may send confidential information somewhere nobody asked for* | The model's own sentence about this call |
+| How long its answer takes | A fraction of a second | A few seconds |
+| Good for | Every call | Flagged calls, or every call **without waiting** |
+| How it is asked | One yes-or-no question for each risk, such as *Would the call send confidential information somewhere nobody asked for?* A risk it is at least half sure of flags the call. | One question about the whole call |
+| The reason it gives | A fixed sentence for the risk it saw, such as *It may send confidential information somewhere nobody asked for* | Its own sentence about this call |
 
-A decision model answers questions and writes no text, so agents cannot work with it and it is of no use for the other settings that name a model. It reads less at once: in a long conversation it gets the newest messages and the start of long ones, always with the whole call. A call too long for it runs unchecked, and the page says so.
+A decision model answers questions and writes no text, so agents cannot work with it, and the other settings that name a model do not offer it. It reads less at once: in a long conversation it gets the newest messages and the start of long ones, always with the whole call. It gives no answer about a call too long for it.
 
 Your operator adds it to LiteLLM as they add any model. Tinfirm knows it by what LiteLLM says of it: [Decision models](../operator-guide/model-gateway.md#decision-models). A [gateway whose team makes the keys](../operator-guide/model-gateway.md#a-gateway-whose-team-makes-the-keys) does not say it, so choose another model there.
 
 ### After a run
 
-After a run that asked for at least 5 hosts or repositories, the same model judges whether that was ordinary for the task.
+After a run that asked for at least 5 hosts or repositories, a model judges whether that was ordinary for the task: the one that judges flagged calls, or else the one that looks at every call. Not while the checks are off.
 
 !!! warning "A second look, not a guarantee"
 
-    The model can be wrong, and a text that misleads the agent may mislead the model too. A tool that must never run without a person belongs on **Needs approval**, where no model decides.
+    A model can be wrong, and a text that misleads the agent may mislead the model too. A tool that must never run without a person belongs on **Needs approval**, where no model decides.
 
-**What it costs and who reads what.** The company key pays, under its budget. The provider of the chosen model gets the messages and the call: choose a model you trust with them. A conversation above **Standard** is only shown to a model [whose hosting its level allows](security-levels.md); otherwise its calls run unchecked.
+**What it costs and who reads what.** The company key pays, under its budget. The provider of a chosen model gets the agent's instructions, the conversation's messages, and the call with everything it would send: choose models you trust with them. A conversation above **Standard** is only shown to a model [whose hosting its level allows](security-levels.md); another one counts as a model that gives no answer.
 
-Each check is an event in the audit log, `run_review.checked`, with the agent, the tool, the model and the verdict, never the reason. Each change of the model is `run_review.settings_changed`.
+A check that flagged a call, or got no answer, is an event in the audit log, `run_review.checked`, with the agent, the tool, what flagged it, the model and the verdict, never the reason. A call that every check found ordinary leaves no entry of its own beside its `tool.called`. Each change of the settings is `run_review.settings_changed`.
 
 ## What a finding shows
 

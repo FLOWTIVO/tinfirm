@@ -54,13 +54,13 @@ public interface AuditRunEvents {
     List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit);
 
     /**
-     * What the company's model said of the run (ADR-0142): its {@code run_review.checked} events, oldest first, at most
+     * What the checks of the run said (ADR-0142): its {@code run_review.checked} events, oldest first, at most
      * {@code limit}. Those recorded after the run's end too.
      */
     List<Event> checksOfRun(UUID companyId, UUID runId, int limit);
 
-    /** Whether the company's model was asked about a call of this tool of this system in the run (ADR-0142). */
-    boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool);
+    /** Whether a call of this tool of this system in the run was flagged as one of a new tool, NEW_TOOL (ADR-0142). */
+    boolean flaggedAsNew(UUID companyId, UUID runId, UUID systemId, String tool);
 
     /** The conversation's {@code conversation.started}. */
     Optional<Event> conversationStart(UUID companyId, UUID conversationId);

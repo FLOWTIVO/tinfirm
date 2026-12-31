@@ -149,7 +149,7 @@ describe('Findings', () => {
     }
     for (const req of http.match(JOBS)) req.flush(options.jobs ?? []);
     for (const req of http.match(STATUS)) req.flush({ runsSkipped: options.skipped ?? 0 });
-    // The check of unusual calls has its own spec.
+    // The checks of tool calls have their own spec.
     for (const url of [
       'run-review/settings',
       'model-access/company-key',

@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
-import com.flowtivo.tinfirm.conversation.CallChecks;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.run.ActiveRun;
@@ -48,8 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@code ConversationBindings.resolve}) and checked: gone is {@code ACCOUNT_GONE}, waiting parks the call
  * ({@link ParkedCalls}) and answers {@code PENDING} with the binding's id, a read-only grant refuses a write
  * ({@code TOOL_DENIED} naming the grant); {@code ASK} raises the approval and answers {@code PENDING} with it.</li>
- * <li>{@code ALLOW}: a call that may change something is shown to the check of unusual calls ({@link UnusualCalls},
- * ADR-0142), which holds a suspicious one for a person's approval. Else the call is claimed in the journal
+ * <li>{@code ALLOW}: the call is shown to the checks of tool calls ({@link CheckedCalls}, ADR-0142), which may hold it for
+ * a person's approval. Else it is claimed in the journal
  * ({@link ToolJournal}, package R; {@code RUN_NOT_ACTIVE} for a run that ended meanwhile), runs ({@link ToolRunner},
  * purpose {@code run-tool:{runId}}) until shortly before the tool timeout, and its answer is the system's
  * ({@code DONE}), or the system module's refusal ({@code REJECTED}); a credential the system refused (a {@code 401})
@@ -82,6 +81,9 @@ class ToolCalls {
 
     /** How often a request reads the row of a call that runs elsewhere. */
     static final Duration POLL = Duration.ofMillis(500);
+
+    /** A call whose checks (ADR-0142) took longer is looked at anew before it runs: something may have changed. */
+    private static final Duration SHORT = Duration.ofSeconds(1);
 
     static final String INVALID_REQUEST = "INVALID_REQUEST";
 
@@ -122,13 +124,13 @@ class ToolCalls {
 
     private final ConversationWorkers workers;
 
-    private final UnusualCalls unusual;
+    private final CheckedCalls checks;
 
     ToolCalls(ConversationCore core, ConversationTools tools, DecisionStore decisionStore, DecisionOps decisions,
             ParkedCalls parked, ParkedCallStore parkedStore, ToolRunner runner, ToolAudit audit, Settings settings,
             SystemTools systemTools, SystemTransactions transactions, ToolJournal journal,
-            ConversationWorkers workers, UnusualCalls unusual) {
-        this.unusual = unusual;
+            ConversationWorkers workers, CheckedCalls checks) {
+        this.checks = checks;
         this.core = core;
         this.tools = tools;
         this.decisionStore = decisionStore;
@@ -208,19 +210,19 @@ class ToolCalls {
     }
 
     /**
-     * A call that nobody approves, shown to the check of unusual calls (ADR-0142), outside any transaction. Once a model
-     * was asked, seconds have passed and everything is checked again; a call it found suspicious waits for a person's
-     * approval instead of running. A request sent again meanwhile finds that approval, or the journal's row.
+     * A call that nobody approves, shown to the checks of tool calls (ADR-0142), outside any transaction. One they hold
+     * waits for a person's approval instead of running, once everything was checked again; so is one they took long
+     * over. A request sent again meanwhile finds that approval, or the journal's row.
      */
     private Checked judged(ActiveRun run, UUID requestId, String name, JsonNode arguments, Checked checked,
             long deadline) {
-        CallChecks.Verdict verdict = unusual.check(Objects.requireNonNull(checked.call()), checked.what(),
-                UnusualCalls.within(Duration.ofNanos(Math.max(0, deadline - System.nanoTime()))));
-        if (verdict instanceof CallChecks.Verdict.NotAsked) {
+        long asked = System.nanoTime();
+        String held = checks.held(Objects.requireNonNull(checked.call()), checked.what(),
+                CheckedCalls.within(Duration.ofNanos(Math.max(0, deadline - asked))));
+        if (held == null && System.nanoTime() - asked < SHORT.toNanos()) {
             return checked;
         }
-        String suspicion = verdict instanceof CallChecks.Verdict.Suspicious suspicious ? suspicious.reason() : null;
-        return transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, suspicion));
+        return transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, held));
     }
 
     /**
@@ -422,11 +424,11 @@ class ToolCalls {
     /**
      * The checks of a call, in the caller's transaction.
      *
-     * @param suspicion why the check of unusual calls found it suspicious (ADR-0142): it waits for an approval, whatever
-     *                  its tool's mode; null for a call not checked, or one that fits
+     * @param holdReason why the checks of tool calls hold it (ADR-0142): it waits for an approval, whatever its tool's
+     *                   mode; null for a call they let run, or that was not shown to them
      */
     private Checked check(ActiveRun run, UUID requestId, String name, JsonNode arguments,
-            @Nullable String suspicion) {
+            @Nullable String holdReason) {
         // The conversation's row first, then read: an end that commits meanwhile is seen, and nothing is raised or
         // parked in an ended conversation.
         decisionStore.lockConversation(run.conversationId());
@@ -515,7 +517,7 @@ class ToolCalls {
         boolean proposedOnly = tools.shadow(conversation) && mode instanceof ToolRules.Decision.Ask writing
                 && writing.effect() == ToolEffect.WRITE;
         boolean asks = mode instanceof ToolRules.Decision.Ask && !proposedOnly;
-        if (asks || suspicion != null) {
+        if (asks || holdReason != null) {
             boolean twoApprovers = asks && mode instanceof ToolRules.Decision.Ask ask && ask.twoApprovers();
             if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                 return Checked.answer(rejected(run, requestId, TOO_MANY_REQUESTS, "This conversation has "
@@ -526,7 +528,7 @@ class ToolCalls {
                     DecisionSubject.toolCall(target.system().id(), name, target.tool(), valid.arguments(),
                             valid.what()),
                     // Shown to who decides, on the decision: its card is one of the agent's messages.
-                    suspicion, true, approvalCard(name, valid.what(), texts.names(target.system()), twoApprovers),
+                    holdReason, true, approvalCard(name, valid.what(), texts.names(target.system()), twoApprovers),
                     twoApprovers);
             return Checked.answer(RunnerMessages.RunRequestAck.pending(run.runId(), requestId,
                     approval.decision().id(), approvalPending(name, texts, approval.decision().twoApprovers())));

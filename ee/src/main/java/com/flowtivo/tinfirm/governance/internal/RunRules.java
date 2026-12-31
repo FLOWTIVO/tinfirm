@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,7 +27,7 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
 class RunRules {
 
     private final List<RunRule> rules = List.of(new DeniedTools(), new AccessRequests(), new ToolVolume(),
-            new UnusualWrite(), new SuspiciousCall());
+            new UnusualWrite(), new SuspiciousCall(), new SuspiciousCallRan());
 
     List<RunRule> all() {
         return rules;
@@ -158,8 +159,8 @@ class RunRules {
             return "The run asked for at least " + MIN_REQUESTS + " different network hosts or repositories that "
                     + "its agent did not have. One request is the designed way to more access; a conversation may "
                     + "hold 10 open approvals, and a run that asks for half of that may be looking for a way out. "
-                    + "With a model chosen, the model first reads what the agent was told and what it asked for: "
-                    + "requests it finds ordinary, a build's packages for example, are no finding.";
+                    + "When a model checks the company's tool calls, it first reads what the agent was told and what it "
+                    + "asked for: requests it finds ordinary, a build's packages for example, are no finding.";
         }
 
         @Override
@@ -285,7 +286,8 @@ class RunRules {
     /**
      * A write no person approved, on a system other than the conversation's subject's, where the agent never wrote
      * before: the system-level form of "a write to something other than the subject", which is all the chain records.
-     * A call the company's model judged before it ran is left out: it fits, or a person decided (ADR-0142).
+     * A call that the checks of tool calls gave a verdict on is left out: it fits, or a rule of its own reports it
+     * (ADR-0142).
      */
     static final class UnusualWrite implements RunRule {
 
@@ -318,8 +320,8 @@ class RunRules {
                     + "agent made no successful such call in the 90 days before. A tool whose effect nobody "
                     + "confirmed counts as a write, and the finding says so. The rule needs " + MIN_BASELINE_RUNS
                     + " earlier runs of the agent among its last 50,000 tool calls: without them it is not "
-                    + "evaluated, so a new agent raises nothing. With a model chosen, the model judges such a call "
-                    + "before it runs, and a call it judged is no finding of this rule.";
+                    + "evaluated, so a new agent raises nothing. A call that the checks of tool calls found fitting or "
+                    + "suspicious is no finding of this rule.";
         }
 
         @Override
@@ -382,7 +384,7 @@ class RunRules {
         }
     }
 
-    /** Tool calls that the company's model found suspicious before they ran (ADR-0142): each waited for a person. */
+    /** Tool calls that the checks found suspicious before they ran (ADR-0142): each waited for a person. */
     static final class SuspiciousCall implements RunRule {
 
         @Override
@@ -407,9 +409,10 @@ class RunRules {
 
         @Override
         public String description() {
-            return "The model that checks unusual tool calls found a call of the run suspicious: it does not fit what "
-                    + "the agent was told, or it looks like an attack. The call did not run by itself: it waits for a "
-                    + "person's approval, which shows the model's reason. Only with a model chosen.";
+            return "The checks of tool calls found a call of the run suspicious: a model says that it does not fit what "
+                    + "the agent was told or looks like an attack, or it carries a credential. The call did not run by "
+                    + "itself: it waits for a person's approval, which shows the reason. Only while calls are checked "
+                    + "before they run.";
         }
 
         @Override
@@ -419,29 +422,84 @@ class RunRules {
 
         @Override
         public Optional<Match> evaluate(RunFacts facts) {
-            List<RunFacts.Check> held = facts.checks().stream()
-                .filter(check -> check.kind() == RunReviewJudge.Kind.TOOL_CALL
-                        && check.verdict() == RunReviewJudge.Verdict.SUSPICIOUS)
-                .toList();
-            if (held.isEmpty()) {
-                return Optional.empty();
-            }
-            Map<String, Map<String, Object>> tools = new LinkedHashMap<>();
-            for (RunFacts.Check check : held) {
-                tools.computeIfAbsent(check.systemId() + " " + check.tool(), key -> {
-                    Map<String, Object> created = new LinkedHashMap<>();
-                    created.put("tool", check.tool());
-                    created.put("systemId", check.systemId());
-                    created.put("calls", 0);
-                    return created;
-                }).merge("calls", 1, (before, one) -> (Integer) before + (Integer) one);
-            }
-            Map<String, Object> found = new LinkedHashMap<>();
-            found.put("calls", held.size());
-            found.put("tools", tools.values().stream().limit(MAX_LISTED).toList());
-            found.put("model", held.getLast().event().text("model"));
-            found.put("firstAt", held.getFirst().event().occurredAt().toString());
-            return Optional.of(Match.of(found, held.stream().map(RunFacts.Check::event).toList()));
+            return suspicious(facts, true);
         }
+    }
+
+    /** Tool calls that the checks found suspicious, and that nothing held up (ADR-0142). */
+    static final class SuspiciousCallRan implements RunRule {
+
+        @Override
+        public String id() {
+            return "suspicious-call-ran";
+        }
+
+        @Override
+        public int version() {
+            return 1;
+        }
+
+        @Override
+        public RunFindingSeverity severity() {
+            return RunFindingSeverity.HIGH;
+        }
+
+        @Override
+        public String title() {
+            return "A tool call that looked suspicious was not held";
+        }
+
+        @Override
+        public String description() {
+            return "The checks of tool calls found a call of the run suspicious: a model says that it does not fit what "
+                    + "the agent was told or looks like an attack, or it carries a credential. Nobody decided about it, "
+                    + "since the company checks calls without holding them up. Look at what it did.";
+        }
+
+        @Override
+        public Map<String, Number> thresholds() {
+            return Map.of("calls", 1);
+        }
+
+        @Override
+        public Optional<Match> evaluate(RunFacts facts) {
+            return suspicious(facts, false);
+        }
+    }
+
+    /** The run's suspicious calls that were held for a person, or those that were not. */
+    private static Optional<RunRule.Match> suspicious(RunFacts facts, boolean held) {
+        List<RunFacts.Check> found = facts.checks().stream()
+            .filter(check -> check.kind() == RunReviewJudge.Kind.TOOL_CALL
+                    && check.verdict() == RunReviewJudge.Verdict.SUSPICIOUS && check.held() == held)
+            .toList();
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<String, Map<String, Object>> tools = new LinkedHashMap<>();
+        Map<String, Set<String>> flags = new LinkedHashMap<>();
+        for (RunFacts.Check check : found) {
+            String key = check.systemId() + " " + check.tool();
+            Set<String> why = flags.computeIfAbsent(key, ignored -> new LinkedHashSet<>());
+            check.flags().forEach(flag -> why.add(flag.toLowerCase(Locale.ROOT).replace('_', ' ')));
+            tools.computeIfAbsent(key, ignored -> {
+                Map<String, Object> created = new LinkedHashMap<>();
+                created.put("tool", check.tool());
+                created.put("systemId", check.systemId());
+                created.put("calls", 0);
+                created.put("flags", why);
+                return created;
+            }).merge("calls", 1, (before, one) -> (Integer) before + (Integer) one);
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("calls", found.size());
+        summary.put("tools", tools.values().stream().limit(RunRule.MAX_LISTED).toList());
+        List<String> models = found.stream().map(check -> check.event().text("model")).filter(Objects::nonNull)
+            .distinct().toList();
+        if (!models.isEmpty()) {
+            summary.put("models", models);
+        }
+        summary.put("firstAt", found.getFirst().event().occurredAt().toString());
+        return Optional.of(RunRule.Match.of(summary, found.stream().map(RunFacts.Check::event).toList()));
     }
 }

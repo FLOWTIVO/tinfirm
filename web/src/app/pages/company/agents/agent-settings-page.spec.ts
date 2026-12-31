@@ -60,6 +60,7 @@ describe('AgentSettingsPage', () => {
         hosting: [],
         withoutPrice: [],
         withoutPriceAllowed: [],
+        decisionModels: [],
       });
     else {
       gateway.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), {

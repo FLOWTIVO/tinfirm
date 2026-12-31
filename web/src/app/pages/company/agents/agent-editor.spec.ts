@@ -140,6 +140,7 @@ describe('AgentEditor', () => {
           hosting: [],
           withoutPrice: [],
           withoutPriceAllowed: [],
+          decisionModels: [],
         });
       else models.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'No' });
       http

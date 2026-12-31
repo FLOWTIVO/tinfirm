@@ -12,22 +12,20 @@ import com.flowtivo.tinfirm.conversation.CallChecks;
 import com.flowtivo.tinfirm.system.ToolEffect;
 
 /**
- * A call that nobody approves and that may change something, shown to {@link CallChecks} before it runs (ADR-0142),
- * outside any transaction. A check that fails is a call not judged: it never keeps a call from running.
+ * A call that nobody approves, shown to {@link CallChecks} before it runs (ADR-0142), outside any transaction. Checks
+ * that fail keep no call from running.
  */
 @Component
-class UnusualCalls {
+class CheckedCalls {
 
-    private static final Logger log = LoggerFactory.getLogger(UnusualCalls.class);
+    private static final Logger log = LoggerFactory.getLogger(CheckedCalls.class);
 
-    /** How long a call waits for its check at most; a shorter tool timeout leaves less ({@link #within}). */
+    /** How long a call waits for its checks at most; a shorter tool timeout leaves less ({@link #within}). */
     static final Duration WAIT = Duration.ofSeconds(15);
-
-    static final CallChecks.Verdict NOT_ASKED = new CallChecks.Verdict.NotAsked();
 
     private final ObjectProvider<CallChecks> checks;
 
-    UnusualCalls(ObjectProvider<CallChecks> checks) {
+    CheckedCalls(ObjectProvider<CallChecks> checks) {
         this.checks = checks;
     }
 
@@ -36,20 +34,22 @@ class UnusualCalls {
         return checks.getIfAvailable() != null;
     }
 
-    /** What the check says of the call; {@link #NOT_ASKED} for one that only reads. */
-    CallChecks.Verdict check(ToolRunner.Prepared call, @Nullable String what, Duration within) {
+    /** Why a person decides whether the call runs; null when it runs. */
+    @Nullable String held(ToolRunner.Prepared call, @Nullable String what, Duration within) {
         CallChecks port = checks.getIfAvailable();
-        if (port == null || call.effect() == ToolEffect.READ) {
-            return NOT_ASKED;
+        if (port == null) {
+            return null;
         }
         try {
-            return port.check(new CallChecks.Call(call.companyId(), call.conversationId(), call.runId(),
-                    call.agentId(), call.systemId(), call.name(), call.tool(), what, call.arguments()), within);
+            CallChecks.Verdict verdict = port.check(new CallChecks.Call(call.companyId(), call.conversationId(),
+                    call.runId(), call.agentId(), call.systemId(), call.name(), call.tool(),
+                    call.effect() != ToolEffect.READ, what, call.arguments()), within);
+            return verdict instanceof CallChecks.Verdict.Held held ? held.reason() : null;
         }
         catch (RuntimeException ex) {
             log.warn("A call of {} of conversation {} could not be checked, and runs unchecked", call.name(),
                     call.conversationId(), ex);
-            return new CallChecks.Verdict.NotJudged();
+            return null;
         }
     }
 

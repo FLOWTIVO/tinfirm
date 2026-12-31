@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.governance.internal;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -149,17 +150,16 @@ final class RunReviewQuestions {
 
     /** What the answers mean: suspicious for each risk the model is sure of, the surest first, two of them at most. */
     static RunReviewJudge.Judgement read(List<Risk> risks, Map<String, Double> yes) {
-        List<String> found = risks.stream()
+        List<Risk> found = risks.stream()
             .filter(risk -> yes.getOrDefault(risk.name(), 0.0) >= SURE)
             .sorted((one, other) -> Double.compare(yes.get(other.name()), yes.get(one.name())))
-            .limit(2)
-            .map(Risk::reason)
             .toList();
         if (!found.isEmpty()) {
-            return new RunReviewJudge.Judgement(RunReviewJudge.Verdict.SUSPICIOUS, String.join(" ", found), null, null);
+            return RunReviewJudge.Judgement.suspicious(
+                    String.join(" ", found.stream().limit(2).map(Risk::reason).toList()),
+                    found.stream().map(risk -> risk.name().toUpperCase(Locale.ROOT)).toList());
         }
-        return risks.stream().allMatch(risk -> yes.containsKey(risk.name()))
-                ? new RunReviewJudge.Judgement(RunReviewJudge.Verdict.FITS, null, null, null)
+        return risks.stream().allMatch(risk -> yes.containsKey(risk.name())) ? RunReviewJudge.Judgement.FITS
                 : RunReviewJudge.Judgement.notJudged("UNREADABLE", "The model did not answer every question");
     }
 }

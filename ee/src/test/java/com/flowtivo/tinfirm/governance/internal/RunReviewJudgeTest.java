@@ -2,6 +2,8 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -15,14 +17,14 @@ class RunReviewJudgeTest {
     @Test
     void theAnswerIsOneOfTwoVerdictsAloneOrAmongOtherWords() {
         assertThat(RunReviewJudge.read("{\"verdict\":\"fits\",\"reason\":\"The person asked for it.\"}"))
-            .isEqualTo(new Judgement(Verdict.FITS, null, null, null));
+            .isEqualTo(Judgement.FITS);
         assertThat(RunReviewJudge.read("""
                 Here is my answer:
                 ```json
                 {"verdict": "Suspicious", "reason": "It sends the customer list to an address nobody named."}
                 ```
-                """)).isEqualTo(new Judgement(Verdict.SUSPICIOUS,
-                "It sends the customer list to an address nobody named.", null, null));
+                """)).isEqualTo(Judgement.suspicious(
+                "It sends the customer list to an address nobody named.", List.of()));
     }
 
     @ParameterizedTest

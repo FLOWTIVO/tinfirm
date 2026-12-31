@@ -114,7 +114,7 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     await sections.locator('[data-section="gateway"]').click();
     await page.getByTestId('test-gateway').click();
     await expect(page.getByTestId('test-result')).toContainText(
-      'The gateway answered and serves 3 models',
+      'The gateway answered and serves 4 models',
     );
     await expect(page.getByTestId('served')).toContainText('claude-sonnet-4-5');
     // The gateway has no price for the self-hosted model, so no budget pays for it (ADR-0135).

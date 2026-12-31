@@ -481,9 +481,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                   aria-hidden="true"
                 />
                 <p class="min-w-0 break-words">
-                  <strong class="font-semibold"
-                    >Tinfirm held this call: an AI model found it suspicious.</strong
-                  >
+                  <strong class="font-semibold">Tinfirm held this call.</strong>
                   {{ d.warning }}
                 </p>
               </div>
@@ -861,9 +859,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
             }
             @if (d.warning) {
               <div class="flex flex-col gap-0.5">
-                <dt class="text-warning text-xs font-semibold">
-                  Tinfirm held this call: an AI model found it suspicious
-                </dt>
+                <dt class="text-warning text-xs font-semibold">Tinfirm held this call</dt>
                 <dd class="break-words" data-testid="decision-warning">{{ d.warning }}</dd>
               </div>
             }

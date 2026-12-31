@@ -22,7 +22,7 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * @param denials         its {@code tool.denied} events: one per denied tool
  * @param requests        the run's requests for access: the {@code decision.created} events that name it with a
  *                        host or a repository as their subject
- * @param checks          what the company's model said of the run: its {@code run_review.checked} events (ADR-0142),
+ * @param checks          what the checks of its calls and requests for access said: its {@code run_review.checked} events (ADR-0142),
  *                        those recorded after its end too
  * @param baselineSource  the agent's earlier runs' volumes, read when a rule first asks for them
  * @param wroteBefore     whether the agent made, in the 90 days before the run started, a call that ran of a tool
@@ -40,19 +40,24 @@ record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @
     }
 
     /**
-     * What the company's model said of a tool call of the run, or of its requests for access (ADR-0142).
+     * What the checks said of a tool call of the run, or a model of its requests for access (ADR-0142).
      *
      * @param systemId a call's system; null for requests
      * @param tool     a call's tool; null for requests
      * @param requests how many requests it judged; 0 for a call
+     * @param flags    what flagged a call: rules and risks, by name
+     * @param held     whether a call waited for a person
      */
     record Check(Event event, RunReviewJudge.@Nullable Kind kind, RunReviewJudge.@Nullable Verdict verdict,
-            @Nullable String systemId, @Nullable String tool, int requests) {
+            @Nullable String systemId, @Nullable String tool, int requests, List<String> flags, boolean held) {
 
         static Check of(Event event) {
             return new Check(event, value(RunReviewJudge.Kind.class, event.text("kind")),
                     value(RunReviewJudge.Verdict.class, event.text("verdict")), event.text("systemId"),
-                    event.text("tool"), event.details().get("requests") instanceof Number count ? count.intValue() : 0);
+                    event.text("tool"), event.details().get("requests") instanceof Number count ? count.intValue() : 0,
+                    event.details().get("flags") instanceof List<?> flags
+                            ? flags.stream().map(String::valueOf).toList() : List.of(),
+                    Boolean.TRUE.equals(event.details().get("held")));
         }
 
         private static <E extends Enum<E>> @Nullable E value(Class<E> type, @Nullable String name) {
@@ -72,8 +77,8 @@ record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @
     }
 
     /**
-     * Whether the model judged the run's calls of the call's tool: each fits, or was held for a person. A check names its
-     * tool and not its call, so one that gave no answer leaves them all unjudged.
+     * Whether the checks of the run's calls of the call's tool gave a verdict: each fits, or is suspicious, which a rule of
+     * its own reports. A check names its tool and not its call, so one that gave none leaves them all unjudged.
      */
     boolean judged(Event call) {
         List<Check> about = checks.stream().filter(check -> check.about(call)).toList();

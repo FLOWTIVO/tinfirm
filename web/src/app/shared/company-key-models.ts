@@ -3,7 +3,7 @@ import { Api } from '../api/generated/api';
 import { getCompanyKeyModelAccess, listGatewayModels } from '../api/generated/functions';
 import type { GatewayModelList, ModelAccessView } from '../api/generated/models';
 import { isStatus, problemMessage } from '../api/problem';
-import { modelChoices, withoutPriceOf } from './agent-settings-model';
+import { modelChoices, withoutPriceOf, writingModelsOf } from './agent-settings-model';
 
 /** The models the company key allows, for a setting whose model that key pays for (ADR-0065). */
 export interface CompanyKeyModels {
@@ -13,8 +13,10 @@ export interface CompanyKeyModels {
   readonly loading: Signal<boolean>;
   /** Why there is no model to choose; null when there are some, or before they are read. */
   readonly note: Signal<string | null>;
-  /** The models to choose among, the current one first when it is not offered now. */
+  /** The models to choose among, the current one first when it is not offered now; no decision model (ADR-0142). */
   readonly choices: Signal<{ value: string; label: string }[]>;
+  /** The decision models the key allows, which answer questions and write no text. */
+  readonly decisions: Signal<{ value: string; label: string }[]>;
 }
 
 /**
@@ -55,9 +57,20 @@ export function companyKeyModels(
     choices: computed(() => {
       const list = servedValue()?.list ?? null;
       return modelChoices(
-        list?.models ?? [],
+        writingModelsOf(list),
         keyValue()?.models ?? [],
         current(),
+        {},
+        'STANDARD',
+        withoutPriceOf(list),
+      );
+    }),
+    decisions: computed(() => {
+      const list = servedValue()?.list ?? null;
+      return modelChoices(
+        list?.decisionModels ?? [],
+        keyValue()?.models ?? [],
+        '',
         {},
         'STANDARD',
         withoutPriceOf(list),

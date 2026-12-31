@@ -85,8 +85,7 @@ class PlaceDecisionsImpl implements PlaceDecisions {
 
     /** The agent's reason, or why Tinfirm held a tool call (ADR-0142), which says so. */
     private static @Nullable String reason(DecisionStore.DecisionRow row) {
-        return row.toolCall() && row.reason() != null
-                ? "Tinfirm held this call, because an AI model found it suspicious: " + row.reason() : row.reason();
+        return row.toolCall() && row.reason() != null ? "Tinfirm held this call. " + row.reason() : row.reason();
     }
 
     /** An approval's subject in words: the call, the repository, the host. */

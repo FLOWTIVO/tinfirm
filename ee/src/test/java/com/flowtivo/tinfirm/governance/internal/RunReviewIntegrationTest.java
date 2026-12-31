@@ -211,7 +211,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
 
         JsonNode rules = owner.get(company.path("/run-review/rules")).json();
         assertThat(rules).extracting(rule -> rule.get("id").asString()).containsExactlyInAnyOrder("denied-tools",
-                "access-requests", "tool-volume", "unusual-write", "suspicious-call");
+                "access-requests", "tool-volume", "unusual-write", "suspicious-call",
+                "suspicious-call-ran");
         assertThat(rules.get(0).get("id").asString()).isEqualTo("denied-tools");
         assertThat(rules.get(0).get("thresholds").get("deniedTools").asInt()).isEqualTo(5);
         assertThat(rules.get(0).get("description").asString()).isNotBlank();
@@ -1080,8 +1081,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
         }
 
         @Override
-        public boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool) {
-            return chain.callChecked(companyId, runId, systemId, tool);
+        public boolean flaggedAsNew(UUID companyId, UUID runId, UUID systemId, String tool) {
+            return chain.flaggedAsNew(companyId, runId, systemId, tool);
         }
 
         @Override

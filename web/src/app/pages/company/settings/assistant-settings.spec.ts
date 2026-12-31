@@ -70,6 +70,7 @@ describe('AssistantSettingsSection', () => {
       hosting: [],
       withoutPrice: [],
       withoutPriceAllowed: [],
+      decisionModels: [],
     });
     await settle();
     await fixture.whenStable();

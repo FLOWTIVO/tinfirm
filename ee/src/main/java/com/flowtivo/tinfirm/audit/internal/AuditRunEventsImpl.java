@@ -130,9 +130,10 @@ class AuditRunEventsImpl implements AuditRunEvents {
     }
 
     @Override
-    public boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool) {
+    public boolean flaggedAsNew(UUID companyId, UUID runId, UUID systemId, String tool) {
         return jdbc.sql("SELECT 1 FROM audit_event WHERE " + CHECKS + """
                  AND details ->> 'kind' = 'TOOL_CALL' AND details ->> 'systemId' = ? AND details ->> 'tool' = ?
+                 AND details -> 'flags' @> '["NEW_TOOL"]'
                  LIMIT 1""")
             .params(companyId, runId.toString(), systemId.toString(), tool)
             .query(Integer.class)

@@ -92,7 +92,7 @@ class ParkedCallsTest {
     private final DecisionOps decisions = mock(DecisionOps.class);
 
     private final ParkedCalls parked = new ParkedCalls(store, conversationStore, core, tools, decisions,
-            runner, settings, workers, transactions, holds, mock(DecisionStore.class), time, mock(UnusualCalls.class));
+            runner, settings, workers, transactions, holds, mock(DecisionStore.class), time, mock(CheckedCalls.class));
 
     private final ConversationInfo conversation = mock(ConversationInfo.class);
 

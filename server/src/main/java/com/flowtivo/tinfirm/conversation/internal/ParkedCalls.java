@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
-import com.flowtivo.tinfirm.conversation.CallChecks;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.run.TurnReason;
@@ -88,13 +87,13 @@ class ParkedCalls implements BindingHook {
 
     private final TimeSource time;
 
-    private final UnusualCalls unusual;
+    private final CheckedCalls checks;
 
     ParkedCalls(ParkedCallStore store, ConversationStore conversations, ConversationCore core, ConversationTools tools,
             DecisionOps decisions, ToolRunner runner, Settings settings, ConversationWorkers workers,
             SystemTransactions transactions, ConversationHolds holds, DecisionStore decisionStore, TimeSource time,
-            UnusualCalls unusual) {
-        this.unusual = unusual;
+            CheckedCalls checks) {
+        this.checks = checks;
         this.store = store;
         this.conversations = conversations;
         this.core = core;
@@ -350,11 +349,11 @@ class ParkedCalls implements BindingHook {
     /**
      * Runs the binding's {@code ALLOWED} calls, each outside any transaction with the purpose
      * {@code binding-call:{bindingId}}, keeps their results, and requests the {@code CONNECTED} turn once none waits. A
-     * call that may change something is shown to the check of unusual calls first (ADR-0142): a suspicious one gets an
-     * approval instead, as one whose tool asks does at the bind.
+     * call is shown to the checks of tool calls first (ADR-0142): one they hold gets an approval instead, as one whose
+     * tool asks does at the bind.
      */
     void runAllowed(UUID companyId, UUID bindingId) {
-        Judged judged = unusual.any() ? judge(companyId, bindingId) : null;
+        Judged judged = checks.any() ? judge(companyId, bindingId) : null;
         List<Taken> taken = transactions.inCompany(companyId, () -> take(companyId, bindingId, judged));
         List<Ran> ran = new ArrayList<>();
         for (Taken one : taken) {
@@ -375,10 +374,10 @@ class ParkedCalls implements BindingHook {
     }
 
     /**
-     * The calls that were shown to the check of unusual calls, by their request ids, and why it held one. Shown before
+     * The calls that were shown to the checks of tool calls, by their request ids, and why they held one. Shown before
      * they are taken, so that a slow check never makes a call look lost ({@link #recover}).
      */
-    private record Judged(Set<UUID> shown, Map<UUID, String> suspicions) {
+    private record Judged(Set<UUID> shown, Map<UUID, String> held) {
     }
 
     /** An allowed call before it is taken; {@code prepared} null for one that will not run on its system. */
@@ -409,15 +408,16 @@ class ParkedCalls implements BindingHook {
             return found;
         });
         Set<UUID> shown = new HashSet<>();
-        Map<UUID, String> suspicions = new HashMap<>();
+        Map<UUID, String> held = new HashMap<>();
         for (Allowed one : allowed) {
             shown.add(one.call().requestId());
-            if (one.prepared() != null && unusual.check(one.prepared(), one.call().what(), UnusualCalls.WAIT)
-                    instanceof CallChecks.Verdict.Suspicious suspicious) {
-                suspicions.put(one.call().requestId(), suspicious.reason());
+            String reason = one.prepared() != null
+                    ? checks.held(one.prepared(), one.call().what(), CheckedCalls.WAIT) : null;
+            if (reason != null) {
+                held.put(one.call().requestId(), reason);
             }
         }
-        return new Judged(shown, suspicions);
+        return new Judged(shown, held);
     }
 
     private static ToolRunner.Prepared prepared(ConversationInfo conversation, ParkedCallStore.Parked parked,
@@ -428,7 +428,7 @@ class ParkedCalls implements BindingHook {
                 texts.person());
     }
 
-    /** @param judged what the check of unusual calls said; null when none is checked */
+    /** @param judged what the checks of tool calls said; null when none is checked */
     private List<Taken> take(UUID companyId, UUID bindingId, @Nullable Judged judged) {
         lockConversationOf(companyId, bindingId);
         ParkedCallStore.Parked parked = store.lock(bindingId).orElse(null);
@@ -470,15 +470,15 @@ class ParkedCalls implements BindingHook {
                 next.add(call);
                 continue;
             }
-            String suspicion = judged != null ? judged.suspicions().get(call.requestId()) : null;
-            if (suspicion != null) {
+            String reason = judged != null ? judged.held().get(call.requestId()) : null;
+            if (reason != null) {
                 // ADR-0142: a person decides. The approval takes the call over, as at the bind.
                 if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                     next.add(call.settled(ParkedCallStore.Status.REFUSED, TOO_MANY_APPROVALS, now));
                 }
                 else {
                     decisions.approval(conversation, call.runId(), call.requestId(), DecisionSubject.toolCall(
-                            parked.systemId(), call.name(), call.tool(), call.arguments(), call.what()), suspicion,
+                            parked.systemId(), call.name(), call.tool(), call.arguments(), call.what()), reason,
                             true, ToolCalls.approvalCard(call.name(), call.what(),
                                     texts.names(target.get().system()), false),
                             false);

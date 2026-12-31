@@ -134,7 +134,7 @@ To rotate a provider key without a gap, add the model again with the new key and
 
 ### Decision models
 
-A decision model answers yes-or-no questions about a text in a fraction of a second and writes no text. Admins can choose one to [check agents' unusual calls](../admin-guide/findings.md#a-decision-model-or-any-other) (Pro and Enterprise). LiteLLM serves them at `/v1/decisions` from v1.105, so the bundled gateway does.
+A decision model answers yes-or-no questions about a text in a fraction of a second and writes no text. Admins can choose one to [check agents' tool calls](../admin-guide/findings.md#a-decision-model-or-any-other) (Pro and Enterprise): it looks at every call and nobody notices the wait. LiteLLM serves them at `/v1/decisions` from v1.105, so the bundled gateway does.
 
 Tinfirm asks a model this way when LiteLLM's `/model/info` gives its `mode` as `evaluation` or `decisions`. LiteLLM knows that of the vendors' models. Of one you host yourself you say it, with its price:
 

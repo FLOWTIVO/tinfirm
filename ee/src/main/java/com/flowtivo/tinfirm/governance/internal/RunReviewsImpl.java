@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -260,13 +261,18 @@ class RunReviewsImpl implements RunReviews {
     @Override
     public RunReviewSettings settings(UUID companyId) {
         licensing.require(Feature.RUN_REVIEW);
-        RunReviewSettingsStore.SettingsRow row = settings.find(companyId).orElse(null);
-        String model = row != null ? row.model() : null;
-        RunReviewSettings answer = new RunReviewSettings(model != null && platform.allows(companyId, model))
-            .checkModel(model);
-        if (row != null && row.failedAt() != null) {
-            answer.lastFailure(new RunReviewCheckFailure(row.failedAt().atOffset(ZoneOffset.UTC), row.failureCode(),
-                    row.failureDetail()));
+        RunReviewSettingsStore.SettingsRow row = settings.of(companyId);
+        RunReviewSettingsStore.Checks checks = row.checks();
+        RunReviewSettings answer = new RunReviewSettings(checks.checked(), new ArrayList<>(checks.rules()),
+                checks.checkReads(), checks.holdUnanswered(), new ArrayList<>(checks.models().stream()
+                    .filter(model -> !platform.allows(companyId, model))
+                    .toList()))
+            .everyCallModel(checks.everyCallModel())
+            .flaggedCallModel(checks.flaggedCallModel());
+        RunReviewSettingsStore.Failure failure = row.failure();
+        if (failure != null) {
+            answer.lastFailure(new RunReviewCheckFailure(failure.at().atOffset(ZoneOffset.UTC), failure.model(),
+                    failure.code(), failure.detail()));
         }
         return answer;
     }
@@ -274,19 +280,28 @@ class RunReviewsImpl implements RunReviews {
     @Override
     public RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request) {
         licensing.require(Feature.RUN_REVIEW);
-        String model = Texts.stripToNull(request.getCheckModel());
-        if (model != null && !platform.allows(companyId, model)) {
-            throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
-                    + model + ": choose one of its models, or widen them under Model access");
+        RunReviewSettingsStore.Checks checks = new RunReviewSettingsStore.Checks(request.getChecked(),
+                request.getRules(), Texts.stripToNull(request.getEveryCallModel()), request.getCheckReads(),
+                Texts.stripToNull(request.getFlaggedCallModel()), request.getHoldUnanswered());
+        if (!checks.off() && checks.rules().isEmpty() && checks.everyCallModel() == null) {
+            throw ApiException.invalid("Choose a rule or a model that looks at every call, or turn the checks off",
+                    "rules", "everyCallModel");
         }
-        String before = settings.model(companyId).orElse(null);
-        if (!Objects.equals(model, before)) {
-            settings.choose(companyId, model, time.now(), CurrentActor.requireUser().id());
+        RunReviewSettingsStore.Checks before = settings.of(companyId).checks();
+        for (String model : checks.models()) {
+            // One the key no longer allows does not keep an admin from turning the checks off.
+            if (!platform.allows(companyId, model) && !(checks.off() && before.models().contains(model))) {
+                throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
+                        + model + ": choose one of its models, or widen them under Model access");
+            }
+        }
+        if (!checks.equals(before)) {
+            settings.put(companyId, checks, time.now(), CurrentActor.requireUser().id());
             auditLog.record(AuditRecord
                 .company(companyId, AuditAction.RUN_REVIEW_SETTINGS_CHANGED, CurrentActor.actor())
                 .target("run_review_settings", companyId)
-                .detail("from", before)
-                .detail("to", model)
+                .detail("from", before.details())
+                .detail("to", checks.details())
                 .build());
         }
         return settings(companyId);

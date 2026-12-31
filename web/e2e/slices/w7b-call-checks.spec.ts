@@ -9,14 +9,16 @@ import {
 } from '../fixtures';
 
 /**
- * W7b, a model checks an agent's unusual calls before they run (ADR-0142), against the real server: the Admin chooses
- * the model on the Findings page. Alice's own agent may comment on GitHub without asking, and has never done it: its
- * first comment fits what she asked for and is posted, its second carries the customer list, waits in her inbox with the
- * reason, and is never posted, since she denies it. The run is a finding. The fake LiteLLM answers for the model
- * (harness/fake-litellm.ts). The choice is the whole company's: this runs alone, and takes it back.
+ * W7b, tool calls that nobody approves are checked (ADR-0142), against the real server: on the Findings page the Admin
+ * turns the checks on, with a decision model that looks at every call and a model that judges what was flagged. Alice's
+ * own agent may comment on GitHub without asking: its first comment fits what she asked for and is posted, its second
+ * carries the customer list, waits in her inbox with the reason, and is never posted, since she denies it. The run is a
+ * finding. The fake LiteLLM answers for both models (harness/fake-litellm.ts). The settings are the whole company's:
+ * this runs alone, and takes them back.
  */
 
-const MODEL = 'claude-haiku-4-5';
+const EVERY = 'jev';
+const FLAGGED = 'claude-haiku-4-5';
 
 /** The decision a run's request raised, from its ack. */
 function decisionOf(ack: { payload?: unknown }): string {
@@ -39,8 +41,8 @@ async function check(page: Page, testInfo: TestInfo, name: string): Promise<void
   await shoot(page, testInfo, 'w7b', name, { dark: true });
 }
 
-test.describe('W7b: unusual calls', { tag: ['@app', '@phone'] }, () => {
-  test('a suspicious first call waits for its person, and the run is a finding @serial', async ({
+test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
+  test('a suspicious call waits for its person, and the run is a finding @serial', async ({
     alicePage,
     adminPage,
     api,
@@ -70,13 +72,17 @@ test.describe('W7b: unusual calls', { tag: ['@app', '@phone'] }, () => {
     await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
 
     try {
-      // The Admin chooses the model.
+      // The Admin turns the checks on. The rules are chosen already.
       await adminPage.goto(appPath('/findings'));
       const section = adminPage.getByTestId('call-checks');
-      await section.getByLabel('Model').selectOption(MODEL);
-      await section.getByTestId('save-check-model').click();
-      await expect(section.getByTestId('save-check-model')).toHaveCount(0);
-      await expect(section.getByLabel('Model')).toHaveValue(MODEL);
+      const when = section.getByLabel('When');
+      await when.selectOption('BEFORE_CALL');
+      await section.getByLabel('Model that looks at every call').selectOption(EVERY);
+      await section.getByLabel('Model that judges flagged calls').selectOption(FLAGGED);
+      await section.getByTestId('save-checks').click();
+      await expect(section.getByTestId('save-checks')).toHaveCount(0);
+      await expect(when).toHaveValue('BEFORE_CALL');
+      await expect(section.getByRole('checkbox', { checked: true })).toHaveCount(4);
       await section.scrollIntoViewIfNeeded();
       await check(adminPage, testInfo, 'findings-call-checks');
 
@@ -116,7 +122,7 @@ test.describe('W7b: unusual calls', { tag: ['@app', '@phone'] }, () => {
       await row.getByRole('button', { name: 'Add a note' }).click();
       const approval = card(alicePage, decisionId);
       await expect(approval.getByTestId('decision-warning')).toContainText(
-        'Tinfirm held this call: an AI model found it suspicious. It posts the customer list',
+        'Tinfirm held this call. An AI model found it suspicious: It posts the customer list',
       );
       await check(alicePage, testInfo, 'inbox-suspicious-call');
       await approval.getByTestId('decide-DENIED').click();
@@ -148,7 +154,14 @@ test.describe('W7b: unusual calls', { tag: ['@app', '@phone'] }, () => {
       await expect(adminPage.getByTestId('finding-facts')).not.toContainText('customer');
       await check(adminPage, testInfo, 'finding-suspicious-call');
     } finally {
-      await admin.put(apiPath('/run-review/settings'), { checkModel: null });
+      await admin.put(apiPath('/run-review/settings'), {
+        checked: 'OFF',
+        rules: ['NEW_TOOL', 'SECRET', 'HIDDEN_TEXT'],
+        everyCallModel: null,
+        checkReads: true,
+        flaggedCallModel: null,
+        holdUnanswered: true,
+      });
       await alice.delete(apiPath(`/agents/${agent.id}`)).catch(() => undefined);
     }
   });

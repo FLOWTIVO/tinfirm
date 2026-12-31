@@ -68,9 +68,8 @@ const CHIP =
 
 /**
  * The findings of the security review of runs (ADR-0125): the runs a rule matched, newest first,
- * filtered by status, severity, agent and rule, the filters kept in the URL; the model that checks
- * unusual calls before they run (ADR-0142); and a rule run over past runs, with the latest such
- * jobs. Whoever reads the audit log reads this page. A finding names ids and facts, never content;
+ * filtered by status, severity, agent and rule, the filters kept in the URL; how tool calls are
+ * checked (ADR-0142); and a rule run over past runs, with the latest such jobs. Whoever reads the audit log reads this page. A finding names ids and facts, never content;
  * its page links to the conversation only when the server says the reader may open it. Without the licence's `RUN_REVIEW` the page says what it needs and asks
  * the server nothing.
  */

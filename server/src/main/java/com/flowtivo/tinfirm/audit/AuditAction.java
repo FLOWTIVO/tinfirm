@@ -779,14 +779,15 @@ public enum AuditAction {
     /** A job over past runs was cancelled before it ended, target the job: {@code ruleId}, {@code runsChecked}. */
     RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled"),
     /**
-     * The company's model judged an unusual tool call before it ran, or a run's requests for access after it (ADR-0142),
-     * by SYSTEM, target the run: {@code conversationId}, {@code agentId}, {@code kind} ({@code TOOL_CALL},
-     * {@code ACCESS_REQUESTS}), {@code systemId} and {@code tool} of a call, {@code requests} of requests,
-     * {@code verdict} ({@code FITS}, {@code SUSPICIOUS}, {@code NOT_JUDGED}), {@code model}, and {@code code} when it was
-     * not judged; never the model's reason.
+     * A tool call that nobody approves was flagged by the checks, or could not be checked, or a model judged a run's
+     * requests for access (ADR-0142), by SYSTEM, target the run: {@code conversationId}, {@code agentId}, {@code kind}
+     * ({@code TOOL_CALL}, {@code ACCESS_REQUESTS}), {@code systemId} and {@code tool} of a call, {@code requests} of
+     * requests, {@code flags} (what flagged a call: a rule, or the risks a model saw), {@code verdict} ({@code FITS},
+     * {@code SUSPICIOUS}, {@code NOT_JUDGED}), {@code model} (whose verdict it is; null for a rule's), {@code code} (why
+     * a model gave none) and {@code held} (whether the call waits for a person); never a model's reason.
      */
     RUN_REVIEW_CHECKED("run_review.checked"),
-    /** The model that checks unusual calls was chosen or removed (ADR-0142): {@code from} and {@code to}, null for none. */
+    /** The settings of the checks changed (ADR-0142): all of them, {@code from} and {@code to}. */
     RUN_REVIEW_SETTINGS_CHANGED("run_review.settings_changed");
 
     private final String value;

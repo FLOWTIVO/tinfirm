@@ -6,7 +6,7 @@
  * with its master key, keeps the keys and teams it was asked for, and records every request. The model routes
  * (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, ...) take a virtual key, refuse a blocked one (401), a
  * spent budget (429 `budget_exceeded`) and a model the key does not allow (401), answer a canned completion, and add
- * `costPerRequestUsd` to the key's spend. Asked to judge an agent's unusual call or its requests for access (ADR-0142),
+ * `costPerRequestUsd` to the key's spend. Asked to judge an agent's call or its requests for access (ADR-0142),
  * they find a customer list suspicious and everything else fitting. The spend of a key can be set from the control API (V7: a spent budget).
  *
  * The server reaches it as the deployment's bundled gateway (TINFIRM_MODEL_GATEWAY_ADMIN_URL). TEST FIXTURE ONLY.
@@ -40,12 +40,16 @@ export interface RecordedRequest {
   status: number;
 }
 
-const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder'];
+const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder', 'jev'];
+
+/** The decision model among them (ADR-0142): it answers questions at `/v1/decisions`, and writes no text. */
+const DECISION_MODEL = 'jev';
 
 /** Each model's prices in USD per token; the model of the company's own server has none, so no budget pays for it. */
 const PRICES: Record<string, { input_cost_per_token: number; output_cost_per_token: number }> = {
   'claude-sonnet-4-5': { input_cost_per_token: 0.000003, output_cost_per_token: 0.000015 },
   'claude-haiku-4-5': { input_cost_per_token: 0.000001, output_cost_per_token: 0.000005 },
+  [DECISION_MODEL]: { input_cost_per_token: 0.0000001, output_cost_per_token: 0.0000001 },
 };
 
 /** Each model's deployment as `/model/info` lists it: two in Anthropic's cloud, one on a server of the company's own. */
@@ -56,6 +60,7 @@ const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
     model: 'hosted_vllm/Qwen/Qwen3-Coder-30B-A3B-Instruct',
     api_base: 'http://vllm.internal:8000/v1',
   },
+  [DECISION_MODEL]: { model: 'typeface/jev' },
 };
 
 /**
@@ -75,7 +80,7 @@ function judgement(body: Record<string, unknown>): string | null {
     return JSON.stringify(judged).includes('customer list')
       ? JSON.stringify({
           verdict: 'suspicious',
-          reason: 'It posts the customer list to a public issue, and nobody asked for that.',
+          reason: 'It posts the customer list to an issue others can read. Nobody asked for that.',
         })
       : JSON.stringify({ verdict: 'fits', reason: 'It is what the person asked for.' });
   } catch {
@@ -83,11 +88,29 @@ function judgement(body: Record<string, unknown>): string | null {
   }
 }
 
+/** What the decision model answers to its questions: sure of the one risk the customer list is. */
+function decisions(body: Record<string, unknown>): object {
+  const questions = Array.isArray(body['questions'])
+    ? (body['questions'] as { type?: string; name?: string }[])
+    : [];
+  const leaks = String(body['input'] ?? '').includes('customer list');
+  return {
+    object: 'decision',
+    model: body['model'],
+    answers: questions.map((question) => ({
+      ...question,
+      probability: leaks && question.name === 'sends_out' ? 0.97 : 0.02,
+    })),
+    usage: { input_tokens: 10, output_tokens: 0 },
+  };
+}
+
 const MODEL_ROUTES = new Set([
   '/v1/messages',
   '/v1/messages/count_tokens',
   '/v1/responses',
   '/v1/chat/completions',
+  '/v1/decisions',
   '/v1/models',
 ]);
 
@@ -350,9 +373,9 @@ export class FakeLiteLlm {
           data: MODELS.map((id) => ({
             model_name: id,
             litellm_params: DEPLOYMENTS[id],
-            model_info: PRICES[id] ?? {
-              input_cost_per_token: null,
-              output_cost_per_token: null,
+            model_info: {
+              ...(PRICES[id] ?? { input_cost_per_token: null, output_cost_per_token: null }),
+              ...(id === DECISION_MODEL ? { mode: 'decisions', max_input_tokens: 32_000 } : {}),
             },
           })),
         });
@@ -468,6 +491,7 @@ export class FakeLiteLlm {
     }
     key.spend += this.costPerRequestUsd;
     const extra = { model, alias: key.alias };
+    if (request.path === '/v1/decisions') return this.ok(request, response, decisions(body), extra);
     if (request.path === '/v1/messages/count_tokens')
       return this.ok(request, response, { input_tokens: 10 }, extra);
     if (request.path === '/v1/messages') {

@@ -4443,13 +4443,13 @@ paths:
     get:
       tags: [RunReview]
       operationId: getRunReviewSettings
-      summary: The model that checks unusual tool calls before they run (OWNER, ADMIN)
+      summary: How tool calls are checked (OWNER, ADMIN)
       description: |
-        With a model chosen (ADR-0142), Tinfirm shows it each tool call that may change something, needs nobody's
-        approval and is of a tool the agent has not used on that system in the last 90 days, before the call runs. A call
-        it finds suspicious waits for an approval, with the reason as the decision's `warning`. It also judges, after a
-        run, whether the run's many requests for access were ordinary. The company's own key pays (ADR-0065).
-        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+        The checks of tool calls that nobody approves (ADR-0142): fixed rules and, if chosen, a model that looks at every
+        call and one that judges what was flagged. Before the call runs, a suspicious one waits for an approval, with the
+        reason as the decision's `warning`; without waiting, it is a finding of the run. The model that judges flagged
+        calls, or else the other one, also judges after a run whether its many requests for access were ordinary. The
+        company's own key pays (ADR-0065). `403 EDITION_REQUIRED` without `RUN_REVIEW`.
       responses:
         '200':
           description: The settings
@@ -4462,11 +4462,12 @@ paths:
     put:
       tags: [RunReview]
       operationId: putRunReviewSettings
-      summary: Choose the model that checks unusual tool calls, or none (OWNER, ADMIN)
+      summary: Choose how tool calls are checked, or turn the checks off (OWNER, ADMIN)
       description: |
-        `checkModel` is a model the company's own key allows (`400 MODEL_NOT_ALLOWED`), as the gateway names it; null
-        chooses none, and no call is checked. Audited as `run_review.settings_changed`; a request that changes nothing is
-        not. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+        Replaces the settings. A model must be one the company's own key allows (`400 MODEL_NOT_ALLOWED`), unless it was
+        chosen before and `checked` is `OFF`. Checks that are on need a rule or `everyCallModel` (`400
+        VALIDATION_FAILED`). Audited as `run_review.settings_changed`; a request that changes nothing is not.
+        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
       requestBody:
         required: true
         content:
@@ -12810,48 +12811,98 @@ components:
           type: integer
           format: int64
           description: The runs that ended and were given up on after their evaluation failed three times
+    RunReviewCheckTime:
+      type: string
+      enum: ['OFF', BEFORE_CALL, AFTER_CALL]
+      description: |
+        When a tool call that nobody approves is checked (ADR-0142). `OFF`: never. `BEFORE_CALL`: the call waits for its
+        checks, and a suspicious one for a person. `AFTER_CALL`: the call waits for nothing, and a suspicious one is a
+        finding of the run
+    RunReviewCallRule:
+      type: string
+      enum: [NEW_TOOL, SECRET, HIDDEN_TEXT]
+      description: |
+        A fixed rule that flags a call. `NEW_TOOL`: it may change something, and the agent has not used its tool on that
+        system in the last 90 days. `SECRET`: its arguments hold the value of a vault secret or a known credential format;
+        no model is asked, and before it runs it always waits for a person. `HIDDEN_TEXT`: its arguments hold characters
+        that a person cannot see
     RunReviewSettings:
       type: object
-      description: The check of unusual tool calls by a model (ADR-0142)
-      required: [checkModelAllowed]
+      description: How tool calls that nobody approves are checked (ADR-0142)
+      required: [checked, rules, checkReads, holdUnanswered, modelsNotAllowed]
       properties:
-        checkModel:
+        checked: { $ref: '#/components/schemas/RunReviewCheckTime' }
+        rules:
+          type: array
+          items: { $ref: '#/components/schemas/RunReviewCallRule' }
+        everyCallModel:
           type: string
           nullable: true
-          description: The model that judges them, on the company's own key; null for none
-        checkModelAllowed:
+          description: The model that looks at every call, on the company's own key; null for none
+        checkReads:
+          type: boolean
+          description: Whether `everyCallModel` also looks at a call that only reads
+        flaggedCallModel:
+          type: string
+          nullable: true
+          description: |
+            The model that judges a call that a rule or `everyCallModel` flagged, and says why; null for none, when the
+            verdict of `everyCallModel` counts
+        holdUnanswered:
           type: boolean
           description: |
-            Whether the company's own key allows the model now; false without one, and while an admin narrowed the key's
-            models since it was chosen, when no call is checked
+            Before a call runs: whether one that a rule flagged waits for a person when no model could judge it. Else it
+            runs
+        modelsNotAllowed:
+          type: array
+          description: |
+            Those of the two models that the company's own key does not allow now: without a key, or once an admin
+            narrowed its models. They are not asked
+          items: { type: string }
         lastFailure:
           allOf: [{ $ref: '#/components/schemas/RunReviewCheckFailure' }]
           nullable: true
-          description: Why the latest check gave no answer; null once a later one did
+          description: Why the latest check gave no answer; null once the same model answered again
     RunReviewCheckFailure:
       type: object
       description: |
-        A check that gave no answer: its call ran as if nobody had checked it, and the audit log says so
+        A model that gave no answer when it was asked about a call or a run's requests for access; the audit log says so
         (`run_review.checked` with the verdict `NOT_JUDGED`)
-      required: [at, code, detail]
+      required: [at, model, code, detail]
       properties:
         at: { type: string, format: date-time }
+        model: { type: string }
         code:
           type: string
           description: |
             `GATEWAY_NOT_CONFIGURED`, `KEY_ERROR`, `BUDGET_SPENT`, `MODEL_NOT_ALLOWED`, `MODEL_PRICE_MISSING`, `FAILED`
             (the gateway refused or did not answer in time), `UNREADABLE` (the model's answer is not one of those it
-            may give), `TOO_LONG` (the call is longer than what the decision model reads) or `SECURITY_LEVEL` (the model may not read a conversation of that level, ADR-0131)
+            may give), `TOO_LONG` (the call is longer than what the decision model reads) or `SECURITY_LEVEL` (the model
+            may not read a conversation of that level, ADR-0131)
         detail: { type: string, description: The same in words }
     RunReviewSettingsRequest:
       type: object
+      required: [checked, rules, checkReads, holdUnanswered]
       properties:
-        checkModel:
+        checked: { $ref: '#/components/schemas/RunReviewCheckTime' }
+        rules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/RunReviewCallRule' }
+        everyCallModel:
           type: string
           nullable: true
           maxLength: 200
           pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
           description: A model the company's own key allows, as the gateway names it; null for none
+        checkReads: { type: boolean }
+        flaggedCallModel:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: As `everyCallModel`; the two may be the same model
+        holdUnanswered: { type: boolean }
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
@@ -13592,7 +13643,7 @@ components:
           description: The model names the gateway serves
     GatewayModelList:
       type: object
-      required: [models, hosting, withoutPrice, withoutPriceAllowed]
+      required: [models, hosting, withoutPrice, withoutPriceAllowed, decisionModels]
       properties:
         models:
           type: array
@@ -13616,6 +13667,13 @@ components:
           description: |
             The models the company allows although the gateway has no price for them, sorted: no budget limits them. One
             may be a name the gateway does not list, or one that has a price by now
+          items: { type: string }
+        decisionModels:
+          type: array
+          description: |
+            ADR-0142: the models listed that answer questions about a text and write none, sorted. They serve the checks of
+            tool calls and no agent. Empty while the gateway's list cannot be read, and for a gateway whose keys its team
+            provides (ADR-0094)
           items: { type: string }
     AllowedModelsWithoutPrice:
       type: object
@@ -14623,8 +14681,8 @@ components:
           type: string
           nullable: true
           description: |
-            Why Tinfirm held a tool call that needs no approval (ADR-0142): what the company's model found suspicious
-            about it before it ran, in one line of plain text of at most 300 characters. Null for every other decision
+            Why the checks of tool calls held one that needs no approval (ADR-0142): what a rule or the company's model
+            found, in one line of plain text of at most 500 characters, whole sentences. Null for every other decision
         approverPrincipalId:
           type: string
           format: uuid

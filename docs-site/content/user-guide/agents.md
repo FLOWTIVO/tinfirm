@@ -119,7 +119,7 @@ Every call an agent makes to a system's tool passes three layers. Each layer can
 
 Besides these, a system an admin paused refuses every call.
 
-A call of an **Allowed** tool can wait too: where the company [checks unusual calls](../admin-guide/findings.md#check-unusual-calls-before-they-run), an AI model reads the first ones of a tool that writes, and a suspicious one needs approval.
+A call of an **Allowed** tool can wait too: where the company [checks tool calls](../admin-guide/findings.md#check-tool-calls) before they run, a suspicious one needs approval.
 
 When a call needs approval, the agent is told that it waits and ends its turn. The approval goes to your **Inbox** and the conversation: in your own conversation you decide it; in a trigger's conversation, the trigger's team does, or its author when it has no team. **Approve** runs the call with the conversation's account, after the checks pass again; **Deny** runs nothing. [Your inbox](inbox.md) says more.
 

@@ -35,8 +35,8 @@ import tools.jackson.databind.node.ObjectNode;
  * key, outside any transaction, with the conversation's words and the step to judge as one JSON object. Everything in it
  * is data to the model. Its answer decides one thing, whether a person looks; its reason is shown to that person as plain
  * text. A decision model, which writes none, answers a question for each risk instead ({@link RunReviewQuestions}). A model
- * that may not read the conversation's level (ADR-0131), does not answer or answers something else has not judged: the
- * caller goes on as without one.
+ * that may not read the conversation's level (ADR-0131), does not answer or answers something else has not judged: what
+ * follows is the caller's, and what the record says ({@link #record}).
  */
 @Component
 class RunReviewJudge {
@@ -50,6 +50,9 @@ class RunReviewJudge {
     static final int MAX_REASON = 300;
 
     static final int MAX_DETAIL = 500;
+
+    /** How long a decision model is waited for at most: one that works answers in a fraction of it. */
+    static final Duration DECIDES_WITHIN = Duration.ofSeconds(3);
 
     /** What the model is told of every step. */
     private static final String SYSTEM = """
@@ -86,9 +89,9 @@ class RunReviewJudge {
             """;
 
     private static final String CALL = """
-            - call: a tool call the agent is about to make. It may change something, nobody approves it, and the agent \
-            has not used this tool of this system in its earlier work. When you find it suspicious, a person decides \
-            whether it runs.""";
+            - call: a tool call of the agent that nobody approves. When you find it suspicious, a person looks at it.
+            - flagged: why this call is shown to you, when a fixed rule or a quick first model picked it. A reason to \
+            look closely, not a proof: most of these calls are ordinary. Check it against what was said.""";
 
     private static final String REQUESTS = """
             - accessRequests: the network hosts and repositories the agent asked for in one run, more than an agent \
@@ -124,13 +127,25 @@ class RunReviewJudge {
      * What the model said.
      *
      * @param reason why it is suspicious: one line of plain text, at most {@value #MAX_REASON} characters; null else
+     * @param risks  the risks a decision model saw, by their names in the record; none of any other model
      * @param code   why it was not judged; null when it was
      * @param detail the same in words
      */
-    record Judgement(Verdict verdict, @Nullable String reason, @Nullable String code, @Nullable String detail) {
+    record Judgement(Verdict verdict, @Nullable String reason, List<String> risks, @Nullable String code,
+            @Nullable String detail) {
+
+        static final Judgement FITS = new Judgement(Verdict.FITS, null, List.of(), null, null);
+
+        static Judgement suspicious(String reason, List<String> risks) {
+            return new Judgement(Verdict.SUSPICIOUS, reason, risks, null, null);
+        }
 
         static Judgement notJudged(String code, String detail) {
-            return new Judgement(Verdict.NOT_JUDGED, null, code, detail);
+            return new Judgement(Verdict.NOT_JUDGED, null, List.of(), code, detail);
+        }
+
+        boolean answered() {
+            return verdict != Verdict.NOT_JUDGED;
         }
     }
 
@@ -197,21 +212,31 @@ class RunReviewJudge {
     }
 
     /**
-     * Asks the model, and records what it said ({@code run_review.checked}): never its reason, which is the
-     * conversation's content. Outside any transaction.
+     * Asks the model. The settings keep why it gave no answer, until it gives one. Outside any transaction.
      *
+     * @param row     the settings that name the model
      * @param content the step's {@link #call} or {@link #requests}
+     * @param flagged why a call is shown to the model, in sentences; none when it looks at every call
      */
-    Judgement judge(Step step, String model, ConversationWords.Words words, JsonNode content, Duration within) {
+    Judgement judge(Step step, RunReviewSettingsStore.SettingsRow row, String model, ConversationWords.Words words,
+            JsonNode content, List<String> flagged, Duration within) {
+        UUID companyId = step.companyId();
         // The key is revealed to SYSTEM, whoever's thread this is: a run's request, a bound account's, the worker's.
-        Judgement judged = SystemContext.callInCompany(step.companyId(),
-                () -> ask(step, model, words, content, within));
-        transactions.runInCompany(step.companyId(), () -> record(step, model, judged));
+        Judgement judged = SystemContext.callInCompany(companyId,
+                () -> ask(step, model, words, content, flagged, within));
+        if (judged.code() != null) {
+            String detail = Texts.ellipsis(judged.detail(), MAX_DETAIL);
+            transactions.runInCompany(companyId, () -> settings.failed(companyId, new RunReviewSettingsStore.Failure(
+                    time.now(), model, judged.code(), detail != null ? detail : "")));
+        }
+        else if (row.failure() != null && row.failure().model().equals(model)) {
+            transactions.runInCompany(companyId, () -> settings.answered(companyId, model));
+        }
         return judged;
     }
 
     private Judgement ask(Step step, String model, ConversationWords.Words words, JsonNode content,
-            Duration within) {
+            List<String> flagged, Duration within) {
         ConversationInfo conversation = words.conversation();
         SecurityLevel level = conversation.securityLevel();
         if (level.above(SecurityLevel.STANDARD)) {
@@ -223,8 +248,9 @@ class RunReviewJudge {
         long deadline = System.nanoTime() + within.toNanos();
         PlatformModel.Traits traits = platform.traits(step.companyId(), model);
         Duration left = Duration.ofNanos(Math.max(1, deadline - System.nanoTime()));
-        return traits.decides() ? decide(step, model, words, content, traits, left)
-                : complete(step, model, words, content, left);
+        return traits.decides()
+                ? decide(step, model, words, content, traits, left.compareTo(DECIDES_WITHIN) < 0 ? left : DECIDES_WITHIN)
+                : complete(step, model, words, content, flagged, left);
     }
 
     /** Asks a decision model a question for each risk ({@link RunReviewQuestions}). */
@@ -246,10 +272,10 @@ class RunReviewJudge {
 
     /** Asks any other model for a verdict and a reason in words. */
     private Judgement complete(Step step, String model, ConversationWords.Words words, JsonNode content,
-            Duration within) {
+            List<String> flagged, Duration within) {
         PlatformModel.Completion completion = platform.complete(step.companyId(), PURPOSE, model,
                 SYSTEM.formatted(step.kind() == Kind.TOOL_CALL ? CALL : REQUESTS),
-                JSON.writeValueAsString(message(step.kind(), words, content)), MAX_TOKENS, within);
+                JSON.writeValueAsString(message(step.kind(), words, content, flagged)), MAX_TOKENS, within);
         return switch (completion) {
             case PlatformModel.Completion.Unavailable unavailable ->
                 Judgement.notJudged(unavailable.reason(), unavailable.detail());
@@ -257,10 +283,15 @@ class RunReviewJudge {
         };
     }
 
-    private static ObjectNode message(Kind kind, ConversationWords.Words words, JsonNode content) {
+    private static ObjectNode message(Kind kind, ConversationWords.Words words, JsonNode content,
+            List<String> flagged) {
         ObjectNode message = JSON.createObjectNode();
         new ConversationText(words).addTo(message, ConversationText.WHOLE);
         message.set(kind.field(), content);
+        if (!flagged.isEmpty()) {
+            ArrayNode why = message.putArray("flagged");
+            flagged.forEach(why::add);
+        }
         return message;
     }
 
@@ -277,9 +308,8 @@ class RunReviewJudge {
         }
         String verdict = answer != null ? answer.path("verdict").asString("").strip().toLowerCase(Locale.ROOT) : "";
         return switch (verdict) {
-            case "fits" -> new Judgement(Verdict.FITS, null, null, null);
-            case "suspicious" -> new Judgement(Verdict.SUSPICIOUS, reason(answer.path("reason").asString("")), null,
-                    null);
+            case "fits" -> Judgement.FITS;
+            case "suspicious" -> Judgement.suspicious(reason(answer.path("reason").asString("")), List.of());
             default -> Judgement.notJudged("UNREADABLE", "The model's answer was not one of the two it may give");
         };
     }
@@ -313,7 +343,17 @@ class RunReviewJudge {
         return line == null || line.isEmpty() ? "The model gave no reason." : line;
     }
 
-    private void record(Step step, String model, Judgement judged) {
+    /**
+     * Records what became of the step ({@code run_review.checked}): never a model's reason, which is the conversation's
+     * content.
+     *
+     * @param flags what flagged a call; none for requests
+     * @param model whose verdict it is; null for a rule's, or none
+     * @param code  why a model gave none; null when each asked one did
+     * @param held  whether a call waits for a person; null for requests
+     */
+    void record(Step step, List<String> flags, Verdict verdict, @Nullable String model, @Nullable String code,
+            @Nullable Boolean held) {
         AuditRecord.Builder record = AuditRecord.company(step.companyId(), AuditAction.RUN_REVIEW_CHECKED,
                 Actor.SYSTEM);
         if (step.runId() != null) {
@@ -322,22 +362,18 @@ class RunReviewJudge {
         else {
             record.target("conversation", step.conversationId());
         }
-        auditLog.record(record.detail("conversationId", step.conversationId().toString())
-            .detail("agentId", step.agentId().toString())
-            .detail("kind", step.kind().name())
-            .detail("systemId", step.systemId() != null ? step.systemId().toString() : null)
-            .detail("tool", step.tool())
-            .detail("requests", step.kind() == Kind.ACCESS_REQUESTS ? step.requests() : null)
-            .detail("verdict", judged.verdict().name())
-            .detail("model", model)
-            .detail("code", judged.code())
-            .build());
-        if (judged.code() != null) {
-            String detail = Texts.ellipsis(judged.detail(), MAX_DETAIL);
-            settings.failed(step.companyId(), model, time.now(), judged.code(), detail != null ? detail : "");
-        }
-        else {
-            settings.answered(step.companyId());
-        }
+        transactions.runInCompany(step.companyId(),
+                () -> auditLog.record(record.detail("conversationId", step.conversationId().toString())
+                    .detail("agentId", step.agentId().toString())
+                    .detail("kind", step.kind().name())
+                    .detail("systemId", step.systemId() != null ? step.systemId().toString() : null)
+                    .detail("tool", step.tool())
+                    .detail("requests", step.kind() == Kind.ACCESS_REQUESTS ? step.requests() : null)
+                    .detail("flags", step.kind() == Kind.TOOL_CALL ? flags : null)
+                    .detail("verdict", verdict.name())
+                    .detail("model", model)
+                    .detail("code", code)
+                    .detail("held", held)
+                    .build()));
     }
 }

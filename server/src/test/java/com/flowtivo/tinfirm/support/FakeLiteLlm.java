@@ -703,6 +703,11 @@ public final class FakeLiteLlm implements AutoCloseable {
         for (String model : List.of("claude-sonnet-4-5", "claude-haiku-4-5", "gpt-5.4")) {
             data.addObject().put("id", model).put("object", "model");
         }
+        prices.forEach((model, entry) -> {
+            if (entry.at("/model_info/mode").asString("").equals("evaluation")) {
+                data.addObject().put("id", model).put("object", "model");
+            }
+        });
         if (wildcards) {
             data.addObject().put("id", "anthropic/*").put("object", "model");
         }

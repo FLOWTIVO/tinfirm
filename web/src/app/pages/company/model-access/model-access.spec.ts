@@ -123,7 +123,13 @@ describe('ModelAccess', () => {
     if (served === 'unconfigured') {
       req.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
-      req.flush({ models: served, hosting: [], withoutPrice, withoutPriceAllowed });
+      req.flush({
+        models: served,
+        hosting: [],
+        withoutPrice,
+        withoutPriceAllowed,
+        decisionModels: [],
+      });
     }
   }
 
