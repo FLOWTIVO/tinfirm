@@ -964,12 +964,10 @@ class ModelRelayTest extends IntegrationTest {
             .isEmpty();
     }
 
-    private static void allowModelsWithoutPrice(Setup setup, boolean allow) {
-        String path = setup.company().path("/model-settings");
-        ApiResponse saved = setup.owner().put(path, Map.of("gateway", "BUNDLED", "defaultBudgetUsd",
-                setup.owner().get(path).json().get("defaultBudgetUsd").asDouble(), "allowModelsWithoutPrice", allow));
+    private static void allowWithoutPrice(Setup setup, String model, boolean allowed) {
+        ApiResponse saved = setup.owner().put(setup.company().path("/model-settings/models-without-price"),
+                Map.of("model", model, "allowed", allowed));
         assertThat(saved.status()).as("%s", saved).isEqualTo(200);
-        assertThat(saved.json().get("allowModelsWithoutPrice").asBoolean()).isEqualTo(allow);
     }
 
     /**
@@ -1013,12 +1011,17 @@ class ModelRelayTest extends IntegrationTest {
                 .contains("anthropic/claude-new");
             assertThat(transactions.inCompany(companyId, () -> relay.modelWithoutPrice(companyId, runId, 2))).isEmpty();
 
-            // The company may allow such models, and take that no budget limits them; its change counts at once.
-            allowModelsWithoutPrice(setup, true);
+            // An admin may allow one by its name, and take that no budget limits it; the others stay refused, and each
+            // change counts at once.
+            allowWithoutPrice(setup, "claude-unpriced", true);
             int sent = litellm.requests("/v1/messages").size();
             assertThat(post(MESSAGES, token, message("claude-unpriced")).statusCode()).isEqualTo(200);
+            assertThat(post(MESSAGES, token, message("anthropic/claude-new")).statusCode()).isEqualTo(400);
             assertThat(litellm.requests("/v1/messages")).hasSize(sent + 1);
-            allowModelsWithoutPrice(setup, false);
+            // A name that only a wildcard of the gateway serves is allowed by its whole name.
+            allowWithoutPrice(setup, "anthropic/claude-new", true);
+            assertThat(post(MESSAGES, token, message("anthropic/claude-new")).statusCode()).isEqualTo(200);
+            allowWithoutPrice(setup, "claude-unpriced", false);
             assertThat(post(MESSAGES, token, message("claude-unpriced")).statusCode()).isEqualTo(400);
         }
         finally {

@@ -80,22 +80,34 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
         assertThat(models.status()).isEqualTo(200);
         assertThat(models.json().get("models")).hasSize(3);
         assertThat(models.json().get("withoutPrice")).isEmpty();
-        assertThat(models.json().get("withoutPriceAllowed").asBoolean()).isFalse();
+        assertThat(models.json().get("withoutPriceAllowed")).isEmpty();
 
-        // Models without a price are refused until an admin allows them (ADR-0135): the relay stays on, every member's
-        // list says so, and the audit names the new value.
-        assertThat(settings.get("allowModelsWithoutPrice").asBoolean()).isFalse();
-        ApiResponse allowed = admin.put(company.path("/model-settings"), Map.of("gateway", "BUNDLED",
-                "defaultBudgetUsd", 12.5, "allowModelsWithoutPrice", true));
-        assertThat(allowed.json().get("allowModelsWithoutPrice").asBoolean()).isTrue();
-        assertThat(allowed.json().get("relayEnabled").asBoolean()).isTrue();
-        assertThat(member.get(company.path("/model-settings/models")).json().get("withoutPriceAllowed").asBoolean())
-            .isTrue();
-        assertThat(member.put(company.path("/model-settings"), Map.of("gateway", "BUNDLED", "defaultBudgetUsd", 12.5,
-                "allowModelsWithoutPrice", false)).status()).isEqualTo(403);
-        JsonNode allowance = auditEvents(owner, company, "model_settings.changed").getFirst().get("details");
-        assertThat(allowance.get("changed")).extracting(JsonNode::asString).containsExactly("allowModelsWithoutPrice");
-        assertThat(allowance.get("allowModelsWithoutPrice").asBoolean()).isTrue();
+        // A model without a price is refused until an admin allows it by its name (ADR-0135): every member's list names
+        // it, the admins see who allowed it, and the audit has each change once.
+        String withoutPrice = company.path("/model-settings/models-without-price");
+        assertThat(admin.get(withoutPrice).json().get("items")).isEmpty();
+        for (int i = 0; i < 2; i++) {
+            ApiResponse allowed = admin.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", true));
+            assertThat(allowed.status()).as("%s", allowed).isEqualTo(200);
+            assertThat(allowed.json().get("items")).singleElement().satisfies(item -> {
+                assertThat(item.get("model").asString()).isEqualTo("ollama/qwen3");
+                assertThat(item.get("allowedByName").asString()).isNotBlank();
+            });
+        }
+        assertThat(member.get(company.path("/model-settings/models")).json().get("withoutPriceAllowed"))
+            .extracting(JsonNode::asString).containsExactly("ollama/qwen3");
+        assertThat(member.get(withoutPrice).status()).isEqualTo(403);
+        assertThat(member.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", false)).status()).isEqualTo(403);
+        for (String bad : List.of("ollama/*", "a b", " ")) {
+            assertThat(admin.put(withoutPrice, Map.of("model", bad, "allowed", true)).status()).as(bad).isEqualTo(400);
+        }
+        assertThat(admin.put(withoutPrice, Map.of("model", "ollama/qwen3", "allowed", false)).json().get("items"))
+            .isEmpty();
+        assertThat(auditEvents(owner, company, "model_without_price.changed")).extracting(event -> event.get("details")
+            .get("model").asString() + " " + event.get("details").get("allowed").asBoolean())
+            .containsExactly("ollama/qwen3 false", "ollama/qwen3 true");
+        // It touches neither the gateway nor its settings.
+        assertThat(admin.get(company.path("/model-settings")).json().get("relayEnabled").asBoolean()).isTrue();
 
         // Invalid values.
         for (Map<String, Object> bad : List.of(Map.<String, Object>of("gateway", "BUNDLED", "defaultBudgetUsd", -1),
@@ -115,7 +127,7 @@ class ModelSettingsIntegrationTest extends IntegrationTest {
         JsonNode first = changes.getLast().get("details");
         assertThat(first.get("changed")).extracting(JsonNode::asString)
             .contains("gateway", "defaultBudgetUsd", "budgetPeriod", "defaultModels");
-        JsonNode test = changes.get(1).get("details");
+        JsonNode test = changes.getFirst().get("details");
         assertThat(test.get("tested").asBoolean()).isTrue();
         assertThat(test.get("ok").asBoolean()).isTrue();
     }

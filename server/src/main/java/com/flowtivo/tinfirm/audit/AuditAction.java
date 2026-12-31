@@ -231,6 +231,11 @@ public enum AuditAction {
      */
     MODEL_HOSTING_CHANGED("model_hosting.changed"),
     /**
+     * An admin allowed a model the gateway has no price for, so that no budget limits it, or refused it again
+     * (ADR-0135, decision 8): {@code model} and {@code allowed}.
+     */
+    MODEL_WITHOUT_PRICE_CHANGED("model_without_price.changed"),
+    /**
      * An admin said which of people's AI apps are shown conversations above Standard (ADR-0131, decision 8):
      * {@code shown}, {@code restrictedToo}, {@code apps} (client ids), and each as it was before.
      */

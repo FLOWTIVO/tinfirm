@@ -69,7 +69,7 @@ describe('AssistantSettingsSection', () => {
       models: ['claude-haiku-4-5', 'gpt-5.4'],
       hosting: [],
       withoutPrice: [],
-      withoutPriceAllowed: false,
+      withoutPriceAllowed: [],
     });
     await settle();
     await fixture.whenStable();

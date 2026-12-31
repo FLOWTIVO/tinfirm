@@ -39,7 +39,7 @@ class ModelRelayServiceTest {
         RelayTokenStore.TokenRow token = new RelayTokenStore.TokenRow(hash, UUID.randomUUID(), runId, 3,
                 UUID.randomUUID(), UUID.randomUUID(), RelayTokenStore.RelayFormat.ANTHROPIC, null, null, null);
         ModelRelayService.Plan plan = new ModelRelayService.Plan(token,
-                new Gateway("http://litellm:4000", "sk-TEST-ONLY-admin-key", true), Instant.EPOCH, false, KEY,
+                new Gateway("http://litellm:4000", "sk-TEST-ONLY-admin-key", true), Instant.EPOCH, KEY,
                 UUID.randomUUID(), List.of("claude-*"), 16);
         assertThat(plan.toString()).contains(runId.toString())
             .contains("key=***")

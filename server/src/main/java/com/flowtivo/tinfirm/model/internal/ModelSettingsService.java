@@ -76,9 +76,6 @@ class ModelSettingsService {
     /** The key of the test of a gateway whose keys its team provides: one no gateway issues. */
     private static final String PROBE_KEY = "tinfirm-test-not-a-key";
 
-    /** The switch that lets requests for models without a price pass (ADR-0135), as the audit names it. */
-    private static final String ALLOW_WITHOUT_PRICE = "allowModelsWithoutPrice";
-
     private static final int MAX_MODEL_NAME = 200;
 
     private static final Duration MODELS_CACHE = Duration.ofMinutes(1);
@@ -126,18 +123,21 @@ class ModelSettingsService {
 
     private final ModelPricing pricing;
 
+    private final ModelsWithoutPriceStore allowedWithoutPrice;
+
     ModelSettingsService(PlatformTransactionManager transactionManager, CompanyAccessGuard companyAccess,
             CompanyDirectory companies, ModelSettingsStore store, ModelKeyStore keys, Gateways gateways,
             GatewayHttp gatewayHttp, GatewayAdapter adapter, KeyWork work, KeyReconciliation reconciliation,
             SecretWriter secrets, AuditLog auditLog, ApplicationEventPublisher events, ModelProperties properties,
             TinfirmProperties tinfirm, TimeSource time, BudgetAlertStore alerts, ModelHostingService hostings,
-            ModelPricing pricing) {
+            ModelPricing pricing, ModelsWithoutPriceStore allowedWithoutPrice) {
         this.transactions = new TransactionTemplate(transactionManager);
         this.lookups = new TransactionTemplate(transactionManager);
         this.lookups.setName(AfterTransaction.BOOKKEEPING);
         this.alerts = alerts;
         this.hostings = hostings;
         this.pricing = pricing;
+        this.allowedWithoutPrice = allowedWithoutPrice;
         this.companyAccess = companyAccess;
         this.companies = companies;
         this.store = store;
@@ -231,12 +231,6 @@ class ModelSettingsService {
             if (current.isEmpty() || !current.get().defaultModels().equals(defaultModels)) {
                 changed.add("defaultModels");
             }
-            boolean allowWithoutPrice = request.getAllowModelsWithoutPrice() != null
-                    ? request.getAllowModelsWithoutPrice()
-                    : current.map(ModelSettingsStore.SettingsRow::allowWithoutPrice).orElse(false);
-            if (current.isEmpty() ? allowWithoutPrice : current.get().allowWithoutPrice() != allowWithoutPrice) {
-                changed.add(ALLOW_WITHOUT_PRICE);
-            }
             BudgetAlertStore.AlertSettings currentAlerts = alerts.settings(companyId);
             BudgetAlertStore.AlertSettings nextAlerts = alertSettings(request, currentAlerts);
             if (!currentAlerts.thresholds().equals(nextAlerts.thresholds())) {
@@ -249,15 +243,17 @@ class ModelSettingsService {
                 return new Saved(view(current.get()), List.of());
             }
             boolean neitherGatewayNorKeys = changed.stream()
-                .allMatch(name -> name.equals("budgetAlertThresholds") || name.equals("monthlyAlertUsd")
-                        || name.equals(ALLOW_WITHOUT_PRICE));
+                .allMatch(name -> name.equals("budgetAlertThresholds") || name.equals("monthlyAlertUsd"));
             if (neitherGatewayNorKeys) {
-                // Package 6's alert settings (§5.3) touch neither the gateway nor the keys, nor does the switch for
-                // models without a price (ADR-0135).
+                // Package 6's alert settings (§5.3) touch neither the gateway nor the keys.
                 alerts.setSettings(companyId, nextAlerts);
-                store.allowWithoutPrice(companyId, allowWithoutPrice);
-                ModelSettingsStore.SettingsRow kept = store.find(companyId).orElseThrow(ModelSettingsService::missing);
-                auditLog.record(changedAudit(companyId, changed, kept).build());
+                ModelSettingsStore.SettingsRow kept = current.get();
+                auditLog.record(AuditRecord.company(companyId, AuditAction.MODEL_SETTINGS_CHANGED, CurrentActor.actor())
+                    .target(TARGET, companyId)
+                    .detail("changed", changed)
+                    .detail("gateway", gateway.name())
+                    .detail("relayEnabled", kept.relayEnabled())
+                    .build());
                 return new Saved(view(kept), List.of());
             }
             boolean reconnect = connectionChanged || adminKey != null;
@@ -287,13 +283,17 @@ class ModelSettingsService {
             ModelSettingsStore.SettingsRow next = new ModelSettingsStore.SettingsRow(companyId, gateway, vendor,
                     adminUrl, modelUrl, memberKeys,
                     gateway == ModelSettingsStore.GatewayKind.EXTERNAL ? secretId : null, relayEnabled, budget, period,
-                    defaultModels, allowWithoutPrice,
-                    current.map(ModelSettingsStore.SettingsRow::testedAt).orElse(null), lastError, now,
+                    defaultModels, current.map(ModelSettingsStore.SettingsRow::testedAt).orElse(null), lastError, now,
                     actor.type() == ActorType.USER ? actor.id() : null);
             store.upsert(next);
             alerts.setSettings(companyId, nextAlerts);
             List<String> oldKeyIds = connectionChanged ? forgetKeys(companyId, now) : List.of();
-            auditLog.record(changedAudit(companyId, changed, next).build());
+            auditLog.record(AuditRecord.company(companyId, AuditAction.MODEL_SETTINGS_CHANGED, actor)
+                .target(TARGET, companyId)
+                .detail("changed", changed)
+                .detail("gateway", gateway.name())
+                .detail("relayEnabled", relayEnabled)
+                .build());
             events.publishEvent(new ModelEvents.ModelSettingsChanged(companyId, relayEnabled));
             AfterCommit.run(() -> gateways.forget(companyId));
             if (oldGateway.isPresent() && !oldKeyIds.isEmpty()) {
@@ -310,21 +310,6 @@ class ModelSettingsService {
         }));
         saved.statusMayChange().forEach(work::syncForAnswer);
         return saved.settings();
-    }
-
-    /** The record of a change of the settings, with the switch for models without a price when it changed. */
-    private static AuditRecord.Builder changedAudit(UUID companyId, List<String> changed,
-            ModelSettingsStore.SettingsRow saved) {
-        AuditRecord.Builder audit = AuditRecord
-            .company(companyId, AuditAction.MODEL_SETTINGS_CHANGED, CurrentActor.actor())
-            .target(TARGET, companyId)
-            .detail("changed", changed)
-            .detail("gateway", saved.gateway().name())
-            .detail("relayEnabled", saved.relayEnabled());
-        if (changed.contains(ALLOW_WITHOUT_PRICE)) {
-            audit.detail(ALLOW_WITHOUT_PRICE, saved.allowWithoutPrice());
-        }
-        return audit;
     }
 
     /**
@@ -434,24 +419,23 @@ class ModelSettingsService {
 
     /** The models the company's gateway serves (any member), read at most once a minute. */
     GatewayModelList models(UUID companyId) {
-        record Target(Instant updatedAt, Gateway gateway, boolean allowWithoutPrice) {
+        record Target(Instant updatedAt, Gateway gateway) {
         }
         Target target = Objects.requireNonNull(transactions.execute(status -> {
             companyAccess.require(companyId, CompanyPermission.VIEW_MODEL_ACCESS);
             ModelSettingsStore.SettingsRow settings = store.find(companyId)
                 .filter(ModelSettingsStore.SettingsRow::relayEnabled)
                 .orElseThrow(ModelSettingsService::notTested);
-            return new Target(settings.updatedAt(), gateways.of(settings).orElseThrow(ModelSettingsService::notTested),
-                    settings.allowWithoutPrice());
+            return new Target(settings.updatedAt(), gateways.of(settings).orElseThrow(ModelSettingsService::notTested));
         }));
         if (!target.gateway().managed()) {
             // Each provided key lists its own models; the gateway's whole list is its team's.
-            return list(companyId, List.of(), List.of(), target.allowWithoutPrice());
+            return list(companyId, List.of(), List.of());
         }
         Instant now = time.now();
         CachedModels cached = models.get(companyId);
         if (cached != null && cached.updatedAt().equals(target.updatedAt()) && now.isBefore(cached.until())) {
-            return list(companyId, cached.names(), cached.withoutPrice(), target.allowWithoutPrice());
+            return list(companyId, cached.names(), cached.withoutPrice());
         }
         List<String> names;
         try {
@@ -465,16 +449,19 @@ class ModelSettingsService {
             .filter(names::contains)
             .toList();
         models.put(companyId, new CachedModels(target.updatedAt(), names, withoutPrice, now.plus(MODELS_CACHE)));
-        return list(companyId, names, withoutPrice, target.allowWithoutPrice());
+        return list(companyId, names, withoutPrice);
     }
 
     /**
-     * The models with where each runs, every hosting the company's admins confirmed (ADR-0131), and those of them the
-     * gateway has no price for, with whether the company allows them (ADR-0135).
+     * The models with where each runs, every hosting the company's admins confirmed (ADR-0131), those of them the gateway
+     * has no price for, and every model the company allows without one (ADR-0135).
      */
-    private GatewayModelList list(UUID companyId, List<String> names, List<String> withoutPrice, boolean allowed) {
+    private GatewayModelList list(UUID companyId, List<String> names, List<String> withoutPrice) {
         return Objects.requireNonNull(lookups.execute(status -> new GatewayModelList(new ArrayList<>(names),
-                hostings.hostingOf(companyId, names), new ArrayList<>(withoutPrice), allowed)));
+                hostings.hostingOf(companyId, names), new ArrayList<>(withoutPrice),
+                new ArrayList<>(allowedWithoutPrice.all(companyId).stream()
+                    .map(ModelsWithoutPriceStore.Allowed::model)
+                    .toList()))));
     }
 
     // ---- rules -----------------------------------------------------------------------------------------------------
@@ -689,7 +676,6 @@ class ModelSettingsService {
                 .defaultBudgetUsd(BigDecimal.ZERO)
                 .budgetPeriod(DEFAULT_PERIOD)
                 .defaultModels(new ArrayList<>())
-                .allowModelsWithoutPrice(false)
                 .budgetAlertThresholds(new ArrayList<>(BudgetAlertStore.DEFAULT_THRESHOLDS));
         }
         boolean external = row.gateway() == ModelSettingsStore.GatewayKind.EXTERNAL;
@@ -705,7 +691,6 @@ class ModelSettingsService {
             .defaultBudgetUsd(row.defaultBudgetUsd())
             .budgetPeriod(row.budgetPeriod())
             .defaultModels(new ArrayList<>(row.defaultModels()))
-            .allowModelsWithoutPrice(row.allowWithoutPrice())
             .budgetAlertThresholds(new ArrayList<>(alertSettings.thresholds()))
             .monthlyAlertUsd(alertSettings.monthlyAlertUsd())
             .testedAt(ts(row.testedAt()))

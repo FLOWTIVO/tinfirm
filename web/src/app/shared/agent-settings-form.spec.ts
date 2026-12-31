@@ -287,29 +287,31 @@ describe('models and who pays', () => {
   });
 
   it('marks a model without a price, which no budget pays for or limits (ADR-0135)', () => {
-    const choices = (allowed: boolean) =>
+    const choices = (allowed: string[]) =>
       modelChoices(['claude-sonnet', 'llama'], [], '', { llama: 'SELF_HOSTED' }, 'STANDARD', {
         models: ['llama'],
         allowed,
       });
-    expect(choices(false)).toEqual([
+    expect(choices(['another-model'])).toEqual([
       { value: 'claude-sonnet', label: 'claude-sonnet' },
       { value: 'llama', label: 'llama · Self-hosted (no price, so no budget pays for it)' },
     ]);
-    // The company allows them (its switch in Model access): the run starts, and nothing limits it.
-    expect(choices(true)[1].label).toBe('llama · Self-hosted (no price, so no budget limits it)');
+    // An admin allowed it by its name (Model access): the run starts, and nothing limits it.
+    expect(choices(['llama'])[1].label).toBe(
+      'llama · Self-hosted (no price, so no budget limits it)',
+    );
   });
 
   it('reads the models without a price from the gateway’s list, once it was read', () => {
-    expect(withoutPriceOf(null)).toEqual({ models: [], allowed: false });
+    expect(withoutPriceOf(null)).toEqual({ models: [], allowed: [] });
     expect(
       withoutPriceOf({
         models: ['claude-sonnet', 'llama'],
         hosting: [],
         withoutPrice: ['llama'],
-        withoutPriceAllowed: true,
+        withoutPriceAllowed: ['llama', 'old-model'],
       }),
-    ).toEqual({ models: ['llama'], allowed: true });
+    ).toEqual({ models: ['llama'], allowed: ['llama', 'old-model'] });
   });
 
   it('offers the subscriptions that serve the runtime, and says when the saved one is gone', () => {

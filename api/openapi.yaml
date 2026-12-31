@@ -5420,6 +5420,51 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/model-settings/models-without-price:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [ModelSettings]
+      operationId: listAllowedModelsWithoutPrice
+      summary: The models without a price that the company allows, with who allowed each (OWNER, ADMIN)
+      description: |
+        ADR-0135. `GET /model-settings/models` names the served models without a price (`withoutPrice`), and these
+        (`withoutPriceAllowed`) for every member.
+      responses:
+        '200':
+          description: The allowed models, by name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowedModelsWithoutPrice' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [ModelSettings]
+      operationId: putModelWithoutPrice
+      summary: Allow a model the gateway has no price for, or refuse it again (OWNER, ADMIN)
+      description: |
+        ADR-0135. The gateway counts no spend for such a model, so no budget limits an allowed one, and every budget
+        refuses another (`MODEL_PRICE_MISSING`). Counts from each run's next model request on. The model need not be
+        listed: a name that only a wildcard of the gateway serves is allowed by its whole name. Audited as
+        `model_without_price.changed` with `model` and `allowed`; a request that changes nothing is not.
+        `400 VALIDATION_FAILED` for a name with whitespace or `*`, and for more than 200 models.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModelWithoutPriceRequest' }
+      responses:
+        '200':
+          description: The allowed models now, by name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowedModelsWithoutPrice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/model-settings/rotate-keys:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -13336,7 +13381,7 @@ components:
         reach LiteLLM: they reach the server's model relay, `relayBaseUrl`, which refuses `400` every request that asks
         the model's provider to run a tool itself (web search or fetch, code execution, an MCP server; ADR-0108):
         agents search the web and call MCP servers through Tinfirm.
-      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, allowModelsWithoutPrice, keyRotationInterval, keyRotationGrace]
+      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, keyRotationInterval, keyRotationGrace]
       properties:
         configured:
           type: boolean
@@ -13383,11 +13428,6 @@ components:
           type: array
           items: { type: string }
           description: The models a key may use without an override; empty allows every model the gateway serves
-        allowModelsWithoutPrice:
-          type: boolean
-          description: |
-            ADR-0135: whether the relay takes requests for a model the gateway has no price for. The gateway counts no
-            spend for them, so no budget limits them. False at first: they are refused (`MODEL_PRICE_MISSING`)
         budgetAlertThresholds:
           type: array
           items: { type: integer, format: int32 }
@@ -13445,9 +13485,6 @@ components:
           type: array
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 200 }
-        allowModelsWithoutPrice:
-          type: boolean
-          description: Takes requests for models without a price, which no budget limits (ADR-0135); absent keeps it
         budgetAlertThresholds:
           type: array
           minItems: 1
@@ -13483,12 +13520,40 @@ components:
           type: array
           description: |
             ADR-0135: the models listed that the gateway has no price for, sorted. The gateway counts no spend for them,
-            so no budget limits them and the model relay refuses them (`MODEL_PRICE_MISSING`) unless the company allows
-            them; a price of 0 is a price. Empty while the gateway's prices cannot be read, and for a gateway whose keys its team provides (ADR-0094)
+            so no budget limits them and the model relay refuses them (`MODEL_PRICE_MISSING`) unless an admin allowed
+            them by name (`withoutPriceAllowed`); a price of 0 is a price. Empty while the gateway's prices cannot be read, and for a gateway whose keys its team provides (ADR-0094)
           items: { type: string }
         withoutPriceAllowed:
-          type: boolean
-          description: Whether the company allows models without a price (`ModelSettings.allowModelsWithoutPrice`)
+          type: array
+          description: |
+            The models the company allows although the gateway has no price for them, sorted: no budget limits them. One
+            may be a name the gateway does not list, or one that has a price by now
+          items: { type: string }
+    AllowedModelsWithoutPrice:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AllowedModelWithoutPrice' }
+    AllowedModelWithoutPrice:
+      type: object
+      required: [model, allowedAt]
+      description: A model an admin allowed although the gateway has no price for it (ADR-0135)
+      properties:
+        model: { type: string }
+        allowedAt: { type: string, format: date-time }
+        allowedByName: { type: string, nullable: true }
+    ModelWithoutPriceRequest:
+      type: object
+      required: [model, allowed]
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'The model''s whole name, as agents ask the gateway for it: no `*`'
+        allowed: { type: boolean, description: 'False: refused again on every budget' }
     ModelHostingOf:
       type: object
       required: [model, hosting, confirmed]

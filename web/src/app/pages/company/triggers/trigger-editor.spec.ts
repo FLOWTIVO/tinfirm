@@ -51,7 +51,7 @@ function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> 
       models: ['claude-sonnet'],
       hosting: [],
       withoutPrice: [],
-      withoutPriceAllowed: false,
+      withoutPriceAllowed: [],
     },
     [`GET ${API}/me/model-access`]: aModelAccess(),
     [`GET ${API}/triggers`]: { items: [] },

@@ -21,7 +21,8 @@ import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 /**
  * Whether the company's gateway has a price for a model (ADR-0135). LiteLLM answers a request for a model it knows no
  * price of, and counts no spend for it: no budget limits such a model, so the relay refuses it ({@link
- * ModelRelayService}), and so does a request on the company's own key ({@link PlatformModelService}).
+ * ModelRelayService}), and so does a request on the company's own key ({@link PlatformModelService}), unless an admin
+ * allowed it by its name ({@link ModelsWithoutPriceService}).
  * <p>
  * Each replica keeps what the gateway lists per company, for the settings it was read under. A price it lists counts
  * for {@link #KEEP}; anything else is read again after {@link #RECHECK}, so that a price an operator adds counts within
@@ -207,6 +208,6 @@ class ModelPricing {
     static String refusal(String model) {
         return "The model " + model + " has no price in the company's model gateway, so no budget can limit it: choose "
                 + "another model, or ask an admin to add its price to the gateway (0 for a model that costs nothing) or to "
-                + "allow models without a price under Model access";
+                + "allow this model without one under Model access";
     }
 }

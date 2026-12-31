@@ -81,7 +81,7 @@ class SpendLogsImplTest {
                 ModelSettingsStore.GatewayKind.EXTERNAL, GatewayVendor.LITELLM,
                 gateway != null ? gateway.baseUrl() : null, null, false, gateway != null ? UUID.randomUUID() : null,
                 gateway != null, new BigDecimal("50"), "MONTHLY",
-                List.of(), false, gateway != null ? updatedAt : null, null, updatedAt, null);
+                List.of(), gateway != null ? updatedAt : null, null, updatedAt, null);
         when(settings.find(COMPANY)).thenReturn(Optional.of(row));
         when(gateways.of(row)).thenReturn(Optional.ofNullable(gateway));
     }

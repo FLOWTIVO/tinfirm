@@ -19,6 +19,7 @@ import {
   lucideCircleAlert,
   lucideCircleCheck,
   lucideCircleDashed,
+  lucideCircleDollarSign,
   lucideCircleDot,
   lucideCircleX,
   lucideKeyRound,
@@ -78,6 +79,7 @@ import {
 } from './budget-rows';
 import { MembersBudgets } from './members-budgets';
 import { ModelHostingView } from './model-hosting';
+import { ModelsWithoutPrice } from './models-without-price';
 import {
   adminKeyRequired,
   budgetPhrase,
@@ -119,12 +121,13 @@ const FORBIDDEN = { 'status:403': 'Only owners and admins set up model access.' 
 const READS_AT_A_TIME = 6;
 
 /** A section of the page: the page shows one at a time. */
-type SectionId = 'gateway' | 'defaults' | 'budgets' | 'hosting' | 'spend';
+type SectionId = 'gateway' | 'defaults' | 'budgets' | 'prices' | 'hosting' | 'spend';
 
 const SECTIONS: readonly { id: SectionId; label: string; icon: string }[] = [
   { id: 'gateway', label: 'Gateway', icon: 'lucidePlugZap' },
   { id: 'defaults', label: 'Default budget', icon: 'lucideWallet' },
   { id: 'budgets', label: 'Members’ budgets', icon: 'lucideUsers' },
+  { id: 'prices', label: 'Models without a price', icon: 'lucideCircleDollarSign' },
   { id: 'hosting', label: 'Where models run', icon: 'lucideServer' },
   { id: 'spend', label: 'Spend', icon: 'lucideReceipt' },
 ];
@@ -137,13 +140,11 @@ function sectionOf(tab: string | undefined): SectionId {
 /** The gateway's models, or why there are none to pick from yet. */
 interface Served {
   readonly models: readonly string[];
-  /** The models no budget pays for, having no price (ADR-0135). */
+  /** The models the gateway has no price for, and those an admin allowed all the same (ADR-0135). */
   readonly withoutPrice: readonly string[];
+  readonly allowed: readonly string[];
   readonly unavailable: string | null;
 }
-
-/** How many models without a price the notice names before "Show all". */
-const WITHOUT_PRICE_SHOWN = 12;
 
 /** A service account with its model access, or the reason it could not be read. */
 interface IdentityBudget {
@@ -196,6 +197,7 @@ function saveMessage(error: unknown): string {
     ErrorState,
     MembersBudgets,
     ModelHostingView,
+    ModelsWithoutPrice,
     PageHeader,
     PrincipalBudgetDialog,
     Segmented,
@@ -210,6 +212,7 @@ function saveMessage(error: unknown): string {
       lucideCircleAlert,
       lucideCircleCheck,
       lucideCircleDashed,
+      lucideCircleDollarSign,
       lucideCircleDot,
       lucideCircleX,
       lucideKeyRound,
@@ -242,6 +245,16 @@ export class ModelAccess {
   protected readonly hostingOpened = linkedSignal<SectionId, boolean>({
     source: this.section,
     computation: (section, previous) => section === 'hosting' || (previous?.value ?? false),
+  });
+
+  /** A section with a read of its own, which stands whatever became of the settings' read. */
+  protected readonly standsAlone = computed(() =>
+    ['prices', 'hosting', 'spend'].includes(this.section()),
+  );
+  /** The models without a price are read once their section is first opened (ADR-0135). */
+  protected readonly pricesOpened = linkedSignal<SectionId, boolean>({
+    source: this.section,
+    computation: (section, previous) => section === 'prices' || (previous?.value ?? false),
   });
 
   protected readonly companyId = this.current.id;
@@ -277,38 +290,36 @@ export class ModelAccess {
       const companyId = params.split('|')[0];
       try {
         const list = await this.api.invoke(listGatewayModels, { companyId });
-        return { models: list.models, withoutPrice: list.withoutPrice, unavailable: null };
+        return {
+          models: list.models,
+          withoutPrice: list.withoutPrice,
+          allowed: list.withoutPriceAllowed,
+          unavailable: null,
+        };
       } catch (error) {
         if (isStatus(error, 409)) {
           return {
             models: [],
             withoutPrice: [],
+            allowed: [],
             unavailable: 'The gateway lists its models once it passes its test.',
           };
         }
-        return { models: [], withoutPrice: [], unavailable: problemMessage(error) };
+        return { models: [], withoutPrice: [], allowed: [], unavailable: problemMessage(error) };
       }
     },
   });
   protected readonly servedModels = computed(() =>
     this.served.hasValue() ? (this.served.value()?.models ?? []) : [],
   );
-  /** The models a budget does not pay for (ADR-0135): the relay refuses them until they have a price. */
+  /** The models the gateway has no price for, and those of them the relay refuses (ADR-0135). */
   protected readonly withoutPrice = computed(() =>
     this.served.hasValue() ? (this.served.value()?.withoutPrice ?? []) : [],
   );
-  private readonly allWithoutPrice = signal(false);
-  protected readonly withoutPriceShown = computed(() =>
-    this.allWithoutPrice()
-      ? this.withoutPrice()
-      : this.withoutPrice().slice(0, WITHOUT_PRICE_SHOWN),
-  );
-  protected readonly withoutPriceMore = computed(
-    () => this.withoutPrice().length - this.withoutPriceShown().length,
-  );
-  protected showAllWithoutPrice(): void {
-    this.allWithoutPrice.set(true);
-  }
+  protected readonly refusedWithoutPrice = computed(() => {
+    const allowed = this.served.hasValue() ? (this.served.value()?.allowed ?? []) : [];
+    return this.withoutPrice().filter((model) => !allowed.includes(model)).length;
+  });
   protected readonly servedNote = computed(() => {
     // A gateway whose team makes the keys lists no models of its own (ADR-0094).
     if (this.loaded()?.gateway === 'PROVIDED')
@@ -776,6 +787,13 @@ export class ModelAccess {
           : loadedBudgets
             ? budgetsRailDetail(budgetCounts(this.budgetRows()))
             : '',
+      prices: !this.served.hasValue()
+        ? ''
+        : this.refusedWithoutPrice() > 0
+          ? `${this.refusedWithoutPrice()} refused on every budget`
+          : this.withoutPrice().length > 0
+            ? `${this.withoutPrice().length} allowed by name`
+            : '',
       hosting: 'For Confidential and Restricted systems',
       spend:
         spent === null
@@ -790,15 +808,18 @@ export class ModelAccess {
         : status?.tone === 'failed'
           ? 'bg-destructive'
           : 'bg-warning';
-    return SECTIONS.map((s) => ({
-      ...s,
-      active: s.id === this.section(),
-      detail: details[s.id],
-      dot: s.id === 'gateway' && status ? dot : null,
-      unsaved:
-        (s.id === 'gateway' && this.gatewayChanged()) ||
-        (s.id === 'defaults' && this.defaultsChanged()),
-    }));
+    // A gateway whose team makes the keys counts its budgets itself, by its own prices (ADR-0094).
+    return SECTIONS.filter((s) => s.id !== 'prices' || settings?.gateway !== 'PROVIDED').map(
+      (s) => ({
+        ...s,
+        active: s.id === this.section(),
+        detail: details[s.id],
+        dot: s.id === 'gateway' && status ? dot : null,
+        unsaved:
+          (s.id === 'gateway' && this.gatewayChanged()) ||
+          (s.id === 'defaults' && this.defaultsChanged()),
+      }),
+    );
   });
 
   /** The setup bar's line: what "Set up model access" saves. */

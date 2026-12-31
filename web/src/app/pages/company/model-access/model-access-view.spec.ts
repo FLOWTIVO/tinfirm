@@ -228,7 +228,6 @@ describe('the settings form', () => {
       periodUnit: 'w',
       modelsLimited: true,
       models: ['gpt-5.4'],
-      allowWithoutPrice: false,
       thresholds: '80, 100',
       monthlyAlert: '',
     });
@@ -374,26 +373,6 @@ describe('the settings form', () => {
       defaultModels: [],
       ...sent,
     });
-  });
-
-  it.each<[string, Partial<ModelSettings>, Partial<SettingsForm>, boolean | undefined]>([
-    ['allowed now', {}, { allowWithoutPrice: true }, true],
-    ['refused again', { allowModelsWithoutPrice: true }, { allowWithoutPrice: false }, false],
-    ['as stored', { allowModelsWithoutPrice: true }, {}, undefined],
-    [
-      'not of a gateway whose team makes the keys',
-      {},
-      { gateway: 'PROVIDED', modelUrl: 'https://g.test', allowWithoutPrice: true },
-      undefined,
-    ],
-  ])('sends whether models without a price pass (ADR-0135): %s', (_, stored, change, sent) => {
-    const settings = aModelSettings(stored);
-    const form = { ...settingsForm(settings), ...change };
-    expect(settingsRequest(form, settings).allowModelsWithoutPrice).toBe(sent);
-    expect(settingsChanges(form, settings).includes('allowWithoutPrice')).toBe(sent !== undefined);
-    expect(settingsWas(['allowWithoutPrice'], settings).allowWithoutPrice).toBe(
-      settings.allowModelsWithoutPrice ? 'allowed' : 'refused',
-    );
   });
 
   it.each<[string, Partial<SettingsForm>, string[]]>([

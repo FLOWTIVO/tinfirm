@@ -73,7 +73,7 @@ describe('ModelAccess', () => {
     answerCompanyKey(options.companyKey);
     await answerBudgets(options.members ?? [], options.identities ?? [], options.access);
     await settle();
-    answerServed(options.served ?? SERVED, options.withoutPrice, settings.allowModelsWithoutPrice);
+    answerServed(options.served ?? SERVED, options.withoutPrice);
     await settle();
     await fixture.whenStable();
   }
@@ -117,7 +117,7 @@ describe('ModelAccess', () => {
   function answerServed(
     served: string[] | 'unconfigured',
     withoutPrice: string[] = [],
-    withoutPriceAllowed = false,
+    withoutPriceAllowed: string[] = [],
   ) {
     const req: TestRequest = http.expectOne(`${BASE}/model-settings/models`);
     if (served === 'unconfigured') {
@@ -209,70 +209,43 @@ describe('ModelAccess', () => {
     }
   });
 
-  it('names the models without a price, which no budget pays for, and how to add one', async () => {
-    await open(aModelSettings(), { withoutPrice: ['gpt-5.4'] });
-    const notice = q('without-price')!;
-    expect(notice.querySelector('h2')!.textContent!.trim()).toBe('One model has no price');
-    expect(text(notice)).toContain('Tinfirm refuses it on every budget');
-    expect(text(notice)).toContain('or a price of 0 if you host it yourself');
-    expect(Array.from(notice.querySelectorAll('li')).map((li) => li.textContent!.trim())).toEqual([
-      'gpt-5.4',
-    ]);
-    expect(notice.querySelector('a')!.getAttribute('href')).toContain('#prices-and-provider-keys');
-    expect(q('without-price-more')).toBeNull();
-  });
-
-  it('allows models without a price with a switch, and says no budget limits them then', async () => {
-    await open(aModelSettings(), { tab: 'defaults', withoutPrice: ['gpt-5.4'] });
-    const toggle = () => el.querySelector<HTMLButtonElement>('#allow-without-price-switch')!;
-    expect(toggle().getAttribute('aria-checked')).toBe('false');
-    expect(q('allow-without-price-note')).toBeNull();
-    toggle().click();
-    await render();
-    expect(text(q('allow-without-price-note'))).toBe(
-      'Allowed: no budget limits what agents spend on them.',
+  it('says that models without a price are refused, and leads to where they are allowed', async () => {
+    await open(aModelSettings(), { withoutPrice: ['gpt-5.4', 'llama'] });
+    const notice = q('refused-without-price')!;
+    expect(notice.querySelector('h2')!.textContent!.trim()).toBe(
+      '2 models have no price, so agents can’t use them',
     );
-    expect(text(q('unsaved-names'))).toBe('Models without a price');
-    expect(text(panel('defaults').querySelector('[data-testid=was]'))).toBe('was refused');
-
-    submitForm(el.querySelector('#model-settings-form'));
-    await settle();
-    const put = http.expectOne({ method: 'PUT', url: `${BASE}/model-settings` });
-    expect(put.request.body).toEqual({
-      gateway: 'BUNDLED',
-      defaultBudgetUsd: 50,
-      budgetPeriod: '30d',
-      defaultModels: [],
-      allowModelsWithoutPrice: true,
-    });
-    put.flush(aModelSettings({ allowModelsWithoutPrice: true }));
-    await settle();
-    await answerBudgets([], []);
-    await render();
-    expect(toggle().getAttribute('aria-checked')).toBe('true');
-    // The notice of the Gateway section says so too, from what was saved.
-    expect(text(q('without-price'))).toContain(
-      'this company allows it, and what agents spend on it has no limit',
+    expect(text(notice)).toContain('no budget can limit it and Tinfirm refuses it');
+    expect(q('without-price-link')!.getAttribute('href')).toContain('tab=prices');
+    expect(text(el.querySelector('[data-section="prices"]'))).toBe(
+      'Models without a price 2 refused on every budget',
     );
-    expect(q('without-price-switch-link')!.getAttribute('href')).toContain('tab=defaults');
   });
 
   it('says nothing of prices while every model has one', async () => {
     await open(aModelSettings());
-    expect(q('without-price')).toBeNull();
+    expect(q('refused-without-price')).toBeNull();
   });
 
-  it('names the first twelve of many models without a price, then all of them', async () => {
-    const many = Array.from({ length: 30 }, (_, i) => `openai/new-${i}`);
-    await open(aModelSettings(), { served: many, withoutPrice: many });
-    const notice = q('without-price')!;
-    expect(notice.querySelector('h2')!.textContent!.trim()).toBe('30 models have no price');
-    expect(notice.querySelectorAll('li')).toHaveLength(12);
-    expect(text(q('without-price-more'))).toBe('Show 18 more');
-    q('without-price-more')!.click();
+  it('drops the notice once an admin allowed each model, and reads the list again', async () => {
+    await open(aModelSettings(), { withoutPrice: ['gpt-5.4'] });
+    fixture.componentRef.setInput('tab', 'prices');
+    await settle();
+    const url = `${BASE}/model-settings/models-without-price`;
+    http.expectOne(url).flush({ items: [] });
     await render();
-    expect(notice.querySelectorAll('li')).toHaveLength(30);
-    expect(q('without-price-more')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-model="gpt-5.4"] button')!.click();
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url });
+    expect(put.request.body).toEqual({ model: 'gpt-5.4', allowed: true });
+    put.flush({ items: [{ model: 'gpt-5.4', allowedAt: AT.earlier, allowedByName: 'Ada' }] });
+    await settle();
+    answerServed(SERVED, ['gpt-5.4'], ['gpt-5.4']);
+    await render();
+    expect(q('refused-without-price')).toBeNull();
+    expect(text(el.querySelector('[data-section="prices"]'))).toBe(
+      'Models without a price 1 allowed by name',
+    );
   });
 
   it('names no models at a gateway whose team provides the keys: each key has its own', async () => {
@@ -731,6 +704,7 @@ describe('ModelAccess', () => {
       ['Gateway Bundled · ready', '/', 'page'],
       ['Default budget $50 per 30 days · alerts at 80%, 100%', '/?tab=defaults', null],
       ['Members’ budgets 0 of their own', '/?tab=budgets', null],
+      ['Models without a price', '/?tab=prices', null],
       ['Where models run For Confidential and Restricted systems', '/?tab=hosting', null],
       ['Spend Nothing spent this month', '/?tab=spend', null],
     ]);

@@ -59,7 +59,7 @@ describe('AgentSettingsPage', () => {
         models: ['claude-sonnet', 'claude-opus'],
         hosting: [],
         withoutPrice: [],
-        withoutPriceAllowed: false,
+        withoutPriceAllowed: [],
       });
     else {
       gateway.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), {

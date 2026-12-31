@@ -65,7 +65,7 @@ describe('MemorySettingsSection', () => {
         models: options.served ?? SERVED,
         hosting: [],
         withoutPrice: [],
-        withoutPriceAllowed: false,
+        withoutPriceAllowed: [],
       });
     }
     await settle();
