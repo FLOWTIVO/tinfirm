@@ -78,9 +78,6 @@
       "@spartan-ng/helm/switch": [
         "./src/app/ui/switch/src/index.ts"
       ],
-      "@spartan-ng/helm/collapsible": [
-        "./src/app/ui/collapsible/src/index.ts"
-      ],
       "@spartan-ng/helm/sheet": [
         "./src/app/ui/sheet/src/index.ts"
       ],
