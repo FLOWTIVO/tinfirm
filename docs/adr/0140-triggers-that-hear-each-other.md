@@ -4,7 +4,7 @@
 - Date: 2026-12-30
 - Decided by: the owner, who asked on 2026-12-30 for the features of a list whose seventh is this one: an option on a trigger to also hear the comments and pushes of other named triggers, a limit on rounds after which a person is asked, and a guide for the part that works today. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
-- Sources: [ADR-0043](0043-automation-rules.md) and [ADR-0058](0058-triggers-redesigned.md) (triggers, the record of Tinfirm's own writes, the chain of three), [PLATFORM.md](../PLATFORM.md) §8, [threat model](../threat-model.md) 7.9 and 8.14
+- Sources: [ADR-0043](0043-trigger-rules.md) and [ADR-0058](0058-authority-from-the-audience.md) (triggers, the record of Tinfirm's own writes, the chain of three), [PLATFORM.md](../PLATFORM.md) §8, [threat model](../threat-model.md) 7.9 and 8.14
 - Changes: V115 (`trigger.hears`, `trigger.max_rounds`, `system_write.trigger_id`, `trigger_firing.heard_trigger_id`, the outcome `SKIPPED_ROUNDS`); `EventDetector`, `SubjectHandling` and `Firings` in the trigger module; `hears` on a trigger, the operation `continueTriggerRounds`, the inbox reason `ROUNDS_ENDED` and the problem code `ROUNDS_NOT_WAITING`; the web app's trigger editor, trigger page and inbox; [CONVENTIONS.md](../CONVENTIONS.md) §15.46
 
 ## Context
