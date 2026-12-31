@@ -1,29 +1,16 @@
 package com.flowtivo.tinfirm.identity.internal;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
-
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.context.SecurityContextHolderStrategy;
-import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
-import com.flowtivo.tinfirm.shared.tenant.TenantContext;
-import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 
 /**
  * The session's user on the authorization server's chain (ADR-0045), as {@link ActiveUserFilter} does for the web
@@ -35,47 +22,18 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
  * personal data and only types Spring's JSON allow-list reads back. It is never written to the session.
  */
 @RequiredArgsConstructor
-final class AuthorizationServerUserFilter extends OncePerRequestFilter {
+final class AuthorizationServerUserFilter extends SessionUserFilter {
 
     private final OAuthCompanyAccess users;
 
-    private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
-
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-            throws ServletException, IOException {
-        Authentication authentication = holder.getContext().getAuthentication();
-        if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
-            chain.doFilter(request, response);
-            return;
-        }
-        if (!(authentication.getPrincipal() instanceof SessionUser sessionUser)) {
-            endSession(request);
-            chain.doFilter(request, response);
-            return;
-        }
-        Optional<AuthenticatedUser> user = users.activeUser(sessionUser.userId().toString());
-        if (user.isEmpty()) {
-            endSession(request);
-            chain.doFilter(request, response);
-            return;
-        }
-        SecurityContext context = holder.createEmptyContext();
-        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user.get().id().toString(), null,
-                List.of(new SimpleGrantedAuthority(ActorAuthentication.ROLE_USER))));
-        holder.setContext(context);
-        try (TenantContextHolder.Scope ignored = TenantContextHolder
-            .open(TenantContext.forUser(user.get().id(), user.get().instanceAdmin()))) {
-            chain.doFilter(request, response);
-        }
+    Optional<AuthenticatedUser> activeUser(UUID userId) {
+        return users.activeUser(userId.toString());
     }
 
-    /** The session is deleted and the request continues as anonymous. */
-    private void endSession(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
-        holder.clearContext();
+    @Override
+    Authentication authentication(AuthenticatedUser user) {
+        return UsernamePasswordAuthenticationToken.authenticated(user.id().toString(), null,
+                List.of(new SimpleGrantedAuthority(ActorAuthentication.ROLE_USER)));
     }
 }

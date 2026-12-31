@@ -1,27 +1,13 @@
 package com.flowtivo.tinfirm.identity.internal;
 
-import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
 
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
-
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.context.SecurityContextHolderStrategy;
-import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.flowtivo.tinfirm.shared.security.ActorAuthentication;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
-import com.flowtivo.tinfirm.shared.tenant.TenantContext;
-import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 
 /**
  * Turns the session principal (a user id) into the request's authentication, loaded fresh from the database:
@@ -36,52 +22,17 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
  * The per-request authentication is never written back to the session.
  */
 @RequiredArgsConstructor
-final class ActiveUserFilter extends OncePerRequestFilter {
+final class ActiveUserFilter extends SessionUserFilter {
 
     private final UserRepository users;
 
-    private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
-
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-            throws ServletException, IOException {
-        Authentication authentication = holder.getContext().getAuthentication();
-        if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
-            chain.doFilter(request, response);
-            return;
-        }
-        if (!(authentication.getPrincipal() instanceof SessionUser sessionUser)) {
-            endSession(request);
-            chain.doFilter(request, response);
-            return;
-        }
-
-        Optional<AuthenticatedUser> user = findActive(sessionUser.userId());
-        if (user.isEmpty()) {
-            endSession(request);
-            chain.doFilter(request, response);
-            return;
-        }
-
-        SecurityContext context = holder.createEmptyContext();
-        context.setAuthentication(new ActorAuthentication(user.get()));
-        holder.setContext(context);
-        try (TenantContextHolder.Scope ignored = TenantContextHolder
-            .open(TenantContext.forUser(user.get().id(), user.get().instanceAdmin()))) {
-            chain.doFilter(request, response);
-        }
-    }
-
-    private Optional<AuthenticatedUser> findActive(UUID userId) {
+    Optional<AuthenticatedUser> activeUser(UUID userId) {
         return users.findById(userId).filter(UserEntity::isActive).map(UserEntity::toAuthenticatedUser);
     }
 
-    /** The session is deleted and the request continues as anonymous. */
-    private void endSession(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-            session.invalidate();
-        }
-        holder.clearContext();
+    @Override
+    Authentication authentication(AuthenticatedUser user) {
+        return new ActorAuthentication(user);
     }
 }
