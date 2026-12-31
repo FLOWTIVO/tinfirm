@@ -5,6 +5,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
@@ -28,6 +30,7 @@ public interface PlaceOutbox {
      * @param url            a card's link into Tinfirm
      * @param targetCauseKey a {@code CHAT_UPDATE}'s: the cause key of the conversation's earlier post it changes
      */
+    @Builder(toBuilder = true, access = AccessLevel.PRIVATE)
     record Entry(UUID systemId, String subjectKey, OutboxKind kind, OutboxCause cause, String causeKey,
             @Nullable UUID runId, @Nullable UUID decisionId, @Nullable UUID outputId, @Nullable UUID attachmentId,
             @Nullable UUID messageId, @Nullable String body, @Nullable String value, @Nullable String url,
@@ -50,18 +53,15 @@ public interface PlaceOutbox {
         }
 
         public Entry withRun(@Nullable UUID run) {
-            return new Entry(systemId, subjectKey, kind, cause, causeKey, run, decisionId, outputId, attachmentId,
-                    messageId, body, value, url, targetCauseKey);
+            return toBuilder().runId(run).build();
         }
 
         public Entry withDecision(@Nullable UUID decision) {
-            return new Entry(systemId, subjectKey, kind, cause, causeKey, runId, decision, outputId, attachmentId,
-                    messageId, body, value, url, targetCauseKey);
+            return toBuilder().decisionId(decision).build();
         }
 
         public Entry withUrl(@Nullable String link) {
-            return new Entry(systemId, subjectKey, kind, cause, causeKey, runId, decisionId, outputId, attachmentId,
-                    messageId, body, value, link, targetCauseKey);
+            return toBuilder().url(link).build();
         }
     }
 

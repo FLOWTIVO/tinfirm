@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  *                           and each write is recorded as a proposal; never for a {@code CHANNEL} trigger
  * @param hears              the triggers whose agents' comments and pushes fire it too (ADR-0140)
  */
+@Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource source, @Nullable UUID systemId,
         List<TriggerEventSpec> events, TriggerSubject subject, @Nullable String scope, List<ConditionGroup> conditions,
         TriggerRepeat repeat, @Nullable TriggerSchedule schedule, UUID agentId, String instruction,
@@ -62,20 +65,12 @@ public record TriggerInfo(UUID id, UUID companyId, String name, TriggerSource so
 
     /** This trigger in shadow mode, or not (ADR-0126). */
     public TriggerInfo withShadow(boolean inShadow) {
-        return new TriggerInfo(id, companyId, name, source, systemId, events, subject, scope, conditions, repeat,
-                schedule, agentId, instruction, authorPrincipalId, teamGroupId, payerPrincipalId, results,
-                maxFiringsPerHour, status, pausedReason, pausedAt, waitingReason, waitingSince, armedAt, missedCount,
-                rateSkippedCount, openEventsAcknowledgedAt, deletedAt, deletedCause, createdAt, updatedAt, inShadow,
-                hears);
+        return toBuilder().shadow(inShadow).build();
     }
 
     /** This trigger, hearing others (ADR-0140). */
     public TriggerInfo withHears(TriggerHears others) {
-        return new TriggerInfo(id, companyId, name, source, systemId, events, subject, scope, conditions, repeat,
-                schedule, agentId, instruction, authorPrincipalId, teamGroupId, payerPrincipalId, results,
-                maxFiringsPerHour, status, pausedReason, pausedAt, waitingReason, waitingSince, armedAt, missedCount,
-                rateSkippedCount, openEventsAcknowledgedAt, deletedAt, deletedCause, createdAt, updatedAt, shadow,
-                others);
+        return toBuilder().hears(others).build();
     }
 
     /** Whether the trigger is not deleted. */

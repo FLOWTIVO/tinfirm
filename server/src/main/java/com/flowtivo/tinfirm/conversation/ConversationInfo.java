@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.agent.SettingsOwner;
@@ -51,6 +53,7 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
  * @param candidateId       a test's (ADR-0138): what its turns use in place of the agent's version, fixed at its start.
  *                          A test is a person's conversation and always a shadow conversation; null for any other
  */
+@Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key, String title, Place place,
         Origin origin, @Nullable UUID personPrincipalId, @Nullable Subject subject, RuntimeKind runtime,
         UUID payerPrincipalId, @Nullable ModelAccessChoice modelAccess, @Nullable String subscriptionLabel,
@@ -168,38 +171,22 @@ public record ConversationInfo(UUID id, UUID companyId, UUID agentId, String key
 
     /** This conversation with its own branch, {@link #newBranch} of its key and id. */
     public ConversationInfo withNewBranch() {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, newBranch(key, id),
-                shadow, securityLevel, candidateId);
+        return toBuilder().branch(newBranch(key, id)).build();
     }
 
     /** This conversation at the security level (ADR-0131): a new one, at its start's level. */
     public ConversationInfo withSecurityLevel(SecurityLevel level) {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, shadow, level,
-                candidateId);
+        return toBuilder().securityLevel(level).build();
     }
 
     /** This conversation as a shadow conversation, or not (ADR-0126): its trigger's setting when it starts. */
     public ConversationInfo withShadow(boolean inShadow) {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, inShadow,
-                securityLevel, candidateId);
+        return toBuilder().shadow(inShadow).build();
     }
 
     /** This conversation as a test of the candidate (ADR-0138), which makes it a shadow conversation. */
     public ConversationInfo asTestOf(UUID candidate) {
-        return new ConversationInfo(id, companyId, agentId, key, title, place, origin, personPrincipalId, subject,
-                runtime, payerPrincipalId, modelAccess, subscriptionLabel, workspace, grantedHosts, state, endedReason,
-                endedAt, turnStatus, waitingOn, waitingReason, waitingSince, turnCount, activeRunId, lastRunId,
-                lastTurnAt, createdAt, updatedAt, triggerId, authorPrincipalId, chainDepth, branch, true,
-                securityLevel, candidate);
+        return toBuilder().shadow(true).candidateId(candidate).build();
     }
 
     /**

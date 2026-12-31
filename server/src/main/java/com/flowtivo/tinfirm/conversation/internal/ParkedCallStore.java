@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -66,29 +68,26 @@ class ParkedCallStore {
      * @param reportedRunId the turn that told it
      * @param claimedAt     when it last turned {@code ALLOWED} or {@code RUNNING}: the recovery's clock
      */
+    @Builder(toBuilder = true, access = AccessLevel.PRIVATE)
     record ParkedCall(UUID runId, UUID requestId, String name, String tool, JsonNode arguments,
             @Nullable String what, Status status, @Nullable String result, Instant parkedAt,
             @Nullable Instant settledAt, @Nullable UUID reportedRunId, @Nullable Instant claimedAt) {
 
         ParkedCall settled(Status status, String result, Instant at) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, status, result, parkedAt, at, null,
-                    claimedAt);
+            return toBuilder().status(status).result(result).settledAt(at).reportedRunId(null).build();
         }
 
         ParkedCall with(Status next) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, next, result, parkedAt, settledAt,
-                    reportedRunId, claimedAt);
+            return toBuilder().status(next).build();
         }
 
         /** Turned {@code ALLOWED} or {@code RUNNING} now. */
         ParkedCall claimed(Status next, Instant at) {
-            return new ParkedCall(runId, requestId, name, tool, arguments, what, next, result, parkedAt, settledAt,
-                    reportedRunId, at);
+            return toBuilder().status(next).claimedAt(at).build();
         }
 
         ParkedCall reported(UUID runId) {
-            return new ParkedCall(this.runId, requestId, name, tool, arguments, what, status, result, parkedAt,
-                    settledAt, runId, claimedAt);
+            return toBuilder().reportedRunId(runId).build();
         }
     }
 
