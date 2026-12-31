@@ -36,7 +36,7 @@ When the agent uses a system on which you have no account yet, or yours needs si
 
 ### About an issue
 
-Choose **About an issue** to say what the conversation is about: an issue or a change request on one of the company's Jira, GitHub or GitLab systems. Pick the **System**, give the **Key** people know it by (`SHOP-241`, `acme/shop#57`), and optionally its **Link** (`https://…`) and **Title**. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Choosing **About an issue** writes nothing to the issue.
+Choose **About an issue** to say what the conversation is about: an issue or a change request on one of the company's Jira, Linear, GitHub, GitLab or Bitbucket systems. Pick the **System**, give the **Key** people know it by (`SHOP-241`, `acme/shop#57`), and optionally its **Link** (`https://…`) and **Title**. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Choosing **About an issue** writes nothing to the issue.
 
 ### Repositories
 
@@ -208,11 +208,17 @@ Whoever can read the conversation reads its proposals. The trigger's author and 
 
 A question the agent asks in a shadow conversation was not posted on the issue, so answer it here: a comment on the issue does not answer it. [Shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting) says how to turn it on and off.
 
+## A test of an agent
+
+A conversation marked **Test** repeats how an earlier one began, to try a change of the agent ([Try a change on test cases](agents.md#try-a-change-on-test-cases)). Its page says which test case it runs and on what, shows what started it, and lists what it would have written: nothing was. It runs one turn and takes only answers to the agent's questions. **Compare with the old result** opens the two side by side.
+
+To make a test case of a conversation, choose **Save as a test case** in its menu. You see it when you may edit the agent.
+
 ## Who can read your conversation
 
 Your conversations are yours. Other members, Admins included, do not see them. The company's Owners can read any conversation in full, for support and audit. Each read is recorded in the audit log, and you are shown it.
 
-On your conversation, beside the line of who acts and who pays, an eye button says **The Owner can read this**, followed by *nobody has*, *read once*, *read 3 times* or *2 people read it*. It opens **Who else read it**: *The company's Owner can read this conversation in full. Each read is recorded in the audit log and listed here.* Then, for each Owner who read it, what they read and how often, such as *Olga Owner read the conversation, its transcripts and a file's content, 3 times*, with when they last and first read it. *Nobody but you has read it* until someone does. Reading the list yourself is not a read. On a phone the list is under **Details**.
+On your conversation, beside the line of who acts and who pays, an eye button says **The Owner can read this**, followed by *nobody has*, *read once*, *read 3 times* or *2 people read it*. It opens **Who else read it**: *The company's Owner can read this conversation in full. Each read is recorded in the audit log and listed here.* Then, for each Owner who read it, what they read and how often, such as *Olga Owner read the conversation, its transcripts and a file's content, 3 times*, with when they last and first read it. When the agent asked two people to approve a call, an Owner or Admin who opened that call is listed too, as having read *a call it asks two people to approve*: they see that call and nothing else of the conversation. *Nobody but you has read it* until someone does. Reading the list yourself is not a read. On a phone the list is under **Details**.
 
 An Owner who opens your conversation sees *{you}'s conversation. Only {you} writes, decides and connects accounts here. Your read is recorded.* An Owner may cancel, retry or end it, but never writes in it, answers or approves for you. On **Conversations**, an Owner can switch to **Everyone's**, under a banner that says each conversation opened is recorded. [The audit log](../admin-guide/audit-log.md#when-an-owner-reads-a-personal-conversation) describes the Owner's side.
 

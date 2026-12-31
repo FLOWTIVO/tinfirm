@@ -117,6 +117,32 @@ class TenantIsolationTest extends IntegrationTest {
         pathValues.put("{conversationId}", conversationOfB.toString());
         // A conversation's key, as a hold's lookup takes it.
         pathValues.put("{key}", "b-only-1");
+        // A template of agents that ships with Tinfirm (ADR-0139): the same in every company.
+        pathValues.put("{templateKey}", "issue-triager");
+        // A test case of company B's agent, and a test of it: a conversation of its member's (ADR-0138).
+        ApiResponse testCaseOfB = ownerOfB.post(b.path("/agents/" + pathValues.get("{agentId}") + "/test-cases"),
+                Map.of("name", "B only", "request", "B only"));
+        assertThat(testCaseOfB.status()).as("test case: %s", testCaseOfB).isEqualTo(201);
+        pathValues.put("{testCaseId}", testCaseOfB.json().get("id").asString());
+        UUID testOfB = UUID.randomUUID();
+        TestConversations.bare(b.id(), testOfB, "b-only-2", UUID.fromString(pathValues.get("{agentId}")),
+                memberPrincipal(b, b.userId("MEMBER")), "CLAUDE_CODE");
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            UUID candidateOfB = UUID.randomUUID();
+            sql.accepted("""
+                    INSERT INTO agent_candidate (id, company_id, agent_id, base_version, definition, instructions,
+                                                 skills, changed, created_at)
+                    VALUES (?, ?, ?, 1, '{}', '', '[]', '{}', now())""", candidateOfB, b.id(),
+                    UUID.fromString(pathValues.get("{agentId}")));
+            sql.accepted("""
+                    INSERT INTO agent_test (conversation_id, company_id, agent_id, candidate_id, case_id, request,
+                                            created_at)
+                    VALUES (?, ?, ?, ?, ?, 'B only', now())""", testOfB, b.id(),
+                    UUID.fromString(pathValues.get("{agentId}")), candidateOfB,
+                    UUID.fromString(pathValues.get("{testCaseId}")));
+            sql.commit();
+        }
+        pathValues.put("{testId}", testOfB.toString());
         // A file of that conversation (contract §3.13), uploaded with an idempotency key (package R, §3.5).
         ApiResponse attachmentOfB = loginAs(b.email("MEMBER")).send("POST", b.path("/conversations/" + conversationOfB
                 + "/attachments"), new ApiClient.Multipart("b-only.txt", "text/plain",
@@ -155,6 +181,13 @@ class TenantIsolationTest extends IntegrationTest {
         UUID triggerOfB = TestTriggers.schedule(b.id(), UUID.fromString(pathValues.get("{agentId}")), memberOfB,
                 memberOfB);
         pathValues.put("{triggerId}", triggerOfB.toString());
+        UUID firingOfB = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(b.id())) {
+            sql.update("INSERT INTO trigger_firing (id, company_id, trigger_id, event, outcome, created_at)"
+                    + " VALUES (?, ?, ?, 'SCHEDULE', 'FAILED', now())", firingOfB, b.id(), triggerOfB);
+            sql.commit();
+        }
+        pathValues.put("{firingId}", firingOfB.toString());
         // A SCIM token of company B (ADR-0087): B serves no SCIM, so it is stored as the store keeps one.
         UUID scimTokenOfB = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(b.id())) {
@@ -277,6 +310,8 @@ class TenantIsolationTest extends IntegrationTest {
         assertThat(agentOfBNow.get("name").asString()).isEqualTo("B agent");
         assertThat(agentOfBNow.get("status").asString()).isEqualTo("ACTIVE");
         assertThat(agentOfBNow.get("version").asInt()).isEqualTo(1);
+        assertThat(ownerOfB.get(b.path("/agents/" + pathValues.get("{agentId}") + "/test-cases")).json().get("items"))
+            .singleElement().satisfies(item -> assertThat(item.get("name").asString()).isEqualTo("B only"));
         JsonNode skillOfBNow = ownerOfB.get(b.path("/skills/" + pathValues.get("{skillId}"))).json();
         assertThat(skillOfBNow.get("latestVersion").asInt()).isEqualTo(1);
         assertThat(skillOfBNow.get("deleted").asBoolean()).isFalse();

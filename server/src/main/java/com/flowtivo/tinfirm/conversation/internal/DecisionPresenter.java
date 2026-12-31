@@ -270,7 +270,9 @@ class DecisionPresenter {
         }
         dto.runId(row.runId())
             .question(row.question())
-            .reason(row.reason())
+            // A tool call's is no agent's: why Tinfirm held it (ADR-0142).
+            .reason(row.toolCall() ? null : row.reason())
+            .warning(row.toolCall() ? row.reason() : null)
             .approverName(row.approverPrincipalId() != null ? names.get(row.approverPrincipalId()) : null)
             .outcome(row.outcome() != null ? DecisionOutcome.fromValue(row.outcome().name()) : null)
             .answer(row.answer())

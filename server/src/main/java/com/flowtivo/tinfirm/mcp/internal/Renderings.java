@@ -277,6 +277,9 @@ final class Renderings {
                 text.line("  Arguments: " + subject.get("arguments"));
             }
         }
+        if (s(decision, "warning") != null) {
+            text.line("  Warning: Tinfirm held this call. " + s(decision, "warning"));
+        }
         if (s(decision, "reason") != null) {
             text.line("  Reason: " + s(decision, "reason"));
         }
@@ -403,7 +406,7 @@ final class Renderings {
             .filter(Objects::nonNull)
             .findFirst()
             .ifPresent(withheld -> text.line("A note above Standard reads " + Withholding.WITHHELD + ": its text is "
-                    + "shown in Tinfirm, not to an AI client, whose model Tinfirm cannot know."));
+                    + "shown in Tinfirm, " + Withholding.NOT_HERE + "."));
         text.open("the memory's notes, as the agent wrote them");
         for (JsonNode note : notes) {
             String about = s(note, "about");

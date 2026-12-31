@@ -47,7 +47,7 @@ Details of single tools that the public list leaves out:
 - `list_agents` lists every agent the person sees, those they may not use with `usable=false`. The lists are paged (`nextCursor`).
 - `get_agent` returns `{"agent": ..., "readiness": ...}`; `get_trigger` returns `{"trigger": ..., "settings": ...}`, `settings` absent when the trigger's agent is gone.
 - `get_conversation` gives what its settled turns cost with their tokens (in, cache write, cache read, out); `send_message`'s `answersOpenQuestions` answers the conversation's open questions.
-- `list_trigger_firings` gives each firing's outcome: `STARTED`, `CONTINUED`, or why it gave no turn: `SKIPPED_OPEN`, `SKIPPED_MISSED`, `SKIPPED_CHAIN`, `SKIPPED_RATE`, `SKIPPED_AGENT_PAUSED`, `FAILED`, with the reason.
+- `list_trigger_firings` gives each firing's outcome: `STARTED`, `CONTINUED`, or why it gave no turn: `SKIPPED_OPEN`, `SKIPPED_MISSED`, `SKIPPED_CHAIN`, `SKIPPED_RATE`, `SKIPPED_AGENT_PAUSED`, `SKIPPED_ROUNDS` (it waits for a person, §15.46 of the conventions), `FAILED`, with the reason; and the trigger whose agent it heard.
 - `list_system_tools` gives each tool's effect: `READ` or `WRITE` once confirmed, `UNKNOWN` until an admin confirms it, with what its hints suggest.
 - `list_webhook_deliveries` gives each delivery's status (`FIRED`, `NO_TRIGGER`, `MAPPING_FAILED` with the reason), its body while it is kept (24 hours; cut in the text) and the last 7 days' counts; 10 a page, at most 20, since a body may be 1 MiB.
 - `get_system` never returns a secret: a webhook's secret, a token or an app's client secret is said to be set. For admins it adds a webhook's deliveries a minute, when its secret was set, and the URLs Slack or Teams sends to ([chats.md](chats.md)).

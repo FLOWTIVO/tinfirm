@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.security.Sha256;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.WebhookSystems;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
@@ -16,7 +17,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * A verified webhook delivery, in one transaction of its company (the package 5 contract, §5.12): stored once
- * ({@code webhook_delivery}, {@code ON CONFLICT (system_id, delivery_id) DO NOTHING}: a known id does nothing more),
+ * ({@code webhook_delivery}, {@code ON CONFLICT DO NOTHING}: a known id does nothing more, nor does a
+ * {@code BODY_SIGNATURE} body that came before under another id, which its signature does not cover: ADR-0136),
  * then mapped and fired: each live {@code WEBHOOK} trigger of the system, in the order of their ids (the lock order),
  * whose events and conditions match it ({@link WebhookFirings}). The delivery records what it did: {@code FIRED} with
  * the firings that started or continued a conversation, {@code NO_TRIGGER} when none did (none matched, or those that
@@ -44,7 +46,7 @@ class WebhookReceiver {
     /** What became of a delivery. */
     sealed interface Received {
 
-        /** Its id is known for the system already: nothing more was done (C3). */
+        /** Its id, or its signed body, is known for the system already: nothing more was done (C3, ADR-0136). */
         record Duplicate() implements Received {
         }
 
@@ -57,8 +59,9 @@ class WebhookReceiver {
      * Stores, maps and fires the delivery.
      *
      * @param mapping    what the mapping read from the body, or why it could not
-     * @param deliveryId the delivery's id: {@code webhook-id}, else the mapped one, else the SHA-256 of the body
-     * @param signedAt   a {@code STANDARD} delivery's {@code webhook-timestamp}
+     * @param deliveryId the delivery's id: its header's, else the mapped one, else the SHA-256 of the body
+     * @param signedAt   a {@code STANDARD} delivery's {@code webhook-timestamp}, or the time in a {@code BODY_SIGNATURE}
+     *                   one's body
      */
     Received receive(WebhookSystems.WebhookSystem system, WebhookMapping.Result mapping, String deliveryId,
             @Nullable Instant signedAt, Instant receivedAt, String raw, int bytes, JsonNode body) {
@@ -78,8 +81,10 @@ class WebhookReceiver {
             @Nullable Instant signedAt, Instant receivedAt, String raw, int bytes, JsonNode body,
             @Nullable Instant armedBy) {
         UUID companyId = system.companyId();
+        byte[] signedBody = system.scheme() == WebhookSystems.Scheme.BODY_SIGNATURE ? Sha256.of(raw) : null;
         return transactions.inCompany(companyId, () -> {
-            UUID id = store.insert(Ids.newId(), companyId, system.id(), deliveryId, signedAt, receivedAt, raw, bytes)
+            UUID id = store.insert(Ids.newId(), companyId, system.id(), deliveryId, signedAt, receivedAt, raw, bytes,
+                    signedBody)
                 .orElse(null);
             if (id == null) {
                 return new Received.Duplicate();

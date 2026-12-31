@@ -18,14 +18,17 @@ import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
+import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../../api/generated/api';
 import { rotateWebhookSecret } from '../../../../api/generated/functions';
-import type { ExternalSystem, WebhookSecret as Rotated } from '../../../../api/generated/models';
+import type { ExternalSystem, WebhookRotateRequest } from '../../../../api/generated/models';
 import { problemMessage } from '../../../../api/problem';
+import { Notify } from '../../../../core/notify';
 import { CopyButton } from '../../../../shared/copy-button';
 import { formatAbsolute, Time } from '../../../../shared/time';
-import { senderInstructions, WebhookSecret } from './webhook-secret';
+import { proofLabel, senderInstructions, signatureForm, WebhookSecret } from './webhook-secret';
 
 /** A secret older than this is due for a rotation (the contract's 90 days). */
 const ROTATE_AFTER_DAYS = 90;
@@ -39,7 +42,8 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
 /**
  * A webhook system's setup (package 5, §5.12): the URL its sender posts to, how the sender proves a
  * delivery is theirs (the secret header marked weaker), its deliveries a minute, and its secret's
- * age with Rotate, the new secret shown once while the previous one works for 24 hours.
+ * age with Rotate, the new secret shown once while the previous one works for 24 hours, or the one the
+ * sender made entered in its place (ADR-0136).
  */
 @Component({
   selector: 'app-webhook-setup',
@@ -49,6 +53,8 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
     HlmAlertDialogImports,
     HlmButton,
     HlmDialogImports,
+    HlmFieldImports,
+    HlmInput,
     HlmSpinner,
     CopyButton,
     Time,
@@ -136,11 +142,27 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
         >
           <dt class="text-sm font-semibold">Proof</dt>
           <dd class="text-sm">
-            {{
-              w.scheme === 'SECRET_HEADER'
-                ? 'Secret in the ' + (w.secretHeader || 'X-Tinfirm-Secret') + ' header'
-                : 'Signed (Standard Webhooks)'
-            }}
+            {{ proof() }}
+            @if (w.signature; as signature) {
+              <ul class="text-muted-foreground mt-1 flex flex-col gap-0.5 text-[0.8125rem]">
+                <li>HMAC-SHA256 of the body, {{ form(signature) }}</li>
+                <li>
+                  @if (signature.deliveryIdHeader) {
+                    Delivery id in the {{ signature.deliveryIdHeader }} header
+                  } @else {
+                    No header with a delivery id
+                  }
+                </li>
+                <li>
+                  @if (signature.timestamp) {
+                    Sent at <span class="font-mono">{{ signature.timestamp }}</span>: refused more
+                    than 5 minutes from now
+                  } @else {
+                    No time in the body: a delivery of more than 7 days ago can be sent again
+                  }
+                </li>
+              </ul>
+            }
           </dd>
         </div>
         <div
@@ -200,7 +222,12 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
         <hlm-alert-dialog-header>
           <h2 hlmAlertDialogTitle>Rotate the secret of {{ system().name }}?</h2>
           <p hlmAlertDialogDescription>
-            @if (revokePrevious()) {
+            @if (own() && revokePrevious()) {
+              Tinfirm checks deliveries with the secret you enter. The current one stops now.
+            } @else if (own()) {
+              Tinfirm checks deliveries with the secret you enter. The current one still works for
+              24 hours; the one before it stops now.
+            } @else if (revokePrevious()) {
               Tinfirm makes a new secret and shows it once. The current one stops now: deliveries
               signed with it are refused until the sender has the new one.
             } @else {
@@ -209,6 +236,38 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
             }
           </p>
         </hlm-alert-dialog-header>
+        <label class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            class="accent-primary mt-0.5 size-4 shrink-0"
+            data-testid="own-secret"
+            [checked]="own()"
+            [disabled]="rotating()"
+            (change)="own.set($any($event.target).checked)"
+          />
+          <span>Enter the secret the sender made, instead of a new one from Tinfirm</span>
+        </label>
+        @if (own()) {
+          <div hlmField>
+            <label hlmFieldLabel for="own-secret-value">The sender’s secret</label>
+            <input
+              hlmInput
+              id="own-secret-value"
+              type="password"
+              class="font-mono"
+              autocomplete="off"
+              spellcheck="false"
+              data-testid="own-secret-value"
+              [value]="ownSecret()"
+              [disabled]="rotating()"
+              (input)="ownSecret.set($any($event.target).value)"
+            />
+            <p hlmFieldDescription>
+              As the sender shows it, at least 16 characters. Tinfirm keeps it in its vault and
+              never shows it.
+            </p>
+          </div>
+        }
         <label class="flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -231,13 +290,13 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
           <button
             hlmAlertDialogAction
             data-testid="confirm-rotate-secret"
-            [disabled]="rotating()"
+            [disabled]="rotating() || (own() && !ownSecretFits())"
             (click)="rotate()"
           >
             @if (rotating()) {
               <hlm-spinner aria-hidden="true" />
             }
-            Rotate
+            {{ own() ? 'Use this secret' : 'Rotate' }}
           </button>
         </hlm-alert-dialog-footer>
       </hlm-alert-dialog-content>
@@ -251,8 +310,7 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
         @if (rotated(); as r) {
           <app-webhook-secret
             [secret]="r.secret"
-            [scheme]="w.scheme"
-            [header]="w.secretHeader ?? null"
+            [proof]="w"
             [previousUntil]="r.previousUntil ? absolute(r.previousUntil) : null"
           />
         }
@@ -267,6 +325,7 @@ export function secretDue(secretSetAt: string | null | undefined, now: Date = ne
 })
 export class WebhookSetup {
   private readonly api = inject(Api);
+  private readonly notify = inject(Notify);
 
   readonly companyId = input.required<string>();
   readonly system = input.required<ExternalSystem>();
@@ -278,8 +337,13 @@ export class WebhookSetup {
 
   protected readonly instructions = computed(() => {
     const w = this.system().webhook;
-    return w ? senderInstructions(w.scheme, w.secretHeader ?? null) : '';
+    return w ? senderInstructions(w) : '';
   });
+  protected readonly proof = computed(() => {
+    const w = this.system().webhook;
+    return w ? proofLabel(w) : '';
+  });
+  protected readonly form = signatureForm;
   protected readonly due = computed(() => secretDue(this.system().webhook?.secretSetAt));
   protected readonly absolute = formatAbsolute;
 
@@ -288,13 +352,24 @@ export class WebhookSetup {
   protected readonly rotateError = signal<string | null>(null);
   /** Whether the rotation drops the current secret at once (a leaked one) instead of after 24 hours. */
   protected readonly revokePrevious = signal(false);
+  /** Whether the secret is the sender's own, entered here, instead of a new one from Tinfirm (ADR-0136). */
+  protected readonly own = signal(false);
+  /** The sender's secret as typed, held only while the dialog is open. */
+  protected readonly ownSecret = signal('');
+  protected readonly ownSecretFits = computed(() =>
+    /^[!-~]{16,500}$/.test(this.ownSecret().trim()),
+  );
   /** The new secret, held only while its dialog is open. */
-  protected readonly rotated = signal<Rotated | null>(null);
+  protected readonly rotated = signal<{ secret: string; previousUntil?: string | null } | null>(
+    null,
+  );
 
   /** Asks to rotate the secret; the page's health strip asks too. */
   openRotate(): void {
     this.rotateError.set(null);
     this.revokePrevious.set(false);
+    this.own.set(false);
+    this.ownSecret.set('');
     this.rotateOpen.set(true);
   }
 
@@ -302,14 +377,21 @@ export class WebhookSetup {
     if (this.rotating()) return;
     this.rotating.set(true);
     this.rotateError.set(null);
+    const body: WebhookRotateRequest = {
+      ...(this.revokePrevious() ? { revokePrevious: true } : {}),
+      ...(this.own() ? { secret: this.ownSecret().trim() } : {}),
+    };
     try {
-      const secret = await this.api.invoke(rotateWebhookSecret, {
+      const { secret, previousUntil } = await this.api.invoke(rotateWebhookSecret, {
         companyId: this.companyId(),
         systemId: this.system().id,
-        ...(this.revokePrevious() ? { body: { revokePrevious: true } } : {}),
+        ...(Object.keys(body).length ? { body } : {}),
       });
       this.rotateOpen.set(false);
-      this.rotated.set(secret);
+      this.ownSecret.set('');
+      // The sender's own secret is not answered: there is nothing to copy.
+      if (secret) this.rotated.set({ secret, previousUntil });
+      else this.notify.success('The sender’s secret is in use');
       this.rotatedSecret.emit();
     } catch (error) {
       this.rotateError.set(problemMessage(error));

@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -73,11 +74,13 @@ final class TriggerEvaluator {
 
     /**
      * @param triggers  the poll's triggers, in the order of their names
+     * @param heard     what a trigger hears of others' agents (ADR-0140), which fires it when no person's event does
      * @param onceFired the {@code ONCE} triggers that fired on the subject already
      * @param now       the pass's time, for the catch-up
      */
     static Outcome evaluate(List<TriggerInfo> triggers, SystemPolls.Subject subject, List<EventDetector.Event> events,
-            Facts facts, Set<UUID> onceFired, Instant now, Duration catchUp) {
+            Function<TriggerInfo, List<EventDetector.Event>> heard, Facts facts, Set<UUID> onceFired, Instant now,
+            Duration catchUp) {
         List<Match> fires = new ArrayList<>();
         List<TriggerInfo> missed = new ArrayList<>();
         for (TriggerInfo trigger : triggers) {
@@ -86,7 +89,8 @@ final class TriggerEvaluator {
                     || trigger.repeat() == TriggerRepeat.ONCE && onceFired.contains(trigger.id())) {
                 continue;
             }
-            Optional<EventDetector.Event> event = first(trigger, events, facts);
+            Optional<EventDetector.Event> event = first(trigger, events, facts)
+                .or(() -> first(trigger, heard.apply(trigger), facts));
             if (event.isEmpty()) {
                 continue;
             }
@@ -107,7 +111,7 @@ final class TriggerEvaluator {
         for (TriggerEventSpec spec : trigger.events()) {
             for (EventDetector.Event event : events) {
                 if (matches(spec, event) && !event.changedAt().isBefore(trigger.armedAt())
-                        && conditionsHold(trigger.conditions(), event.event(), facts)) {
+                        && conditionsHold(trigger.conditions(), byTinfirm(event, facts), facts)) {
                     return Optional.of(event);
                 }
             }
@@ -133,19 +137,26 @@ final class TriggerEvaluator {
         return true;
     }
 
+    /**
+     * Whether Tinfirm made what the event is about, for the clause {@code authors}: a comment that a trigger's agent
+     * wrote, or a subject Tinfirm created; a person's comment is a person's on such a subject too.
+     */
+    static boolean byTinfirm(EventDetector.Event event, Facts facts) {
+        return event.event().ofComment() ? event.heard() != null : facts.createdByTinfirm();
+    }
+
     /** No groups, or any group whose every clause holds (ADR-0043). */
-    static boolean conditionsHold(List<ConditionGroup> groups, TriggerEvent event, Facts facts) {
-        return groups.isEmpty() || groups.stream().anyMatch(group -> holds(group, event, facts));
+    static boolean conditionsHold(List<ConditionGroup> groups, boolean byTinfirm, Facts facts) {
+        return groups.isEmpty() || groups.stream().anyMatch(group -> holds(group, byTinfirm, facts));
     }
 
     /**
      * A group's clauses: the status one of {@code statuses} and none of {@code notStatuses}; every one of
      * {@code labels} and none of {@code notLabels} on the subject; the type one of {@code types} and none of
      * {@code notTypes} (each ignoring case; an empty list is no clause; a subject without a status or a type is "none
-     * of" anything); {@code authors}: {@code TINFIRM} for a subject Tinfirm created, else {@code PEOPLE}, and a comment
-     * that raises an event is always a person's.
+     * of" anything); {@code authors}: {@code TINFIRM} for what Tinfirm made ({@link #byTinfirm}), else {@code PEOPLE}.
      */
-    static boolean holds(ConditionGroup group, TriggerEvent event, Facts facts) {
+    static boolean holds(ConditionGroup group, boolean byTinfirm, Facts facts) {
         if (!oneOf(group.statuses(), facts.status()) || among(group.notStatuses(), facts.status())
                 || !oneOf(group.types(), facts.type()) || among(group.notTypes(), facts.type())) {
             return false;
@@ -159,11 +170,7 @@ final class TriggerEvaluator {
                 return false;
             }
         }
-        if (group.authors() == null) {
-            return true;
-        }
-        boolean byTinfirm = !event.ofComment() && facts.createdByTinfirm();
-        return (group.authors() == ConditionGroup.Authors.TINFIRM) == byTinfirm;
+        return group.authors() == null || (group.authors() == ConditionGroup.Authors.TINFIRM) == byTinfirm;
     }
 
     /** The clauses of the conditions that fail on the read, in words, for {@code TRIGGER_CONDITIONS_FAIL}. */
@@ -177,16 +184,17 @@ final class TriggerEvaluator {
                     : "change requests") + " only");
         }
         TriggerEvent event = trigger.events().isEmpty() ? TriggerEvent.UPDATED : trigger.events().getFirst().event();
-        if (!conditionsHold(trigger.conditions(), event, facts)) {
+        boolean byTinfirm = !event.ofComment() && facts.createdByTinfirm();
+        if (!conditionsHold(trigger.conditions(), byTinfirm, facts)) {
             for (int i = 0; i < trigger.conditions().size(); i++) {
                 ConditionGroup group = trigger.conditions().get(i);
-                failing.add("condition group " + (i + 1) + ": " + String.join(", ", clauses(group, event, facts)));
+                failing.add("condition group " + (i + 1) + ": " + String.join(", ", clauses(group, byTinfirm, facts)));
             }
         }
         return failing;
     }
 
-    private static List<String> clauses(ConditionGroup group, TriggerEvent event, Facts facts) {
+    private static List<String> clauses(ConditionGroup group, boolean byTinfirm, Facts facts) {
         List<String> clauses = new ArrayList<>();
         if (!oneOf(group.statuses(), facts.status())) {
             clauses.add("the status is not one of " + group.statuses());
@@ -206,8 +214,7 @@ final class TriggerEvaluator {
             .forEach(label -> clauses.add("the label " + label + " is missing"));
         group.notLabels().stream().filter(label -> labels.contains(label.toLowerCase(Locale.ROOT)))
             .forEach(label -> clauses.add("the label " + label + " is on it"));
-        if (group.authors() != null && (group.authors() == ConditionGroup.Authors.TINFIRM)
-                != (!event.ofComment() && facts.createdByTinfirm())) {
+        if (group.authors() != null && (group.authors() == ConditionGroup.Authors.TINFIRM) != byTinfirm) {
             clauses.add("it was not created by " + (group.authors() == ConditionGroup.Authors.TINFIRM ? "Tinfirm"
                     : "people"));
         }

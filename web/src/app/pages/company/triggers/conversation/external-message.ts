@@ -5,6 +5,7 @@ import type {
   Conversation,
   ConversationMessage,
   ConversationSubject,
+  TriggerSource,
 } from '../../../../api/generated/models';
 import { initials } from '../../../../shared/forms';
 import { Markdown } from '../../../../shared/markdown';
@@ -17,10 +18,10 @@ import { Time } from '../../../../shared/time';
  * rendered as other people's words (sanitized Markdown, ADR-0047), and whether it answered the
  * open questions. A purged one shows its removal marker only. In a webhook trigger's conversation
  * (place `WEBHOOK`, package 5b) it is the delivery's text, without an author: "{system} sent about
- * {key}".
+ * {key}"; in a feed trigger's (`source` `FEED`, ADR-0129) the item: "{feed} published {key}".
  *
  * Inputs: `message` (kind `EXTERNAL`), the conversation's `subject` (its key, system and link) and
- * `place`.
+ * `place`, and its trigger's `source`.
  */
 @Component({
   selector: 'app-external-message',
@@ -44,9 +45,11 @@ import { Time } from '../../../../shared/time';
       <p class="text-muted-foreground flex flex-wrap items-center gap-x-1.5 text-xs">
         @if (delivery()) {
           <span class="text-foreground font-semibold" data-testid="external-author">{{
-            subject()?.systemName ?? 'The webhook'
+            subject()?.systemName ?? (feed() ? 'The feed' : 'The webhook')
           }}</span>
-          <span>sent{{ about() }}</span>
+          <span>{{
+            feed() ? 'published ' + (subject()?.key ?? 'an item') : 'sent' + about()
+          }}</span>
         } @else {
           <span class="text-foreground font-semibold" data-testid="external-author">{{
             m.authorName ?? 'Someone'
@@ -90,6 +93,10 @@ export class ExternalMessage {
   /** The conversation's place: on `WEBHOOK` the message is a delivery's text, without an author. */
   readonly place = input<Conversation['place'] | null>(null);
 
+  /** What starts the conversation's trigger: a `FEED`'s message is an item it published (ADR-0129). */
+  readonly source = input<TriggerSource | null>(null);
+
+  protected readonly feed = computed(() => this.source() === 'FEED');
   protected readonly delivery = computed(() => this.place() === 'WEBHOOK');
   protected readonly about = computed(() => {
     const key = this.subject()?.key;

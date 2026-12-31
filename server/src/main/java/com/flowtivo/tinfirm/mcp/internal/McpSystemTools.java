@@ -40,8 +40,9 @@ class McpSystemTools implements McpToolSet {
             description = """
                     The company's systems the person sees (and their own personal MCP servers), by name: each with \
                     its id and @handle (its tools are @handle_{tool} in a run), kind (JIRA_DC, JIRA_CLOUD, GITHUB, \
-                    GITLAB, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED), status (NEW, OK, ERROR), whether an admin paused \
-                    it, and its last test. Page with cursor and nextCursor. Systems are changed in Tinfirm only.""",
+                    GITLAB, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC, GIT, MCP, SLACK, TEAMS, WEBHOOK, FEED), status \
+                    (NEW, OK, ERROR), whether an admin paused it, and its last test. Page with cursor and nextCursor. \
+                    Systems are changed in Tinfirm only.""",
             annotations = @McpAnnotations(title = "List systems", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
     @ToolScope(ApiScope.READ)
@@ -94,8 +95,8 @@ class McpSystemTools implements McpToolSet {
 
     @McpTool(name = "list_system_repositories", title = "List a code host's repositories",
             description = """
-                    The repositories of a code host (GITHUB, GITLAB, GIT) that the company's agents may be given, by \
-                    name: each with its id, address and default branch. For the repositories of draft_agent. Page \
+                    The repositories of a code host (GITHUB, GITLAB, BITBUCKET_CLOUD, BITBUCKET_DC, GIT) that the \
+                    company's agents may be given, by name: each with its id, address and default branch. For the repositories of draft_agent. Page \
                     with cursor and nextCursor.""",
             annotations = @McpAnnotations(title = "List repositories", readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))

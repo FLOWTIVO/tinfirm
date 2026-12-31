@@ -69,6 +69,7 @@ export const FAILURE_CLASS_LABELS: Record<RunFailureClass, string> = {
   MODEL_NOT_ALLOWED: 'The model is no longer allowed',
   MODEL_REQUIRED: 'No model chosen',
   MODEL_NOT_SERVED: 'The gateway does not serve the model',
+  MODEL_PRICE_MISSING: 'The model has no price',
 };
 
 /**
@@ -245,13 +246,17 @@ export function commitCount(n: number): string {
 
 /**
  * "owner/repo#12" for a GitHub pull request URL, "group/subgroup/project!12" for a GitLab merge
- * request URL, else the URL.
+ * request URL, "owner/repo#12" for a Bitbucket pull request URL of either edition, else the URL.
  */
 export function changeRequestLabel(url: string): string {
   const github = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url);
   if (github) return `${github[1]}#${github[2]}`;
   const gitlab = /^https:\/\/[^/]+\/(.+?)\/(?:-\/)?merge_requests\/(\d+)\/?(?:[?#].*)?$/.exec(url);
   if (gitlab) return `${gitlab[1]}!${gitlab[2]}`;
+  const cloud = /^https:\/\/bitbucket\.org\/([^/]+\/[^/]+)\/pull-requests\/(\d+)/.exec(url);
+  if (cloud) return `${cloud[1]}#${cloud[2]}`;
+  const own = /\/(projects|users)\/([^/]+)\/repos\/([^/]+)\/pull-requests\/(\d+)/.exec(url);
+  if (own) return `${own[1] === 'users' ? '~' : ''}${own[2]}/${own[3]}#${own[4]}`;
   return url;
 }
 

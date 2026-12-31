@@ -133,7 +133,7 @@ class ClientDraftsImpl implements ClientDrafts {
             case CONNECT_ACCOUNT -> systems.find(companyId, UUID.fromString(body.get("systemId").asString()))
                 .map(SystemInfo::name)
                 .orElse(null);
-            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS -> agents.find(companyId, targetId)
+            case AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, AGENT_DEFINITION -> agents.find(companyId, targetId)
                 .map(AgentInfo::name)
                 .orElse(null);
             case TRIGGER_CHANGE -> triggers.find(companyId, targetId).map(TriggerInfo::name).orElse(null);

@@ -201,7 +201,12 @@ import { LiveTurn } from './live-turn';
         }
         @case ('EXTERNAL') {
           <div class="flex min-w-0 flex-col gap-1" data-author="EXTERNAL" data-testid="message">
-            <app-external-message [message]="m" [subject]="c.subject ?? null" [place]="c.place" />
+            <app-external-message
+              [message]="m"
+              [subject]="c.subject ?? null"
+              [place]="c.place"
+              [source]="c.trigger?.source ?? null"
+            />
             @if (m.waiting || m.unanswered) {
               <div class="ps-10.5">
                 <ng-container *ngTemplateOutlet="noteTpl; context: { $implicit: m }" />

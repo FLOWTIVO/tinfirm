@@ -275,18 +275,18 @@ class OutboxQueue implements DisposableBean {
             delivery.requestPassAfterCommit();
             return;
         }
+        drop(store.waiting(conversationId), "the conversation ended (" + reason + ")");
+    }
+
+    /** Drops the rows not delivered yet, audited; the caller holds their conversations' locks. */
+    void drop(List<OutboxStore.Stored> waiting, String why) {
         Instant now = time.now();
-        String why = "the conversation ended (" + reason + ")";
-        List<OutboxStore.Stored> dropped = new java.util.ArrayList<>();
-        for (OutboxStore.Stored stored : store.ofConversation(companyId, conversationId)) {
-            if (("PENDING".equals(stored.status()) || "HELD".equals(stored.status()))
-                    && store.drop(companyId, stored.row().id(), why, stored.row().attempts(), now)) {
-                dropped.add(stored);
-            }
-        }
+        List<OutboxStore.Stored> dropped = waiting.stream()
+            .filter(stored -> store.drop(stored.row().companyId(), stored.row().id(), why, stored.row().attempts(), now))
+            .toList();
         for (OutboxStore.Stored stored : dropped) {
             Map<String, @Nullable Object> details = new HashMap<>();
-            details.put("conversationId", conversationId.toString());
+            details.put("conversationId", stored.row().conversationId().toString());
             details.put("systemId", stored.row().systemId().toString());
             details.put("subjectKey", stored.row().subjectKey());
             details.put("kind", stored.row().kind().name());
@@ -294,7 +294,8 @@ class OutboxQueue implements DisposableBean {
             details.put("attempts", stored.row().attempts());
             details.put("outcome", "DROPPED");
             details.put("reason", why);
-            auditLog.record(AuditRecord.company(companyId, AuditAction.SOURCE_WRITTEN, CurrentActor.actor())
+            auditLog.record(AuditRecord.company(stored.row().companyId(), AuditAction.SOURCE_WRITTEN,
+                    CurrentActor.actor())
                 .target(OutboxDelivery.TARGET, stored.row().id())
                 .details(details)
                 .build());

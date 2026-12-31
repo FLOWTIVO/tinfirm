@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,8 +39,8 @@ class ModelRelayServiceTest {
         RelayTokenStore.TokenRow token = new RelayTokenStore.TokenRow(hash, UUID.randomUUID(), runId, 3,
                 UUID.randomUUID(), UUID.randomUUID(), RelayTokenStore.RelayFormat.ANTHROPIC, null, null, null);
         ModelRelayService.Plan plan = new ModelRelayService.Plan(token,
-                new Gateway("http://litellm:4000", "sk-TEST-ONLY-admin-key", true), KEY, UUID.randomUUID(),
-                List.of("claude-*"), 16);
+                new Gateway("http://litellm:4000", "sk-TEST-ONLY-admin-key", true), Instant.EPOCH, KEY,
+                UUID.randomUUID(), List.of("claude-*"), 16);
         assertThat(plan.toString()).contains(runId.toString())
             .contains("key=***")
             .contains("claude-*")

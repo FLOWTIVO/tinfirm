@@ -23,6 +23,7 @@ import {
   lucideCircleCheck,
   lucideCircleArrowUp,
   lucideCircleDashed,
+  lucideFlaskConical,
   lucideFolder,
   lucideGitBranch,
   lucideGlobe,
@@ -116,13 +117,15 @@ import {
   effectOfPick,
   hostProblem,
   normalizeHost,
-  skillInputs,
   TURN_TIME_LIMIT_MAX,
   TURN_TIME_LIMIT_MIN,
   turnTimeLimitProblem,
   toolsForNewSystem,
   wideningOf,
 } from './agent-draft';
+import { AgentStart, AgentStartNote } from './agent-start';
+import { AgentTestCases } from './agent-test-cases';
+import { testChangeOf } from './agent-test-view';
 import { AGENT_SKILLS_MAX } from '../skills/skill-labels';
 import {
   chosenUnavailableText,
@@ -163,8 +166,12 @@ const ACCESS_CHOICES: readonly SegmentedOption[] = [
 
 /** The kinds of system the picker of "What it may use" filters by, in its order. */
 const SYSTEM_GROUPS: readonly { id: string; label: string; kinds: readonly SystemKind[] }[] = [
-  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC'] },
-  { id: 'code', label: 'Code hosts', kinds: ['GITHUB', 'GITLAB', 'GIT'] },
+  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC', 'LINEAR'] },
+  {
+    id: 'code',
+    label: 'Code hosts',
+    kinds: ['GITHUB', 'GITLAB', 'BITBUCKET_CLOUD', 'BITBUCKET_DC', 'GIT'],
+  },
   { id: 'mcp', label: 'MCP servers', kinds: ['MCP'] },
   { id: 'chat', label: 'Chat', kinds: ['SLACK'] },
 ];
@@ -237,6 +244,11 @@ const FIELD_INPUTS: Partial<Record<EditorField, string>> = {
   description: 'agent-description',
   turnTimeLimitMinutes: 'agent-turn-time-limit',
 };
+
+/** The runtimes with `first` as the default, when it is one of them. */
+function withFirst(runtimes: readonly AgentRuntime[], first: AgentRuntime): AgentRuntime[] {
+  return runtimes.includes(first) ? [first, ...runtimes.filter((r) => r !== first)] : [...runtimes];
+}
 
 /** "1 tool", "3 tools". */
 function count(n: number, one: string, many: string): string {
@@ -428,6 +440,8 @@ interface Loaded<T> {
     HlmSpinner,
     HlmSwitch,
     HlmTextarea,
+    AgentStartNote,
+    AgentTestCases,
     EditedDraftNote,
     ErrorState,
     ListSkeleton,
@@ -436,6 +450,7 @@ interface Loaded<T> {
     Segmented,
   ],
   providers: [
+    AgentStart,
     EditedDraft,
     provideIcons({
       lucideArrowLeft,
@@ -447,6 +462,7 @@ interface Loaded<T> {
       lucideCircleCheck,
       lucideCircleArrowUp,
       lucideCircleDashed,
+      lucideFlaskConical,
       lucideFolder,
       lucideGitBranch,
       lucideGlobe,
@@ -480,7 +496,9 @@ interface Loaded<T> {
           {{ saved()?.name ?? 'Agents' }}
         </a>
 
-        @if ((editing() && agentRes.isLoading() && !saved()) || fromDraft.loading()) {
+        @if (
+          (editing() && agentRes.isLoading() && !saved()) || fromDraft.loading() || start.loading()
+        ) {
           <ng-container [ngTemplateOutlet]="heading" />
           <app-list-skeleton [rows]="4" />
         } @else if (editing() && agentRes.error() && !saved()) {
@@ -533,6 +551,22 @@ interface Loaded<T> {
                     }
                     {{ editing() ? 'Save' : 'Create agent' }}
                   </button>
+                  @if (editing()) {
+                    <!-- Before it is saved: the change, run on how past conversations began (ADR-0138). -->
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      type="button"
+                      class="col-span-2 sm:order-first"
+                      data-testid="try-on-tests"
+                      [attr.aria-expanded]="testing()"
+                      [attr.aria-controls]="testing() ? 'agent-tests-panel' : null"
+                      (click)="testing.set(!testing())"
+                    >
+                      <ng-icon name="lucideFlaskConical" aria-hidden="true" />
+                      {{ testing() ? 'Hide test cases' : 'Try on test cases' }}
+                    </button>
+                  }
                 </div>
                 <p
                   class="m-0 min-w-0 text-xs text-pretty sm:max-w-sm sm:text-end"
@@ -560,8 +594,38 @@ interface Loaded<T> {
               </div>
             }
 
+            @if (testing() && companyId && saved(); as saved) {
+              <section
+                class="bg-card flex min-w-0 flex-col gap-3 rounded-xl border px-4 py-3"
+                id="agent-tests-panel"
+                aria-labelledby="agent-tests-title"
+                data-testid="agent-tests-panel"
+              >
+                <div class="flex flex-col gap-0.5">
+                  <h2 class="text-sm font-semibold" id="agent-tests-title">
+                    Try your change on test cases
+                  </h2>
+                  <p class="text-muted-foreground text-sm text-pretty">
+                    Nothing is saved, and nothing is written outside Tinfirm: what the agent would
+                    write is listed beside what it did before. The name, the runtimes, the time
+                    limit and the sharing are not part of a test.
+                  </p>
+                </div>
+                <app-agent-test-cases
+                  [companyId]="companyId"
+                  [agentId]="saved.id"
+                  [agentName]="saved.name"
+                  [version]="saved.version"
+                  [change]="testChange()"
+                  [check]="checkForTest"
+                />
+              </section>
+            }
+
             @if (draftId()) {
               <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
+            } @else if (!editing()) {
+              <app-agent-start-note [class.max-lg:hidden]="phoneOnSection()" />
             }
 
             @if (widening().length > 0) {
@@ -2312,11 +2376,29 @@ export class AgentEditor {
   /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
   readonly draftId = input<string | undefined>(undefined);
   protected readonly fromDraft = inject(EditedDraft);
+  /** `?from=`: the agent a new one copies; `?template=`: the template it starts from (ADR-0139). */
+  readonly from = input<string | undefined>(undefined);
+  readonly template = input<string | undefined>(undefined);
+  protected readonly start = inject(AgentStart);
 
   protected readonly sections = computed<AgentSection[]>(() => {
     const saved = this.saved();
     return saved ? changedSections(changeOf(saved, this.draft())) : [];
   });
+  /** The test cases are open: the change runs on them before it is saved (ADR-0138). */
+  protected readonly testing = signal(false);
+  protected readonly testChange = computed(() => {
+    const saved = this.saved();
+    return saved ? testChangeOf(saved, this.draft()) : null;
+  });
+  /** Before a test starts: the fields' own problems, shown where they are, as Save shows them. */
+  protected readonly checkForTest = (): boolean => {
+    const invalid = this.validate();
+    this.errors.set(invalid);
+    if (Object.keys(invalid).length === 0) return true;
+    this.focusFirstError(invalid);
+    return false;
+  };
   protected readonly sectionList = SECTIONS;
   protected readonly runtimeLabels = RUNTIME_LABELS;
   protected readonly timeLimitMin = TURN_TIME_LIMIT_MIN;
@@ -2641,12 +2723,17 @@ export class AgentEditor {
   });
 
   constructor() {
-    // A new agent starts on the suggested runtime, until the person picks.
+    // A new agent starts on the suggested runtime, until the person picks: the first of a template's.
     effect(() => {
       const s = this.suggestion();
+      const template = this.start.started();
       if (!s) return;
       untracked(() => {
-        if (!this.runtimesPicked()) this.draft.update((d) => ({ ...d, runtimes: [s.runtime] }));
+        if (this.runtimesPicked()) return;
+        this.draft.update((d) => ({
+          ...d,
+          runtimes: template ? withFirst(d.runtimes, s.runtime) : [s.runtime],
+        }));
       });
     });
     // The agent as read becomes the baseline and the draft, once.
@@ -2664,6 +2751,14 @@ export class AgentEditor {
     effect(() => {
       if (!this.current.id() || !this.draftId() || this.agentId()) return;
       untracked(() => void this.fillFromDraft(null));
+    });
+    // A new agent that copies another, or starts from a template: likewise.
+    effect(() => {
+      const companyId = this.current.id();
+      const from = this.from();
+      const template = this.template();
+      if (!companyId || this.agentId() || this.draftId() || !(from || template)) return;
+      untracked(() => void this.fillFromStart(companyId, from, template));
     });
     // Each system on the draft: its tools; each code host: its repositories.
     effect(() => {
@@ -2687,7 +2782,7 @@ export class AgentEditor {
     const opened = await this.fromDraft.open(
       companyId,
       draftId,
-      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS'] : ['AGENT'],
+      agent ? ['AGENT_CHANGE', 'AGENT_SYSTEMS', 'AGENT_HOSTS', 'AGENT_DEFINITION'] : ['AGENT'],
       agent?.id ?? null,
     );
     if (!opened) return;
@@ -2698,6 +2793,22 @@ export class AgentEditor {
     if (Array.isArray(body['runtimes'])) this.runtimesPicked.set(true);
     if (draft.kind === 'AGENT_SYSTEMS' || draft.kind === 'AGENT_HOSTS') this.section.set('reach');
     else if (agent && 'instructions' in body) this.section.set('instructions');
+  }
+
+  private async fillFromStart(
+    companyId: string,
+    from: string | undefined,
+    template: string | undefined,
+  ): Promise<void> {
+    const started = from
+      ? await this.start.copy(companyId, from)
+      : await this.start.template(companyId, template!);
+    // The address may name another start, or none, by now.
+    const asked = companyId === this.current.id() && !this.agentId() && !this.draftId();
+    if (!started || !asked || from !== this.from() || template !== this.template()) return;
+    // A copy runs on what the agent runs on, whatever the company would suggest.
+    if (started.kind === 'copy') this.runtimesPicked.set(true);
+    this.draft.set(started.draft);
   }
 
   /** Where a save leads: the draft it applied, with what waits next, else the agent. */
@@ -3278,23 +3389,6 @@ export class AgentEditor {
         companyId,
         body: createRequest(this.draft()),
       });
-      // A new agent takes its skills in a call of their own; it exists already if that fails.
-      if (this.draft().skills.length > 0) {
-        try {
-          await this.api.invoke(replaceAgentSkills, {
-            companyId,
-            agentId: agent.id,
-            body: { skills: skillInputs(this.draft()) },
-          });
-        } catch (error) {
-          this.notify.error(`${agent.name} created without its skills`, error);
-          await this.fromDraft.saved(agent.id);
-          void this.router.navigate(['/c', companyId, 'agents', agent.id, 'edit'], {
-            queryParams: { tab: 'skills' },
-          });
-          return;
-        }
-      }
       this.notify.success(
         `${agent.name} created`,
         agent.shares.length > 0 || agent.memberShares.length > 0

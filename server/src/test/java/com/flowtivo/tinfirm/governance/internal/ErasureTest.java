@@ -112,6 +112,51 @@ class ErasureTest extends IntegrationTest {
     }
 
     @Test
+    void theTestsThatRepeatAPersonsConversationGoWithIt() {
+        // ADR-0138: an agent's test case from their conversation, and what others' tests of it answered.
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        UUID agent = TestRuns.agent(company.id());
+        UUID member = memberPrincipal(company, company.userId("MEMBER"));
+        UUID admin = memberPrincipal(company, company.userId("ADMIN"));
+        TestContent.Content theirs = TestContent.conversation(company.id(), agent, member, company.userId("MEMBER"),
+                unique("theirs").toLowerCase(), "TINFIRM_THREAD", true);
+        TestContent.Content others = TestContent.conversation(company.id(), agent, admin, company.userId("ADMIN"),
+                unique("others").toLowerCase(), "TINFIRM_THREAD", true);
+        UUID testCase = TestContent.testCase(company.id(), agent, theirs);
+        UUID kept = TestContent.testCase(company.id(), agent, others);
+        TestContent.Content tested = TestContent.test(company.id(), agent, admin, company.userId("ADMIN"),
+                unique("tested").toLowerCase(), theirs, true);
+        TestContent.Content unrelated = TestContent.test(company.id(), agent, admin, company.userId("ADMIN"),
+                unique("unrelated").toLowerCase(), others, true);
+        String erase = company.path("/principals/" + member + "/erase");
+
+        ApiResponse preview = owner.post(erase + "/preview", Map.of());
+        ApiResponse erased = owner.post(erase, Map.of());
+
+        assertThat(erased.status()).as("%s", erased).isEqualTo(200);
+        assertThat(erased.json().get("erased").get("conversations").asLong()).isEqualTo(2);
+        assertThat(preview.json().get("erases")).as("%s", preview).isEqualTo(erased.json().get("erased"));
+        assertThat(TestContent.secretsIn(company.id(), theirs.conversationId())).isZero();
+        assertThat(TestContent.secretsIn(company.id(), tested.conversationId())).isZero();
+        assertThat(TestContent.secretsIn(company.id(), unrelated.conversationId())).isPositive();
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM agent_test_case WHERE id = ?", testCase))
+            .isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM agent_test_case WHERE id = ?", kept))
+            .isEqualTo(1L);
+
+        // While one still runs, its run would write their words again: the erasure waits for its end.
+        TestContent.Content again = TestContent.conversation(company.id(), agent, member, company.userId("MEMBER"),
+                unique("again").toLowerCase(), "TINFIRM_THREAD", true);
+        TestContent.test(company.id(), agent, admin, company.userId("ADMIN"), unique("running").toLowerCase(), again,
+                false);
+        ApiResponse refused = owner.post(erase, Map.of());
+        assertThat(refused.status()).isEqualTo(409);
+        assertThat(refused.problemCode()).isEqualTo("ERASURE_NOT_ALLOWED");
+        assertThat(TestContent.secretsIn(company.id(), again.conversationId())).isPositive();
+    }
+
+    @Test
     void aMemberWhoLeftIsForgottenAsWhoTestedASystem() {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
@@ -271,6 +316,9 @@ class ErasureTest extends IntegrationTest {
         UUID member = memberPrincipal(company, company.userId("MEMBER"));
         TestContent.Content open = TestContent.conversation(company.id(), agent, member, company.userId("MEMBER"),
                 unique("shadow").toLowerCase(), "CHAT_THREAD", false);
+        // A test of the agent that repeats the turn that quoted them (ADR-0138) quotes them too.
+        TestContent.Content tested = TestContent.test(company.id(), agent, member, company.userId("MEMBER"),
+                unique("tested").toLowerCase(), open, true);
         UUID quoting = UUID.randomUUID();
         UUID other = UUID.randomUUID();
         try (TenantSql sql = TenantSql.in(company.id())) {
@@ -294,6 +342,9 @@ class ErasureTest extends IntegrationTest {
 
         assertThat(erased.status()).as("%s", erased).isEqualTo(200);
         assertThat(erased.json().get("erased").get("other").get("proposals").asLong()).isEqualTo(1);
+        assertThat(erased.json().get("erased").get("runEvents").asLong()).isEqualTo(2);
+        assertThat(TestContent.column(company.id(), "SELECT count(*) FROM run_event WHERE run_id = ?", tested.runId()))
+            .isEqualTo(0L);
         assertThat(TestContent.column(company.id(), "SELECT count(*) FROM conversation_proposal WHERE id = ?",
                 quoting)).isEqualTo(0L);
         assertThat(TestContent.column(company.id(), "SELECT count(*) FROM conversation_proposal WHERE id = ?", other))

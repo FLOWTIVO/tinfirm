@@ -27,7 +27,7 @@ export interface OpenedDraft {
 }
 
 /**
- * The draft an editor is filled from, "Edit first" (ADR-0132, `?draft=`): the agent and trigger
+ * The draft an editor is filled from, "Edit first" (ADR-0132, `?draftId=`): the agent and trigger
  * editors each provide one. `open` reads it, once, for a kind that editor saves; `saved` records it
  * as applied once the editor saved, with what that made or changed. A draft that was decided
  * meanwhile, or whose agent is not made yet, leaves the editor as it is and says why.
@@ -139,7 +139,7 @@ function whyNot(
       >
         <ng-icon name="lucidePencil" class="text-primary mt-0.5 shrink-0" aria-hidden="true" />
         <span class="min-w-0">
-          You adjust what {{ by() }} drafted. Nothing is saved until you press
+          You adjust {{ what() }}. Nothing is saved until you press
           {{ change() ? 'Save' : 'Create' }}, which applies the draft as you leave it here.
           <a
             class="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold whitespace-nowrap underline underline-offset-4 outline-none focus-visible:ring-3"
@@ -162,10 +162,16 @@ function whyNot(
 })
 export class EditedDraftNote {
   protected readonly edited = inject(EditedDraft);
-  protected readonly by = computed(() => {
+  protected readonly what = computed(() => {
     const d = this.edited.draft();
-    if (!d) return '';
-    return d.source === 'CLIENT' ? draftedBy(d) : 'the Setup assistant';
+    switch (d?.source) {
+      case 'CLIENT':
+        return `what ${draftedBy(d)} drafted`;
+      case 'IMPORT':
+        return `what ${d.fileName ?? 'the text you imported'} says`;
+      default:
+        return 'what the Setup assistant drafted';
+    }
   });
   protected readonly change = computed(() => {
     const d = this.edited.draft();

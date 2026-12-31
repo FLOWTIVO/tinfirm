@@ -101,6 +101,7 @@ describe('AgentPage', () => {
       'Shared with Analysts.',
     );
     expect(el.querySelector('[data-testid=edit-agent]')).toBeNull();
+    expect(el.querySelector('[data-testid=agent-tests]')).toBeNull();
     expect(el.querySelector('[data-testid=widening-card]')).toBeNull();
   });
 
@@ -308,6 +309,55 @@ describe('AgentPage', () => {
       expect(words(el.querySelector('[data-testid=no-skills]'))).toBe(
         'None: it works from its instructions alone.',
       );
+    });
+  });
+
+  describe('its menu (ADR-0139)', () => {
+    const item = (testid: string) =>
+      body().querySelector<HTMLButtonElement>(`[data-testid=${testid}]`);
+    async function openMenu(): Promise<void> {
+      el.querySelector<HTMLButtonElement>('[data-testid=agent-menu]')!.click();
+      await settle();
+    }
+
+    it('copies it into a new agent, and exports it as a file', async () => {
+      await open(anAgent());
+      await openMenu();
+      expect(item('import-change')).toBeNull();
+      item('duplicate-agent')!.click();
+      await settle();
+      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', 'new'], {
+        queryParams: { from: IDS.agent },
+      });
+      const saved = vi
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(() => undefined);
+      URL.createObjectURL = vi.fn(() => 'blob:file');
+      URL.revokeObjectURL = vi.fn();
+      await openMenu();
+      item('export-agent')!.click();
+      await settle();
+      http.expectOne(`${AGENT}/file`).flush(new Blob(['---']));
+      await settle();
+      expect((saved.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+        `${anAgent().handle}.agent.md`,
+      );
+      saved.mockRestore();
+    });
+
+    it('imports a change for whoever edits it', async () => {
+      await open(anAgent({ editableByMe: true }));
+      await openMenu();
+      item('import-change')!.click();
+      await settle();
+      expect(item('agent-import-dialog')?.textContent).toContain(
+        'Import a change of Business analyst',
+      );
+    });
+
+    it('offers none of it on an agent that ships with Tinfirm', async () => {
+      await open(anAgent({ builtIn: true }));
+      expect(el.querySelector('[data-testid=agent-menu]')).toBeNull();
     });
   });
 });

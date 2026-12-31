@@ -11,8 +11,9 @@ import org.jspecify.annotations.Nullable;
  * Webhook systems (the package 5 contract, §3.1, §5.12), for the {@code trigger} module, which receives their
  * deliveries: a {@code WEBHOOK} system's scheme, header, mapping and rate, its secret and the previous one for 24
  * hours after a rotation. The secrets are managed company secrets the system keeps
- * ({@code WEBHOOK_SECRET_{HANDLE}}): Tinfirm generates them ({@code whsec_} and 32 random bytes in base64), the
- * Secrets API neither replaces nor deletes them, and they go with the system. A {@code FEED} system (ADR-0129) is one
+ * ({@code WEBHOOK_SECRET_{HANDLE}}): Tinfirm generates them ({@code whsec_} and 32 random bytes in base64), or an admin
+ * enters the one the sender made (ADR-0136); the Secrets API neither replaces nor deletes them, and they go with the
+ * system. A {@code FEED} system (ADR-0129) is one
  * too, for its deliveries' sake: it has no secret and takes no delivery from a sender; Tinfirm reads its feed
  * ({@link Feeds}) and makes each new item a delivery of the system, which its {@code FEED} triggers fire on.
  */
@@ -31,6 +32,11 @@ public interface WebhookSystems {
         /** The secret itself in a header, for a sender that cannot sign: weaker (§5.12). */
         SECRET_HEADER,
         /**
+         * The HMAC-SHA256 of the raw body, keyed with the secret's text, in a header of the sender's own
+         * ({@link Signature}, ADR-0136): how Linear, Bitbucket, Sentry and many others sign.
+         */
+        BODY_SIGNATURE,
+        /**
          * A {@code FEED} system's, and only its (ADR-0129): no sender; Tinfirm reads the feed, an RSS, Atom or JSON Feed
          * document at the system's URL, and each item it has not read before is a delivery. Never stored, and never a
          * {@code WEBHOOK} system's scheme: it follows from the system's kind.
@@ -41,6 +47,27 @@ public interface WebhookSystems {
         public boolean posted() {
             return this != FEED;
         }
+    }
+
+    /** How a {@code BODY_SIGNATURE} header writes the signature's bytes. */
+    enum Encoding {
+        HEX, BASE64
+    }
+
+    /**
+     * Where a {@code BODY_SIGNATURE} system's deliveries carry their proof (ADR-0136).
+     *
+     * @param header           the header with the signature, such as {@code Linear-Signature}
+     * @param encoding         how it is written
+     * @param prefix           what stands before it, such as {@code sha256=}; null for nothing
+     * @param deliveryIdHeader the header with the delivery's id, such as {@code Linear-Delivery}, which the signature does
+     *                         not cover; null when the sender sends none
+     * @param timestamp        the JSON Pointer of the time the sender sent it, in the body it signed, such as
+     *                         {@code /webhookTimestamp}; null when the body holds none: then only the remembered
+     *                         deliveries stop a replay
+     */
+    record Signature(String header, Encoding encoding, @Nullable String prefix, @Nullable String deliveryIdHeader,
+            @Nullable String timestamp) {
     }
 
     /**
@@ -73,6 +100,7 @@ public interface WebhookSystems {
     /**
      * A webhook system.
      *
+     * @param signature      a {@code BODY_SIGNATURE} system's; null for every other scheme
      * @param mapping        each mapped field's JSON Pointer, by {@link MappingField#key()}
      * @param maxPerMinute   its deliveries a minute; null: the company's default
      * @param secretSetAt    when its secret was generated or last rotated
@@ -82,19 +110,19 @@ public interface WebhookSystems {
      *                       {@link Feeds#DEFAULT_INTERVAL}; null for a {@code WEBHOOK} system
      */
     record WebhookSystem(UUID id, UUID companyId, String name, String handle, boolean paused, Scheme scheme,
-            String secretHeader, Map<String, String> mapping, @Nullable Integer maxPerMinute,
-            @Nullable Instant secretSetAt, @Nullable Instant previousUntil, @Nullable String feedUrl,
-            java.time.@Nullable Duration feedInterval) {
+            String secretHeader, @Nullable Signature signature, Map<String, String> mapping,
+            @Nullable Integer maxPerMinute, @Nullable Instant secretSetAt, @Nullable Instant previousUntil,
+            @Nullable String feedUrl, java.time.@Nullable Duration feedInterval) {
 
         public WebhookSystem {
             mapping = Map.copyOf(mapping);
         }
 
-        /** A system whose deliveries senders post. */
+        /** A system whose deliveries senders post, with a scheme that needs no {@link Signature}. */
         public WebhookSystem(UUID id, UUID companyId, String name, String handle, boolean paused, Scheme scheme,
                 String secretHeader, Map<String, String> mapping, @Nullable Integer maxPerMinute,
                 @Nullable Instant secretSetAt, @Nullable Instant previousUntil) {
-            this(id, companyId, name, handle, paused, scheme, secretHeader, mapping, maxPerMinute, secretSetAt,
+            this(id, companyId, name, handle, paused, scheme, secretHeader, null, mapping, maxPerMinute, secretSetAt,
                     previousUntil, null, null);
         }
 
@@ -139,7 +167,7 @@ public interface WebhookSystems {
      * new secret, which is shown once.
      */
     default String rotate(UUID companyId, UUID systemId) {
-        return rotate(companyId, systemId, false);
+        return rotate(companyId, systemId, false, null);
     }
 
     /**
@@ -147,8 +175,43 @@ public interface WebhookSystems {
      * go at once instead of being kept (the security review of 2026-10-27, L8: a leaked secret is revoked by one
      * rotation), audited with {@code revokedPrevious}. Every replica drops a revoked secret at its next delivery, which
      * reads the system's {@code previousUntil}.
+     *
+     * @param entered the secret the sender made, which takes the generated one's place (ADR-0136), audited with
+     *                {@code entered}; {@link #refusal} says first whether the system's scheme can use it. Null:
+     *                Tinfirm generates one
      */
-    String rotate(UUID companyId, UUID systemId, boolean revokePrevious);
+    String rotate(UUID companyId, UUID systemId, boolean revokePrevious, @Nullable String entered);
+
+    /** What a {@code STANDARD} secret starts with. */
+    String STANDARD_PREFIX = "whsec_";
+
+    /** The fewest bytes a {@code STANDARD} secret an admin enters decodes to. */
+    int MIN_KEY = 16;
+
+    /**
+     * Why the scheme cannot use a secret an admin enters, in words for them; null when it can. {@code STANDARD} is keyed
+     * with the bytes of the base64 after {@code whsec_}, which an entered one must have; the other schemes take the text
+     * as it is, whose length and characters the API's contract bounds.
+     */
+    static @Nullable String refusal(Scheme scheme, String entered) {
+        if (scheme != Scheme.STANDARD) {
+            return null;
+        }
+        byte[] key = entered.startsWith(STANDARD_PREFIX) ? key(entered) : null;
+        return key != null && key.length >= MIN_KEY ? null : "A Standard Webhooks secret is whsec_ and at least "
+                + MIN_KEY + " bytes in base64";
+    }
+
+    /** The key of a {@code STANDARD} secret: the bytes of the base64 after {@code whsec_}; null when it is not base64. */
+    static byte @Nullable [] key(String secret) {
+        String encoded = secret.startsWith(STANDARD_PREFIX) ? secret.substring(STANDARD_PREFIX.length()) : secret;
+        try {
+            return java.util.Base64.getDecoder().decode(encoded);
+        }
+        catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
 
     /**
      * The company lowered its maximum of deliveries a minute: each webhook system above it is lowered to it, audited as

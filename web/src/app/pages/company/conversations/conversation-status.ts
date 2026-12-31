@@ -49,12 +49,14 @@ const MODEL_CAUSES = {
   MODEL_NOT_ALLOWED: 'The model of your settings is no longer allowed for the budget that pays.',
   MODEL_REQUIRED: 'Your settings name no model, and the budget that pays needs one.',
   MODEL_NOT_SERVED: 'The company’s model gateway does not serve the model of your settings.',
+  MODEL_PRICE_MISSING:
+    'The model of your settings has no price in the company’s model gateway, so no budget pays for it.',
 } as const;
 
 /**
  * A failed turn in words (plan §4.1): `USAGE_LIMIT` with the reset of the budget that pays (V7),
- * `RUNTIME_REMOVED` with "Start a new conversation", `MODEL_NOT_ALLOWED`, `MODEL_REQUIRED` and
- * `MODEL_NOT_SERVED` with a link to the reader's settings of the agent, `TIME_LIMIT` as a stop
+ * `RUNTIME_REMOVED` with "Start a new conversation", `MODEL_NOT_ALLOWED`, `MODEL_REQUIRED`,
+ * `MODEL_NOT_SERVED` and `MODEL_PRICE_MISSING` with a link to the reader's settings of the agent, `TIME_LIMIT` as a stop
  * that Continue goes on from, and the server's cause for the rest.
  */
 export function failureView(
@@ -109,6 +111,7 @@ export function failureView(
     case 'MODEL_NOT_ALLOWED':
     case 'MODEL_REQUIRED':
     case 'MODEL_NOT_SERVED':
+    case 'MODEL_PRICE_MISSING':
       return {
         title: `${label}.`,
         detail: cause ?? MODEL_CAUSES[c.failureClass],

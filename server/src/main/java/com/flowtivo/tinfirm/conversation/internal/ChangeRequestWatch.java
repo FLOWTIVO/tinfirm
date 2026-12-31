@@ -203,7 +203,7 @@ class ChangeRequestWatch {
         RepositoryInfo repository = systems.repository(companyId, row.repositoryId()).orElse(null);
         SystemInfo system = repository != null ? systems.find(companyId, repository.systemId()).orElse(null) : null;
         if (status != RunStatus.SUCCEEDED && status != RunStatus.CANCELLED || repository == null || system == null
-                || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+                || !system.kind().codeHost()) {
             return;
         }
         log.info("Conversation {}: {} was merged without the push of {}", row.conversationId(), row.url(),

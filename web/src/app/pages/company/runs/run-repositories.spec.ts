@@ -87,6 +87,16 @@ describe('revokedNote', () => {
 });
 
 describe('changeRequestLabel', () => {
+  it.each`
+    url                                                                            | label
+    ${'https://bitbucket.org/acme/shop/pull-requests/12'}                          | ${'acme/shop#12'}
+    ${'https://git.acme.internal/projects/SHOP/repos/web/pull-requests/7'}         | ${'SHOP/web#7'}
+    ${'https://acme.internal/bb/projects/SHOP/repos/web/pull-requests/7/overview'} | ${'SHOP/web#7'}
+    ${'https://git.acme.internal/users/alice/repos/tools/pull-requests/3'}         | ${'~alice/tools#3'}
+  `('names the Bitbucket pull request at $url', ({ url, label }) => {
+    expect(changeRequestLabel(url)).toBe(label);
+  });
+
   it('shortens GitHub pull request and GitLab merge request links', () => {
     expect(changeRequestLabel('https://github.com/acme/server/pull/41')).toBe('acme/server#41');
     expect(

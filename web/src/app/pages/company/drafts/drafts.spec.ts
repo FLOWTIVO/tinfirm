@@ -49,6 +49,19 @@ describe('drafts', () => {
     expect(draftedBy({ source: 'CLIENT', clientName: null })).toBe('An AI client');
   });
 
+  it('groups the files the person imported, and opens the editor of what each changes', () => {
+    const made = { source: 'IMPORT', conversationId: null, conversationTitle: null } as const;
+    const one = aDraft({ ...made, id: 'i1', fileName: 'triager.agent.md' });
+    const two = aDraft({ ...made, id: 'i2', kind: 'AGENT_DEFINITION', targetId: 'a-ba' });
+    expect(draftGroups([one, two]).map((g) => [g.name, g.waiting.length])).toEqual([
+      ['Your imports', 2],
+    ]);
+    expect(draftedBy(one)).toBe('Your import');
+    expect(draftEditor('c1', two)).toEqual(['/c', 'c1', 'agents', 'a-ba', 'edit']);
+    // A change is read and applied on its own.
+    expect(applicableDrafts([one, two]).map((d) => d.id)).toEqual(['i1']);
+  });
+
   it('goes on with the next one of the group, then with another group’s', () => {
     const [one, two, three] = ['c1', 'c2', 'c3'].map((id, i) =>
       fromClient(id, { createdAt: `2026-12-17T09:0${i}:00Z` }),

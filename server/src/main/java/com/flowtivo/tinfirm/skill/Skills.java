@@ -17,6 +17,9 @@ public interface Skills {
     /** The skills, live or deleted, by id; an unknown id is left out. */
     Map<UUID, SkillInfo> findAll(UUID companyId, Collection<UUID> skillIds);
 
+    /** The live skills of these names, by name, whoever sees them ({@link #sees}); an unknown name is left out. */
+    Map<String, SkillInfo> live(UUID companyId, Collection<String> names);
+
     /** A version of a skill, live or deleted. */
     Optional<SkillVersionInfo> version(UUID companyId, UUID skillId, int version);
 

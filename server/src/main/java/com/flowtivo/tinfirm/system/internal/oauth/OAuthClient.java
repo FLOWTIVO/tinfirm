@@ -106,7 +106,8 @@ public class OAuthClient {
     /**
      * Mints an access token with the client's own credentials (RFC 6749 §4.4), which needs a client with a secret. The
      * request names the profile's {@code audience} where it has one (Atlassian's {@code api.atlassian.com}, as its
-     * authorization requests do). The answer has no refresh token: the client mints the next one the same way, so an
+     * authorization requests do), and on Linear, which issues no token without them, its scopes. The answer has no
+     * refresh token: the client mints the next one the same way, so an
      * answer without {@code expires_in} is refused.
      */
     public CallResult<OAuthTokens> clientCredentials(OAuthProfile profile, Client client, Instant now) {
@@ -118,6 +119,9 @@ public class OAuthClient {
         String audience = profile.authorizeParameters().get("audience");
         if (audience != null) {
             form.put("audience", audience);
+        }
+        if (profile.kind() == SystemKind.LINEAR && profile.defaultScopes() != null) {
+            form.put("scope", profile.defaultScopes());
         }
         CallResult<OAuthTokens> minted = tokens(profile, client, form, now);
         OAuthTokens tokens = minted.value();

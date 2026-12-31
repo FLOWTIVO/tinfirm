@@ -113,6 +113,13 @@ final class DraftInputs {
             @JsonProperty(value = "default", required = false) @JsonPropertyDescription("true: the trigger's agent answers there when a mention names no agent") @Nullable Boolean isDefault) {
     }
 
+    /** {@code TriggerHearsInput} (ADR-0140). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Hears(
+            @JsonPropertyDescription("The other triggers' ids (list_triggers), at most 5") List<UUID> triggerIds,
+            @JsonProperty(required = false) @JsonPropertyDescription("How often they wake it on one subject, 1 to 10, until a person acts there or lets it go on; 3 when left out for a new trigger") @Nullable Integer maxRounds) {
+    }
+
     /** {@code TriggerResults}, whole: what a client leaves out is nothing done. */
     record Results(
             @JsonPropertyDescription("Whether results and failures are written to the subject as comments") boolean comment,
@@ -130,7 +137,7 @@ final class DraftInputs {
     /** {@code TriggerAction}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Action(
-            @JsonPropertyDescription("Jira: TRANSITION, ATTACH_DOCUMENTS. GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE") ActionKind kind,
+            @JsonPropertyDescription("Jira: TRANSITION, ATTACH_DOCUMENTS. GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE. Linear: TRANSITION, LABEL_ADD, LABEL_REMOVE. Bitbucket: CLOSE") ActionKind kind,
             @JsonProperty(required = false) @JsonPropertyDescription("The transition's status, or the label") @Nullable String value) {
     }
 

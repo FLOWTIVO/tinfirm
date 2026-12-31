@@ -8,6 +8,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
 import { EditionBadge } from '../../../shared/edition-badge';
+import { saveFile } from '../../../shared/files/save-file';
 import { SettingRow } from './setting-row';
 
 /**
@@ -106,14 +107,10 @@ export class GmailAddOnSetting {
     if (!this.deployment.hasValue()) return;
     const deployment = this.deployment.value();
     try {
-      const url = URL.createObjectURL(
+      saveFile(
         new Blob([deployment.deployment], { type: 'application/json' }),
+        deployment.fileName,
       );
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = deployment.fileName;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       this.notify.error('Couldn’t download the deployment file', error);
     }

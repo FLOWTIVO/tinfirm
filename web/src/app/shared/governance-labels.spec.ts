@@ -174,9 +174,11 @@ describe('governance labels', () => {
         files: 0,
         runs: 0,
         runEvents: 0,
-        other: { messages: 1204, chatUsers: 1, chatLinks: 2, firingActors: 3 },
+        other: { messages: 1204, chatUsers: 1, chatLinks: 2, firings: 1, somethingNew: 3 },
       }),
-    ).toBe('Erased 1,204 messages, 1 chat profile, 2 sign-in links and 3 firing actors.');
+    ).toBe(
+      'Erased 1,204 messages, 1 chat profile, 2 sign-in links, 1 trigger’s record of what they wrote and 3 something new.',
+    );
     expect(
       erasedPhrase({
         conversations: 1,

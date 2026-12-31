@@ -516,6 +516,8 @@ class MemoryService implements AgentMemory {
             case SettingsOwner.Person person -> settings.find(companyId, agentId, person.principalId());
             case SettingsOwner.Trigger trigger -> settings.findOfTrigger(companyId, trigger.triggerId())
                 .filter(row -> row.agentId().equals(agentId));
+            // A test has no memory (ADR-0138).
+            case SettingsOwner.Candidate candidate -> Optional.empty();
         };
     }
 

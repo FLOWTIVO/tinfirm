@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -55,7 +56,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>the system through {@code webhook_system_by_id} (C2, {@code 404});</li>
  * <li>at most 1 MiB read raw ({@code 413}, {@code SIZE});</li>
  * <li>{@link WebhookVerifier}: {@code 401} without a body, nothing stored, counted for the client address
- * ({@code SIGNATURE}, {@code WINDOW}); the system's secrets are kept 10 minutes per replica and revealed again once on
+ * ({@code SIGNATURE}, {@code WINDOW}, {@code TIMESTAMP}); a {@code BODY_SIGNATURE} body whose settings say where the
+ * time it was sent is (ADR-0136) is parsed here, once its signature is verified, and held to the same window, so that a
+ * replay does not spend the sender's rate either; the system's secrets are kept 10 minutes per replica and revealed again once on
  * a refusal, so that a rotation through another replica counts at once; a kept previous secret is refused from its own
  * {@code previousUntil} on;</li>
  * <li>the company's stop: {@code 503} with {@code Retry-After: 300}, nothing stored, so that the sender delivers it
@@ -65,7 +68,8 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code RATE});</li>
  * <li>the body parsed: an object, at most 32 levels deep and 10 000 values, without the character {@code U+0000}
  * in a name or a string, which {@code jsonb} refuses ({@code 400});</li>
- * <li>{@link WebhookReceiver}: a known delivery id is {@code 200 {"duplicate": true}}; a new one is mapped and fired,
+ * <li>{@link WebhookReceiver}: a known delivery id, or a {@code BODY_SIGNATURE} body that came before, is
+ * {@code 200 {"duplicate": true}}; a new one is mapped and fired,
  * {@code 202 {deliveryId, firings}}; {@code 503} while the database fails; a stop or a pause committed after the
  * checks above, which a trigger's gate sees, answers as they do, nothing stored ({@link WebhookFirings.Held}).</li>
  * </ol>
@@ -175,6 +179,21 @@ class WebhookInbox {
             return status(HttpStatus.UNAUTHORIZED);
         }
         WebhookVerifier.Signed signed = ((WebhookVerifier.Outcome.Verified) outcome).signed();
+        Instant signedAt = signed != null ? signed.at() : null;
+        JsonNode body = null;
+        String sentAt = system.signature() != null ? system.signature().timestamp() : null;
+        if (sentAt != null) {
+            body = parse(raw);
+            if (body == null) {
+                return status(HttpStatus.BAD_REQUEST);
+            }
+            signedAt = WebhookVerifier.time(body, sentAt);
+            if (signedAt == null || !WebhookVerifier.within(signedAt, now)) {
+                refused(companyId, id, address, (signedAt == null ? WebhookVerifier.Refusal.TIMESTAMP
+                        : WebhookVerifier.Refusal.WINDOW).name(), millis);
+                return status(HttpStatus.UNAUTHORIZED);
+            }
+        }
         if (transactions.lookupInCompany(companyId, () -> switches.runsStopped(companyId).isPresent())) {
             return stopped();
         }
@@ -193,16 +212,17 @@ class WebhookInbox {
                 .header("Retry-After", Integer.toString(wait.getAsInt()))
                 .build();
         }
-        JsonNode body = parse(raw);
+        if (body == null) {
+            body = parse(raw);
+        }
         if (body == null) {
             return status(HttpStatus.BAD_REQUEST);
         }
         WebhookMapping.Result mapping = WebhookMapping.map(system, body);
-        String deliveryId = deliveryId(system, signed, request.getHeader("webhook-id"), mapping, raw);
+        String deliveryId = deliveryId(signed, request.getHeader(deliveryIdHeader(system)), mapping, raw);
         try {
-            WebhookReceiver.Received received = receiver.receive(system, mapping, deliveryId,
-                    signed != null ? signed.at() : null, now, new String(raw, StandardCharsets.UTF_8), raw.length,
-                    body);
+            WebhookReceiver.Received received = receiver.receive(system, mapping, deliveryId, signedAt, now,
+                    new String(raw, StandardCharsets.UTF_8), raw.length, body);
             return switch (received) {
                 case WebhookReceiver.Received.Duplicate duplicate -> ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
@@ -288,14 +308,24 @@ class WebhookInbox {
             case STANDARD -> WebhookVerifier.standard(secrets, request.getHeader("webhook-id"),
                     request.getHeader("webhook-timestamp"), request.getHeader("webhook-signature"), raw, now);
             case SECRET_HEADER -> WebhookVerifier.secretHeader(secrets, request.getHeader(system.secretHeader()));
+            case BODY_SIGNATURE -> {
+                WebhookSystems.Signature signature = Objects.requireNonNull(system.signature());
+                yield WebhookVerifier.bodySignature(secrets, signature, request.getHeader(signature.header()), raw);
+            }
             // Nobody posts to a feed (ADR-0129): it has no secret, and Tinfirm reads its items itself.
             case FEED -> new WebhookVerifier.Outcome.Refused(WebhookVerifier.Refusal.SIGNATURE);
         };
     }
 
-    /** {@code webhook-id}, else the mapped delivery id, else the SHA-256 of the body (§5.12). */
-    static String deliveryId(WebhookSystems.WebhookSystem system, WebhookVerifier.@Nullable Signed signed,
-            @Nullable String header, WebhookMapping.Result mapping, byte[] raw) {
+    /** The header that names a delivery: {@code webhook-id}, or the one a {@code BODY_SIGNATURE} system names. */
+    private static String deliveryIdHeader(WebhookSystems.WebhookSystem system) {
+        String own = system.signature() != null ? system.signature().deliveryIdHeader() : null;
+        return own != null ? own : "webhook-id";
+    }
+
+    /** {@link #deliveryIdHeader}'s, else the mapped delivery id, else the SHA-256 of the body (§5.12). */
+    static String deliveryId(WebhookVerifier.@Nullable Signed signed, @Nullable String header,
+            WebhookMapping.Result mapping, byte[] raw) {
         if (signed != null) {
             return signed.id();
         }

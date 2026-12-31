@@ -70,6 +70,18 @@ class ToolArgumentsTest {
             .isEqualTo(ToolOutcome.Code.INVALID_REQUEST);
         assertThat(invalid(check(SystemKind.JIRA_CLOUD, "get", "{\"key\":42}")).message())
             .isEqualTo("`get` takes the subject's `key`: the issue key, e.g. SHOP-241.");
+        // Linear's identifiers are upper case; people write them in either.
+        assertThat(json(valid(check(SystemKind.LINEAR, "get", "{\"key\":\"eng-123\"}")).arguments()))
+            .isEqualTo("{\"key\":\"ENG-123\"}");
+        assertThat(valid(check(SystemKind.BITBUCKET_DC, "get", "{\"key\":\"SHOP/web#7\"}")).what())
+            .isEqualTo("read SHOP/web#7");
+        assertThat(invalid(check(SystemKind.BITBUCKET_CLOUD, "close", "{\"key\":\"shop#7\"}")).message())
+            .isEqualTo("`close` takes the subject's `key`: the pull request's workspace/repository#number, e.g. acme/shop#57.");
+        for (String key : new String[] { "ENG", "123", "ENG-", "https://linear.app/acme/issue/ENG-123" }) {
+            assertThat(invalid(check(SystemKind.LINEAR, "get", "{\"key\":\"" + key + "\"}")).message())
+                .as(key)
+                .isEqualTo("`get` takes the subject's `key`: the issue's identifier, e.g. ENG-123.");
+        }
     }
 
     @Test
@@ -83,6 +95,8 @@ class ToolArgumentsTest {
             .isEqualTo("`comment` takes `body`, the comment in Markdown, a text of 1 to 30000 characters.");
         assertThat(valid(check(SystemKind.JIRA_CLOUD, "transition", "{\"key\":\"SHOP-1\",\"transition\":\"Done\"}"))
             .what()).isEqualTo("move SHOP-1 through `Done`");
+        assertThat(valid(check(SystemKind.LINEAR, "transition", "{\"key\":\"ENG-1\",\"transition\":\"Done\"}"))
+            .what()).isEqualTo("move ENG-1 to `Done`");
         assertThat(valid(check(SystemKind.GITHUB, "close", "{\"key\":\"a/b#1\"}")).what()).isEqualTo("close a/b#1");
         ToolCheck.Valid label = valid(check(SystemKind.GITLAB, "label", "{\"key\":\"a/b#1\",\"add\":[\"x\",\" x \"],"
                 + "\"remove\":[\"y\"]}"));

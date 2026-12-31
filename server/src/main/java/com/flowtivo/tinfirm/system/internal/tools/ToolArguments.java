@@ -1,6 +1,7 @@
 package com.flowtivo.tinfirm.system.internal.tools;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -10,10 +11,12 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemTools;
 import com.flowtivo.tinfirm.system.ToolCheck;
 import com.flowtivo.tinfirm.system.ToolOutcome;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketTracker;
 import com.flowtivo.tinfirm.system.internal.github.GitHubTracker;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabProject;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabTracker;
 import com.flowtivo.tinfirm.system.internal.http.Json;
+import com.flowtivo.tinfirm.system.internal.linear.LinearTracker;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -96,9 +99,9 @@ public final class ToolArguments {
                 case FixedTools.TRANSITION -> {
                     String key = key(kind, tool, arguments);
                     String transition = text(tool, arguments, "transition", FixedTools.MAX_TRANSITION_LENGTH,
-                            "the transition's name or the status it leads to");
+                            kind.jira() ? "the transition's name or the status it leads to" : "the name of the status");
                     yield new ToolCheck.Valid(object().put("key", key).put("transition", transition), "move " + key
-                            + " through `" + transition + "`");
+                            + (kind.jira() ? " through `" : " to `") + transition + "`");
                 }
                 case FixedTools.LABEL -> {
                     LabelCall call = LabelCall.parse(tool, key(kind, tool, arguments), arguments);
@@ -168,6 +171,9 @@ public final class ToolArguments {
         String format = switch (kind) {
             case GITHUB -> "owner/repo#number, e.g. acme/shop#57";
             case GITLAB -> "group/project#iid for an issue or group/project!iid for a merge request";
+            case LINEAR -> "the issue's identifier, e.g. ENG-123";
+            case BITBUCKET_CLOUD -> "the pull request's workspace/repository#number, e.g. acme/shop#57";
+            case BITBUCKET_DC -> "the pull request's PROJECT/repository#number, e.g. SHOP/web#57";
             default -> "the issue key, e.g. SHOP-241";
         };
         JsonNode node = arguments.get("key");
@@ -183,6 +189,13 @@ public final class ToolArguments {
             var matcher = GitLabTracker.KEY.matcher(key);
             fits = matcher.matches() && Long.parseLong(matcher.group(3)) >= 1
                     && GitLabProject.parse(matcher.group(1)).isPresent();
+        }
+        if (fits && kind.bitbucket()) {
+            fits = BitbucketTracker.isKey(key);
+        }
+        if (fits && kind == SystemKind.LINEAR) {
+            key = key.toUpperCase(Locale.ROOT);
+            fits = LinearTracker.KEY.matcher(key).matches();
         }
         if (!fits) {
             throw new Invalid("`" + tool + "` takes the subject's `key`: " + format + ".");

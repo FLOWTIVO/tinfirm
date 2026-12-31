@@ -38,6 +38,9 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.api.model.ChatSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.FeedToken;
+import com.flowtivo.tinfirm.shared.api.model.FeedTokenRequest;
+import com.flowtivo.tinfirm.shared.api.model.FeedTokenScheme;
 import com.flowtivo.tinfirm.shared.api.model.NetworkList;
 import com.flowtivo.tinfirm.shared.api.model.SystemAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
@@ -49,6 +52,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SlackSystemSettings;
 import com.flowtivo.tinfirm.shared.api.model.TeamsSystemSettings;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMapping;
+import com.flowtivo.tinfirm.shared.api.model.WebhookSignatureSettings;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSystemSettings;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
@@ -82,6 +86,7 @@ import com.flowtivo.tinfirm.system.internal.http.ChatEndpoints;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
+import com.flowtivo.tinfirm.system.internal.linear.LinearApi;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthClient;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthDiscovery;
@@ -132,6 +137,9 @@ class SystemService {
     private static final Set<String> RESERVED_HEADERS = Set.of("host", "content-type", "content-length", "accept",
             "connection", "transfer-encoding", "user-agent", "mcp-session-id", "mcp-protocol-version", "upgrade",
             "expect", "te", "trailer", "keep-alive", "proxy-authorization", "cookie");
+
+    /** What may stand before a sender's signature (ADR-0136): commas and spaces stand between several signatures. */
+    private static final Pattern SIGNATURE_PREFIX = Pattern.compile("^[\\x21-\\x2b\\x2d-\\x7e]{1,32}$");
 
     private static final String NAME_INDEX = "external_system_name_uq";
 
@@ -196,6 +204,10 @@ class SystemService {
 
     private final CatalogueStore catalogue;
 
+    private final FeedTokens feedTokens;
+
+    private final FeedsImpl feeds;
+
     SystemService(SystemStore store, SystemAccess access, SystemClients clients, CompanyAccessGuard guard,
             Principals principals, SecretWriter secrets, SystemAccounts accounts, AuditLog auditLog,
             ApplicationEventPublisher events, SystemMapper mapper, PlatformTransactionManager transactionManager,
@@ -203,7 +215,9 @@ class SystemService {
             ObjectProvider<ChatSystemTests> chatTests, WebhookSystemsImpl webhookSystems,
             ObjectProvider<WebhookLimits> webhookLimits, OutboundProperties outbound,
             ObjectProvider<GitHubAppService> gitHubApps, Networks networks, CatalogueWriter catalogues,
-            CatalogueReadStore catalogueReads, CatalogueStore catalogue) {
+            CatalogueReadStore catalogueReads, CatalogueStore catalogue, FeedTokens feedTokens, FeedsImpl feeds) {
+        this.feedTokens = feedTokens;
+        this.feeds = feeds;
         this.catalogue = catalogue;
         this.catalogues = catalogues;
         this.catalogueReads = catalogueReads;
@@ -512,7 +526,7 @@ class SystemService {
             return system.baseUrl();
         }
         if (system.kind() == SystemKind.FEED && requested != null) {
-            // ADR-0129: another URL is another feed, whose first read only records its items; no account or token.
+            // ADR-0129: another URL is another feed, whose first read only records its items; no account.
             return requireBaseUrl(SystemKind.FEED, false, null, requested);
         }
         if (system.kind() != SystemKind.MCP) {
@@ -644,7 +658,8 @@ class SystemService {
         if (!java.util.Objects.equals(Json.text(settings, "transport"), transportBefore)) {
             changed.add("transport");
         }
-        for (String field : List.of("scheme", "secretHeader", "mapping", "maxPerMinute", POLL_INTERVAL)) {
+        for (String field : List.of("scheme", "secretHeader", "signature", "mapping", "maxPerMinute",
+                POLL_INTERVAL)) {
             if (!java.util.Objects.equals(settings.get(field), webhookBefore.get(field))) {
                 changed.add(field);
             }
@@ -668,6 +683,10 @@ class SystemService {
         if (changed.contains("securityLevel")) {
             store.updateSecurityLevel(companyId, systemId, securityLevel, now);
         }
+        // A feed's token goes to the origin it was given for only (ADR-0129): a feed elsewhere has none.
+        boolean tokenRemoved = moved && current.kind() == SystemKind.FEED
+                && !feedTokens.follows(companyId, systemId, Objects.requireNonNull(baseUrl))
+                && feedTokens.remove(current);
         int accountsRemoved = 0;
         if (moved) {
             // No token reaches the new address: the accounts and credentials go first, each audited, then the app.
@@ -694,6 +713,9 @@ class SystemService {
                 .detail("previousBaseUrl", Objects.requireNonNull(current.baseUrl()))
                 .detail("accountsRemoved", accountsRemoved)
                 .detail("appRemoved", current.oauthClientId() != null);
+            if (tokenRemoved) {
+                changedAudit.detail(FEED_TOKEN_REMOVED, true);
+            }
         }
         if (rerouted) {
             changedAudit.detail(NETWORK, network).detail("previousNetwork", current.network());
@@ -770,6 +792,9 @@ class SystemService {
         }
         if (system.kind() == SystemKind.WEBHOOK) {
             webhookSystems.deleteSecrets(companyId, system.id());
+        }
+        if (system.kind() == SystemKind.FEED) {
+            feedTokens.remove(system);
         }
         store.delete(companyId, system.id());
         AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.SYSTEM_DELETED, CurrentActor.actor())
@@ -1119,6 +1144,109 @@ class SystemService {
             .orElseThrow(() -> new IllegalStateException("A personal system without its owner's principal"));
     }
 
+    // ---- A feed's token (ADR-0129, decision 11) ---------------------------------------------------------------------
+
+    /** The audit's name of a feed's token, among what changed. */
+    private static final String FEED_TOKEN = "feedToken";
+
+    private static final String FEED_TOKEN_REMOVED = "feedTokenRemoved";
+
+    /** The longest token or password of a feed. */
+    private static final int MAX_FEED_TOKEN = 4000;
+
+    /**
+     * Stores the token or password the feed's reads send, in place of the one it has: for the origin its URL has now,
+     * and no other. Never answered, and never in the audit.
+     */
+    @Transactional
+    public ExternalSystem setFeedToken(UUID companyId, UUID systemId, FeedTokenRequest input) {
+        SystemAccess.Caller caller = access.caller(companyId);
+        SystemStore.SystemRow system = feed(access.managed(caller, systemId));
+        FeedTokens.Scheme scheme = FeedTokens.Scheme.valueOf(input.getScheme().getValue());
+        // A password is kept as it was typed: it may begin or end with a space.
+        String token = scheme == FeedTokens.Scheme.BASIC ? input.getToken() : input.getToken().strip();
+        if (token.isBlank() || token.length() > MAX_FEED_TOKEN || token.chars().anyMatch(Character::isISOControl)
+                || (scheme != FeedTokens.Scheme.BASIC && !token.chars().allMatch(c -> c >= 0x20 && c <= 0x7e))) {
+            throw ApiException.invalid("token is 1 to " + MAX_FEED_TOKEN + " characters on one line"
+                    + (scheme != FeedTokens.Scheme.BASIC ? ", without accents" : ""), "token");
+        }
+        FeedTokens.Way way = new FeedTokens.Way(scheme, scheme == FeedTokens.Scheme.HEADER
+                ? feedHeader(input.getHeader()) : null, scheme == FeedTokens.Scheme.BASIC
+                        ? feedUsername(input.getUsername()) : null);
+        if ((input.getHeader() != null && way.header() == null)
+                || (input.getUsername() != null && way.username() == null)) {
+            throw ApiException.invalid("header is for the scheme HEADER only, username for BASIC only", "scheme");
+        }
+        feedTokens.store(system, way, token);
+        AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED, CurrentActor.actor())
+            .target(TARGET, systemId)
+            .detail("changed", List.of(FEED_TOKEN))
+            .detail("name", system.name())
+            .detail("handle", system.handle())
+            .detail("scheme", scheme.name());
+        if (way.header() != null) {
+            audit.detail("header", way.header());
+        }
+        auditLog.record(audit.build());
+        return view(caller, store.find(companyId, systemId).orElseThrow(SystemAccess::notFound));
+    }
+
+    /** Removes the feed's token: its next read is a public feed's. */
+    @Transactional
+    public void removeFeedToken(UUID companyId, UUID systemId) {
+        SystemAccess.Caller caller = access.caller(companyId);
+        SystemStore.SystemRow system = feed(access.managed(caller, systemId));
+        if (!feedTokens.remove(system)) {
+            throw ApiException.notFound("The feed has no token");
+        }
+        auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED, CurrentActor.actor())
+            .target(TARGET, systemId)
+            .detail("changed", List.of(FEED_TOKEN))
+            .detail("name", system.name())
+            .detail("handle", system.handle())
+            .detail(FEED_TOKEN_REMOVED, true)
+            .build());
+    }
+
+    private static SystemStore.SystemRow feed(SystemStore.SystemRow system) {
+        if (system.kind() != SystemKind.FEED) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, system.name() + " is a "
+                    + system.kind().label() + " system, not a feed");
+        }
+        return system;
+    }
+
+    /** The header a feed's token goes in: not {@code Authorization}, which the other two schemes send. */
+    private static String feedHeader(@Nullable String requested) {
+        String header = requested != null ? senderHeader(requested) : null;
+        if (header == null || FEED_READ_HEADERS.contains(header.toLowerCase(Locale.ROOT))) {
+            throw ApiException.invalid("header must be a header name such as PRIVATE-TOKEN; for Authorization choose "
+                    + "BEARER or BASIC", "header");
+        }
+        return header;
+    }
+
+    /** What a read of a feed sends itself. */
+    private static final Set<String> FEED_READ_HEADERS = Set.of("if-none-match", "if-modified-since");
+
+    private static String feedUsername(@Nullable String requested) {
+        String username = Texts.stripToNull(requested);
+        if (username == null || username.length() > 200 || username.contains(":")
+                || username.chars().anyMatch(Character::isISOControl)) {
+            throw ApiException.invalid("username is 1 to 200 characters without a colon", "username");
+        }
+        return username;
+    }
+
+    private @Nullable FeedToken feedToken(SystemStore.SystemRow system) {
+        return feedTokens.kept(system.companyId(), system.id())
+            .map(kept -> new FeedToken(FeedTokenScheme.fromValue(kept.way().scheme().name()),
+                    kept.setAt().atOffset(java.time.ZoneOffset.UTC))
+                .header(kept.way().header())
+                .username(kept.way().username()))
+            .orElse(null);
+    }
+
     // ---- Test ------------------------------------------------------------------------------------------------------
 
     /**
@@ -1139,7 +1267,7 @@ class SystemService {
         String feedUrl = FeedsImpl.feedUrl(system);
         if (feedUrl != null) {
             if (credentialId != null) {
-                // A feed holds no credential (ADR-0129): none named is of the system.
+                // A feed holds no credential, but a token of its own (ADR-0129): none named is of the system.
                 throw ApiException.notFound("Credential not found");
             }
             return testFeed(caller, system, feedUrl);
@@ -1191,7 +1319,9 @@ class SystemService {
      * transaction; what it found, or why it could not, becomes the system's status and last test.
      */
     private SystemTestResult testFeed(SystemAccess.Caller caller, SystemStore.SystemRow system, String feedUrl) {
-        CallResult<Feeds.Read> read = FeedsImpl.read(clients.http(system), feedUrl, null, null);
+        FeedTokens.Authorization authorization = authorisations.execute(status -> feeds.authorization(system,
+                "system-test:" + system.id()));
+        CallResult<Feeds.Read> read = FeedsImpl.read(clients.http(system), feedUrl, authorization, null, null);
         SystemTestResult result = !read.succeeded()
                 ? new SystemTestResult(false, false, false, Objects.requireNonNullElse(read.failureMessage(),
                         "The feed could not be read"))
@@ -1327,16 +1457,21 @@ class SystemService {
             }
             return new SystemTestResult(false, false, false, Objects.requireNonNull(probe.failureMessage()));
         }
+        // Linear's API is at a host of its own, and answers a GET without a query with an error: it is reached.
+        String origin = system.kind() == SystemKind.LINEAR ? LinearApi.apiBase(base) : base;
         String path = switch (system.kind()) {
+            case LINEAR -> "/graphql";
             case JIRA_DC -> "/rest/api/2/serverInfo";
             case JIRA_CLOUD -> "/rest/api/3/serverInfo";
             case GITHUB -> "/meta";
             case GITLAB -> base.endsWith("/api/v4") ? "/version" : "/api/v4/version";
+            case BITBUCKET_CLOUD -> base.endsWith("/2.0") ? "/user" : "/2.0/user";
+            case BITBUCKET_DC -> "/rest/api/latest/application-properties";
             default -> "";
         };
         OutboundHttp http = clients.http(system);
-        HttpRequest request = http.request(base + path).header("Accept", "application/json").GET().build();
-        CallResult<OutboundHttp.Response> sent = http.send(base, request);
+        HttpRequest request = http.request(origin + path).header("Accept", "application/json").GET().build();
+        CallResult<OutboundHttp.Response> sent = http.send(origin, request);
         if (sent.failure() != null) {
             return new SystemTestResult(false, false, false, Objects.requireNonNull(sent.failureMessage()));
         }
@@ -1471,6 +1606,10 @@ class SystemService {
             throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "A Jira Cloud base URL is the site, e.g. "
                     + "https://acme.atlassian.net");
         }
+        if (kind == SystemKind.LINEAR && !LinearApi.workspaceUrl(url)) {
+            throw ApiException.badRequest(ProblemCode.INVALID_BASE_URL, "A Linear base URL is the workspace, e.g. "
+                    + "https://linear.app/acme");
+        }
         return url;
     }
 
@@ -1504,7 +1643,7 @@ class SystemService {
 
     /**
      * A webhook system's settings (the package 5 contract, §3.1, §5.12): its scheme, the header of
-     * {@code SECRET_HEADER}, the mapping's JSON Pointers and its deliveries a minute within the company's maximum
+     * {@code SECRET_HEADER}, where a {@code BODY_SIGNATURE} delivery carries its proof, the mapping's JSON Pointers and its deliveries a minute within the company's maximum
      * ({@code 400 WEBHOOK_LIMIT_TOO_HIGH}). A create needs the scheme and the mapping; a change keeps what it leaves
      * out. Refused for another kind.
      */
@@ -1531,12 +1670,21 @@ class SystemService {
             if (scheme != WebhookSystems.Scheme.SECRET_HEADER) {
                 throw ApiException.validation("secretHeader is for the SECRET_HEADER scheme only");
             }
-            header = webhook.getSecretHeader().strip();
-            String lower = header.toLowerCase(Locale.ROOT);
-            if (!HEADER.matcher(header).matches() || RESERVED_HEADERS.contains(lower) || lower.startsWith("webhook-")
-                    || lower.equals("authorization")) {
+            header = senderHeader(webhook.getSecretHeader());
+            if (header == null || header.toLowerCase(Locale.ROOT).startsWith("webhook-")) {
                 throw ApiException.validation("secretHeader must be a header name such as X-Tinfirm-Secret");
             }
+        }
+        WebhookSystems.Signature signature = current.signature();
+        if (webhook.getSignature() != null) {
+            if (scheme != WebhookSystems.Scheme.BODY_SIGNATURE) {
+                throw ApiException.validation("signature is for the BODY_SIGNATURE scheme only");
+            }
+            signature = signature(webhook.getSignature());
+        }
+        if (scheme == WebhookSystems.Scheme.BODY_SIGNATURE && signature == null) {
+            throw ApiException.validation("The BODY_SIGNATURE scheme needs signature.header, the header with the "
+                    + "sender's signature");
         }
         Map<String, String> mapping = webhook.getMapping() != null ? mapping(webhook.getMapping())
                 : current.mapping();
@@ -1552,7 +1700,53 @@ class SystemService {
                         + "company's maximum, " + companyMax);
             }
         }
-        WebhookSystemsImpl.settings(settings, scheme, header, mapping, max);
+        WebhookSystemsImpl.settings(settings, scheme, header, signature, mapping, max);
+    }
+
+    /** A header a sender's proof comes in: neither the transport's nor {@code Authorization}; null for anything else. */
+    private static @Nullable String senderHeader(String requested) {
+        String header = requested.strip();
+        String lower = header.toLowerCase(Locale.ROOT);
+        return HEADER.matcher(header).matches() && !RESERVED_HEADERS.contains(lower) && !lower.equals("authorization")
+                ? header : null;
+    }
+
+    /** Where a {@code BODY_SIGNATURE} system's deliveries carry their proof (ADR-0136), checked. */
+    private static WebhookSystems.Signature signature(WebhookSignatureSettings input) {
+        String header = senderHeader(input.getHeader());
+        if (header == null) {
+            throw ApiException.validation("signature.header must be a header name such as X-Hub-Signature");
+        }
+        String prefix = input.getPrefix() != null && !input.getPrefix().isBlank() ? input.getPrefix().strip() : null;
+        if (prefix != null && !SIGNATURE_PREFIX.matcher(prefix).matches()) {
+            throw ApiException.validation("signature.prefix is at most 32 printable characters without a space or a "
+                    + "comma, such as sha256=");
+        }
+        String idHeader = null;
+        if (input.getDeliveryIdHeader() != null && !input.getDeliveryIdHeader().isBlank()) {
+            idHeader = senderHeader(input.getDeliveryIdHeader());
+            if (idHeader == null || idHeader.equalsIgnoreCase(header)) {
+                throw ApiException.validation("signature.deliveryIdHeader must be a header name such as X-Request-Id, "
+                        + "and not the signature's");
+            }
+        }
+        String timestamp = input.getTimestamp() != null && !input.getTimestamp().isBlank()
+                ? input.getTimestamp().strip() : null;
+        if (timestamp != null && (!timestamp.startsWith("/") || !WebhookSystems.isPointer(timestamp))) {
+            throw ApiException.badRequest(ProblemCode.MAPPING_INVALID, "signature.timestamp is not a JSON Pointer "
+                    + "(RFC 6901) to the time in the body, such as /webhookTimestamp",
+                    Map.of("details", Map.of("field", "signature.timestamp")));
+        }
+        return new WebhookSystems.Signature(header, input.getEncoding() == WebhookSignatureSettings.EncodingEnum.BASE64
+                ? WebhookSystems.Encoding.BASE64 : WebhookSystems.Encoding.HEX, prefix, idHeader, timestamp);
+    }
+
+    private static @Nullable WebhookSignatureSettings signature(WebhookSystems.@Nullable Signature signature) {
+        return signature != null ? new WebhookSignatureSettings(signature.header())
+            .encoding(WebhookSignatureSettings.EncodingEnum.fromValue(signature.encoding().name()))
+            .prefix(signature.prefix())
+            .deliveryIdHeader(signature.deliveryIdHeader())
+            .timestamp(signature.timestamp()) : null;
     }
 
     /** The mapping's pointers by field, each a JSON Pointer (RFC 6901): empty, or {@code /} and escaped segments. */
@@ -1685,6 +1879,7 @@ class SystemService {
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()
                     ? gitHubApps.getObject().has(system.companyId(), system.id()) : null)
             .pollIntervalSeconds(pollIntervalSeconds(system))
+            .feedToken(manages && system.kind() == SystemKind.FEED ? feedToken(system) : null)
             .toolsToConfirm(manages && system.kind().hasCatalogue()
                     ? managing.toConfirm().getOrDefault(system.id(), 0) : null)
             .lastTest(lastTest(system, manages, managing.testers()));
@@ -1725,8 +1920,8 @@ class SystemService {
             return null;
         }
         if (!kind.tracker() && kind != SystemKind.FEED) {
-            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab or a "
-                    + "FEED", POLL_INTERVAL);
+            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab, "
+                    + "Linear, Bitbucket or a FEED", POLL_INTERVAL);
         }
         if (seconds < SystemPollsImpl.MIN_INTERVAL.toSeconds() || seconds > SystemPollsImpl.MAX_INTERVAL.toSeconds()) {
             throw ApiException.invalid("pollIntervalSeconds is " + SystemPollsImpl.MIN_INTERVAL.toSeconds() + " to "
@@ -1757,6 +1952,7 @@ class SystemService {
                 : limits != null ? limits.defaultPerMinute(system.companyId()) : 60;
         return details.secretHeader(webhook.scheme() == WebhookSystems.Scheme.SECRET_HEADER ? webhook.secretHeader()
                     : null)
+            .signature(signature(webhook.signature()))
             .mapping(new WebhookMapping()
                 .event(webhook.pointer(WebhookSystems.MappingField.EVENT))
                 .subjectKey(webhook.pointer(WebhookSystems.MappingField.SUBJECT_KEY))

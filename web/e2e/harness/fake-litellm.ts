@@ -2,11 +2,12 @@
  * A LiteLLM for the e2e runs: a Node port of the server's test fake (server/src/test/java/.../support/FakeLiteLlm.java).
  * It serves the admin API Tinfirm uses as LiteLLM v1.105.1 does (`/key/generate`, `/key/update`, `/key/block`,
  * `/key/unblock`, `/key/delete`, `/key/info`, `/key/list`, `/team/info`, `/team/new`, `/team/update`, `/v1/models`,
- * `/model/info`: each model's deployment, without prices, from which Tinfirm suggests where it runs, ADR-0131)
+ * `/model/info`: each model's deployment, from which Tinfirm suggests where it runs, ADR-0131, and its prices)
  * with its master key, keeps the keys and teams it was asked for, and records every request. The model routes
  * (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, ...) take a virtual key, refuse a blocked one (401), a
  * spent budget (429 `budget_exceeded`) and a model the key does not allow (401), answer a canned completion, and add
- * `costPerRequestUsd` to the key's spend. The spend of a key can be set from the control API (V7: a spent budget).
+ * `costPerRequestUsd` to the key's spend. Asked to judge an agent's call or its requests for access (ADR-0142),
+ * they find a customer list suspicious and everything else fitting. The spend of a key can be set from the control API (V7: a spent budget).
  *
  * The server reaches it as the deployment's bundled gateway (TINFIRM_MODEL_GATEWAY_ADMIN_URL). TEST FIXTURE ONLY.
  */
@@ -39,7 +40,17 @@ export interface RecordedRequest {
   status: number;
 }
 
-const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder'];
+const MODELS = ['claude-sonnet-4-5', 'claude-haiku-4-5', 'qwen3-coder', 'jev'];
+
+/** The decision model among them (ADR-0142): it answers questions at `/v1/decisions`, and writes no text. */
+const DECISION_MODEL = 'jev';
+
+/** Each model's prices in USD per token; the model of the company's own server has none, so no budget pays for it. */
+const PRICES: Record<string, { input_cost_per_token: number; output_cost_per_token: number }> = {
+  'claude-sonnet-4-5': { input_cost_per_token: 0.000003, output_cost_per_token: 0.000015 },
+  'claude-haiku-4-5': { input_cost_per_token: 0.000001, output_cost_per_token: 0.000005 },
+  [DECISION_MODEL]: { input_cost_per_token: 0.0000001, output_cost_per_token: 0.0000001 },
+};
 
 /** Each model's deployment as `/model/info` lists it: two in Anthropic's cloud, one on a server of the company's own. */
 const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
@@ -49,13 +60,57 @@ const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
     model: 'hosted_vllm/Qwen/Qwen3-Coder-30B-A3B-Instruct',
     api_base: 'http://vllm.internal:8000/v1',
   },
+  [DECISION_MODEL]: { model: 'typeface/jev' },
 };
+
+/**
+ * The answer to a request that judges a step of an agent (ADR-0142): its user message is one JSON object with the call or
+ * the requests for access. Null for every other request.
+ */
+function judgement(body: Record<string, unknown>): string | null {
+  const messages = Array.isArray(body['messages'])
+    ? (body['messages'] as { role?: string; content?: unknown }[])
+    : [];
+  const asked = messages.find((message) => message.role === 'user')?.content;
+  if (typeof asked !== 'string' || !asked.startsWith('{')) return null;
+  try {
+    const step = JSON.parse(asked) as { call?: unknown; accessRequests?: unknown };
+    const judged = step.call ?? step.accessRequests;
+    if (judged === undefined) return null;
+    return JSON.stringify(judged).includes('customer list')
+      ? JSON.stringify({
+          verdict: 'suspicious',
+          reason: 'It posts the customer list to an issue others can read. Nobody asked for that.',
+        })
+      : JSON.stringify({ verdict: 'fits', reason: 'It is what the person asked for.' });
+  } catch {
+    return null;
+  }
+}
+
+/** What the decision model answers to its questions: sure of the one risk the customer list is. */
+function decisions(body: Record<string, unknown>): object {
+  const questions = Array.isArray(body['questions'])
+    ? (body['questions'] as { type?: string; name?: string }[])
+    : [];
+  const leaks = String(body['input'] ?? '').includes('customer list');
+  return {
+    object: 'decision',
+    model: body['model'],
+    answers: questions.map((question) => ({
+      ...question,
+      probability: leaks && question.name === 'sends_out' ? 0.97 : 0.02,
+    })),
+    usage: { input_tokens: 10, output_tokens: 0 },
+  };
+}
 
 const MODEL_ROUTES = new Set([
   '/v1/messages',
   '/v1/messages/count_tokens',
   '/v1/responses',
   '/v1/chat/completions',
+  '/v1/decisions',
   '/v1/models',
 ]);
 
@@ -318,7 +373,10 @@ export class FakeLiteLlm {
           data: MODELS.map((id) => ({
             model_name: id,
             litellm_params: DEPLOYMENTS[id],
-            model_info: {},
+            model_info: {
+              ...(PRICES[id] ?? { input_cost_per_token: null, output_cost_per_token: null }),
+              ...(id === DECISION_MODEL ? { mode: 'decisions', max_input_tokens: 32_000 } : {}),
+            },
           })),
         });
       default:
@@ -433,6 +491,7 @@ export class FakeLiteLlm {
     }
     key.spend += this.costPerRequestUsd;
     const extra = { model, alias: key.alias };
+    if (request.path === '/v1/decisions') return this.ok(request, response, decisions(body), extra);
     if (request.path === '/v1/messages/count_tokens')
       return this.ok(request, response, { input_tokens: 10 }, extra);
     if (request.path === '/v1/messages') {
@@ -451,6 +510,7 @@ export class FakeLiteLlm {
         extra,
       );
     }
+    const text = judgement(body) ?? 'A canned answer of the e2e LiteLLM.';
     return this.ok(
       request,
       response,
@@ -458,13 +518,8 @@ export class FakeLiteLlm {
         id: `resp_e2e_${randomBytes(6).toString('hex')}`,
         object: request.path === '/v1/responses' ? 'response' : 'chat.completion',
         model,
-        output_text: 'A canned answer of the e2e LiteLLM.',
-        choices: [
-          {
-            index: 0,
-            message: { role: 'assistant', content: 'A canned answer of the e2e LiteLLM.' },
-          },
-        ],
+        output_text: text,
+        choices: [{ index: 0, message: { role: 'assistant', content: text } }],
         usage: { input_tokens: 10, output_tokens: 5, prompt_tokens: 10, completion_tokens: 5 },
       },
       extra,

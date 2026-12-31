@@ -43,7 +43,7 @@ export const PERIOD_RULES: Record<PeriodField, PeriodRule> = {
   },
   chatContentDays: {
     label: 'Chats’ and webhooks’ words',
-    what: 'Messages and answers of conversations in a chat or from a webhook.',
+    what: 'Messages and answers of conversations in a chat, or from a webhook or a feed.',
     min: 1,
     max: 3650,
     // Kept for good only while conversations' content is (ADR-0077: Community keeps everything).

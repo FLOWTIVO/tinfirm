@@ -9,10 +9,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Reads a feed for the trigger module's feed polls (ADR-0129): a {@code FEED} system names an RSS (2.0 or 1.0), Atom
- * (1.0) or JSON Feed (1.x) document by its URL, its base URL, and Tinfirm reads it itself: nobody posts to it. Every read goes through the outbound client and its guard (https unless the operator
- * allows http, no redirects, no private address unless the operator allows them), outside any transaction
- * (CONVENTIONS §10), without a credential: a feed is public. Failures are values, never exceptions: {@code INVALID}
- * for a system that is gone or is no feed, a URL the guard refuses, a redirect, a document that is not a feed;
+ * (1.0) or JSON Feed (1.x) document by its URL, its base URL, and Tinfirm reads it itself: nobody posts to it. Every
+ * read goes through the outbound client and its guard (https unless the operator allows http, no redirects, no private
+ * address unless the operator allows them), outside any transaction (CONVENTIONS §10), with the token an admin stored
+ * for a feed that is not public, and never a person's credential. Failures are values, never exceptions:
+ * {@code INVALID} for a system that is gone or is no feed, a URL the guard refuses, a redirect, a document that is not
+ * a feed;
  * {@code OTHER} for a system an admin paused, and for nothing else; {@code NOT_FOUND}, {@code FORBIDDEN},
  * {@code RATE_LIMITED} and {@code UNAVAILABLE} as the feed's host answered.
  */

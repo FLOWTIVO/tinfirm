@@ -17,7 +17,7 @@ import org.springframework.stereotype.Repository;
 import com.flowtivo.tinfirm.shared.id.Ids;
 
 /**
- * SQL access to {@code decision_approval} (V094, ADR-0124): the approvals of a decision that needs two approvers, one
+ * SQL access to {@code decision_approval} (V094, V119, ADR-0124): the approvals of a decision that needs two approvers, one
  * live row per decision and member. An approval counts while it is live: not lapsed, and given within {@link #WINDOW}.
  * Row-level security limits every statement to the company of the tenant context; the database refuses an approval by
  * the conversation's person, by a service account, and a second live one of the same member.
@@ -25,8 +25,8 @@ import com.flowtivo.tinfirm.shared.id.Ids;
 @Repository
 class DecisionApprovalStore {
 
-    /** How long the first approval waits for the second before it lapses (ADR-0124, decision 8). */
-    static final Duration WINDOW = Duration.ofHours(24);
+    /** How long the first approval waits for the second before it lapses: 3 days (ADR-0124, decision 8). */
+    static final Duration WINDOW = Duration.ofHours(72);
 
     private final JdbcClient jdbc;
 

@@ -48,6 +48,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * or denial recorded for a run that had ended already (a parked call that ran once its account was bound). Each
  * point's run is evaluated on all its events so far, by every rule, as SYSTEM in the company's tenant context, in a
  * transaction of its own. A company's first pass starts at its chain's head.</li>
+ * <li>With a model chosen, a run's many requests for access are judged by it first ({@link AccessRequestCheck},
+ * ADR-0142), outside the run's transaction.</li>
  * <li>A run whose evaluation fails stops the pass before it: the cursor stays, and the next pass tries it again. After
  * {@value #MAX_ATTEMPTS} failures the review gives the run up, counts it ({@code run_review_cursor.runs_skipped},
  * which the admins see) and goes on.</li>
@@ -96,6 +98,8 @@ class RunReviewWorker {
 
     private final RunRules rules;
 
+    private final AccessRequestCheck requests;
+
     private final ObjectProvider<AuditRunEvents> events;
 
     private final SystemTransactions transactions;
@@ -113,11 +117,12 @@ class RunReviewWorker {
         .newSingleThreadExecutor(Thread.ofVirtual().name("run-review-", 0).factory());
 
     RunReviewWorker(RunReviewStore store, RunReviewEvaluator evaluator, RunRules rules,
-            ObjectProvider<AuditRunEvents> events, SystemTransactions transactions, Licensing licensing,
-            TimeSource time, TinfirmProperties tinfirm) {
+            AccessRequestCheck requests, ObjectProvider<AuditRunEvents> events, SystemTransactions transactions,
+            Licensing licensing, TimeSource time, TinfirmProperties tinfirm) {
         this.store = store;
         this.evaluator = evaluator;
         this.rules = rules;
+        this.requests = requests;
         this.events = events;
         this.transactions = transactions;
         this.licensing = licensing;
@@ -426,6 +431,8 @@ class RunReviewWorker {
      */
     private OptionalInt evaluate(Evaluation evaluation, UUID companyId, Claim claim, UUID runId, long uptoSeq,
             List<RunRule> with, @Nullable UUID jobId) {
+        // Seconds long, and so before the run's transaction: its verdict is one of the events the rules read.
+        requests.check(companyId, runId, uptoSeq, with);
         try {
             return OptionalInt.of(transactions.inCompany(companyId, () -> {
                 int raised = evaluation.evaluate(companyId, runId, uptoSeq, with, jobId);

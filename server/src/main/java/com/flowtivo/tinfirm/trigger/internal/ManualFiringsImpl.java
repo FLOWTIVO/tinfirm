@@ -16,8 +16,11 @@ import com.flowtivo.tinfirm.account.Accounts;
 import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
+import com.flowtivo.tinfirm.conversation.ConversationInfo;
+import com.flowtivo.tinfirm.conversation.Conversations;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.Principals;
+import com.flowtivo.tinfirm.run.ConversationLock;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
@@ -47,6 +50,8 @@ import com.flowtivo.tinfirm.trigger.TriggerSource;
  * set, never {@code once}, depth 0, the gate and the rate applied ({@code 409 TRIGGER_PAUSED} when the gate or the
  * agent stops it).</li>
  * <li>A schedule fires once now, with its overlap and without its catch-up; its next firing does not move.</li>
+ * <li>Rounds with other triggers that are used up go on in the conversation that waits ({@link Firings#goOn},
+ * ADR-0140).</li>
  * </ul>
  * Audited as {@code trigger.run} by the user, and as {@code trigger.fired}.
  */
@@ -76,9 +81,15 @@ class ManualFiringsImpl implements ManualFirings, SubjectSearch {
 
     private final TimeSource time;
 
+    private final Conversations conversations;
+
+    private final ConversationLock conversationLock;
+
     ManualFiringsImpl(TriggerStore triggers, Firings firings, TriggerGate gate, ScheduleFirings schedules,
             Accounts accounts, SystemPolls systemPolls, Principals principals, SystemTransactions transactions,
-            AuditLog auditLog, TimeSource time) {
+            AuditLog auditLog, TimeSource time, Conversations conversations, ConversationLock conversationLock) {
+        this.conversations = conversations;
+        this.conversationLock = conversationLock;
         this.triggers = triggers;
         this.firings = firings;
         this.gate = gate;
@@ -166,11 +177,41 @@ class ManualFiringsImpl implements ManualFirings, SubjectSearch {
             Instant now = time.now();
             EventDetector.Event event = new EventDetector.Event(first.event(), first.value(), now, null, null);
             Firings.Fired fired = firings.fire(new Firings.SubjectEvent(locked, source.row().systemId(), subject,
-                    event, 0, login(source.account()), userId, userName != null ? userName : "a member"));
+                    event, 0, login(source.account()), userId, userName != null ? userName : "a member", null));
             if (fired.firingId() == null) {
                 throw ApiException.conflict(ProblemCode.TRIGGER_PAUSED, "The trigger did not fire: "
                         + Objects.requireNonNullElse(fired.stopped(), "it was skipped"),
                         Map.of("details", Map.of("reason", Objects.requireNonNullElse(fired.stopped(), "SKIPPED"))));
+            }
+            FiringView view = triggers.firing(companyId, fired.firingId()).orElseThrow();
+            auditRun(locked, view);
+            return view;
+        });
+    }
+
+    @Override
+    public FiringView goOn(UUID companyId, UUID triggerId, UUID firingId, UUID userId) {
+        return transactions.inCompany(companyId, () -> {
+            TriggerInfo locked = triggers.lock(companyId, triggerId).filter(TriggerInfo::live)
+                .orElseThrow(TriggerService::notFound);
+            FiringView held = triggers.firing(companyId, firingId).filter(firing -> firing.triggerId().equals(triggerId))
+                .orElseThrow(TriggerService::notFound);
+            UUID conversationId = held.conversationId();
+            boolean waits = triggers.roundsWaiting(locked, time.now().minus(Firings.ROUNDS_WAIT)).stream()
+                .anyMatch(firing -> firing.id().equals(firingId));
+            if (waits && conversationId != null) {
+                conversationLock.lock(companyId, conversationId);
+            }
+            if (!waits || conversationId == null || conversations.find(companyId, conversationId)
+                .filter(ConversationInfo::open).isEmpty()) {
+                throw ApiException.conflict(ProblemCode.ROUNDS_NOT_WAITING, "The trigger does not wait for a person on "
+                        + held.subjectKey() + " any more: it went on since, or its conversation ended");
+            }
+            String name = principals.ofMember(companyId, userId).map(PrincipalInfo::name).orElse("A member");
+            Firings.Fired fired = firings.goOn(locked, held, userId, name);
+            if (fired.firingId() == null) {
+                throw ApiException.conflict(ProblemCode.TRIGGER_PAUSED, "The trigger cannot go on: " + fired.stopped(),
+                        Map.of("details", Map.of("reason", String.valueOf(fired.stopped()))));
             }
             FiringView view = triggers.firing(companyId, fired.firingId()).orElseThrow();
             auditRun(locked, view);

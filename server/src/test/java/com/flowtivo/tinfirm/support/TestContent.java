@@ -54,6 +54,61 @@ public final class TestContent {
 
     public static Content conversation(UUID companyId, UUID agentId, UUID personPrincipalId, UUID userId, String key,
             String place, boolean ended) {
+        return conversation(companyId, agentId, personPrincipalId, userId, key, place, ended, null);
+    }
+
+    /**
+     * An ended or open test (ADR-0138) that repeats how the source began, run by the person: a conversation of theirs
+     * with content of every kind.
+     */
+    public static Content test(UUID companyId, UUID agentId, UUID personPrincipalId, UUID userId, String key,
+            Content source, boolean ended) {
+        UUID candidateId = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.accepted("""
+                    INSERT INTO agent_candidate (id, company_id, agent_id, base_version, definition, instructions,
+                                                 skills, changed, created_at)
+                    VALUES (?, ?, ?, 1, '{}'::jsonb, '', '[]'::jsonb, '{}', now())""", candidateId, companyId, agentId);
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+        Content test = conversation(companyId, agentId, personPrincipalId, userId, key, "TINFIRM_THREAD", ended,
+                candidateId);
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.accepted("""
+                    INSERT INTO agent_test (conversation_id, company_id, agent_id, candidate_id,
+                                            source_conversation_id, source_run_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, now())""", test.conversationId(), companyId, agentId, candidateId,
+                    source.conversationId(), source.runId());
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+        return test;
+    }
+
+    /** A test case (ADR-0138) that repeats how the source began; answers its id. */
+    public static UUID testCase(UUID companyId, UUID agentId, Content source) {
+        UUID caseId = UUID.randomUUID();
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.accepted("""
+                    INSERT INTO agent_test_case (id, company_id, agent_id, name, source_conversation_id, source_run_id,
+                                                 created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, now(), now())""", caseId, companyId, agentId, "Case " + caseId,
+                    source.conversationId(), source.runId());
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+        return caseId;
+    }
+
+    private static Content conversation(UUID companyId, UUID agentId, UUID personPrincipalId, UUID userId, String key,
+            String place, boolean ended, @Nullable UUID candidateId) {
         UUID conversationId = UUID.randomUUID();
         UUID runId = UUID.randomUUID();
         Content content = new Content(conversationId, key, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
@@ -65,12 +120,13 @@ public final class TestContent {
                                               person_principal_id, subject_key, subject_title, runtime,
                                               payer_principal_id, model_access, turn_count, result_outcome,
                                               result_summary, result_next_steps, result_open_questions, created_at,
-                                              updated_at)
+                                              updated_at, shadow, agent_candidate_id)
                     VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, 'SHOP-1', ?, 'CLAUDE_CODE', ?, 'BUDGET', 1,
-                            'COMPLETED', ?, '["a step with secret-words"]'::jsonb, '[]'::jsonb, ?, ?)""",
+                            'COMPLETED', ?, '["a step with secret-words"]'::jsonb, '[]'::jsonb, ?, ?, ?, ?)""",
                     conversationId, companyId, agentId, key, "Title with " + SECRET, place, placeRef(place,
                             conversationId), "CHAT_THREAD".equals(place) ? "DIRECT_MESSAGE" : "APP", personPrincipalId,
-                    "Subject with " + SECRET, personPrincipalId, "Result with " + SECRET, ts(now), ts(now));
+                    "Subject with " + SECRET, personPrincipalId, "Result with " + SECRET, ts(now), ts(now),
+                    candidateId != null, candidateId);
             sql.accepted("""
                     INSERT INTO run (id, company_id, conversation_id, conversation_key, agent_id, runtime, turn_reason,
                                      turn_number, acting_principal_id, payer_principal_id, model_access, status, epoch,

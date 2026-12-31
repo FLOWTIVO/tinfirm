@@ -72,8 +72,27 @@ Raising a system's level stops, at their next turn, the conversations and trigge
 What a conversation holds keeps its level wherever it goes next:
 
 - **Memory.** A note keeps the level of the conversation that wrote it. A conversation reads only the notes at or below its own level. When Tinfirm tidies a memory ([Company settings](settings.md)), the tidying model reads only the notes its hosting meets; the others stay as they are.
+- **The checks of tool calls.** A model that [checks tool calls](findings.md#check-tool-calls) is shown a conversation only when its hosting meets the conversation's level; otherwise it counts as a model that gives no answer.
 - **The Setup assistant.** It reviews a run above its own level only when its model meets that level, and then keeps that level for the rest of its conversation. Otherwise it sees the run's facts, not what it read or wrote. Choose a self-hosted model as its **Model** under **Settings**, **Setup assistant** ([Company settings](settings.md#setup-assistant)) if members should review restricted runs with it.
-- **AI clients.** Tinfirm cannot know which model a member's AI client uses, so it treats every client as a cloud model. A conversation above **Standard** is listed there by its key, agent and state, without its title, messages, results or questions, with a link to read it in Tinfirm; its questions and approvals are answered in Tinfirm. So are memory notes above **Standard**, and the deliveries of a webhook or feed above it.
+- **AI clients.** Tinfirm cannot know which model a member's AI client uses, so it treats every client as a cloud model. A conversation above **Standard** is listed there by its key, agent and state, without its title, messages, results or questions, with a link to read it in Tinfirm; its questions and approvals are answered in Tinfirm. So are memory notes above **Standard**, and the deliveries of a webhook or feed above it. An Owner or Admin can say otherwise, for every app or for some: [Show them to people's AI apps](#show-them-to-peoples-ai-apps).
+
+## Show them to people's AI apps
+
+Members connect their own AI apps, such as Claude or ChatGPT, to Tinfirm ([Work with Tinfirm from your AI client](../user-guide/ai-clients.md)). Under **Settings**, **AI apps**, choose which of them are shown conversations above **Standard**:
+
+- **No app.** The rule until you change it.
+- **Only apps you choose.** Every other app, and every app a member connects later, sees none of their content.
+- **Every app except those you choose.** An app that a member connects later is shown them too.
+
+The list has each app that members connected, with the domain of its maker and how many members use it. To choose an app before anybody connects it, enter its client ID, the address of the document its maker publishes. **Personal access tokens** are one entry: a token does not say which program uses it, so you allow every program with a token, or none.
+
+The apps are shown **Confidential** conversations. Choose **Restricted too** if they may see Restricted ones as well, which otherwise only a self-hosted model reads.
+
+What an app is shown goes to its own model, under its vendor's terms: Tinfirm cannot check which model that is. A change holds from the app's next request on, and what the app read before stays with it. Each change is in the [audit log](audit-log.md).
+
+!!! warning "Apps on a member's own computer"
+
+    An app that runs on a member's computer, Claude Code for example, cannot prove that it is that app: another program on the same computer can pose as it, once the member allows it on the consent page. If that is too much for your data, choose only apps that run at their maker's address, or no app.
 
 ## What a level does not do
 

@@ -27,7 +27,6 @@ import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
-import com.flowtivo.tinfirm.agent.SettingsOwner;
 import com.flowtivo.tinfirm.model.Hosts;
 import com.flowtivo.tinfirm.model.ModelAccess;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
@@ -377,10 +376,8 @@ class RunDispatcher {
         }
         TurnSource.TurnRef turn = turnRef(run, choice);
         // The settings in effect for this turn: the conversation's person's, or its trigger's (the package 4
-        // contract, §5.7).
-        EffectiveSettings effective = settings.effective(run.companyId(), run.agentId(),
-                run.triggerId() != null ? new SettingsOwner.Trigger(run.triggerId())
-                        : new SettingsOwner.Person(run.actingPrincipalId()));
+        // contract, §5.7), or what a test tries (ADR-0138).
+        EffectiveSettings effective = settings.effective(run.companyId(), run.agentId(), source.settingsOwner(turn));
 
         // 2. The conversation: a workspace binding that waits.
         TurnSource.TurnPlan.Ready ready;

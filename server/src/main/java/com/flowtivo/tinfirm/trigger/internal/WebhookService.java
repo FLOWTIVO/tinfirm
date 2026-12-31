@@ -126,19 +126,31 @@ class WebhookService implements WebhookReads {
                 .event(event.event());
             case WebhookMapping.Mismatch.Condition condition -> new WebhookMismatch(
                     WebhookMismatch.KindEnum.CONDITION, "Condition " + (condition.index() + 1) + " does not hold: "
-                            + switch (condition.condition().op()) {
+                            + (condition.categories() ? categories(condition) : switch (condition.condition().op()) {
                                 case PRESENT -> "its pointer reads no value";
                                 case ABSENT -> "its pointer reads a value";
                                 case EQUALS -> condition.actual() == null ? "its pointer reads no text"
                                         : "the text its pointer reads is not its value";
                                 case IN -> condition.actual() == null ? "its pointer reads no text"
                                         : "the text its pointer reads is none of its values";
-                            })
+                            }))
                 .condition(condition.index())
                 .pointer(condition.condition().pointer())
                 .op(WebhookMismatch.OpEnum.fromValue(condition.condition().op().name()))
                 .values(new ArrayList<>(condition.condition().values()))
                 .actual(condition.actual());
+        };
+    }
+
+    /** Why a condition on the categories of a feed's item does not hold (ADR-0129). */
+    private static String categories(WebhookMapping.Mismatch.Condition condition) {
+        if (condition.actual() == null) {
+            return "the item has no category";
+        }
+        return switch (condition.condition().op()) {
+            case PRESENT, ABSENT -> "the item has a category";
+            case EQUALS -> "none of the item's categories is its value";
+            case IN -> "none of the item's categories is one of its values";
         };
     }
 

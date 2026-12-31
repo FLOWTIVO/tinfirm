@@ -5,6 +5,7 @@ import type {
   Agent,
   AgentHostInput,
   AgentIsolationSetting,
+  AgentSkillInput,
   AgentSystemInput,
   AgentToolInput,
   AgentToolMode,
@@ -13,9 +14,11 @@ import type {
   SystemTool,
   Trigger,
 } from '../../../api/generated/models';
-import { RUNTIME_LABELS } from '../../../shared/labels';
+import { ACCESS_LABELS, RUNTIME_LABELS } from '../../../shared/labels';
 import {
   type AgentDraft,
+  type DraftRepository,
+  type DraftSkill,
   type DraftSystem,
   type DraftTool,
   draftOf,
@@ -25,7 +28,7 @@ import {
 } from '../agents/agent-draft';
 import { InstructionsDiff } from '../agents/instructions-diff';
 import { REPEAT_CHOICES, SUBJECT_LABELS } from '../triggers/trigger-labels';
-import { draftedSystem, draftedTool } from './draft-prefill';
+import { draftedRepository, draftedSkill, draftedSystem, draftedTool } from './draft-prefill';
 import type { DraftFacts } from './draft-reads';
 import {
   bodyConditionsText,
@@ -34,14 +37,15 @@ import {
   type DraftNames,
   eventsText,
   fieldText,
+  hearsText,
   NO_NAMES,
   resultsText,
   scheduleText,
 } from './draft-text';
 
 /**
- * A drafted change of an agent or a trigger the person already has (ADR-0130, ADR-0132), as its
- * review shows it: what each field is now and what the draft makes it, the instructions line by
+ * A drafted change of an agent or a trigger the person already has (ADR-0130, ADR-0132, ADR-0139),
+ * as its review shows it: what each field is now and what the draft makes it, the instructions line by
  * line, what it would let the agent do that it cannot now, and why the person cannot apply it when
  * they cannot. Always against the agent or trigger as it is now, read when the review shows, never
  * as the drafter saw it: so the person applies what they read.
@@ -52,6 +56,7 @@ export const CHANGE_KINDS: ReadonlySet<DraftKind> = new Set<DraftKind>([
   'AGENT_CHANGE',
   'AGENT_SYSTEMS',
   'AGENT_HOSTS',
+  'AGENT_DEFINITION',
   'TRIGGER_CHANGE',
 ]);
 
@@ -105,7 +110,7 @@ export interface ChangeView {
   readonly moved: string | null;
 }
 
-const ISOLATION_WORDS: Record<AgentIsolationSetting, string> = {
+export const ISOLATION_WORDS: Record<AgentIsolationSetting, string> = {
   AUTOMATIC: 'Automatic: the strongest level the hosts report',
   MACHINE: 'Machine',
   VM_JAIL: 'VM jail',
@@ -142,30 +147,22 @@ export function changeView(
 // --- An agent ----------------------------------------------------------------------------------
 
 function agentChange(draft: Draft, agent: Agent, facts: DraftFacts): ChangeView {
+  const { body } = draft;
   const merged = mergedAgent(draft, agent, facts);
   const before = draftOf(agent);
-  const rows: ChangeRow[] = [];
-  let text: ChangeView['text'] = null;
-  switch (draft.kind) {
-    case 'AGENT_CHANGE':
-      rows.push(...aboutRows(draft.body, agent));
-      if (typeof draft.body['instructions'] === 'string') {
-        if (draft.body['instructions'] !== agent.instructions) {
-          text = {
-            label: 'Instructions',
-            before: agent.instructions,
-            after: draft.body['instructions'],
-          };
-        }
-      }
-      break;
-    case 'AGENT_SYSTEMS':
-      rows.push(...systemRows(agent, before.systems, merged.systems, draft.body));
-      break;
-    case 'AGENT_HOSTS':
-      rows.push(...hostRows(agent, merged));
-      break;
-  }
+  // Each kind's body holds the parts it changes, and only those: a file's may hold every one.
+  const rows: ChangeRow[] = [
+    ...aboutRows(body, agent),
+    ...(listed(body, 'systems') ? systemRows(agent, before.systems, merged.systems, body) : []),
+    ...(listed(body, 'repositories') ? repositoryRows(before, merged) : []),
+    ...(listed(body, 'hosts') ? hostRows(agent, merged) : []),
+    ...(listed(body, 'skills') ? skillRows(before.skills, merged.skills) : []),
+  ];
+  const told = body['instructions'];
+  const text: ChangeView['text'] =
+    typeof told === 'string' && told !== agent.instructions
+      ? { label: 'Instructions', before: agent.instructions, after: told }
+      : null;
   const widens = wideningOf(agent, merged).map((item) => item.text);
   const blocked = agent.builtIn
     ? 'The Setup assistant itself cannot be changed.'
@@ -181,60 +178,98 @@ function agentChange(draft: Draft, agent: Agent, facts: DraftFacts): ChangeView 
   return { targetName: agent.name, rows, text, widens, blocked, moved };
 }
 
+/** The list a body holds under `key`; null when it holds none, which leaves that part as it is. */
+function listed<T>(body: Draft['body'], key: string): T[] | null {
+  return Array.isArray(body[key]) ? (body[key] as T[]) : null;
+}
+
 /**
  * The agent as the change would leave it, in the agent editor's draft: for its widening, and for the
- * editor when the person adjusts the change first.
+ * editor when the person adjusts the change first. A part its body does not hold stays.
  */
-export function mergedAgent(draft: Draft, agent: Agent, facts: DraftFacts): AgentDraft {
+export function mergedAgent(
+  draft: Pick<Draft, 'body'>,
+  agent: Agent,
+  facts: DraftFacts,
+): AgentDraft {
   const saved = draftOf(agent);
-  const body = draft.body;
-  switch (draft.kind) {
-    case 'AGENT_CHANGE': {
-      const limit = body['turnTimeLimitMinutes'];
-      return {
-        ...saved,
-        name: typeof body['name'] === 'string' ? body['name'] : saved.name,
-        handle: typeof body['handle'] === 'string' ? body['handle'] : saved.handle,
-        description:
-          typeof body['description'] === 'string' ? body['description'] : saved.description,
-        instructions:
-          typeof body['instructions'] === 'string' ? body['instructions'] : saved.instructions,
-        runtimes: Array.isArray(body['runtimes']) ? body['runtimes'] : saved.runtimes,
-        turnTimeLimitMinutes:
-          typeof limit === 'number'
-            ? limit === 0
-              ? ''
-              : String(limit)
-            : saved.turnTimeLimitMinutes,
-        memoryAllowed:
-          typeof body['memoryAllowed'] === 'boolean' ? body['memoryAllowed'] : saved.memoryAllowed,
-        notificationsAllowed:
-          typeof body['notificationsAllowed'] === 'boolean'
-            ? body['notificationsAllowed']
-            : saved.notificationsAllowed,
-        isolation:
-          typeof body['isolation'] === 'string'
-            ? (body['isolation'] as AgentIsolationSetting)
-            : saved.isolation,
-      };
+  const { body } = draft;
+  const text = (key: string, was: string) => (typeof body[key] === 'string' ? body[key] : was);
+  const flag = (key: string, was: boolean) => (typeof body[key] === 'boolean' ? body[key] : was);
+  const limit = body['turnTimeLimitMinutes'];
+  const systems =
+    listed<AgentSystemInput>(body, 'systems')?.map((input) =>
+      mergedSystem(input, saved.systems, facts),
+    ) ?? saved.systems;
+  const repositories =
+    listed<{ repositoryId: string; access: string }>(body, 'repositories')?.map((input) =>
+      mergedRepository(input, saved.repositories, facts),
+    ) ??
+    // A code host taken off the agent takes its repositories along.
+    saved.repositories.filter((r) => systems.some((s) => s.systemId === r.systemId));
+  return {
+    ...saved,
+    name: text('name', saved.name),
+    handle: text('handle', saved.handle),
+    description: text('description', saved.description),
+    instructions: text('instructions', saved.instructions),
+    runtimes: listed<AgentDraft['runtimes'][number]>(body, 'runtimes') ?? saved.runtimes,
+    turnTimeLimitMinutes:
+      typeof limit === 'number' ? (limit === 0 ? '' : String(limit)) : saved.turnTimeLimitMinutes,
+    memoryAllowed: flag('memoryAllowed', saved.memoryAllowed),
+    notificationsAllowed: flag('notificationsAllowed', saved.notificationsAllowed),
+    isolation: text('isolation', saved.isolation) as AgentIsolationSetting,
+    systems,
+    repositories,
+    hosts:
+      listed<AgentHostInput>(body, 'hosts')?.map((h) => ({
+        host: String(h.host),
+        reason: h.reason ?? null,
+      })) ?? saved.hosts,
+    skills:
+      listed<AgentSkillInput>(body, 'skills')?.map((input) =>
+        mergedSkill(input, saved.skills, facts),
+      ) ?? saved.skills,
+  };
+}
+
+/** A repository as the change leaves it; one the person does not see shows by its id. */
+function mergedRepository(
+  input: { repositoryId: string; access: string },
+  saved: readonly DraftRepository[],
+  facts: DraftFacts,
+): DraftRepository {
+  const access = input.access === 'WRITE' ? 'WRITE' : 'READ';
+  const was = saved.find((r) => r.repositoryId === input.repositoryId);
+  if (was) return { ...was, access };
+  return (
+    draftedRepository(input, facts) ?? {
+      repositoryId: input.repositoryId,
+      systemId: '',
+      name: input.repositoryId,
+      access,
     }
-    case 'AGENT_SYSTEMS': {
-      const inputs = (Array.isArray(body['systems']) ? body['systems'] : []) as AgentSystemInput[];
-      return {
-        ...saved,
-        systems: inputs.map((input) => mergedSystem(input, saved.systems, facts)),
-      };
+  );
+}
+
+/** A skill as `replaceAgentSkills` would leave it: without a version, at the one it is pinned to. */
+function mergedSkill(
+  input: AgentSkillInput,
+  saved: readonly DraftSkill[],
+  facts: DraftFacts,
+): DraftSkill {
+  const was = saved.find((k) => k.skillId === input.skillId);
+  if (was) return { ...was, version: input.version ?? was.version };
+  return (
+    draftedSkill(input, facts) ?? {
+      skillId: input.skillId,
+      name: input.skillId,
+      description: '',
+      version: input.version ?? 1,
+      latestVersion: input.version ?? 1,
+      deleted: false,
     }
-    case 'AGENT_HOSTS': {
-      const inputs = (Array.isArray(body['hosts']) ? body['hosts'] : []) as AgentHostInput[];
-      return {
-        ...saved,
-        hosts: inputs.map((h) => ({ host: String(h.host), reason: h.reason ?? null })),
-      };
-    }
-    default:
-      return saved;
-  }
+  );
 }
 
 /**
@@ -415,6 +450,57 @@ function systemRows(
   return rows;
 }
 
+/**
+ * Each repository added, removed or given another access. One of a system the change takes off is
+ * on that system's row already.
+ */
+function repositoryRows(before: AgentDraft, merged: AgentDraft): ChangeRow[] {
+  const rows: ChangeRow[] = [];
+  for (const repository of merged.repositories) {
+    const was = before.repositories.find((r) => r.repositoryId === repository.repositoryId);
+    if (was?.access === repository.access) continue;
+    const now = ACCESS_LABELS[repository.access];
+    rows.push({
+      key: `repository:${repository.repositoryId}`,
+      label: was ? repository.name : 'Repository',
+      before: was ? ACCESS_LABELS[was.access] : null,
+      after: was ? now : `${repository.name}: ${now}`,
+    });
+  }
+  for (const was of before.repositories) {
+    if (merged.repositories.some((r) => r.repositoryId === was.repositoryId)) continue;
+    if (!merged.systems.some((s) => s.systemId === was.systemId)) continue;
+    rows.push({
+      key: `repository:${was.repositoryId}`,
+      label: 'Repository',
+      before: was.name,
+      after: null,
+    });
+  }
+  return rows;
+}
+
+/** Each skill added, removed or pinned to another version. */
+function skillRows(before: readonly DraftSkill[], after: readonly DraftSkill[]): ChangeRow[] {
+  const version = (k: DraftSkill) => `Version ${k.version}`;
+  const rows: ChangeRow[] = [];
+  for (const skill of after) {
+    const was = before.find((k) => k.skillId === skill.skillId);
+    if (was?.version === skill.version) continue;
+    rows.push({
+      key: `skill:${skill.skillId}`,
+      label: was ? `Skill ${skill.name}` : 'Skill',
+      before: was ? version(was) : null,
+      after: was ? version(skill) : `${skill.name}, version ${skill.version}`,
+    });
+  }
+  for (const was of before) {
+    if (after.some((k) => k.skillId === was.skillId)) continue;
+    rows.push({ key: `skill:${was.skillId}`, label: 'Skill', before: was.name, after: null });
+  }
+  return rows;
+}
+
 /** Each network host added or removed, with the reason the change gives an added one. */
 function hostRows(agent: Agent, merged: AgentDraft): ChangeRow[] {
   const now = agent.hosts.map((h) => normalizeHost(h.host));
@@ -456,6 +542,7 @@ export function triggerFieldText(
   value: unknown,
   names: DraftNames = NO_NAMES,
 ): string | null {
+  if (key === 'hears') return hearsText(value, names);
   return TRIGGER_TEXTS[key] ? TRIGGER_TEXTS[key](value) : fieldText(value, names);
 }
 
@@ -469,6 +556,7 @@ const TRIGGER_FIELDS: readonly { key: string; label: string }[] = [
   { key: 'scope', label: 'Where' },
   { key: 'subject', label: 'Watches' },
   { key: 'repeat', label: 'Repeats' },
+  { key: 'hears', label: 'Also hears' },
   { key: 'results', label: 'Afterwards' },
   { key: 'maxFiringsPerHour', label: 'Firings an hour, at most' },
 ];
@@ -485,6 +573,12 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
     scope: trigger.scope ?? null,
     subject: trigger.subject,
     repeat: trigger.repeat,
+    hears: trigger.hears
+      ? {
+          triggerIds: trigger.hears.triggers.map((t) => t.triggerId),
+          maxRounds: trigger.hears.maxRounds,
+        }
+      : null,
     results: trigger.results,
     maxFiringsPerHour: trigger.maxFiringsPerHour,
   };

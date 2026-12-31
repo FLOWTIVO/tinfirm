@@ -137,6 +137,12 @@ class ErasureService {
         // conversation, as a system's pause takes them (CONVENTIONS §10); a refusal below rolls it back.
         long systemTests = scope.left() ? systems.forgetTester(companyId, principalId) : 0;
         conversations.lock(scope.all());
+        // A test's start locks the conversation it repeats: one that committed before that lock is seen here.
+        for (UUID test : conversations.testsFrom(scope.targets()).keySet()) {
+            if (!scope.targets().contains(test)) {
+                throw testRuns(test);
+            }
+        }
         store.lockHolds(companyId, false);
         // The notes it deletes, merged notes' other sources included: a hold on any of them keeps the note, so it
         // refuses the erasure as a hold on its own conversations does (ADR-0063, decision 9). Their memories are locked
@@ -255,8 +261,21 @@ class ErasureService {
                 }
             }
         }
+        // The tests that repeat how one of them began quote the same words (ADR-0138), whoever ran them.
+        conversations.testsFrom(targets).forEach((test, open) -> {
+            if (open && !targets.contains(test)) {
+                throw testRuns(test);
+            }
+            targets.add(test);
+        });
         Set<UUID> authored = left ? conversations.authoredIn(principalId, principal.userId()) : Set.of();
         return new PersonScope(principalId, principal.userId(), left, targets, authored, openKept);
+    }
+
+    private static ApiException testRuns(UUID test) {
+        return ApiException.conflict(ProblemCode.ERASURE_NOT_ALLOWED, "A test that repeats how one of their "
+                + "conversations began still runs: whoever edits the agent ends it by deleting the test case",
+                Map.of("conversationId", test.toString()));
     }
 
     /** What remains after a person's erasure, and who removes it. */
@@ -298,6 +317,8 @@ class ErasureService {
             erased.counts().forEach((kind, count) -> other.merge(kind, count, Long::sum));
             quoted.addAll(erased.runIds());
         }
+        // The tests of the agents that repeat those turns (ADR-0138) quote what they did.
+        quoted.addAll(conversations.runsOfTestsFrom(quoted));
         // The runs' tool calls' journal rows go with their events (package R).
         conversations.purgeToolCalls(quoted);
         // And what a shadow conversation's agent would have written in those runs (ADR-0126), which may quote them.
@@ -336,6 +357,7 @@ class ErasureService {
             counted.counts().forEach((kind, count) -> other.merge(kind, count, Long::sum));
             quoted.addAll(counted.runIds());
         }
+        quoted.addAll(conversations.runsOfTestsFrom(quoted));
         long findingNotes = store.countFindingNotes(scope.reached());
         if (findingNotes > 0) {
             other.merge("findingNotes", findingNotes, Long::sum);

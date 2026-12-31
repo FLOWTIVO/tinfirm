@@ -211,7 +211,7 @@ class BuiltInAgentsImpl implements BuiltInAgents {
             .detail("version", row.version());
     }
 
-    private static String shipped(String resource) {
+    static String shipped(String resource) {
         try (InputStream in = BuiltInAgentsImpl.class.getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException("The shipped instructions " + resource + " are missing");

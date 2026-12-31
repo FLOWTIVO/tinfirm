@@ -24,7 +24,7 @@ import {
   settingsDraftOf,
   settingsRequest,
 } from '../../../shared/agent-settings-model';
-import { EVENTS_WITH_VALUE, subjectsFor } from './trigger-labels';
+import { EVENTS_WITH_VALUE, isBitbucket, subjectsFor } from './trigger-labels';
 
 /**
  * The trigger editor's draft (plan §4.5; the package 4 contract, §5.2 and §6) and what it sends:
@@ -69,6 +69,22 @@ export interface DraftWebhookCondition {
   readonly values: string;
 }
 
+/** A trigger that another also hears (ADR-0140); without a name for a reader who does not see it. */
+export interface DraftHeard {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The other triggers a tracker trigger also hears, and after how many rounds a person is asked. */
+export interface DraftHears {
+  readonly triggers: readonly DraftHeard[];
+  readonly maxRounds: number;
+}
+
+export const MAX_HEARS = 5;
+export const MAX_ROUNDS = 10;
+export const NO_HEARS: DraftHears = { triggers: [], maxRounds: 3 };
+
 export const MAX_CHANNELS = 20;
 export const MAX_WEBHOOK_CONDITIONS = 5;
 
@@ -89,6 +105,7 @@ export interface TriggerDraft {
   readonly scope: string;
   readonly conditions: readonly DraftConditionGroup[];
   readonly repeat: TriggerRepeat;
+  readonly hears: DraftHears;
   readonly schedule: DraftSchedule;
   /** A channel trigger's channels. */
   readonly channels: readonly DraftChannel[];
@@ -143,6 +160,7 @@ export function emptyDraft(zone = 'UTC'): TriggerDraft {
     scope: '',
     conditions: [],
     repeat: 'EVERY_TIME',
+    hears: NO_HEARS,
     schedule: { cron: '0 9 * * 1', zone, overlap: 'SKIP', catchUp: 'NONE' },
     channels: [],
     webhookEvents: '',
@@ -209,6 +227,12 @@ export function draftOf(trigger: Trigger, settings: AgentSettings | null): Trigg
       authors: g.authors ?? '',
     })),
     repeat: trigger.repeat,
+    hears: trigger.hears
+      ? {
+          triggers: trigger.hears.triggers.map((t) => ({ id: t.triggerId, name: t.name ?? null })),
+          maxRounds: trigger.hears.maxRounds,
+        }
+      : NO_HEARS,
     schedule: trigger.schedule
       ? {
           cron: trigger.schedule.cron,
@@ -360,6 +384,9 @@ export function createRequest(draft: TriggerDraft): TriggerCreateRequest {
     scope: tracker ? draft.scope.trim() || null : null,
     conditions: tracker ? conditionsOf(draft) : [],
     repeat: tracker ? draft.repeat : 'EVERY_TIME',
+    hears: tracker
+      ? { triggerIds: draft.hears.triggers.map((t) => t.id), maxRounds: draft.hears.maxRounds }
+      : null,
     schedule: scheduleOf(draft),
     channels:
       draft.source === 'CHANNEL'
@@ -401,6 +428,7 @@ export function updateRequest(draft: TriggerDraft): TriggerUpdateRequest {
     scope: draft.source === 'TRACKER' ? (body.scope ?? '') : null,
     conditions: draft.source === 'TRACKER' ? body.conditions : null,
     repeat: draft.source === 'TRACKER' ? body.repeat : null,
+    hears: draft.source === 'TRACKER' ? body.hears : null,
     schedule: body.schedule,
     channels: draft.source === 'CHANNEL' ? body.channels : null,
     webhookConditions: delivered(draft.source) ? body.webhookConditions : null,
@@ -569,9 +597,10 @@ export type DraftErrors = Partial<Record<TriggerSection | 'name', string>>;
 /**
  * What keeps a draft from being previewed or saved, said before the server: a name, an agent and
  * an instruction; a tracker's system and events with their values; a schedule's cron, its floor
- * and its zone; a row on the source system (SOURCE_ACCOUNT_REQUIRED); a payer.
+ * and its zone; a row on the source system (SOURCE_ACCOUNT_REQUIRED); a payer. With the kind of the
+ * tracker's system, also the repository a Bitbucket trigger needs.
  */
-export function draftErrors(draft: TriggerDraft): DraftErrors {
+export function draftErrors(draft: TriggerDraft, kind?: SystemKind | null): DraftErrors {
   const errors: DraftErrors = {};
   if (!draft.name.trim()) errors.name = 'Name the trigger.';
   else if (draft.name.trim().length > MAX_NAME) errors.name = `At most ${MAX_NAME} characters.`;
@@ -581,6 +610,8 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
     else {
       const missing = draft.events.find((e) => EVENTS_WITH_VALUE.has(e.event) && !e.value.trim());
       if (missing) errors.when = 'Name the status or the label of each event that takes one.';
+      else if (isBitbucket(kind) && !draft.scope.trim())
+        errors.when = 'Name the repository the trigger watches.';
     }
   } else if (draft.source === 'CHANNEL') {
     if (!draft.systemId) errors.when = 'Pick the chat whose channels it listens in.';
@@ -634,8 +665,8 @@ export function draftErrors(draft: TriggerDraft): DraftErrors {
 }
 
 /** Whether a draft can be previewed: everything but the payer may still be missing for the panel. */
-export function previewable(draft: TriggerDraft): boolean {
-  const errors = draftErrors(draft);
+export function previewable(draft: TriggerDraft, kind?: SystemKind | null): boolean {
+  const errors = draftErrors(draft, kind);
   return !errors.name && !errors.when && !errors.agent && !errors.payer;
 }
 

@@ -170,6 +170,11 @@ class TriggersController implements TriggersApi {
     }
 
     @Override
+    public ResponseEntity<TriggerFiring> continueTriggerRounds(UUID companyId, UUID triggerId, UUID firingId) {
+        return ResponseEntity.ok(triggers.goOn(companyId, triggerId, firingId));
+    }
+
+    @Override
     public ResponseEntity<TriggerSubjectList> listTriggerSubjects(UUID companyId, UUID triggerId,
             @Nullable String query) {
         return ResponseEntity.ok(triggers.subjects(companyId, triggerId, query));

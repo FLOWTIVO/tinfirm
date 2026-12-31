@@ -32,6 +32,20 @@ const SIGNED = aWebhookSystem({
   },
 });
 
+/** A sender that signs its own way, as Linear does (ADR-0136). */
+const LINEAR = aWebhookSystem({
+  webhook: {
+    ...SIGNED.webhook!,
+    scheme: 'BODY_SIGNATURE',
+    signature: {
+      header: 'Linear-Signature',
+      encoding: 'HEX',
+      deliveryIdHeader: 'Linear-Delivery',
+      timestamp: '/webhookTimestamp',
+    },
+  },
+});
+
 describe('the webhook’s words', () => {
   it.each`
     week                                          | line
@@ -96,7 +110,19 @@ describe('the webhook’s words', () => {
     ${'SECRET_HEADER'} | ${null}          | ${'the X-Tinfirm-Secret header'}
     ${'SECRET_HEADER'} | ${'X-Ops-Token'} | ${'the X-Ops-Token header'}
   `('tells the sender how to prove a $scheme delivery', ({ scheme, header, says }) => {
-    expect(senderInstructions(scheme, header)).toContain(says);
+    expect(senderInstructions({ scheme, secretHeader: header })).toContain(says);
+  });
+
+  it('says how a sender’s own signature is written, and where', () => {
+    expect(senderInstructions(LINEAR.webhook!)).toContain(
+      'the signature, in hexadecimal, in the Linear-Signature header',
+    );
+    expect(
+      senderInstructions({
+        scheme: 'BODY_SIGNATURE',
+        signature: { header: 'X-Signature', encoding: 'BASE64', prefix: 'v1=' },
+      }),
+    ).toContain('the signature, in base64 after v1=, in the X-Signature header');
   });
 
   it.each`
@@ -158,6 +184,68 @@ describe('the webhook’s page', () => {
       expect(!!by('webhook-weaker')).toBe(weaker);
       expect(text(by('webhook-scheme-shown'))).toBe(`Proof ${proof}`);
       expect(text(by('webhook-rate'))).toBe(`Deliveries a minute ${rate}`);
+    });
+
+    it('shows where a sender’s own signature, its id and its time are', async () => {
+      const { by } = await create(WebhookSetup, LINEAR);
+      expect(by('webhook-weaker')).toBeNull();
+      const proof = text(by('webhook-scheme-shown'))!;
+      expect(proof).toContain('Signed body, in the Linear-Signature header');
+      expect(proof).toContain('Delivery id in the Linear-Delivery header');
+      expect(proof).toContain('Sent at /webhookTimestamp: refused more than 5 minutes from now');
+    });
+
+    it('says what a sender without a time in its body leaves open', async () => {
+      const { by } = await create(
+        WebhookSetup,
+        aWebhookSystem({
+          webhook: { ...LINEAR.webhook!, signature: { header: 'X-Signature', encoding: 'HEX' } },
+        }),
+      );
+      const proof = text(by('webhook-scheme-shown'))!;
+      expect(proof).toContain('No header with a delivery id');
+      expect(proof).toContain('a delivery of more than 7 days ago can be sent again');
+    });
+
+    it('takes the secret the sender made, and shows it nowhere', async () => {
+      const { fixture, by } = await create(WebhookSetup, LINEAR);
+      const secret = 'lin_wh_test-value-0001'; // gitleaks:allow (test fixture)
+      by('rotate-secret')!.click();
+      await settle();
+      fixture.detectChanges();
+      const at = <T extends HTMLElement>(id: string) =>
+        overlay().querySelector<T>(`[data-testid=${id}]`)!;
+      at<HTMLInputElement>('own-secret').click();
+      await settle();
+      fixture.detectChanges();
+      const confirm = at<HTMLButtonElement>('confirm-rotate-secret');
+      const typed = async (value: string) => {
+        const input = at<HTMLInputElement>('own-secret-value');
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        await settle();
+        fixture.detectChanges();
+      };
+      expect(at<HTMLInputElement>('own-secret-value').type).toBe('password');
+      await typed('too short');
+      expect(confirm.disabled).toBe(true);
+      await typed(` ${secret} `);
+      expect(confirm.disabled).toBe(false);
+      confirm.click();
+      await settle();
+      const req = http.expectOne({ method: 'POST', url: `${API}/webhook/rotate` });
+      expect(req.request.body).toEqual({ secret });
+      req.flush({ secret: null, previousUntil: '2026-10-13T08:00:00Z' });
+      await settle();
+      fixture.detectChanges();
+      expect(notify.success).toHaveBeenCalledWith('The sender’s secret is in use');
+      expect(overlay().querySelector('[data-testid=webhook-secret]')).toBeNull();
+      // The next rotation starts empty.
+      by('rotate-secret')!.click();
+      await settle();
+      fixture.detectChanges();
+      expect(at<HTMLInputElement>('own-secret').checked).toBe(false);
+      expect(overlay().innerHTML).not.toContain(secret);
     });
 
     it('says a secret older than 90 days is due for a rotation', async () => {
@@ -240,6 +328,88 @@ describe('the webhook’s page', () => {
       expect(by('change-feed')).not.toBeNull();
       expect(by('webhook-url')).toBeNull();
       expect(by('rotate-secret')).toBeNull();
+      expect(text(by('feed-token'))).toContain('None: read as a public feed');
+      expect(by('remove-feed-token')).toBeNull();
+    });
+
+    it('stores a token for a feed that is not public, the way the feed takes it', async () => {
+      const { fixture, by } = await create(FeedSetup, aFeedSystem());
+      const stored = vi.fn();
+      fixture.componentInstance.tokenStored.subscribe(stored);
+      by('set-feed-token')!.click();
+      await settle();
+      const dialog = () => document.body.querySelector('[data-testid=feed-token-dialog]')!;
+      const save = () =>
+        dialog().querySelector<HTMLButtonElement>('[data-testid=feed-token-save]')!;
+      const type = async (id: string, value: string) => {
+        const field = dialog().querySelector<HTMLInputElement>(`#${id}`)!;
+        field.value = value;
+        field.dispatchEvent(new Event('input'));
+        await settle();
+      };
+      expect(text(dialog())).toContain('sends it to cve.example.test only');
+      expect(dialog().querySelector<HTMLInputElement>('#feed-token-value')!.type).toBe('password');
+      expect(save().disabled).toBe(true);
+      const scheme = dialog().querySelector<HTMLSelectElement>('#feed-token-scheme')!;
+      scheme.value = 'HEADER';
+      scheme.dispatchEvent(new Event('change'));
+      await settle();
+      await type('feed-token-value', ' feed-token-1 ');
+      // A header of its own is not the one the other two ways send.
+      await type('feed-token-header', 'Authorization');
+      expect(save().disabled).toBe(true);
+      await type('feed-token-header', 'PRIVATE-TOKEN');
+      save().click();
+      await settle();
+      const first = http.expectOne({ method: 'PUT', url: `${API}/feed/token` });
+      expect(first.request.body).toEqual({
+        scheme: 'HEADER',
+        header: 'PRIVATE-TOKEN',
+        token: 'feed-token-1',
+      });
+      first.flush(problem(409, 'CONFLICT'), { status: 409, statusText: 'Conflict' });
+      await settle();
+      expect(dialog().querySelector('[data-testid=feed-token-error]')).not.toBeNull();
+      expect(stored).not.toHaveBeenCalled();
+      // A password keeps the spaces around it.
+      scheme.value = 'BASIC';
+      scheme.dispatchEvent(new Event('change'));
+      await settle();
+      await type('feed-token-username', ' reader ');
+      save().click();
+      await settle();
+      const second = http.expectOne({ method: 'PUT', url: `${API}/feed/token` });
+      expect(second.request.body).toEqual({
+        scheme: 'BASIC',
+        username: 'reader',
+        token: ' feed-token-1 ',
+      });
+      second.flush(aFeedSystem());
+      await settle();
+      expect(stored).toHaveBeenCalledOnce();
+      expect(dialog()).toBeNull();
+    });
+
+    it('says how a stored token is sent, never the token, and removes it once confirmed', async () => {
+      const { fixture, by } = await create(
+        FeedSetup,
+        aFeedSystem({
+          feedToken: { scheme: 'BASIC', username: 'reader', setAt: '2026-12-30T08:00:00Z' },
+        }),
+      );
+      const removed = vi.fn();
+      fixture.componentInstance.tokenRemoved.subscribe(removed);
+      expect(text(by('feed-token'))).toContain('A password, with the username reader');
+      by('remove-feed-token')!.click();
+      await settle();
+      http.expectNone({ method: 'DELETE', url: `${API}/feed/token` });
+      document.body
+        .querySelector<HTMLButtonElement>('[data-testid=confirm-remove-feed-token]')!
+        .click();
+      await settle();
+      http.expectOne({ method: 'DELETE', url: `${API}/feed/token` }).flush(null);
+      await settle();
+      expect(removed).toHaveBeenCalledOnce();
     });
 
     it('reads every 5 minutes unless set, and offers a member no change', async () => {
@@ -248,6 +418,7 @@ describe('the webhook’s page', () => {
         'Every 5 minutes, while a trigger on it is active',
       );
       expect(by('change-feed')).toBeNull();
+      expect(by('feed-token')).toBeNull();
     });
   });
 

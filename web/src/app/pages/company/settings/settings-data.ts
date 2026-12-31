@@ -1,6 +1,7 @@
 import { computed, inject, Injectable, resource } from '@angular/core';
 import { Api } from '../../../api/generated/api';
 import {
+  getAiAppPolicy,
   getAssistant,
   getMemorySettings,
   getNotificationSettings,
@@ -15,8 +16,10 @@ const SECRETS_PAGE_SIZE = 100;
 
 /**
  * What the settings' sections and their index both read, loaded once per visit to the settings:
- * the secrets in the company's vault, the memory settings, the Setup assistant's and the channels of
- * notifications (owners and admins). The index says each section's state from them; a section that changes one sets it here, and the index follows.
+ * the secrets in the company's vault, the memory settings, the Setup assistant's, the channels of
+ * notifications and which AI apps are shown confidential conversations (owners and admins). The
+ * index says each section's state from them; a section that changes one sets it here, and the index
+ * follows.
  * Provided by the settings' layout.
  */
 @Injectable()
@@ -43,6 +46,12 @@ export class SettingsData {
   readonly notifications = resource({
     params: () => (this.canManageMemory() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(getNotificationSettings, { companyId }),
+  });
+
+  /** Which AI apps are shown conversations above Standard (ADR-0131); idle for those who may not say. */
+  readonly aiApps = resource({
+    params: () => (this.canManageMemory() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) => this.api.invoke(getAiAppPolicy, { companyId }),
   });
 
   readonly secrets = pagedResource<SecretMeta, string>({

@@ -40,7 +40,14 @@ import { BrowserNavigation } from '../../../core/browser-navigation';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { signInReturnTo } from '../../../shared/sign-in-result';
 import { MAX_TOKEN_LENGTH } from '../../../shared/token-hints';
-import { credentialProblem, takesClient, takesSignIn, takesToken } from './credential-labels';
+import {
+  clientHint,
+  clientLabel,
+  credentialProblem,
+  takesClient,
+  takesSignIn,
+  takesToken,
+} from './credential-labels';
 import { systemKind } from './system-kinds';
 
 /** The longest name of a credential (`SystemCredentialCreateRequest.name`). */
@@ -209,11 +216,7 @@ const METHODS: readonly Method[] = ['token', 'sign-in', 'client', 'app'];
                 [value]="clientSecret()"
                 (input)="clientSecret.set($any($event.target).value)"
               />
-              <p hlmFieldDescription>
-                An Atlassian service account’s OAuth 2.0 credential, from Atlassian Administration,
-                Directory, Service accounts. Tinfirm mints its access tokens itself and keeps the
-                secret in the vault; nobody sees it again.
-              </p>
+              <p hlmFieldDescription>{{ clientHint(system()) }}</p>
               @if (clientSecretError(); as message) {
                 <hlm-field-error forceShow data-testid="credential-client-secret-error">{{
                   message
@@ -301,6 +304,7 @@ export class CredentialDialog {
 
   protected readonly maxName = MAX_CREDENTIAL_NAME;
   protected readonly maxToken = MAX_TOKEN_LENGTH;
+  protected readonly clientHint = clientHint;
   protected readonly maxClientId = MAX_CLIENT_ID;
   protected readonly maxClientSecret = MAX_CLIENT_SECRET;
   protected readonly name = signal('');
@@ -338,7 +342,7 @@ export class CredentialDialog {
         m === 'token'
           ? 'Paste a token'
           : m === 'client'
-            ? 'Service account (OAuth 2.0)'
+            ? clientLabel(this.system())
             : m === 'app'
               ? 'GitHub App installation'
               : `Sign in to ${this.system().name}`,

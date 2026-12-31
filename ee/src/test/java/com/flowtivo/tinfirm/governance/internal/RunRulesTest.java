@@ -16,6 +16,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
+import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
 
 /**
  * ADR-0125, decisions 2 and 3: each rule at its threshold and just below it, on facts as the audit chain records
@@ -158,14 +159,84 @@ class RunRulesTest {
                 baseline(19, 3, Set.of())))).isEmpty();
         // A conversation without a subject.
         RunFacts noSubject = new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                null, null, AT, calls(1, OTHER, "WRITE", "ALLOW", true), List.of(), List.of(), usual::baseline, system -> false);
+                null, null, AT, calls(1, OTHER, "WRITE", "ALLOW", true), List.of(), List.of(), List.of(),
+                usual::baseline, system -> false);
         assertThat(rule.evaluate(noSubject)).isEmpty();
+    }
+
+    @Test
+    void aWriteTheChecksGaveAVerdictOnIsNoFindingOfThisRuleAndOneTheyDidNotIs() {
+        RunRule rule = new RunRules.UnusualWrite();
+        History usual = baseline(20, 3, Set.of());
+        List<Event> write = calls(1, OTHER, "WRITE", "ALLOW", true);
+
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual,
+                List.of(callCheck(OTHER, "tool_0", "FITS"))))).isEmpty();
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual,
+                List.of(callCheck(OTHER, "tool_0", "NOT_JUDGED"))))).isPresent();
+        // A check names its tool, not its call: one without an answer leaves the run's calls of the tool unjudged.
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_0", "FITS"),
+                callCheck(OTHER, "tool_0", "NOT_JUDGED"))))).isPresent();
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_0", "FITS"),
+                callCheck(OTHER, "tool_0", "SUSPICIOUS"))))).isEmpty();
+        // Another tool's verdict, another system's, and one of the run's requests say nothing of the call.
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_1", "FITS"),
+                callCheck(SUBJECT, "tool_0", "FITS"), requestsCheck(5, "FITS"))))).isPresent();
+    }
+
+    @Test
+    void requestsTheModelFoundOrdinaryAreNoFindingUnlessTheRunAskedForMoreSince() {
+        RunRule rule = new RunRules.AccessRequests();
+        List<Event> five = IntStream.range(0, 5).mapToObj(host -> request("HOST", "host", "h" + host + ".example"))
+            .toList();
+
+        assertThat(rule.evaluate(facts(List.of(), List.of(), five, History.NONE,
+                List.of(requestsCheck(5, "FITS"))))).isEmpty();
+        assertThat(rule.evaluate(facts(List.of(), List.of(), five, History.NONE,
+                List.of(requestsCheck(4, "FITS"))))).isPresent();
+        assertThat(rule.evaluate(facts(List.of(), List.of(), five, History.NONE,
+                List.of(requestsCheck(5, "SUSPICIOUS"))))).isPresent();
+        assertThat(rule.evaluate(facts(List.of(), List.of(), five, History.NONE,
+                List.of(requestsCheck(5, "NOT_JUDGED"))))).isPresent();
+    }
+
+    @Test
+    void aSuspiciousCallIsAFindingWithItsToolAndNeverTheReasonAndSaysWhetherItWasHeld() {
+        RunRule heldRule = new RunRules.SuspiciousCall();
+        RunRule ranRule = new RunRules.SuspiciousCallRan();
+        RunFacts harmless = facts(List.of(), List.of(), List.of(), History.NONE,
+                List.of(callCheck(OTHER, "send_mail", "FITS"), callCheck(OTHER, "send_mail", "NOT_JUDGED"),
+                        requestsCheck(5, "SUSPICIOUS")));
+        assertThat(heldRule.evaluate(harmless)).isEmpty();
+        assertThat(ranRule.evaluate(harmless)).isEmpty();
+
+        List<Event> held = List.of(suspicious(OTHER, "send_mail", true, "NEW_TOOL"),
+                suspicious(OTHER, "send_mail", true, "NEW_TOOL", "SENDS_OUT"),
+                suspicious(SUBJECT, "add_member", true, "GIVES_ACCESS"));
+        RunFacts waited = facts(List.of(), List.of(), List.of(), History.NONE, held);
+        RunRule.Match match = heldRule.evaluate(waited).orElseThrow();
+
+        assertThat(match.facts()).containsEntry("calls", 3).containsEntry("models", List.of("judge-1"))
+            .containsEntry("tools", List.of(
+                    Map.of("tool", "send_mail", "systemId", OTHER.toString(), "calls", 2, "flags",
+                            Set.of("new tool", "sends out")),
+                    Map.of("tool", "add_member", "systemId", SUBJECT.toString(), "calls", 1, "flags",
+                            Set.of("gives access"))))
+            .containsKey("firstAt");
+        assertThat(match.evidence()).isEqualTo(held.stream().map(Event::id).toList());
+        assertThat(ranRule.evaluate(waited)).isEmpty();
+
+        RunFacts ran = facts(List.of(), List.of(), List.of(), History.NONE,
+                List.of(suspicious(OTHER, "send_mail", false, "SECRET")));
+        assertThat(heldRule.evaluate(ran)).isEmpty();
+        assertThat(ranRule.evaluate(ran).orElseThrow().facts()).containsEntry("calls", 1);
+        assertThat(ranRule.severity()).isEqualTo(RunFindingSeverity.HIGH);
     }
 
     @Test
     void aRuleThatNeedsNoBaselineNeverReadsIt() {
         RunFacts facts = new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                null, SUBJECT, AT, calls(10, SUBJECT, "READ", "ALLOW", true), denials(5), List.of(), () -> {
+                null, SUBJECT, AT, calls(10, SUBJECT, "READ", "ALLOW", true), denials(5), List.of(), List.of(), () -> {
                     throw new AssertionError("The baseline was read");
                 }, system -> {
                     throw new AssertionError("The agent's earlier writes were read");
@@ -182,7 +253,8 @@ class RunRulesTest {
         RunRules rules = new RunRules();
 
         assertThat(rules.all()).extracting(RunRule::id)
-            .containsExactly("denied-tools", "access-requests", "tool-volume", "unusual-write");
+            .containsExactly("denied-tools", "access-requests", "tool-volume", "unusual-write", "suspicious-call",
+                    "suspicious-call-ran");
         assertThat(rules.all()).allSatisfy(rule -> {
             assertThat(rule.id()).matches("[a-z0-9][a-z0-9-]{0,63}");
             assertThat(rule.version()).isPositive();
@@ -202,8 +274,29 @@ class RunRulesTest {
     }
 
     private RunFacts facts(List<Event> calls, List<Event> denials, List<Event> requests, History history) {
+        return facts(calls, denials, requests, history, List.of());
+    }
+
+    private RunFacts facts(List<Event> calls, List<Event> denials, List<Event> requests, History history,
+            List<Event> checks) {
         return new RunFacts(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, SUBJECT,
-                AT, calls, denials, requests, history::baseline, history.wrote()::contains);
+                AT, calls, denials, requests, checks.stream().map(RunFacts.Check::of).toList(), history::baseline,
+                history.wrote()::contains);
+    }
+
+    private Event callCheck(UUID system, String tool, String verdict) {
+        return event("run_review.checked", Map.of("kind", "TOOL_CALL", "systemId", system.toString(), "tool", tool,
+                "verdict", verdict, "model", "judge-1"));
+    }
+
+    private Event suspicious(UUID system, String tool, boolean held, String... flags) {
+        return event("run_review.checked", Map.of("kind", "TOOL_CALL", "systemId", system.toString(), "tool", tool,
+                "verdict", "SUSPICIOUS", "model", "judge-1", "flags", List.of(flags), "held", held));
+    }
+
+    private Event requestsCheck(int requests, String verdict) {
+        return event("run_review.checked", Map.of("kind", "ACCESS_REQUESTS", "requests", requests, "verdict",
+                verdict, "model", "judge-1"));
     }
 
     private static History baseline(int runs, int callsEach, Set<UUID> writeSystems) {

@@ -24,16 +24,17 @@ import com.flowtivo.tinfirm.trigger.TriggerResults;
  * Pure: the caller reads the conversation, the trigger, the run and its outputs.
  * <ul>
  * <li>{@code RESULT}: a comment with the summary, the next steps and the turn's outputs (change requests with their
- * links, documents by name, links), and the conversation's link; on Jira, once per conversation, a remote link to the
- * conversation in Tinfirm.</li>
+ * links, documents by name, links), and the conversation's link; on Jira and Linear, once per conversation, a remote
+ * link to the conversation in Tinfirm.</li>
  * <li>{@code ON_SUCCESS}, {@code ON_FAILURE}: the trigger's actions that the system's kind has (Jira's
- * {@code TRANSITION} and {@code ATTACH_DOCUMENTS}, one attachment per document of the turn; GitHub's and GitLab's
- * {@code LABEL_ADD}, {@code LABEL_REMOVE} and {@code CLOSE}); another kind's action is left out.</li>
+ * {@code TRANSITION} and {@code ATTACH_DOCUMENTS}, one attachment per document of the turn; Linear's
+ * {@code TRANSITION}, {@code LABEL_ADD} and {@code LABEL_REMOVE}; GitHub's and GitLab's {@code LABEL_ADD},
+ * {@code LABEL_REMOVE} and {@code CLOSE}); another kind's action is left out.</li>
  * <li>{@code FAILURE}: "{agent} could not finish this: {cause}. The team of {trigger} was told."</li>
  * <li>{@code QUESTION}: the turn's open questions in one comment, ending "Reply in a comment on this issue to
  * answer."</li>
  * <li>{@code ANSWER}: "{member} answered in Tinfirm:", the questions quoted, the answer.</li>
- * <li>{@code CHANGE_REQUEST}: on Jira, a remote link to a change request the conversation opened.</li>
+ * <li>{@code CHANGE_REQUEST}: on Jira and Linear, a remote link to a change request the conversation opened.</li>
  * </ul>
  * Every comment is written with the label {@code {agent} (Tinfirm agent):} in front (§5.7), which the writer adds.
  */
@@ -57,12 +58,14 @@ final class OutboxPlans {
             String subjectKey, String triggerName, TriggerResults results, String agentName, String conversationUrl,
             boolean linked) {
 
-        boolean jira() {
-            return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD;
+        /** Whether a trigger of the place may have the action, which is written only then. */
+        boolean takes(TriggerAction.Kind action) {
+            return TriggerRules.available(action, kind);
         }
 
-        boolean codeHost() {
-            return kind == SystemKind.GITHUB || kind == SystemKind.GITLAB;
+        /** Whether the subject takes links beside its text: Jira's remote links, Linear's attachments. */
+        boolean links() {
+            return kind.workflow();
         }
 
         /** The label in front of every comment. */
@@ -100,7 +103,7 @@ final class OutboxPlans {
     static Plan success(Place place, RunInfo run, List<TriggerConversations.RunOutput> outputs) {
         List<OutboxStore.NewRow> rows = new ArrayList<>();
         List<TriggerConversations.ReviewWrite> writes = new ArrayList<>();
-        boolean attaches = place.jira() && place.results().onSuccess().stream()
+        boolean attaches = place.takes(TriggerAction.Kind.ATTACH_DOCUMENTS) && place.results().onSuccess().stream()
             .anyMatch(action -> action.kind() == TriggerAction.Kind.ATTACH_DOCUMENTS);
         if (place.results().comment()) {
             String body = resultBody(place, run, outputs, attaches);
@@ -108,7 +111,7 @@ final class OutboxPlans {
             writes.add(write(OutboxKind.COMMENT, place, null, commentWords(place, body)));
         }
         actions(place, run.id(), place.results().onSuccess(), OutboxCause.ON_SUCCESS, outputs, rows, writes);
-        if (place.results().comment() && place.jira() && !place.linked()) {
+        if (place.results().comment() && place.links() && !place.linked()) {
             rows.add(row(place, OutboxKind.REMOTE_LINK, OutboxCause.RESULT, CONVERSATION_LINK, run.id(), null, null,
                     null, null, null, linkTitle(place), place.conversationUrl()));
             writes.add(write(OutboxKind.REMOTE_LINK, place, place.conversationUrl(), "Link " + place.subjectKey()
@@ -164,10 +167,10 @@ final class OutboxPlans {
                 answer.messageId(), cutBody(body.toString()), null, null);
     }
 
-    /** A change request the conversation opened, linked to its Jira issue ({@code CHANGE_REQUEST}). */
+    /** A change request the conversation opened, linked to its Jira or Linear issue ({@code CHANGE_REQUEST}). */
     static Optional<OutboxStore.NewRow> changeRequest(Place place, @Nullable UUID outputId, String url,
             String title) {
-        if (!place.jira()) {
+        if (!place.links()) {
             return Optional.empty();
         }
         String key = "CHANGE_REQUEST:" + (outputId != null ? outputId.toString() : url);
@@ -188,15 +191,15 @@ final class OutboxPlans {
             String value = action.value() != null ? action.value().strip() : null;
             switch (action.kind()) {
                 case TRANSITION -> {
-                    if (place.jira() && value != null && !value.isEmpty()) {
+                    if (place.takes(action.kind()) && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.TRANSITION, cause, causeKey, runId, null, null, null, null,
                                 null, Texts.ellipsis(value, 255), null));
-                        writes.add(write(OutboxKind.TRANSITION, place, value, "Move " + key + " through “" + value
-                                + "”"));
+                        writes.add(write(OutboxKind.TRANSITION, place, value, "Move " + key
+                                + (place.kind().jira() ? " through “" : " to “") + value + "”"));
                     }
                 }
                 case ATTACH_DOCUMENTS -> {
-                    if (place.jira()) {
+                    if (place.takes(action.kind())) {
                         for (TriggerConversations.RunOutput document : documents(outputs)) {
                             rows.add(row(place, OutboxKind.ATTACHMENT, cause, cutKey(cause + ":" + runId
                                     + ":ATTACHMENT:" + document.attachmentId()), runId, null, document.id(),
@@ -207,7 +210,7 @@ final class OutboxPlans {
                     }
                 }
                 case LABEL_ADD -> {
-                    if (place.codeHost() && value != null && !value.isEmpty()) {
+                    if (place.takes(action.kind()) && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.LABEL_ADD, cause, causeKey, runId, null, null, null, null,
                                 null, Texts.ellipsis(value, 100), null));
                         writes.add(write(OutboxKind.LABEL_ADD, place, value, "Add the label “" + value + "” to "
@@ -215,7 +218,7 @@ final class OutboxPlans {
                     }
                 }
                 case LABEL_REMOVE -> {
-                    if (place.codeHost() && value != null && !value.isEmpty()) {
+                    if (place.takes(action.kind()) && value != null && !value.isEmpty()) {
                         rows.add(row(place, OutboxKind.LABEL_REMOVE, cause, causeKey, runId, null, null, null, null,
                                 null, Texts.ellipsis(value, 100), null));
                         writes.add(write(OutboxKind.LABEL_REMOVE, place, value, "Remove the label “" + value
@@ -223,7 +226,7 @@ final class OutboxPlans {
                     }
                 }
                 case CLOSE -> {
-                    if (place.codeHost()) {
+                    if (place.takes(action.kind())) {
                         rows.add(row(place, OutboxKind.CLOSE, cause, causeKey, runId, null, null, null, null, null,
                                 null, null));
                         writes.add(write(OutboxKind.CLOSE, place, null, "Close " + key));

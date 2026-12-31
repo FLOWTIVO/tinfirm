@@ -2,7 +2,7 @@
 
 **One platform for AI agents in every system you work in.** Self-hosted, with an MIT core.
 
-Tinfirm runs a company's AI agents on the company's own servers. People talk to an agent in Tinfirm, from their own AI client, or in Slack and Microsoft Teams. Triggers start an agent from Jira, GitHub, GitLab, a chat channel, a schedule or a webhook. Each run does a bounded job in a sandbox, and every decision that needs a person comes to one inbox and to the issue where the company already looks.
+Tinfirm runs a company's AI agents on the company's own servers. People talk to an agent in Tinfirm, from their own AI client, or in Slack and Microsoft Teams. Triggers start an agent from Jira, Linear, GitHub, GitLab, Bitbucket, a chat channel, a schedule or a webhook. Each run does a bounded job in a sandbox, and every decision that needs a person comes to one inbox and to the issue where the company already looks.
 
 <a href="https://youtu.be/KLM_6O0i7sU"><img src="docs/images/readme-film.gif" alt="A cut from the film about the platform. The line: agents do the work, you make the decisions. Then the inbox under the heading Only what needs a human: a person approves the Developer's pull request on acme/shop and answers the Business analyst's question, and both rows fold into what was decided. Last, three places to decide: in the inbox, on the issue, in Slack or Teams" width="800"></a>
 
@@ -17,7 +17,7 @@ Tinfirm runs a company's AI agents on the company's own servers. People talk to 
 
 ## How it works
 
-1. **Something starts the work:** an issue or a change request in Jira, GitHub or GitLab, a mention of the bot in a chat channel, a schedule, a webhook from another system, or a person who opens a conversation.
+1. **Something starts the work:** an issue or a change request in Jira, Linear, GitHub, GitLab or Bitbucket, a mention of the bot in a chat channel, a schedule, a webhook from another system, or a person who opens a conversation.
 2. **The agent runs a turn in a sandbox,** on a runner host of yours. Its transcript streams live in the browser, and a person can steer the turn while it runs.
 3. **When the agent needs a person, it asks.** Questions and approvals wait in one inbox; a person can also answer on the issue or in the chat thread. The agent then continues with the same context.
 4. **The result goes back where the work started:** a comment, a reply in the thread, a document, a pull request or a transition.
