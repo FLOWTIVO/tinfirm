@@ -49,6 +49,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SlackSystemSettings;
 import com.flowtivo.tinfirm.shared.api.model.TeamsSystemSettings;
 import com.flowtivo.tinfirm.shared.api.model.WebhookMapping;
+import com.flowtivo.tinfirm.shared.api.model.WebhookSignatureSettings;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.WebhookSystemSettings;
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
@@ -132,6 +133,9 @@ class SystemService {
     private static final Set<String> RESERVED_HEADERS = Set.of("host", "content-type", "content-length", "accept",
             "connection", "transfer-encoding", "user-agent", "mcp-session-id", "mcp-protocol-version", "upgrade",
             "expect", "te", "trailer", "keep-alive", "proxy-authorization", "cookie");
+
+    /** What may stand before a sender's signature (ADR-0136): commas and spaces stand between several signatures. */
+    private static final Pattern SIGNATURE_PREFIX = Pattern.compile("^[\\x21-\\x2b\\x2d-\\x7e]{1,32}$");
 
     private static final String NAME_INDEX = "external_system_name_uq";
 
@@ -644,7 +648,8 @@ class SystemService {
         if (!java.util.Objects.equals(Json.text(settings, "transport"), transportBefore)) {
             changed.add("transport");
         }
-        for (String field : List.of("scheme", "secretHeader", "mapping", "maxPerMinute", POLL_INTERVAL)) {
+        for (String field : List.of("scheme", "secretHeader", "signature", "mapping", "maxPerMinute",
+                POLL_INTERVAL)) {
             if (!java.util.Objects.equals(settings.get(field), webhookBefore.get(field))) {
                 changed.add(field);
             }
@@ -1504,7 +1509,7 @@ class SystemService {
 
     /**
      * A webhook system's settings (the package 5 contract, §3.1, §5.12): its scheme, the header of
-     * {@code SECRET_HEADER}, the mapping's JSON Pointers and its deliveries a minute within the company's maximum
+     * {@code SECRET_HEADER}, where a {@code BODY_SIGNATURE} delivery carries its proof, the mapping's JSON Pointers and its deliveries a minute within the company's maximum
      * ({@code 400 WEBHOOK_LIMIT_TOO_HIGH}). A create needs the scheme and the mapping; a change keeps what it leaves
      * out. Refused for another kind.
      */
@@ -1531,12 +1536,21 @@ class SystemService {
             if (scheme != WebhookSystems.Scheme.SECRET_HEADER) {
                 throw ApiException.validation("secretHeader is for the SECRET_HEADER scheme only");
             }
-            header = webhook.getSecretHeader().strip();
-            String lower = header.toLowerCase(Locale.ROOT);
-            if (!HEADER.matcher(header).matches() || RESERVED_HEADERS.contains(lower) || lower.startsWith("webhook-")
-                    || lower.equals("authorization")) {
+            header = senderHeader(webhook.getSecretHeader());
+            if (header == null || header.toLowerCase(Locale.ROOT).startsWith("webhook-")) {
                 throw ApiException.validation("secretHeader must be a header name such as X-Tinfirm-Secret");
             }
+        }
+        WebhookSystems.Signature signature = current.signature();
+        if (webhook.getSignature() != null) {
+            if (scheme != WebhookSystems.Scheme.BODY_SIGNATURE) {
+                throw ApiException.validation("signature is for the BODY_SIGNATURE scheme only");
+            }
+            signature = signature(webhook.getSignature());
+        }
+        if (scheme == WebhookSystems.Scheme.BODY_SIGNATURE && signature == null) {
+            throw ApiException.validation("The BODY_SIGNATURE scheme needs signature.header, the header with the "
+                    + "sender's signature");
         }
         Map<String, String> mapping = webhook.getMapping() != null ? mapping(webhook.getMapping())
                 : current.mapping();
@@ -1552,7 +1566,53 @@ class SystemService {
                         + "company's maximum, " + companyMax);
             }
         }
-        WebhookSystemsImpl.settings(settings, scheme, header, mapping, max);
+        WebhookSystemsImpl.settings(settings, scheme, header, signature, mapping, max);
+    }
+
+    /** A header a sender's proof comes in: neither the transport's nor {@code Authorization}; null for anything else. */
+    private static @Nullable String senderHeader(String requested) {
+        String header = requested.strip();
+        String lower = header.toLowerCase(Locale.ROOT);
+        return HEADER.matcher(header).matches() && !RESERVED_HEADERS.contains(lower) && !lower.equals("authorization")
+                ? header : null;
+    }
+
+    /** Where a {@code BODY_SIGNATURE} system's deliveries carry their proof (ADR-0136), checked. */
+    private static WebhookSystems.Signature signature(WebhookSignatureSettings input) {
+        String header = senderHeader(input.getHeader());
+        if (header == null) {
+            throw ApiException.validation("signature.header must be a header name such as X-Hub-Signature");
+        }
+        String prefix = input.getPrefix() != null && !input.getPrefix().isBlank() ? input.getPrefix().strip() : null;
+        if (prefix != null && !SIGNATURE_PREFIX.matcher(prefix).matches()) {
+            throw ApiException.validation("signature.prefix is at most 32 printable characters without a space or a "
+                    + "comma, such as sha256=");
+        }
+        String idHeader = null;
+        if (input.getDeliveryIdHeader() != null && !input.getDeliveryIdHeader().isBlank()) {
+            idHeader = senderHeader(input.getDeliveryIdHeader());
+            if (idHeader == null || idHeader.equalsIgnoreCase(header)) {
+                throw ApiException.validation("signature.deliveryIdHeader must be a header name such as X-Request-Id, "
+                        + "and not the signature's");
+            }
+        }
+        String timestamp = input.getTimestamp() != null && !input.getTimestamp().isBlank()
+                ? input.getTimestamp().strip() : null;
+        if (timestamp != null && (!timestamp.startsWith("/") || !WebhookSystems.isPointer(timestamp))) {
+            throw ApiException.badRequest(ProblemCode.MAPPING_INVALID, "signature.timestamp is not a JSON Pointer "
+                    + "(RFC 6901) to the time in the body, such as /webhookTimestamp",
+                    Map.of("details", Map.of("field", "signature.timestamp")));
+        }
+        return new WebhookSystems.Signature(header, input.getEncoding() == WebhookSignatureSettings.EncodingEnum.BASE64
+                ? WebhookSystems.Encoding.BASE64 : WebhookSystems.Encoding.HEX, prefix, idHeader, timestamp);
+    }
+
+    private static @Nullable WebhookSignatureSettings signature(WebhookSystems.@Nullable Signature signature) {
+        return signature != null ? new WebhookSignatureSettings(signature.header())
+            .encoding(WebhookSignatureSettings.EncodingEnum.fromValue(signature.encoding().name()))
+            .prefix(signature.prefix())
+            .deliveryIdHeader(signature.deliveryIdHeader())
+            .timestamp(signature.timestamp()) : null;
     }
 
     /** The mapping's pointers by field, each a JSON Pointer (RFC 6901): empty, or {@code /} and escaped segments. */
@@ -1757,6 +1817,7 @@ class SystemService {
                 : limits != null ? limits.defaultPerMinute(system.companyId()) : 60;
         return details.secretHeader(webhook.scheme() == WebhookSystems.Scheme.SECRET_HEADER ? webhook.secretHeader()
                     : null)
+            .signature(signature(webhook.signature()))
             .mapping(new WebhookMapping()
                 .event(webhook.pointer(WebhookSystems.MappingField.EVENT))
                 .subjectKey(webhook.pointer(WebhookSystems.MappingField.SUBJECT_KEY))

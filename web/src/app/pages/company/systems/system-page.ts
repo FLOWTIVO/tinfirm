@@ -102,6 +102,7 @@ import {
 } from './webhook/webhook-deliveries';
 import { FeedSetup } from './webhook/feed-setup';
 import { WebhookMapping } from './webhook/webhook-mapping';
+import { proofLabel } from './webhook/webhook-secret';
 import { secretDue, WebhookSetup } from './webhook/webhook-setup';
 
 /** Messages for a test, a pause or a removal, in the words of this page. */
@@ -396,11 +397,7 @@ export function removalEffects(
                   }
                   @if (s.webhook; as w) {
                     <span aria-hidden="true">·</span>
-                    <span>{{
-                      w.scheme === 'SECRET_HEADER'
-                        ? 'A secret in the ' + (w.secretHeader || 'X-Tinfirm-Secret') + ' header'
-                        : 'Signed deliveries (Standard Webhooks)'
-                    }}</span>
+                    <span>{{ proofLabel(w) }}</span>
                     <span aria-hidden="true">·</span>
                     <span
                       ><span class="font-mono">{{ w.perMinute }}</span> a minute at most</span
@@ -1627,6 +1624,7 @@ export class SystemPage {
   private readonly appCard = viewChild(SystemApp);
   protected readonly credentialsCard = viewChild(SystemCredentials);
   private readonly botCard = viewChild(ChatBot);
+  protected readonly proofLabel = proofLabel;
   private readonly webhookCard = viewChild(WebhookSetup);
 
   constructor() {

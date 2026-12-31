@@ -46,6 +46,7 @@ import type {
   SystemCreateRequest,
   SystemKind,
   SystemUpdateRequest,
+  WebhookSignatureSettings,
   WebhookSystemSettings,
 } from '../../../api/generated/models';
 import { mapSubmissionError } from '../../../api/problem';
@@ -53,7 +54,8 @@ import { CurrentCompany } from '../../../core/current-company';
 import { firstError } from '../../../shared/forms';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from '../../../shared/security-levels';
 import { credentialRequiredMessage, NoAccountField } from './no-account-field';
-import { WebhookSecret } from './webhook/webhook-secret';
+import { isPointer } from './webhook/webhook-mapping';
+import { WebhookSecret, type WebhookScheme } from './webhook/webhook-secret';
 import {
   BASE_URL_PATTERN,
   FEED_URL_PATTERN,
@@ -82,6 +84,12 @@ interface SystemModel {
   /** Webhook: how the sender proves a delivery is theirs, its header, and its deliveries a minute. */
   scheme: WebhookScheme;
   secretHeader: string;
+  /** Webhook, BODY_SIGNATURE (ADR-0136): where the sender puts its signature, its id and its time. */
+  signatureHeader: string;
+  signatureEncoding: SignatureEncoding;
+  signaturePrefix: string;
+  deliveryIdHeader: string;
+  signatureTimestamp: string;
   maxPerMinute: string;
   /** A tracker's poll interval in seconds, as typed; empty keeps the default. Named as the API names it. */
   pollIntervalSeconds: string;
@@ -93,7 +101,7 @@ interface SystemModel {
   securityLevel: SecurityLevel;
 }
 
-type WebhookScheme = 'STANDARD' | 'SECRET_HEADER';
+type SignatureEncoding = NonNullable<WebhookSignatureSettings['encoding']>;
 
 const EMPTY: SystemModel = {
   kind: '',
@@ -105,6 +113,11 @@ const EMPTY: SystemModel = {
   appId: '',
   scheme: 'STANDARD',
   secretHeader: '',
+  signatureHeader: '',
+  signatureEncoding: 'HEX',
+  signaturePrefix: '',
+  deliveryIdHeader: '',
+  signatureTimestamp: '',
   maxPerMinute: '',
   pollIntervalSeconds: '',
   accountsRequired: true,
@@ -127,7 +140,13 @@ const STEP_LABELS: Record<SystemStep, string> = {
 /** The fields a step can ask for: every field of the model but the choices made with radios. */
 type SystemField = Exclude<
   keyof SystemModel,
-  'kind' | 'transport' | 'scheme' | 'accountsRequired' | 'network' | 'securityLevel'
+  | 'kind'
+  | 'transport'
+  | 'scheme'
+  | 'signatureEncoding'
+  | 'accountsRequired'
+  | 'network'
+  | 'securityLevel'
 >;
 
 /** Each field's input, which takes the focus when its step opens or its error is shown. */
@@ -138,6 +157,10 @@ const FIELD_IDS: Record<SystemField, string> = {
   tenantId: 'system-tenant-id',
   appId: 'system-app-id',
   secretHeader: 'webhook-header',
+  signatureHeader: 'webhook-signature-header',
+  signaturePrefix: 'webhook-signature-prefix',
+  deliveryIdHeader: 'webhook-delivery-id-header',
+  signatureTimestamp: 'webhook-signature-timestamp',
   maxPerMinute: 'webhook-rate',
   pollIntervalSeconds: 'system-poll-interval',
 };
@@ -166,6 +189,9 @@ export function stepFields(
   if (kind === 'TEAMS') fields.push('tenantId', 'appId');
   if (kind === 'WEBHOOK') {
     if (m.scheme === 'SECRET_HEADER') fields.push('secretHeader');
+    if (m.scheme === 'BODY_SIGNATURE') {
+      fields.push('signatureHeader', 'signaturePrefix', 'deliveryIdHeader', 'signatureTimestamp');
+    }
     fields.push('maxPerMinute');
   }
   if (readsOnInterval(kind)) fields.push('pollIntervalSeconds');
@@ -204,7 +230,7 @@ const STEP_DOT = {
   todo: 'border-input border',
 } as const;
 
-/** A webhook's two schemes (package 5, §5.12): the secret header is the weaker, and says so. */
+/** A webhook's schemes (package 5, §5.12; ADR-0136): the secret header is the weakest, and says so. */
 export const SCHEMES: readonly { value: WebhookScheme; label: string; description: string }[] = [
   {
     value: 'STANDARD',
@@ -213,12 +239,106 @@ export const SCHEMES: readonly { value: WebhookScheme; label: string; descriptio
       'The sender signs each delivery with the secret, with its time. A captured delivery cannot be changed, and is refused after 5 minutes.',
   },
   {
+    value: 'BODY_SIGNATURE',
+    label: 'Signed the sender’s own way',
+    description:
+      'For a sender such as Linear, PagerDuty, Sentry or Shopify: it signs each delivery’s body with the secret (HMAC-SHA256), and puts the signature in a header of its own.',
+  },
+  {
     value: 'SECRET_HEADER',
     label: 'Secret in a header (weaker)',
     description:
       'For a sender that cannot sign: the secret itself goes in a header. Whoever captures one delivery can send any until the secret is rotated, and an old one can be sent again.',
   },
 ];
+
+/**
+ * Where senders people use put their signature, as their documentation says (read on 2026-12-30): a button of each fills
+ * the fields in.
+ */
+export const SENDERS: readonly { name: string; signature: WebhookSignatureSettings }[] = [
+  {
+    name: 'Linear',
+    signature: {
+      header: 'Linear-Signature',
+      encoding: 'HEX',
+      deliveryIdHeader: 'Linear-Delivery',
+      timestamp: '/webhookTimestamp',
+    },
+  },
+  {
+    name: 'PagerDuty',
+    signature: {
+      header: 'X-PagerDuty-Signature',
+      encoding: 'HEX',
+      prefix: 'v1=',
+      deliveryIdHeader: 'X-Webhook-Id',
+    },
+  },
+  {
+    name: 'Sentry',
+    signature: {
+      header: 'Sentry-Hook-Signature',
+      encoding: 'HEX',
+      deliveryIdHeader: 'Request-ID',
+    },
+  },
+  {
+    name: 'Shopify',
+    signature: {
+      header: 'X-Shopify-Hmac-Sha256',
+      encoding: 'BASE64',
+      deliveryIdHeader: 'X-Shopify-Webhook-Id',
+    },
+  },
+];
+
+/** The ways a signature's bytes are written. */
+const SIGNATURE_ENCODINGS: readonly { value: SignatureEncoding; label: string }[] = [
+  { value: 'HEX', label: 'Hexadecimal' },
+  { value: 'BASE64', label: 'Base64' },
+];
+
+/** What may stand before a signature: commas and spaces stand between several. */
+const SIGNATURE_PREFIX_PATTERN = /^[!-+.-~-]{1,32}$/;
+
+/** The fields of a sender's signature, from the settings the system has; empty for none. */
+function signatureFields(
+  signature: WebhookSignatureSettings | null | undefined,
+): Pick<
+  SystemModel,
+  | 'signatureHeader'
+  | 'signatureEncoding'
+  | 'signaturePrefix'
+  | 'deliveryIdHeader'
+  | 'signatureTimestamp'
+> {
+  return {
+    signatureHeader: signature?.header ?? '',
+    signatureEncoding: signature?.encoding ?? 'HEX',
+    signaturePrefix: signature?.prefix ?? '',
+    deliveryIdHeader: signature?.deliveryIdHeader ?? '',
+    signatureTimestamp: signature?.timestamp ?? '',
+  };
+}
+
+/** What the fields say, as the API takes it: a blank one as none. */
+function signatureSettings(m: SystemModel): WebhookSignatureSettings {
+  return {
+    header: m.signatureHeader.trim(),
+    encoding: m.signatureEncoding,
+    prefix: m.signaturePrefix.trim() || null,
+    deliveryIdHeader: m.deliveryIdHeader.trim() || null,
+    timestamp: m.signatureTimestamp.trim() || null,
+  };
+}
+
+function sameSignature(
+  a: WebhookSignatureSettings,
+  b: WebhookSignatureSettings | null | undefined,
+): boolean {
+  return JSON.stringify(signatureFields(a)) === JSON.stringify(signatureFields(b));
+}
 
 /** A GUID, as Entra and the Azure Bot write a tenant and an app id. */
 const GUID_PATTERN =
@@ -268,6 +388,10 @@ export function systemChanges(m: SystemModel, system: ExternalSystem): SystemUpd
     if (m.scheme !== system.webhook.scheme) webhook.scheme = m.scheme;
     const header = m.scheme === 'SECRET_HEADER' ? m.secretHeader.trim() : '';
     if (header && header !== (system.webhook.secretHeader ?? '')) webhook.secretHeader = header;
+    if (m.scheme === 'BODY_SIGNATURE') {
+      const signature = signatureSettings(m);
+      if (!sameSignature(signature, system.webhook.signature)) webhook.signature = signature;
+    }
     const max = m.maxPerMinute.trim() ? Number(m.maxPerMinute) : null;
     if (max !== null && max !== system.webhook.maxPerMinute) webhook.maxPerMinute = max;
     if (Object.keys(webhook).length) body.webhook = webhook;
@@ -438,8 +562,8 @@ export function networkChoices(
             class="min-h-0 overflow-y-auto"
             [secret]="c.webhook?.secret ?? ''"
             [url]="c.webhook?.url ?? null"
-            [scheme]="c.webhook?.scheme ?? 'STANDARD'"
-            [header]="c.webhook?.secretHeader ?? null"
+            [proof]="c.webhook!"
+            [created]="true"
           />
         } @else {
           <form
@@ -735,6 +859,122 @@ export function networkChoices(
                       <hlm-field-error>{{ firstError(systemForm.secretHeader) }}</hlm-field-error>
                     </div>
                   }
+                  @if (model().scheme === 'BODY_SIGNATURE') {
+                    <div class="flex flex-wrap items-center gap-1.5" data-testid="webhook-senders">
+                      <span class="text-muted-foreground me-1 text-xs font-semibold"
+                        >Fill in for</span
+                      >
+                      @for (sender of senders; track sender.name) {
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="max-sm:h-11"
+                          (click)="fillFor(sender.signature)"
+                        >
+                          {{ sender.name }}
+                        </button>
+                      }
+                    </div>
+                    <div hlmField>
+                      <label hlmFieldLabel for="webhook-signature-header">Signature header</label>
+                      <input
+                        hlmInput
+                        id="webhook-signature-header"
+                        class="font-mono"
+                        autocomplete="off"
+                        spellcheck="false"
+                        placeholder="Linear-Signature"
+                        [formField]="systemForm.signatureHeader"
+                      />
+                      <hlm-field-error>{{
+                        firstError(systemForm.signatureHeader)
+                      }}</hlm-field-error>
+                    </div>
+                    <fieldset class="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+                      <legend class="mb-1.5 text-sm font-semibold">Written as</legend>
+                      @for (encoding of encodings; track encoding.value) {
+                        <label class="flex cursor-pointer items-center gap-2 max-sm:min-h-11">
+                          <input
+                            type="radio"
+                            name="webhook-signature-encoding"
+                            class="accent-primary size-4 shrink-0"
+                            [value]="encoding.value"
+                            [checked]="model().signatureEncoding === encoding.value"
+                            (change)="setSignatureEncoding(encoding.value)"
+                          />
+                          {{ encoding.label }}
+                        </label>
+                      }
+                    </fieldset>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                      <div hlmField>
+                        <label hlmFieldLabel class="items-baseline" for="webhook-signature-prefix"
+                          >Text before it
+                          <span class="text-muted-foreground text-xs font-medium"
+                            >Optional</span
+                          ></label
+                        >
+                        <input
+                          hlmInput
+                          id="webhook-signature-prefix"
+                          class="font-mono"
+                          autocomplete="off"
+                          spellcheck="false"
+                          placeholder="sha256="
+                          [formField]="systemForm.signaturePrefix"
+                        />
+                        <hlm-field-error>{{
+                          firstError(systemForm.signaturePrefix)
+                        }}</hlm-field-error>
+                      </div>
+                      <div hlmField>
+                        <label hlmFieldLabel class="items-baseline" for="webhook-delivery-id-header"
+                          >Delivery id header
+                          <span class="text-muted-foreground text-xs font-medium"
+                            >Optional</span
+                          ></label
+                        >
+                        <input
+                          hlmInput
+                          id="webhook-delivery-id-header"
+                          class="font-mono"
+                          autocomplete="off"
+                          spellcheck="false"
+                          placeholder="Linear-Delivery"
+                          [formField]="systemForm.deliveryIdHeader"
+                        />
+                        <hlm-field-error>{{
+                          firstError(systemForm.deliveryIdHeader)
+                        }}</hlm-field-error>
+                      </div>
+                    </div>
+                    <div hlmField>
+                      <label hlmFieldLabel class="items-baseline" for="webhook-signature-timestamp"
+                        >Time it was sent, in the body
+                        <span class="text-muted-foreground text-xs font-medium"
+                          >Optional</span
+                        ></label
+                      >
+                      <input
+                        hlmInput
+                        id="webhook-signature-timestamp"
+                        class="font-mono"
+                        autocomplete="off"
+                        spellcheck="false"
+                        placeholder="/webhookTimestamp"
+                        [formField]="systemForm.signatureTimestamp"
+                      />
+                      <p hlmFieldDescription>
+                        A JSON Pointer. With it, a delivery sent more than 5 minutes from now is
+                        refused. Leave it empty if the body has only the time of the event.
+                      </p>
+                      <hlm-field-error>{{
+                        firstError(systemForm.signatureTimestamp)
+                      }}</hlm-field-error>
+                    </div>
+                  }
                   <div hlmField>
                     <label hlmFieldLabel class="items-baseline" for="webhook-rate"
                       >Deliveries a minute
@@ -894,6 +1134,8 @@ export class SystemDialog {
   protected readonly formError = signal<string | null>(null);
   protected readonly transports = TRANSPORTS;
   protected readonly schemes = SCHEMES;
+  protected readonly senders = SENDERS;
+  protected readonly encodings = SIGNATURE_ENCODINGS;
   /** A webhook just registered: its secret, shown once before the dialog closes. */
   protected readonly created = signal<ExternalSystem | null>(null);
   /** A tracker or code host whose issues triggers watch: its poll interval is asked for. */
@@ -1042,6 +1284,30 @@ export class SystemDialog {
       when: ({ value, valueOf }) =>
         valueOf(path.scheme) === 'SECRET_HEADER' && value().trim() !== '',
     });
+    // The sender's own signature (ADR-0136): only its scheme sends these.
+    required(path.signatureHeader, {
+      message: 'Enter the header the sender puts its signature in.',
+      when: ({ valueOf }) => valueOf(path.scheme) === 'BODY_SIGNATURE',
+    });
+    for (const header of [path.signatureHeader, path.deliveryIdHeader]) {
+      pattern(header, HEADER_NAME_PATTERN, {
+        message: 'A header name: letters, digits and dashes, no colon or spaces.',
+        when: ({ value, valueOf }) =>
+          valueOf(path.scheme) === 'BODY_SIGNATURE' && value().trim() !== '',
+      });
+    }
+    pattern(path.signaturePrefix, SIGNATURE_PREFIX_PATTERN, {
+      message: 'At most 32 characters, without a space or a comma.',
+      when: ({ value, valueOf }) =>
+        valueOf(path.scheme) === 'BODY_SIGNATURE' && value().trim() !== '',
+    });
+    validate(path.signatureTimestamp, ({ value, valueOf }) => {
+      const pointer = value().trim();
+      if (valueOf(path.scheme) !== 'BODY_SIGNATURE' || !pointer || isPointer(pointer)) {
+        return undefined;
+      }
+      return { kind: 'pointer', message: 'A JSON Pointer such as /webhookTimestamp.' };
+    });
     validate(path.maxPerMinute, ({ value }) => {
       const text = value().trim();
       if (!text) return undefined;
@@ -1085,6 +1351,7 @@ export class SystemDialog {
                 appId: system.chat?.appId ?? '',
                 scheme: system.webhook?.scheme ?? 'STANDARD',
                 secretHeader: system.webhook?.secretHeader ?? '',
+                ...signatureFields(system.webhook?.signature),
                 maxPerMinute:
                   system.webhook?.maxPerMinute != null ? String(system.webhook.maxPerMinute) : '',
                 pollIntervalSeconds:
@@ -1181,6 +1448,15 @@ export class SystemDialog {
 
   protected setScheme(scheme: WebhookScheme): void {
     this.model.update((m) => ({ ...m, scheme }));
+  }
+
+  /** A sender people use: its signature's fields, filled in as its documentation says. */
+  protected fillFor(signature: WebhookSignatureSettings): void {
+    this.model.update((m) => ({ ...m, ...signatureFields(signature) }));
+  }
+
+  protected setSignatureEncoding(signatureEncoding: SignatureEncoding): void {
+    this.model.update((m) => ({ ...m, signatureEncoding }));
   }
 
   /** Next: the step's own fields are checked, and only valid ones move on. */
@@ -1334,6 +1610,7 @@ export function createBody(m: SystemModel, kind: SystemKind): SystemCreateReques
     if (m.scheme === 'SECRET_HEADER' && m.secretHeader.trim()) {
       body.webhook.secretHeader = m.secretHeader.trim();
     }
+    if (m.scheme === 'BODY_SIGNATURE') body.webhook.signature = signatureSettings(m);
     if (m.maxPerMinute.trim()) body.webhook.maxPerMinute = Number(m.maxPerMinute);
   }
   if (readsOnInterval(kind) && m.pollIntervalSeconds.trim()) {

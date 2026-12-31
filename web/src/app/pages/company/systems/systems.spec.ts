@@ -26,12 +26,14 @@ import {
   hasSettings,
   movesEndpoint,
   networkChoices,
+  SENDERS,
   stepFields,
   SystemDialog,
   systemChanges,
 } from './system-dialog';
 import { registrableKinds } from './system-kinds';
 import { systemSections, Systems } from './systems';
+import type { WebhookScheme } from './webhook/webhook-secret';
 
 @Component({ selector: 'app-system-page', template: '<h1>System</h1>' })
 class SystemPageStub {}
@@ -84,6 +86,11 @@ describe('the register dialog’s bodies', () => {
     appId: '0b9c1f5e-3d4a-4b8c-9e2f-6a7b8c9d0e1f',
     scheme: 'SECRET_HEADER' as const,
     secretHeader: ' X-Ops-Token ',
+    signatureHeader: '',
+    signatureEncoding: 'HEX' as const,
+    signaturePrefix: '',
+    deliveryIdHeader: '',
+    signatureTimestamp: '',
     maxPerMinute: '120',
     pollIntervalSeconds: '',
     accountsRequired: true,
@@ -255,6 +262,49 @@ describe('the register dialog’s bodies', () => {
     ).toEqual({ webhook: { scheme: 'STANDARD', maxPerMinute: 60 } });
   });
 
+  it('sends where a sender’s own signature is, whole, and only when it changed (ADR-0136)', () => {
+    const typed = {
+      scheme: 'BODY_SIGNATURE' as const,
+      signatureHeader: ' X-PagerDuty-Signature ',
+      signaturePrefix: ' v1= ',
+      deliveryIdHeader: 'X-Webhook-Id',
+      maxPerMinute: '',
+    };
+    const signature = {
+      header: 'X-PagerDuty-Signature',
+      encoding: 'HEX' as const,
+      prefix: 'v1=',
+      deliveryIdHeader: 'X-Webhook-Id',
+      timestamp: null,
+    };
+    expect(createBody(model(typed), 'WEBHOOK').webhook).toEqual({
+      scheme: 'BODY_SIGNATURE',
+      mapping: {},
+      signature,
+    });
+    const hook = aWebhookSystem({
+      webhook: { ...aWebhookSystem().webhook!, scheme: 'BODY_SIGNATURE', signature },
+    });
+    expect(systemChanges(model({ ...typed, name: hook.name }), hook)).toEqual({});
+    expect(
+      systemChanges(model({ ...typed, name: hook.name, signatureEncoding: 'BASE64' }), hook),
+    ).toEqual({ webhook: { signature: { ...signature, encoding: 'BASE64' } } });
+    // Another scheme leaves what was typed behind.
+    expect(systemChanges(model({ ...typed, name: hook.name, scheme: 'STANDARD' }), hook)).toEqual({
+      webhook: { scheme: 'STANDARD' },
+    });
+  });
+
+  it('knows senders whose fields its own checks take', () => {
+    expect(SENDERS.map((sender) => sender.name)).toEqual([
+      'Linear',
+      'PagerDuty',
+      'Sentry',
+      'Shopify',
+    ]);
+    for (const { signature } of SENDERS) expect(signature.header).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+  });
+
   it('a new feed sends its URL as typed and its interval, and no webhook settings', () => {
     const feed = model({
       kind: 'FEED',
@@ -311,7 +361,7 @@ describe('the register dialog’s steps', () => {
     expect(kinds.filter((kind) => !hasSettings(kind))).toEqual(['GIT']);
   });
 
-  it.each<[SystemKind, 'STANDARD' | 'SECRET_HEADER', string[], string[]]>([
+  it.each<[SystemKind, WebhookScheme, string[], string[]]>([
     ['JIRA_DC', 'STANDARD', ['name', 'baseUrl'], ['pollIntervalSeconds']],
     ['GIT', 'STANDARD', ['name'], []],
     ['MCP', 'STANDARD', ['name', 'baseUrl'], ['authHeader']],
@@ -319,6 +369,18 @@ describe('the register dialog’s steps', () => {
     ['TEAMS', 'STANDARD', ['name'], ['tenantId', 'appId']],
     ['WEBHOOK', 'STANDARD', ['name'], ['maxPerMinute']],
     ['WEBHOOK', 'SECRET_HEADER', ['name'], ['secretHeader', 'maxPerMinute']],
+    [
+      'WEBHOOK',
+      'BODY_SIGNATURE',
+      ['name'],
+      [
+        'signatureHeader',
+        'signaturePrefix',
+        'deliveryIdHeader',
+        'signatureTimestamp',
+        'maxPerMinute',
+      ],
+    ],
     ['FEED', 'STANDARD', ['name', 'baseUrl'], ['pollIntervalSeconds']],
   ])('Next on a %s (%s) checks %j, then %j', (kind, scheme, details, settings) => {
     const m = { kind, scheme, accountsRequired: true };
@@ -446,6 +508,56 @@ describe('Systems', () => {
     submitForm(dialog().querySelector('form'));
     await settle();
   }
+
+  it('registers a sender that signs its own way, filled in for it', async () => {
+    await open([]);
+    await startRegistering();
+    await pick('WEBHOOK');
+    await next();
+    typeInto(field('system-name'), 'Linear');
+    await next();
+    field('webhook-scheme-BODY_SIGNATURE')!.click();
+    await settle();
+    await register();
+    expect(text(dialog())).toContain('Enter the header the sender puts its signature in.');
+    http.expectNone(SYSTEMS);
+
+    const senders = dialog().querySelector('[data-testid=webhook-senders]')!;
+    [...senders.querySelectorAll('button')].find((b) => text(b) === 'Linear')!.click();
+    await settle();
+    expect((field('webhook-signature-header') as HTMLInputElement).value).toBe('Linear-Signature');
+    typeInto(field('webhook-signature-timestamp'), 'webhookTimestamp');
+    await register();
+    expect(text(dialog())).toContain('A JSON Pointer such as /webhookTimestamp.');
+    typeInto(field('webhook-signature-timestamp'), '/webhookTimestamp');
+    await register();
+    const req = http.expectOne((r) => r.url === SYSTEMS && r.method === 'POST');
+    const signature = {
+      header: 'Linear-Signature',
+      encoding: 'HEX',
+      prefix: null,
+      deliveryIdHeader: 'Linear-Delivery',
+      timestamp: '/webhookTimestamp',
+    };
+    expect(req.request.body.webhook).toEqual({ scheme: 'BODY_SIGNATURE', mapping: {}, signature });
+    req.flush(
+      aWebhookSystem({
+        id: 'sys-new',
+        webhook: {
+          ...aWebhookSystem().webhook!,
+          scheme: 'BODY_SIGNATURE',
+          signature: { ...signature, encoding: 'HEX' },
+          secret: 'whsec_c2VjcmV0',
+        },
+      }),
+    );
+    await settle();
+    expect(text(dialog().querySelector('[data-testid=webhook-own-secret-hint]'))).toContain(
+      'enter its secret on the system’s page',
+    );
+    byTestId('webhook-secret-done')!.click();
+    await settle();
+  });
 
   it('registers a webhook in steps, shows its secret once, and opens its page only once it is copied', async () => {
     await open([]);

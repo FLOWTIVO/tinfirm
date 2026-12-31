@@ -43,16 +43,24 @@ class WebhooksController implements WebhooksApi {
     @Transactional
     public ResponseEntity<WebhookSecret> rotateWebhookSecret(UUID companyId, UUID systemId,
             @Nullable WebhookRotateRequest request) {
-        if (webhooks.webhook(companyId, systemId).feed()) {
+        WebhookSystems.WebhookSystem system = webhooks.webhook(companyId, systemId);
+        if (system.feed()) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A feed has no secret: Tinfirm reads it, and "
                     + "nobody posts to it");
         }
+        String entered = request != null ? request.getSecret() : null;
+        String refusal = entered != null ? WebhookSystems.refusal(system.scheme(), entered) : null;
+        if (refusal != null) {
+            throw ApiException.invalid(refusal, "secret");
+        }
         String secret = webhookSystems.rotate(companyId, systemId,
-                request != null && Boolean.TRUE.equals(request.getRevokePrevious()));
+                request != null && Boolean.TRUE.equals(request.getRevokePrevious()), entered);
         // This replica reads the new secret at the next delivery; another one when the kept secrets refuse it.
         com.flowtivo.tinfirm.shared.tx.AfterCommit.run(() -> inbox.forget(systemId));
         WebhookSystems.WebhookSystem rotated = webhookSystems.find(companyId, systemId).orElseThrow();
-        return ResponseEntity.ok(new WebhookSecret(secret).previousUntil(ts(rotated.previousUntil())));
+        // The sender's own secret is not repeated: whoever entered it has it.
+        return ResponseEntity.ok(new WebhookSecret(entered == null ? secret : null)
+            .previousUntil(ts(rotated.previousUntil())));
     }
 
     @Override
