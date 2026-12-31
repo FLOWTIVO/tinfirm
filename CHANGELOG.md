@@ -8,11 +8,6 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ## [Unreleased]
 
-### Fixed
-
-- A damaged sign-in link from a chat bot or from the Gmail add-on no longer asks about an earlier one. When a link was opened in a browser tab that still held the token of another, and its own token was cut or changed on the way, the page asked to confirm the earlier link. It now says that the link is incomplete.
-- **Lists keep their code blocks in Jira and Slack.** In what an agent posts there, a code block, a second paragraph or a blank line in a numbered list no longer ends the list, a code block may name more than its language (`` ```java title="A.java" ``), and a quote in a quote reaches Jira Cloud as one quote. Tinfirm now reads the Markdown it converts with commonmark-java ([ADR-0144](docs/adr/0144-commonmark-java-reads-our-markdown.md)). Bold text whose last mark has a colon before it and a letter right after it (`**Goal:**text`) is no Markdown and stays as written.
-
 ## [1.1.0] - unreleased
 
 The first release with new features since 1.0.0. An agent can now earn trust before it acts: **test cases** try it on what happened before, and a trigger in **shadow mode** works on live events and only proposes what it would have written. It also works with **Linear**, **Bitbucket**, feeds and webhooks that are signed the sender's own way, and one agent can review what another changed. The other large ones are the Setup assistant, agents as files with templates, drafts from people's AI clients, notifications outside Tinfirm, security levels for systems and models, two approvers for a tool, access reviews, and the security review of runs with checks of the tool calls that nobody approves. Read the first two upgrade notes before you update.
@@ -73,6 +68,8 @@ The first release with new features since 1.0.0. An agent can now earn trust bef
 - A Viewer who writes to the chat bot is told once that Viewers only read.
 - One person who removed or blocked the Tinfirm app in Microsoft Teams no longer stops the bot for the whole company: Teams answers `403` for that person's chat alone, which Tinfirm took for a refused password, so that the system asked for a new one.
 - Feeds after the first 50 are read. A tick reads at most 50 feeds that are due, but the function that picks them did not see when each was read last, so it picked the same 50 every time. An installation with more than 50 feeds with an active trigger never read the others, and their triggers never fired. They are read after the update: the first read of each records what the feed lists and starts nothing, as for a new feed.
+- Lists keep their code blocks in Jira and Slack. In what an agent posts there, a code block, a second paragraph or a blank line in a numbered list no longer ends the list, a code block may name more than its language (`` ```java title="A.java" ``), and a quote in a quote reaches Jira Cloud as one quote. Tinfirm now reads the Markdown it converts with commonmark-java ([ADR-0144](docs/adr/0144-commonmark-java-reads-our-markdown.md)). Bold text whose last mark has a colon before it and a letter right after it (`**Goal:**text`) is no Markdown and stays as written.
+- A damaged sign-in link from a chat bot or from the Gmail add-on no longer asks about an earlier one. When a link was opened in a browser tab that still held the token of another, and its own token was cut or changed on the way, the page asked to confirm the earlier link. It now says that the link is incomplete.
 
 **People and data**
 
