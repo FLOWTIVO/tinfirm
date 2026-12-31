@@ -39,15 +39,20 @@ export class LinkToken {
   }
 
   /**
-   * Keeps the fragment's token, then sends whoever is not signed in to the login with a `returnUrl`
-   * without it, and drops it from the address of whoever is.
+   * Keeps the fragment's token, or forgets the one it has when the fragment is none. Then sends
+   * whoever is not signed in to the login with a `returnUrl` without it, and drops it from the
+   * address of whoever is.
    */
   readonly guard: CanActivateFn = async (route) => {
     const session = inject(Session);
     const router = inject(Router);
     const companyId = route.paramMap.get('companyId') ?? '';
     const fragment = route.fragment;
-    if (fragment && TOKEN_PATTERN.test(fragment)) this.stash(companyId, fragment);
+    if (fragment) {
+      // A damaged link is no reason to ask about an earlier one, whose token may still be here.
+      if (TOKEN_PATTERN.test(fragment)) this.stash(companyId, fragment);
+      else this.forget(companyId);
+    }
     const user = await session.ensureLoaded();
     if (!user) {
       return router.createUrlTree(['/login'], {
