@@ -1163,8 +1163,9 @@ class SystemService {
         SystemAccess.Caller caller = access.caller(companyId);
         SystemStore.SystemRow system = feed(access.managed(caller, systemId));
         FeedTokens.Scheme scheme = FeedTokens.Scheme.valueOf(input.getScheme().getValue());
-        String token = input.getToken().strip();
-        if (token.isEmpty() || token.length() > MAX_FEED_TOKEN || token.chars().anyMatch(Character::isISOControl)
+        // A password is kept as it was typed: it may begin or end with a space.
+        String token = scheme == FeedTokens.Scheme.BASIC ? input.getToken() : input.getToken().strip();
+        if (token.isBlank() || token.length() > MAX_FEED_TOKEN || token.chars().anyMatch(Character::isISOControl)
                 || (scheme != FeedTokens.Scheme.BASIC && !token.chars().allMatch(c -> c >= 0x20 && c <= 0x7e))) {
             throw ApiException.invalid("token is 1 to " + MAX_FEED_TOKEN + " characters on one line"
                     + (scheme != FeedTokens.Scheme.BASIC ? ", without accents" : ""), "token");

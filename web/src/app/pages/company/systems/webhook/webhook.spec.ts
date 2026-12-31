@@ -371,9 +371,20 @@ describe('the webhook’s page', () => {
       await settle();
       expect(dialog().querySelector('[data-testid=feed-token-error]')).not.toBeNull();
       expect(stored).not.toHaveBeenCalled();
+      // A password keeps the spaces around it.
+      scheme.value = 'BASIC';
+      scheme.dispatchEvent(new Event('change'));
+      await settle();
+      await type('feed-token-username', ' reader ');
       save().click();
       await settle();
-      http.expectOne({ method: 'PUT', url: `${API}/feed/token` }).flush(aFeedSystem());
+      const second = http.expectOne({ method: 'PUT', url: `${API}/feed/token` });
+      expect(second.request.body).toEqual({
+        scheme: 'BASIC',
+        username: 'reader',
+        token: ' feed-token-1 ',
+      });
+      second.flush(aFeedSystem());
       await settle();
       expect(stored).toHaveBeenCalledOnce();
       expect(dialog()).toBeNull();

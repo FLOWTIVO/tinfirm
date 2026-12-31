@@ -231,7 +231,8 @@ export class FeedTokenDialog {
     const scheme = this.scheme();
     const body: FeedTokenRequest = {
       scheme,
-      token: this.token().trim(),
+      // A password may begin or end with a space.
+      token: scheme === 'BASIC' ? this.token() : this.token().trim(),
       ...(scheme === 'BASIC' ? { username: this.username().trim() } : {}),
       ...(scheme === 'HEADER' ? { header: this.header().trim() } : {}),
     };

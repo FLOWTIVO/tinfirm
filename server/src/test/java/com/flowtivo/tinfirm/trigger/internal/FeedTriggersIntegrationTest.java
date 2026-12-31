@@ -391,13 +391,13 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             .isFalse();
         assertThat(bench.admin().post(test, Map.of()).json().get("ok").asBoolean()).isTrue();
 
-        // A refused token is said as such; the feed's other ways to take one.
+        // A refused token is said as such; the feed's other ways to take one, a password with its spaces.
         bench.admin().put(token, Map.of("scheme", "BEARER", "token", "wrong"));
         assertThat(bench.admin().post(test, Map.of()).json().get("message").asString())
             .contains("401", "does not accept the token");
-        FEEDS.stubFor(get(urlPathEqualTo(path)).withBasicAuth("ann", "p:ä").willReturn(aResponse()
+        FEEDS.stubFor(get(urlPathEqualTo(path)).withBasicAuth("ann", " p:ä ").willReturn(aResponse()
             .withBody(rss())));
-        bench.admin().put(token, Map.of("scheme", "BASIC", "username", "ann", "token", "p:ä"));
+        bench.admin().put(token, Map.of("scheme", "BASIC", "username", "ann", "token", " p:ä "));
         assertThat(bench.admin().post(test, Map.of()).json().get("ok").asBoolean()).isTrue();
         FEEDS.stubFor(get(urlPathEqualTo(path)).withHeader("PRIVATE-TOKEN", equalTo("t-2"))
             .withHeader("Authorization", absent())
