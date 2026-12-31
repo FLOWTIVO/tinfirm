@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -939,6 +940,7 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
         for (Map<String, Object> refused : List.<Map<String, Object>>of(Map.of("shown", "CHOSEN"),
                 Map.of("shown", "NONE", "clientIds", List.of(INSPECTOR)),
                 Map.of("shown", "NONE", "restrictedToo", true),
+                Map.of("shown", "CHOSEN", "clientIds", Collections.singletonList(null)),
                 Map.of("shown", "CHOSEN", "clientIds", List.of("no-such-app")),
                 Map.of("shown", "CHOSEN", "clientIds", List.of("https://claude.example")),
                 Map.of("shown", "CHOSEN", "clientIds", List.of("https://Claude.example/client.json")))) {

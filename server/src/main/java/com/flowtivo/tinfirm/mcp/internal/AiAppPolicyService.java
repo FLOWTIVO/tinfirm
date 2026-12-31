@@ -145,8 +145,11 @@ class AiAppPolicyService implements ClientLevels {
 
     /** The chosen apps, sorted, each once: none for {@code NONE}, at least one for {@code CHOSEN}. */
     private List<String> chosen(AiAppPolicyRequest request) {
-        List<String> clientIds = List.copyOf(new TreeSet<>(Objects.requireNonNullElse(request.getClientIds(),
-                List.<String>of())));
+        List<String> requested = Objects.requireNonNullElse(request.getClientIds(), List.of());
+        if (requested.stream().anyMatch(Objects::isNull)) {
+            throw ApiException.invalid("Every app needs its client id", "clientIds");
+        }
+        List<String> clientIds = List.copyOf(new TreeSet<>(requested));
         if (request.getShown() == AiAppsShown.NONE) {
             if (!clientIds.isEmpty() || Boolean.TRUE.equals(request.getRestrictedToo())) {
                 throw ApiException.invalid("With NONE there is nothing to choose: no apps, and restrictedToo false",
