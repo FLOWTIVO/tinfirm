@@ -10,6 +10,7 @@ import type {
   TriggerPreviewAccount,
 } from '../../../api/generated/models';
 import { formatDay } from '../../../shared/labels';
+import { capitalised } from '../../../shared/words';
 import {
   fillFromChoice,
   type RowOption,
@@ -327,7 +328,7 @@ export class TriggerAccountsFields {
   protected readonly payerState = computed(() => {
     const payer = this.choices().find((c) => c.principalId === this.draft().payerPrincipalId);
     const text = payer ? this.budgetText(payer) : '';
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return capitalised(text);
   });
 
   private optionsOf(systemId: string, current: string | undefined): RowOption[] {

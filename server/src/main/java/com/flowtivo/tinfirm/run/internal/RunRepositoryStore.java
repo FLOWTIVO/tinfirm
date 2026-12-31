@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.run.TurnSource;
  * cloned with a binding's token, by epoch, which a later assignment does not replace (ADR-0116).
  */
 @Repository
+@RequiredArgsConstructor
 class RunRepositoryStore {
 
     private static final String COLUMNS = """
@@ -32,10 +34,6 @@ class RunRepositoryStore {
             head_sha, commits, component_id, epoch, binding_version""";
 
     private final JdbcClient jdbc;
-
-    RunRepositoryStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * One repository of a run.

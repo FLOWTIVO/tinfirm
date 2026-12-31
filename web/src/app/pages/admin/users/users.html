@@ -300,37 +300,15 @@
 </hlm-dialog>
 
 <!-- Deactivate -->
-<hlm-alert-dialog
-  [state]="deactivateOpen() ? 'open' : 'closed'"
+<app-confirm-dialog
+  [open]="deactivateOpen()"
+  heading="Deactivate {{ deactivating()?.displayName }}?"
+  confirmLabel="Deactivate"
+  [busy]="!!busyId()"
+  [error]="deactivateError()"
+  (confirm)="confirmDeactivate()"
   (closed)="deactivateOpen.set(false)"
 >
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Deactivate {{ deactivating()?.displayName }}?</h2>
-      <p hlmAlertDialogDescription>
-        Their sessions end right away and they can't sign in until you activate them again. Their
-        memberships stay.
-      </p>
-    </hlm-alert-dialog-header>
-    @if (deactivateError(); as message) {
-      <div hlmAlert variant="destructive">
-        <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-        <p hlmAlertDescription>{{ message }}</p>
-      </div>
-    }
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="!!busyId()">Cancel</button>
-      <button
-        hlmAlertDialogAction
-        variant="destructive"
-        [disabled]="!!busyId()"
-        (click)="confirmDeactivate()"
-      >
-        @if (busyId()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Deactivate
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+  Their sessions end right away and they can't sign in until you activate them again. Their
+  memberships stay.
+</app-confirm-dialog>

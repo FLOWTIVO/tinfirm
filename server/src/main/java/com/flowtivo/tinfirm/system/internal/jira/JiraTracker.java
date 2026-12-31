@@ -8,7 +8,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -24,6 +23,7 @@ import com.flowtivo.tinfirm.system.SystemWrites;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.tools.Failures;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.Subject;
 import com.flowtivo.tinfirm.system.internal.tools.Tracker;
 
@@ -57,8 +57,6 @@ public final class JiraTracker implements Tracker {
     private static final Pattern BLOCK_START = Pattern.compile("^(h[1-6]\\.\\s|[*#-]+\\s|\\||bq\\.\\s|\\{|!).*",
             Pattern.DOTALL);
 
-    private final OutboundHttp http;
-
     private final boolean cloud;
 
     /** Where the API is: the site, or Atlassian's gateway for a Cloud OAuth grant. */
@@ -67,14 +65,33 @@ public final class JiraTracker implements Tracker {
     /** The site, where an issue's page is. */
     private final String siteUrl;
 
-    private final String authorization;
+    private final JsonApi api;
 
     private JiraTracker(OutboundHttp http, boolean cloud, String apiBase, String siteUrl, String authorization) {
-        this.http = http;
         this.cloud = cloud;
         this.apiBase = apiBase;
         this.siteUrl = siteUrl;
-        this.authorization = authorization;
+        this.api = api(http, cloud, apiBase, authorization, refusal(cloud));
+    }
+
+    static JsonApi api(OutboundHttp http, boolean cloud, String apiBase, String authorization,
+            JsonApi.Refusal refusal) {
+        return new JsonApi(http, apiBase, name(cloud), Map.of("Accept", "application/json", "Authorization",
+                authorization, "X-Atlassian-Token", "no-check"), refusal);
+    }
+
+    static JsonApi.Refusal refusal(boolean cloud) {
+        return (response, body) -> Failures.of(name(cloud), response, messages(response, body), false, null);
+    }
+
+    static String name(boolean cloud) {
+        return cloud ? "Jira Cloud" : "Jira";
+    }
+
+    /** What a Cloud credential sends: an OAuth token as a bearer token, {@code email:api-token} as Basic. */
+    static String cloudAuthorization(String token, boolean oauth) {
+        return oauth ? "Bearer " + token.strip()
+                : "Basic " + Base64.getEncoder().encodeToString(token.strip().getBytes(StandardCharsets.UTF_8));
     }
 
     /** Jira Data Center at its base URL: a personal access token or an OAuth access token, as a bearer token. */
@@ -89,9 +106,7 @@ public final class JiraTracker implements Tracker {
      * @param apiBase the gateway for an OAuth token, else the site
      */
     public static JiraTracker cloud(OutboundHttp http, String siteUrl, String apiBase, String token, boolean oauth) {
-        String authorization = oauth ? "Bearer " + token.strip()
-                : "Basic " + Base64.getEncoder().encodeToString(token.strip().getBytes(StandardCharsets.UTF_8));
-        return new JiraTracker(http, true, apiBase, siteUrl, authorization);
+        return new JiraTracker(http, true, apiBase, siteUrl, cloudAuthorization(token, oauth));
     }
 
     /**
@@ -110,7 +125,7 @@ public final class JiraTracker implements Tracker {
 
     @Override
     public String name() {
-        return cloud ? "Jira Cloud" : "Jira";
+        return name(cloud);
     }
 
     private String api() {
@@ -126,7 +141,7 @@ public final class JiraTracker implements Tracker {
     /** {@code GET …/issue/{key}}, and its newest comments when the issue's own list was cut. */
     @Override
     public CallResult<Subject> get(String key, int comments) {
-        CallResult<Subject> read = call(get(issueUrl(key) + "?fields=" + Json.encode(FIELDS)), body -> {
+        CallResult<Subject> read = api.call(api.get(issueUrl(key) + "?fields=" + Json.encode(FIELDS)), body -> {
             Subject issue = issue(body, cloud);
             return issue != null ? CallResult.ok(withUrl(issue))
                     : CallResult.failed(CallResult.Kind.INVALID, name() + " returned no usable issue");
@@ -138,7 +153,7 @@ public final class JiraTracker implements Tracker {
         String uri = cloud ? issueUrl(issue.key()) + "/comment?orderBy=-created&maxResults=" + comments
                 : issueUrl(issue.key()) + "/comment?startAt=" + Math.max(0, issue.commentTotal() - comments)
                         + "&maxResults=" + comments;
-        CallResult<List<Subject.Comment>> newest = call(get(uri),
+        CallResult<List<Subject.Comment>> newest = api.call(api.get(uri),
                 body -> CallResult.ok(comments(body.get("comments"), cloud)));
         return CallResult.ok(newest.value() != null ? issue.withComments(newest.value()) : issue);
     }
@@ -149,7 +164,7 @@ public final class JiraTracker implements Tracker {
         String uri = cloud
                 ? JiraSearch.cloudUrl(api(), query, SEARCH_FIELDS, limit, null)
                 : JiraSearch.dataCenterUrl(api(), query, SEARCH_FIELDS, 0, limit);
-        return call(get(uri), body -> {
+        return api.call(api.get(uri), body -> {
             List<Subject> issues = new ArrayList<>();
             JsonNode items = body.get("issues");
             if (items != null && items.isArray()) {
@@ -179,7 +194,7 @@ public final class JiraTracker implements Tracker {
             String wiki = JiraMarkup.toWiki(markdown);
             body = label != null ? labelled("*" + plain(label) + "*", wiki) : wiki;
         }
-        return call(post(issueUrl(key) + "/comment", Map.of("body", body)), response -> {
+        return api.call(api.send("POST", issueUrl(key) + "/comment", Map.of("body", body)), response -> {
             Long id = Json.longValue(response, "id");
             return id != null
                     ? CallResult.ok(new Subject.Posted(Long.toString(id), page(key, "?focusedCommentId=" + id)))
@@ -190,7 +205,7 @@ public final class JiraTracker implements Tracker {
     /** {@code GET …/issue/{key}/transitions}: what the issue's current status offers. */
     @Override
     public CallResult<List<Subject.Transition>> transitions(String key) {
-        return call(get(issueUrl(key) + "/transitions"), body -> {
+        return api.call(api.get(issueUrl(key) + "/transitions"), body -> {
             List<Subject.Transition> transitions = new ArrayList<>();
             JsonNode items = body.get("transitions");
             if (items != null && items.isArray()) {
@@ -209,7 +224,7 @@ public final class JiraTracker implements Tracker {
     /** {@code POST …/issue/{key}/transitions}. */
     @Override
     public CallResult<Boolean> transition(String key, String transitionId) {
-        return call(post(issueUrl(key) + "/transitions", Map.of("transition", Map.of("id", transitionId))),
+        return api.call(api.send("POST", issueUrl(key) + "/transitions", Map.of("transition", Map.of("id", transitionId))),
                 body -> CallResult.ok(true));
     }
 
@@ -225,11 +240,11 @@ public final class JiraTracker implements Tracker {
         byte[] head = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name
                 + "\"\r\nContent-Type: " + type + "\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
-        HttpRequest request = request(issueUrl(key) + "/attachments")
+        HttpRequest request = api.request(issueUrl(key) + "/attachments")
             .header("Content-Type", "multipart/form-data; boundary=" + boundary)
             .POST(HttpRequest.BodyPublishers.ofByteArrays(List.of(head, content, tail)))
             .build();
-        return call(request, body -> {
+        return api.call(request, body -> {
             JsonNode first = body.isArray() && !body.isEmpty() ? body.get(0) : body;
             String id = Json.textOrNumber(first, "id");
             return id != null ? CallResult.ok(id)
@@ -240,7 +255,7 @@ public final class JiraTracker implements Tracker {
     /** {@code GET …/issue/{key}?fields=attachment}: the issue's attachments by name and size. */
     @Override
     public CallResult<List<SystemWrites.Attachment>> attachments(String key) {
-        return call(get(issueUrl(key) + "?fields=attachment"), body -> {
+        return api.call(api.get(issueUrl(key) + "?fields=attachment"), body -> {
             List<SystemWrites.Attachment> attachments = new ArrayList<>();
             JsonNode fields = body.get("fields");
             JsonNode items = fields != null ? fields.get("attachment") : null;
@@ -264,7 +279,7 @@ public final class JiraTracker implements Tracker {
      */
     @Override
     public CallResult<String> remoteLink(String key, String url, String title) {
-        return call(post(issueUrl(key) + "/remotelink", Map.of("globalId", "tinfirm:" + url, "object",
+        return api.call(api.send("POST", issueUrl(key) + "/remotelink", Map.of("globalId", "tinfirm:" + url, "object",
                 Map.of("url", url, "title", title))), body -> {
                     String id = Json.textOrNumber(body, "id");
                     return CallResult.ok(id != null ? id : "");
@@ -277,41 +292,6 @@ public final class JiraTracker implements Tracker {
     }
 
     // ---- HTTP ------------------------------------------------------------------------------------------------------
-
-    /** Sends the request; any 2xx is success (Jira is not uniform about 200, 201 and 204). */
-    private <T> CallResult<T> call(HttpRequest request, Function<JsonNode, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(apiBase, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(Failures.of(name(), response, messages(response, parsed), false, null));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, name() + " answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed);
-    }
-
-    private HttpRequest get(String uri) {
-        return request(uri).GET().build();
-    }
-
-    private HttpRequest post(String uri, Object body) {
-        return request(uri).POST(HttpRequest.BodyPublishers.ofString(Json.write(body)))
-            .header("Content-Type", "application/json")
-            .build();
-    }
-
-    private HttpRequest.Builder request(String uri) {
-        return http.request(uri)
-            .header("Accept", "application/json")
-            .header("Authorization", authorization)
-            .header("X-Atlassian-Token", "no-check");
-    }
 
     private Subject withUrl(Subject issue) {
         return issue.withUrl(page(issue.key(), ""));
@@ -367,11 +347,6 @@ public final class JiraTracker implements Tracker {
                     comment.body() != null ? comment.body() : "", comment.created()));
         }
         return comments;
-    }
-
-    /** A user: Data Center's by name, Cloud's by account id; null without one (an app, a deleted account). */
-    static Subject.@Nullable User user(@Nullable JsonNode node, boolean cloud) {
-        return user(JiraIssues.user(node), cloud);
     }
 
     private static Subject.@Nullable User user(JiraIssue.@Nullable User user, boolean cloud) {

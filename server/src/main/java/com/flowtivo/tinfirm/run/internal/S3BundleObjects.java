@@ -4,7 +4,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,12 +13,8 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.ListMultipartUploadsResponse;
@@ -30,6 +25,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 import com.flowtivo.tinfirm.shared.id.Ids;
+import com.flowtivo.tinfirm.shared.net.S3Clients;
 
 /**
  * The bundles' objects in a bucket that speaks the S3 API (ADR-0097): DigitalOcean Spaces, Ceph RGW (OpenShift Data
@@ -51,18 +47,8 @@ final class S3BundleObjects implements BundleObjects, AutoCloseable {
     private final String prefix;
 
     S3BundleObjects(SessionBundleProperties.S3 settings) {
-        var builder = S3Client.builder()
-            .region(Region.of(settings.region()))
-            .credentialsProvider(StaticCredentialsProvider
-                .create(AwsBasicCredentials.create(settings.accessKeyId(), settings.secretAccessKey())))
-            .forcePathStyle(settings.pathStyle())
-            .httpClientBuilder(UrlConnectionHttpClient.builder()
-                .connectionTimeout(Duration.ofSeconds(10))
-                .socketTimeout(Duration.ofSeconds(60)));
-        if (settings.endpoint() != null && !settings.endpoint().isBlank()) {
-            builder.endpointOverride(URI.create(settings.endpoint()));
-        }
-        this.s3 = builder.build();
+        this.s3 = S3Clients.of(settings.endpoint(), settings.region(), settings.pathStyle(), settings.accessKeyId(),
+                settings.secretAccessKey(), Duration.ofSeconds(60));
         this.bucket = settings.bucket();
         this.prefix = settings.prefix();
     }

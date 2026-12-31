@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,7 +44,6 @@ import com.flowtivo.tinfirm.skill.SkillInfo;
 import com.flowtivo.tinfirm.skill.Skills;
 import com.flowtivo.tinfirm.system.RepositoryInfo;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
@@ -57,6 +57,7 @@ import com.flowtivo.tinfirm.system.ToolInfo;
  * chosen for the effect it has now, so that a tool that becomes a write between the review and its apply asks (I19).
  */
 @Component
+@RequiredArgsConstructor
 class AgentFiles implements AgentImports {
 
     /** Leads the words of the file's author, which are not Tinfirm's. */
@@ -73,16 +74,6 @@ class AgentFiles implements AgentImports {
     private final Skills library;
 
     private final CompanyAccessGuard companyAccess;
-
-    AgentFiles(AgentService agents, AgentStore store, AgentIsolations isolations, Systems systems, Skills library,
-            CompanyAccessGuard companyAccess) {
-        this.agents = agents;
-        this.store = store;
-        this.isolations = isolations;
-        this.systems = systems;
-        this.library = library;
-        this.companyAccess = companyAccess;
-    }
 
     /** An agent's file, with the name it is saved under. */
     record Export(String fileName, String text) {

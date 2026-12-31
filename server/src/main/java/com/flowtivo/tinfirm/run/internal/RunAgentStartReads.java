@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.run.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.run.RunAgentStart;
  * worked on the subscription without one of them stored. Such a run may always have started.
  */
 @Component
+@RequiredArgsConstructor
 class RunAgentStartReads implements RunAgentStart {
 
     private final RunStore runs;
@@ -23,12 +25,6 @@ class RunAgentStartReads implements RunAgentStart {
     private final RunEventStore events;
 
     private final ModelRelay relay;
-
-    RunAgentStartReads(RunStore runs, RunEventStore events, ModelRelay relay) {
-        this.runs = runs;
-        this.events = events;
-        this.relay = relay;
-    }
 
     @Override
     @Transactional(readOnly = true)

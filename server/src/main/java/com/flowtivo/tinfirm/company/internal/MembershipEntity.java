@@ -12,6 +12,7 @@ import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.access.CompanyRole;
@@ -20,6 +21,7 @@ import com.flowtivo.tinfirm.shared.access.RoleSource;
 @Entity
 @Table(name = "company_membership")
 @IdClass(MembershipEntity.Key.class)
+@Getter
 class MembershipEntity {
 
     @Id
@@ -85,40 +87,12 @@ class MembershipEntity {
         this.updatedAt = now;
     }
 
-    public @Nullable String getScimExternalId() {
-        return scimExternalId;
-    }
-
-    public @Nullable Instant getScimSuspendedAt() {
-        return scimSuspendedAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
     private static RoleSource ownersSource(CompanyRole role, RoleSource source) {
         return role == CompanyRole.OWNER ? RoleSource.APP : source;
     }
 
-    public UUID getCompanyId() {
-        return companyId;
-    }
-
-    public UUID getUserId() {
-        return userId;
-    }
-
-    public CompanyRole getRole() {
-        return role;
-    }
-
     public RoleSource getRoleSource() {
         return RoleSource.parse(roleSource);
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
     }
 
     record Key(UUID companyId, UUID userId) implements Serializable {

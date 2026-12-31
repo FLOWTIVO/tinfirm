@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * accounts of the starting workspace. Reads only Tinfirm's rows: nothing here calls a system.
  */
 @Service
+@RequiredArgsConstructor
 class ReadinessService {
 
     private final SettingsService settings;
@@ -64,17 +66,6 @@ class ReadinessService {
     private final RunnerConnections connections;
 
     private final ModelHostings hostings;
-
-    ReadinessService(SettingsService settings, Systems systems, Accounts accounts, ModelAccess modelAccess,
-            Hosts hosts, RunnerConnections connections, ModelHostings hostings) {
-        this.connections = connections;
-        this.hostings = hostings;
-        this.settings = settings;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.modelAccess = modelAccess;
-        this.hosts = hosts;
-    }
 
     @Transactional(readOnly = true)
     public AgentReadiness readiness(UUID companyId, UUID agentId) {

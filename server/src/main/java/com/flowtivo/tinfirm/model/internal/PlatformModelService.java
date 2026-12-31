@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code tinfirm-task:{purpose}} in LiteLLM's spend logs, and the key is synced after it, so that its spend shows.
  */
 @Service
+@RequiredArgsConstructor
 class PlatformModelService implements PlatformModel {
 
     /** The longest a platform request may take. */
@@ -61,20 +63,6 @@ class PlatformModelService implements PlatformModel {
     private final ModelPricing pricing;
 
     private final ModelsWithoutPriceStore allowedWithoutPrice;
-
-    PlatformModelService(ModelSettingsStore settings, ModelKeyStore keys, Gateways gateways, GatewayAdapter adapter,
-            VaultService vault, KeyWork work, SystemTransactions transactions, ModelPricing pricing,
-            ModelsWithoutPriceStore allowedWithoutPrice) {
-        this.pricing = pricing;
-        this.allowedWithoutPrice = allowedWithoutPrice;
-        this.settings = settings;
-        this.keys = keys;
-        this.gateways = gateways;
-        this.adapter = adapter;
-        this.vault = vault;
-        this.work = work;
-        this.transactions = transactions;
-    }
 
     @Override
     public boolean allows(UUID companyId, String model) {

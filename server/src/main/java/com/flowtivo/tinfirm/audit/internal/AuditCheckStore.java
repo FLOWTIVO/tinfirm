@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Repository;
  * chain's for instance admins.
  */
 @Repository
+@RequiredArgsConstructor
 class AuditCheckStore {
 
     private static final String COLUMNS = "id, company_id, checked_at, ok, from_seq, failure, first_invalid_seq,"
@@ -32,10 +34,6 @@ class AuditCheckStore {
     static final int KEPT = 400;
 
     private final JdbcClient jdbc;
-
-    AuditCheckStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * One check of a chain.

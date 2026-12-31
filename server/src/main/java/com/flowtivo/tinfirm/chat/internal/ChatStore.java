@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,15 +35,12 @@ import tools.jackson.databind.json.JsonMapper;
  * again in its company's tenant context.
  */
 @Repository
+@RequiredArgsConstructor
 class ChatStore {
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    ChatStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- systems by id (C2) ---------------------------------------------------------------------------------------
 
@@ -289,12 +287,6 @@ class ChatStore {
     void stale(UUID systemId, String externalId) {
         jdbc.sql("UPDATE chat_user SET checked_at = NULL, audience = NULL WHERE system_id = ? AND external_id = ?")
             .params(systemId, externalId)
-            .update();
-    }
-
-    void dmRef(UUID systemId, String externalId, Map<String, Object> dmRef) {
-        jdbc.sql("UPDATE chat_user SET dm_ref = CAST(? AS jsonb) WHERE system_id = ? AND external_id = ?")
-            .params(JSON.writeValueAsString(dmRef), systemId, externalId)
             .update();
     }
 
@@ -616,21 +608,6 @@ class ChatStore {
             .param(decisionId)
             .query(ChatStore::post)
             .list();
-    }
-
-    List<Post> postsOfBinding(UUID bindingId) {
-        return jdbc.sql("SELECT " + POST_COLUMNS + " FROM chat_post WHERE binding_id = ? ORDER BY created_at")
-            .param(bindingId)
-            .query(ChatStore::post)
-            .list();
-    }
-
-    Optional<Post> postByExternal(UUID systemId, String externalId) {
-        return jdbc.sql("SELECT " + POST_COLUMNS + " FROM chat_post WHERE system_id = ? AND external_id = ?"
-                + " ORDER BY created_at DESC LIMIT 1")
-            .params(systemId, externalId)
-            .query(ChatStore::post)
-            .optional();
     }
 
     private static Post post(ResultSet rs, int row) throws SQLException {

@@ -17,9 +17,8 @@ import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -63,9 +62,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * waits for the next tick.
  */
 @Component
+@Slf4j
 class RunReviewWorker {
-
-    private static final Logger log = LoggerFactory.getLogger(RunReviewWorker.class);
 
     /** The points, and a job's ends of runs, read at a time. */
     static final int BATCH = 200;

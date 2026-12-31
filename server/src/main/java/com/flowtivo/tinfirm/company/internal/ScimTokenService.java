@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +43,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * be stopped after the licence ended; issuing one is Enterprise's ({@link ScimTokens}, under {@code ee/}).
  */
 @Service
+@RequiredArgsConstructor
 class ScimTokenService {
 
     /** The list is not paged: a company holds two active tokens at most, and sees its newest 200. */
@@ -66,21 +68,6 @@ class ScimTokenService {
     private final TinfirmProperties tinfirm;
 
     private final ObjectProvider<ScimDirectory> directory;
-
-    ScimTokenService(ScimTokenStore store, ScimSettings settings, ObjectProvider<ScimTokens> issuing,
-            CompanyAccessGuard companyAccess, CompanyQueries queries, UserDirectory users, AuditLog auditLog,
-            TimeSource time, TinfirmProperties tinfirm, ObjectProvider<ScimDirectory> directory) {
-        this.store = store;
-        this.settings = settings;
-        this.issuing = issuing;
-        this.companyAccess = companyAccess;
-        this.queries = queries;
-        this.users = users;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.tinfirm = tinfirm;
-        this.directory = directory;
-    }
 
     @Transactional(readOnly = true)
     public ScimStatus status(UUID companyId) {

@@ -28,6 +28,7 @@ use crate::control::{Control, Exec, Hidden, ProbeCheck, RefuseCode, Signal, Star
 use crate::files::{self, Limits, ReadOne, Unpacked};
 use crate::frame::{self, Frame, Kind};
 use crate::link::{self, Inbound, InboundReceiver, LinkHandle, Timing};
+use crate::lock;
 use crate::tls::Identity;
 use crate::tunnel::{
     HOST_STREAMS, HostTunnels, MAX_TUNNELS, Opened, Streams, TunnelEnd, next_event,
@@ -105,10 +106,6 @@ struct Established {
     session: Hidden,
     /// What the bridge said of its binary's version.
     build: Option<String>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl BridgeServer {
@@ -649,9 +646,7 @@ impl SessionCore {
 
     /// The sandbox's files and the host's commands there, for as long as the session lasts.
     pub fn files(&self) -> SandboxFiles {
-        SandboxFiles {
-            state: self.state.clone(),
-        }
+        self.control().files()
     }
 
     /// A handle for what may be done at any time while the session lasts, apart from the
@@ -749,22 +744,12 @@ impl SessionCore {
     }
 
     pub async fn signal(&self, signal: Signal) -> Result<()> {
-        self.state
-            .link
-            .send_control(&Control::Signal { signal })
-            .await
-            .map_err(|_| anyhow!("the sandbox bridge's link is closed"))
+        self.control().signal(signal).await
     }
 
     /// SIGTERM to the adapter's process group, SIGKILL after `grace`.
     pub async fn stop(&self, grace: Duration) -> Result<()> {
-        self.state
-            .link
-            .send_control(&Control::Stop {
-                grace_seconds: grace.as_secs().max(1),
-            })
-            .await
-            .map_err(|_| anyhow!("the sandbox bridge's link is closed"))
+        self.control().stop(grace).await
     }
 
     /// The agent that an earlier host started stops, and its further output is dropped
@@ -793,11 +778,7 @@ impl SessionCore {
 
     /// After the adapter has ended: the bridge ends. Waits up to `timeout` for its answer.
     pub async fn close(&self, timeout: Duration) {
-        if let Err(e) = self
-            .state
-            .request(|id| Control::Close { id }, timeout)
-            .await
-        {
+        if let Err(e) = self.control().close(timeout).await {
             tracing::debug!(error = %e, "the sandbox's bridge did not answer the close");
         }
     }
@@ -853,6 +834,44 @@ pub struct SandboxFiles {
 }
 
 impl SandboxFiles {
+    /// Asks for a transfer over a stream of its own: the stream, the request's id and its answer
+    /// to come. `ask` makes the request of the two ids.
+    async fn begin(
+        &self,
+        ask: impl FnOnce(u64, u32) -> Control,
+    ) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let opened = self.state.stream()?;
+        let (id, answer) = self.state.pending();
+        if let Err(e) = self.state.send(id, &ask(id, opened.id())).await {
+            self.state.streams.abort(opened.id());
+            return Err(e);
+        }
+        Ok((opened, id, answer))
+    }
+
+    async fn begin_put(&self, dir: &str) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let dir = dir.to_string();
+        self.begin(|id, stream| Control::Put { id, stream, dir })
+            .await
+    }
+
+    async fn begin_get(
+        &self,
+        dir: &str,
+        paths: Vec<String>,
+        exclude: Vec<String>,
+    ) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let dir = dir.to_string();
+        self.begin(|id, stream| Control::Get {
+            id,
+            stream,
+            dir,
+            paths,
+            exclude,
+        })
+        .await
+    }
+
     /// Packs `host_dir`, without `exclude`, into the sandbox's directory `dir`.
     pub async fn put_dir(
         &self,
@@ -861,18 +880,8 @@ impl SandboxFiles {
         exclude: Vec<String>,
         timeout: Duration,
     ) -> Result<()> {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_put(dir).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let put = Control::Put {
-            id,
-            stream,
-            dir: dir.to_string(),
-        };
-        if let Err(e) = self.state.send(id, &put).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let host_dir = host_dir.to_path_buf();
         let sent = tokio::time::timeout(
             timeout,
@@ -909,18 +918,8 @@ impl SandboxFiles {
     where
         R: tokio::io::AsyncRead + Unpin + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_put(dir).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let put = Control::Put {
-            id,
-            stream,
-            dir: dir.to_string(),
-        };
-        if let Err(e) = self.state.send(id, &put).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         self.state
             .streams
             .run_io(opened, archive, tokio::io::sink());
@@ -948,20 +947,8 @@ impl SandboxFiles {
     where
         W: tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_get(dir, paths, exclude).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let get = Control::Get {
-            id,
-            stream,
-            dir: dir.to_string(),
-            paths,
-            exclude,
-        };
-        if let Err(e) = self.state.send(id, &get).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let (whole_tx, whole) = oneshot::channel();
         self.state.streams.run_io(
             opened,
@@ -1074,20 +1061,8 @@ impl SandboxFiles {
         T: Send + 'static,
         F: FnOnce(&mut dyn std::io::Read) -> Result<T> + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_get(dir, paths, exclude).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let get = Control::Get {
-            id,
-            stream,
-            dir: dir.to_string(),
-            paths,
-            exclude,
-        };
-        if let Err(e) = self.state.send(id, &get).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let received = tokio::time::timeout(
             timeout,
             files::receive(&self.state.streams, opened, consume),

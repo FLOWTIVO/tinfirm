@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.shared.licence.Edition;
  * one), and the SECURITY DEFINER counts of seats over the companies' memberships. Runs in the caller's transaction.
  */
 @Component
+@RequiredArgsConstructor
 class LicenceKeyStore {
 
     /** Where a key is held: in force (or ended), or a renewal waiting for its start. */
@@ -33,10 +35,6 @@ class LicenceKeyStore {
             + " ends_at, key_text, applied_at, applied_by";
 
     private final JdbcClient jdbc;
-
-    LicenceKeyStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A key as stored; {@code keyText} is never returned by the API. */
     record KeyRow(Slot slot, String licenceId, int rev, String customer, Edition edition, @Nullable Integer seats,

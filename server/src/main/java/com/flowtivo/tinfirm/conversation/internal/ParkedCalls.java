@@ -9,9 +9,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
@@ -57,9 +57,9 @@ import tools.jackson.databind.JsonNode;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ParkedCalls implements BindingHook {
-
-    private static final Logger log = LoggerFactory.getLogger(ParkedCalls.class);
 
     private final ParkedCallStore store;
 
@@ -86,25 +86,6 @@ class ParkedCalls implements BindingHook {
     private final TimeSource time;
 
     private final CheckedCalls checks;
-
-    ParkedCalls(ParkedCallStore store, ConversationStore conversations, ConversationCore core, ConversationTools tools,
-            DecisionOps decisions, ToolRunner runner, Settings settings, ConversationWorkers workers,
-            SystemTransactions transactions, ConversationHolds holds, DecisionStore decisionStore, TimeSource time,
-            CheckedCalls checks) {
-        this.checks = checks;
-        this.store = store;
-        this.conversations = conversations;
-        this.core = core;
-        this.tools = tools;
-        this.decisions = decisions;
-        this.runner = runner;
-        this.settings = settings;
-        this.workers = workers;
-        this.transactions = transactions;
-        this.holds = holds;
-        this.decisionStore = decisionStore;
-        this.time = time;
-    }
 
     /** What parking answered. */
     enum Park {

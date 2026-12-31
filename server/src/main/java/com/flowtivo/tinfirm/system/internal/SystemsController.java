@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.system.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.shared.api.model.SystemToolUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class SystemsController implements SystemsApi {
 
     private final SystemService systems;
@@ -36,12 +38,6 @@ class SystemsController implements SystemsApi {
     private final CatalogueService catalogue;
 
     private final GitHubAppService gitHubApps;
-
-    SystemsController(SystemService systems, CatalogueService catalogue, GitHubAppService gitHubApps) {
-        this.gitHubApps = gitHubApps;
-        this.systems = systems;
-        this.catalogue = catalogue;
-    }
 
     @Override
     public ResponseEntity<ExternalSystemPage> listSystems(UUID companyId, Integer limit, @Nullable String cursor) {

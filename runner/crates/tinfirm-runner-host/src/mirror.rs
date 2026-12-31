@@ -47,12 +47,15 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use tinfirm_bridge::to_hex;
+#[cfg(test)]
+use tinfirm_bridge::to_hex as hex;
 use tinfirm_protocol::Secret;
 use tokio::sync::OwnedMutexGuard;
 
 use crate::git::{self, MirrorRef};
 use crate::secure_fs;
-use crate::util::dir_size;
+use crate::util::{dir_size, sha256_hex};
 
 /// Hex characters of SHA-256 in a mirror's name.
 const KEY_LEN: usize = 32;
@@ -71,9 +74,7 @@ pub const STATE_FILE: &str = "tinfirm-mirror.json";
 /// no credential.
 pub fn mirror_key(repo_url: &str, authorization: Option<&Secret>) -> String {
     let principal = match authorization {
-        Some(secret) => {
-            hex(ring::digest::digest(&ring::digest::SHA256, secret.expose().as_bytes()).as_ref())
-        }
+        Some(secret) => sha256_hex(secret.expose().as_bytes()),
         None => "anonymous".to_string(),
     };
     let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
@@ -81,7 +82,7 @@ pub fn mirror_key(repo_url: &str, authorization: Option<&Secret>) -> String {
     ctx.update(repo_url.as_bytes());
     ctx.update(b"\0");
     ctx.update(principal.as_bytes());
-    let mut key = hex(ctx.finish().as_ref());
+    let mut key = to_hex(ctx.finish().as_ref());
     key.truncate(KEY_LEN);
     key
 }
@@ -96,7 +97,7 @@ pub fn credential_mirror_key(repo_url: &str, credential: &str) -> String {
     ctx.update(repo_url.as_bytes());
     ctx.update(b"\0credential:");
     ctx.update(credential.as_bytes());
-    let mut key = hex(ctx.finish().as_ref());
+    let mut key = to_hex(ctx.finish().as_ref());
     key.truncate(KEY_LEN);
     key
 }
@@ -108,14 +109,6 @@ pub fn key_for(repo_url: &str, credential: Option<&str>, authorization: Option<&
         Some(credential) => credential_mirror_key(repo_url, credential),
         None => mirror_key(repo_url, authorization),
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
 }
 
 /// The key of a directory name `<key>.git`, if it is one.

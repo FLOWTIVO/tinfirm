@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.account.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.AccountGrantPage;
 import com.flowtivo.tinfirm.shared.api.model.AccountGrantUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class GrantsController implements GrantsApi {
 
     private final Grants grants;
-
-    GrantsController(Grants grants) {
-        this.grants = grants;
-    }
 
     @Override
     public ResponseEntity<AccountGrantPage> listGrants(UUID companyId, Integer limit, @Nullable String cursor) {

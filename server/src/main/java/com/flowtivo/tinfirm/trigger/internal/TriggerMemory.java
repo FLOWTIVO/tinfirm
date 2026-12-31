@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,16 +23,12 @@ import com.flowtivo.tinfirm.trigger.TriggerMemoryReads;
  * ({@link TriggerMemoryReads}); it reviews none.
  */
 @Service
+@RequiredArgsConstructor
 class TriggerMemory implements TriggerMemoryReads {
 
     private final TriggerService triggers;
 
     private final AgentMemory memory;
-
-    TriggerMemory(TriggerService triggers, AgentMemory memory) {
-        this.triggers = triggers;
-        this.memory = memory;
-    }
 
     @Transactional(readOnly = true)
     public MemoryNotes get(UUID companyId, UUID triggerId) {

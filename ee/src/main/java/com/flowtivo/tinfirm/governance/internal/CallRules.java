@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ import tools.jackson.databind.JsonNode;
  * always a person.
  */
 @Component
+@RequiredArgsConstructor
 class CallRules {
 
     /** How far back a use of the tool makes it known, as the review's baseline (ADR-0125). */
@@ -55,13 +57,6 @@ class CallRules {
 
     /** The tools flagged as new, by run: a later call of one is too, before the first one's event is written. */
     private final Recent flagged = new Recent();
-
-    CallRules(AgentAccessUsage usage, ObjectProvider<AuditRunEvents> events, VaultService vault, TimeSource time) {
-        this.usage = usage;
-        this.events = events;
-        this.vault = vault;
-        this.time = time;
-    }
 
     /** What those of {@code rules} that match say, in their order. */
     List<Flag> flags(CallChecks.Call call, Collection<RunReviewCallRule> rules) {

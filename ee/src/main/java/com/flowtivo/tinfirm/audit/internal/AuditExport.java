@@ -13,9 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -48,9 +47,8 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * chain's order is its {@code seq}, which {@code occurred_at} across replicas need not follow.
  */
 @Component
+@Slf4j
 class AuditExport {
-
-    private static final Logger log = LoggerFactory.getLogger(AuditExport.class);
 
     /** NDJSON, which the generated interface declares as a string. */
     private static final MediaType NDJSON = MediaType.parseMediaType("application/x-ndjson");

@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.bootstrap.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -11,16 +12,12 @@ import com.flowtivo.tinfirm.company.DeclaredCompanies;
  * deployment's declared companies (ADR-0075), which may name that admin as their owner.
  */
 @Component
+@RequiredArgsConstructor
 class BootstrapRunner implements ApplicationRunner {
 
     private final BootstrapService bootstrap;
 
     private final DeclaredCompanies companies;
-
-    BootstrapRunner(BootstrapService bootstrap, DeclaredCompanies companies) {
-        this.bootstrap = bootstrap;
-        this.companies = companies;
-    }
 
     @Override
     public void run(ApplicationArguments args) {

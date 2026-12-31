@@ -24,11 +24,6 @@ public interface ModelHostings {
     /** Every hosting the company's admins confirmed, by its name or prefix ending in {@code *}. */
     Map<String, ModelHosting> confirmed(UUID companyId);
 
-    /** Whether a model may read what a conversation or a system of the level holds. */
-    default boolean meets(UUID companyId, @Nullable String model, SecurityLevel level) {
-        return level == SecurityLevel.STANDARD || of(companyId, model).satisfies(level);
-    }
-
     /**
      * The hosting of a run paid as {@code choice}: a subscription's, or a choice that no longer pays, is
      * {@link ModelHosting#CLOUD}; a budget's is its model's.

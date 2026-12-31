@@ -26,6 +26,7 @@ import type {
 } from '../../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
+import { ErrorAlert } from '../../../../shared/error-alert';
 
 export type MappingField = keyof Mapping;
 
@@ -111,7 +112,16 @@ function modelOf(mapping: Mapping | undefined): Record<MappingField, string> {
  */
 @Component({
   selector: 'app-webhook-mapping',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmFieldImports, HlmInput, HlmSpinner, HlmTextarea],
+  imports: [
+    NgIcon,
+    HlmAlertImports,
+    HlmButton,
+    HlmFieldImports,
+    HlmInput,
+    HlmSpinner,
+    HlmTextarea,
+    ErrorAlert,
+  ],
   providers: [provideIcons({ lucideCircleAlert, lucideCircleCheck, lucideFlaskConical })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
@@ -159,12 +169,7 @@ function modelOf(mapping: Mapping | undefined): Record<MappingField, string> {
           </div>
         }
       </form>
-      @if (saveError(); as message) {
-        <div hlmAlert variant="destructive" data-testid="mapping-error">
-          <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-          <p hlmAlertDescription>{{ message }}</p>
-        </div>
-      }
+      <app-error-alert [message]="saveError()" testId="mapping-error" />
       @if (canManage()) {
         <div class="flex flex-wrap items-center gap-2">
           <button

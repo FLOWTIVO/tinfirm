@@ -15,9 +15,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentMemory;
@@ -66,9 +66,9 @@ import tools.jackson.databind.json.JsonMapper;
  * memories it did not reach stay due. Audited as {@code memory.compacted} when anything changed or a model answered.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class MemoryCompaction {
-
-    private static final Logger log = LoggerFactory.getLogger(MemoryCompaction.class);
 
     static final Duration EVERY = Duration.ofDays(30);
 
@@ -115,20 +115,6 @@ class MemoryCompaction {
     private final TimeSource time;
 
     private final ModelHostings hostings;
-
-    MemoryCompaction(MemoryStore store, PlatformModel platform, MemorySettingsService settings, VaultService vault,
-            Systems systems, SystemTransactions transactions, AuditLog auditLog, TimeSource time,
-            ModelHostings hostings) {
-        this.hostings = hostings;
-        this.store = store;
-        this.platform = platform;
-        this.settings = settings;
-        this.vault = vault;
-        this.systems = systems;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * The notes about one thing a model merges, as they were when they were read, and what they are about in words

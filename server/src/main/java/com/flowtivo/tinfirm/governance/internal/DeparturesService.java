@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +51,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * one is open needs {@code force}.
  */
 @Service
+@RequiredArgsConstructor
 class DeparturesService implements InboxItems {
 
     /** The most open departures {@code GET /departures} lists. */
@@ -74,21 +76,6 @@ class DeparturesService implements InboxItems {
     private final Systems systems;
 
     private final ObjectProvider<TriggerSwitchReads> triggers;
-
-    DeparturesService(CompanyAccessGuard companyAccess, PrincipalSwitches principalSwitches, Principals principals,
-            GroupMembership groups, Accounts accounts, Agents agents, PersonConversations conversations,
-            RunnerDirectory runners, Systems systems, ObjectProvider<TriggerSwitchReads> triggers) {
-        this.companyAccess = companyAccess;
-        this.principalSwitches = principalSwitches;
-        this.principals = principals;
-        this.groups = groups;
-        this.accounts = accounts;
-        this.agents = agents;
-        this.conversations = conversations;
-        this.runners = runners;
-        this.systems = systems;
-        this.triggers = triggers;
-    }
 
     /** {@code GET /members/{userId}/departure}: what removing the member will do. */
     @Transactional(readOnly = true)

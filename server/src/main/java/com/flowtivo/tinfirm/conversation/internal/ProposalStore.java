@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.shared.text.Texts;
  * lock, after its runs, bindings and decisions and before the audit chain head (CONVENTIONS §10).
  */
 @Component
+@RequiredArgsConstructor
 class ProposalStore {
 
     /** The most proposals, and the most observations, a conversation's page shows: the newest. */
@@ -33,10 +35,6 @@ class ProposalStore {
             created_at""";
 
     private final JdbcClient jdbc;
-
-    ProposalStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Where a proposal came from ({@code conversation_proposal.origin}). */
     enum Origin {

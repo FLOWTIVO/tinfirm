@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal.bitbucket;
 import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -12,9 +13,8 @@ import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketPullRequest.Comment;
-import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
-import com.flowtivo.tinfirm.system.internal.tools.PollSupport;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 
 import tools.jackson.databind.JsonNode;
 
@@ -29,18 +29,11 @@ abstract class BitbucketApi {
     /** Comments read of a pull request, at most: the newest. */
     static final int MAX_COMMENTS = 50;
 
-    private final OutboundHttp http;
-
-    private final String origin;
-
-    private final String token;
-
-    private SystemPolls.@Nullable RateLimit rate;
+    private final JsonApi api;
 
     BitbucketApi(OutboundHttp http, String origin, String token) {
-        this.http = http;
-        this.origin = origin;
-        this.token = token.strip();
+        this.api = new JsonApi(http, origin, "Bitbucket", Map.of("Accept", "application/json", "Authorization",
+                "Bearer " + token.strip()), JsonApi.Refusal.forPolls(this::failure));
     }
 
     /** The client of the kind's edition at the system's base URL. */
@@ -100,45 +93,16 @@ abstract class BitbucketApi {
 
     /** The rate limit as Bitbucket last named it, if it did. */
     SystemPolls.@Nullable RateLimit rate() {
-        return rate;
+        return api.rate();
     }
 
     <T> CallResult<T> get(String url, Function<JsonNode, CallResult<T>> handler) {
-        return call(request(url).GET().build(), handler);
+        return api.call(api.get(url), handler);
     }
 
     <T> CallResult<T> send(String method, String url, @Nullable Object body, Function<JsonNode, CallResult<T>> handler) {
-        HttpRequest.Builder request = request(url);
-        if (body != null) {
-            request.header("Content-Type", "application/json");
-        }
-        return call(request.method(method, body != null ? HttpRequest.BodyPublishers.ofString(Json.write(body))
-                : HttpRequest.BodyPublishers.noBody()).build(), handler);
-    }
-
-    private HttpRequest.Builder request(String url) {
-        return http.request(url).header("Accept", "application/json").header("Authorization", "Bearer " + token);
-    }
-
-    private <T> CallResult<T> call(HttpRequest request, Function<JsonNode, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(origin, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        SystemPolls.RateLimit said = PollSupport.rate(response);
-        if (said != null) {
-            rate = said;
-        }
-        JsonNode body = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(failure(response, body), response));
-        }
-        if (body == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "Bitbucket answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(body);
+        return api.call(body != null ? api.send(method, url, body)
+                : api.request(url).method(method, HttpRequest.BodyPublishers.noBody()).build(), handler);
     }
 
     /** Why a call failed: the status and Bitbucket's own words. */

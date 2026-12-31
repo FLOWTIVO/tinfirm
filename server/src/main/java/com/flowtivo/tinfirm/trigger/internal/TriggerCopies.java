@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.conversation.ConversationCopies;
  * were removed are not written anywhere any more.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerCopies implements ConversationCopies {
 
     /** Why a waiting row is dropped. */
@@ -31,12 +33,6 @@ class TriggerCopies implements ConversationCopies {
     private final OutboxStore outbox;
 
     private final OutboxQueue queue;
-
-    TriggerCopies(TriggerStore triggers, OutboxStore outbox, OutboxQueue queue) {
-        this.triggers = triggers;
-        this.outbox = outbox;
-        this.queue = queue;
-    }
 
     @Override
     public void clear(UUID conversationId, Instant at) {

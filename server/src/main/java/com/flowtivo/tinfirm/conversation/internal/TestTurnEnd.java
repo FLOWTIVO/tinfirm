@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +14,7 @@ import com.flowtivo.tinfirm.run.TurnEnded;
  * they decided meanwhile. The turn that tells it ends the test then.
  */
 @Component
+@RequiredArgsConstructor
 class TestTurnEnd implements TurnEndHook {
 
     private final ObjectProvider<ConversationService> conversations;
@@ -20,12 +22,6 @@ class TestTurnEnd implements TurnEndHook {
     private final DecisionReads decisions;
 
     private final BindingStore bindings;
-
-    TestTurnEnd(ObjectProvider<ConversationService> conversations, DecisionReads decisions, BindingStore bindings) {
-        this.conversations = conversations;
-        this.decisions = decisions;
-        this.bindings = bindings;
-    }
 
     @Override
     public void turnEnded(ConversationInfo conversation, TurnEnded.TurnEnd end) {

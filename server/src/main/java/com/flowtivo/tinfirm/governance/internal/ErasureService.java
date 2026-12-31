@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * the retention page does; the erasure that follows it is audited).
  */
 @Service
+@RequiredArgsConstructor
 class ErasureService {
 
     private final ConversationPurge conversations;
@@ -93,26 +95,6 @@ class ErasureService {
     private final TimeSource time;
 
     private final AgentMemory memory;
-
-    ErasureService(ConversationPurge conversations, Conversations conversationInfo, RunPurge runs,
-            RetentionStore store, HoldService holds, Principals principals, Systems systems,
-            ObjectProvider<IdentityContent> identityContent, ObjectProvider<PersonContent> personContent,
-            CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time, AgentMemory memory) {
-        this.conversations = conversations;
-        this.conversationInfo = conversationInfo;
-        this.runs = runs;
-        this.store = store;
-        this.holds = holds;
-        this.principals = principals;
-        this.systems = systems;
-        this.identityContent = identityContent;
-        this.personContent = personContent;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.memory = memory;
-    }
 
     /**
      * What a person's erasure reaches: whether they left, the personal conversations it erases whole, the conversations

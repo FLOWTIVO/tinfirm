@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -23,13 +24,10 @@ import org.springframework.stereotype.Repository;
  * are visible where its events are.
  */
 @Repository
+@RequiredArgsConstructor
 class AuditCheckpointStore {
 
     private final JdbcClient jdbc;
-
-    AuditCheckpointStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The writer's state. */
     record State(UUID instanceId, @Nullable Long lastNumber, @Nullable Instant lastAttemptAt, @Nullable Instant lastSuccessAt,

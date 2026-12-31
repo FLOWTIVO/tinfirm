@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.security.ApiScope;
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.shared.security.ApiScope;
  * it also carries {@code error="invalid_token"}. A path without a valid company id gets the bare challenge. The
  * {@code mcp} module's 403 for a tool beyond the credential's scope is built here too ({@link McpChallengesImpl}).
  */
+@RequiredArgsConstructor
 final class McpChallenge {
 
     static final String INVALID_TOKEN = "invalid_token";
@@ -23,10 +25,6 @@ final class McpChallenge {
     static final String INSUFFICIENT_SCOPE = "insufficient_scope";
 
     private final OAuthResources resources;
-
-    McpChallenge(OAuthResources resources) {
-        this.resources = resources;
-    }
 
     String header(HttpServletRequest request, @Nullable String error) {
         StringBuilder header = new StringBuilder("Bearer");

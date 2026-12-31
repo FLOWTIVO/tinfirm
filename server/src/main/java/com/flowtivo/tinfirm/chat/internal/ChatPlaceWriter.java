@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,7 @@ import com.flowtivo.tinfirm.trigger.PlaceWriter;
  * A delivered row records the message's {@code ts} or activity id, and a {@code system_write} {@code CHAT_MESSAGE}.
  */
 @Component
+@RequiredArgsConstructor
 class ChatPlaceWriter implements PlaceWriter {
 
     /** How long a row waits for a usable bot before it is tried again. */
@@ -61,18 +63,6 @@ class ChatPlaceWriter implements PlaceWriter {
     private final SystemTransactions transactions;
 
     private final TinfirmProperties tinfirm;
-
-    ChatPlaceWriter(ChatPoster poster, ChatSystems chatSystems, PlaceConversations places, PlaceDecisions decisions,
-            PlaceFiles files, ChatChannels channels, SystemTransactions transactions, TinfirmProperties tinfirm) {
-        this.poster = poster;
-        this.chatSystems = chatSystems;
-        this.places = places;
-        this.decisions = decisions;
-        this.files = files;
-        this.channels = channels;
-        this.transactions = transactions;
-        this.tinfirm = tinfirm;
-    }
 
     @Override
     public ConversationInfo.Place place() {

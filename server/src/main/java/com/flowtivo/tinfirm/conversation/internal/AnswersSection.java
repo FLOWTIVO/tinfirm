@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * that has not run yet is told once its result is there. A parked call told by an earlier turn leaves its binding.
  */
 @Component
+@RequiredArgsConstructor
 class AnswersSection implements PromptSection.Answers {
 
     private final DecisionStore decisions;
@@ -40,16 +42,6 @@ class AnswersSection implements PromptSection.Answers {
     private final Systems systems;
 
     private final SystemTransactions transactions;
-
-    AnswersSection(DecisionStore decisions, ParkedCallStore parked, ConversationTools tools, Principals principals,
-            Systems systems, SystemTransactions transactions) {
-        this.decisions = decisions;
-        this.parked = parked;
-        this.tools = tools;
-        this.principals = principals;
-        this.systems = systems;
-        this.transactions = transactions;
-    }
 
     @Override
     public Optional<String> section(TurnContext turn) {

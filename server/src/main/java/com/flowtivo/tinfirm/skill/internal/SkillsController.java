@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.skill.internal;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -22,13 +23,10 @@ import com.flowtivo.tinfirm.shared.api.model.SkillSharesRequest;
 import com.flowtivo.tinfirm.shared.api.model.SkillVersion;
 
 @RestController
+@RequiredArgsConstructor
 class SkillsController implements SkillsApi {
 
     private final SkillService skills;
-
-    SkillsController(SkillService skills) {
-        this.skills = skills;
-    }
 
     @Override
     public ResponseEntity<SkillPage> listSkills(UUID companyId, @Nullable String q, Boolean deleted, Integer limit,

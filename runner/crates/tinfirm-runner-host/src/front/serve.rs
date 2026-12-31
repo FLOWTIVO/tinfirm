@@ -38,6 +38,7 @@ use hyper::body::{Bytes, Frame};
 use tokio::sync::oneshot;
 
 use crate::confine::Status;
+use crate::util::lock;
 
 use super::head::{Backend, BoxError, Declined, ProxyBody, RequestHead, ResponseHead};
 use super::wire::{self, CHECK_REPLY, MAX_TO_FRONT, Service, ToFront, ToMain};
@@ -131,7 +132,7 @@ pub(super) struct Writer {
 impl Writer {
     pub(super) fn send(&self, message: &ToMain) -> Result<(), String> {
         let frame = wire::encode(message, message.max_frame()).map_err(|e| e.to_string())?;
-        let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = lock(&self.lock);
         wire::send_frame(self.socket.as_fd(), &frame, &[])
             .map_err(|e| format!("cannot write the control channel: {e}"))
     }
@@ -140,7 +141,7 @@ impl Writer {
     /// is written under, so that ids reach `run` in the order they grow, whichever of the
     /// runtime's threads makes them. The id comes back with whether the frame went.
     pub(super) fn send_new(&self, make: impl FnOnce(u64) -> ToMain) -> (u64, Result<(), String>) {
-        let mut last = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = lock(&self.lock);
         *last += 1;
         let req = *last;
         let message = make(req);
@@ -323,7 +324,7 @@ impl Drop for AbortNotice {
 
 impl RequestWire {
     fn waiting<T>(&self, req: u64, take: impl FnOnce(&mut Waiting) -> Option<T>) -> Option<T> {
-        let mut waiting = self.0.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        let mut waiting = lock(&self.0.waiting);
         waiting.get_mut(&req).and_then(take)
     }
 
@@ -820,10 +821,6 @@ impl Front {
         self.model.shutdown.cancel();
         self.git.shutdown.cancel();
     }
-}
-
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The check that descriptors arrive: [`CHECK_REPLY`] on the one that came, then it closes.

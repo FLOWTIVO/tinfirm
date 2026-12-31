@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -15,13 +16,10 @@ import org.springframework.stereotype.Repository;
  * notice's key. Row level security limits every statement to the company of the tenant context.
  */
 @Repository
+@RequiredArgsConstructor
 class InboxDismissalStore {
 
     private final JdbcClient jdbc;
-
-    InboxDismissalStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The keys the member dismissed. */
     Set<String> keys(UUID companyId, UUID principalId) {

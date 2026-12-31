@@ -9,6 +9,7 @@ import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { Time } from '../../../shared/time';
 import { EVENT_LABELS, fired, OUTCOME_LABELS } from './trigger-labels';
 
@@ -22,7 +23,7 @@ const PAGE_SIZE = 20;
  */
 @Component({
   selector: 'app-trigger-firings',
-  imports: [RouterLink, HlmButton, HlmSpinner, ErrorState, ListSkeleton, Time],
+  imports: [RouterLink, HlmButton, HlmSpinner, ErrorState, ListSkeleton, LoadMore, Time],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-3' },
   template: `
@@ -111,20 +112,7 @@ const PAGE_SIZE = 20;
           (retry)="firings.retry()"
         />
       } @else if (firings.hasMore()) {
-        <button
-          hlmBtn
-          variant="outline"
-          size="sm"
-          type="button"
-          class="self-center"
-          [disabled]="firings.loadingMore()"
-          (click)="firings.loadMore()"
-        >
-          @if (firings.loadingMore()) {
-            <hlm-spinner aria-hidden="true" />
-          }
-          Load more
-        </button>
+        <app-load-more [list]="firings" buttonClass="self-center" />
       }
     }
   `,

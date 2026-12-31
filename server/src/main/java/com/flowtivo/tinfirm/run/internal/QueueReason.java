@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.run.QueueReasonCode;
@@ -38,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
  *                        reasons while the run waits, and with its assignment to the same host; an assignment to
  *                        another host, and the run's start, drop it.
  */
+@Builder(toBuilder = true, access = AccessLevel.PRIVATE)
 record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable String runnerHostName,
         @Nullable String credentialLabel, @Nullable Integer used, @Nullable Integer limit,
         @Nullable Instant lastSeenAt, @Nullable Instant retryAt, @Nullable String reason,
@@ -179,14 +182,12 @@ record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable 
      * chosen for its agent only, or of the strongest level, not a weaker one (ADR-0113, decision 4).
      */
     QueueReason withIsolationLevel(IsolationLevel level, boolean chosen) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                reason, rejectCode, message, runtime, level, chosen, rejections);
+        return toBuilder().isolationLevel(level).levelChosen(chosen).build();
     }
 
     /** This reason with the run's count of rejections in a row; null drops it. */
     QueueReason withRejections(@Nullable Rejections counted) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                reason, rejectCode, message, runtime, isolationLevel, levelChosen, counted);
+        return toBuilder().rejections(counted).build();
     }
 
     /** The count of rejections in a row when the host made them, else null: another host starts again from none. */
@@ -381,45 +382,35 @@ record QueueReason(QueueReasonCode code, @Nullable UUID runnerHostId, @Nullable 
     // ---- helpers -------------------------------------------------------------------------------------------------
 
     private QueueReason withHost(@Nullable UUID hostId, @Nullable String hostName) {
-        return new QueueReason(code, hostId, hostName, credentialLabel, used, limit, lastSeenAt, retryAt, reason,
-                rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+        return toBuilder().runnerHostId(hostId).runnerHostName(hostName).build();
     }
 
     private QueueReason withLabel(@Nullable String label) {
-        return new QueueReason(code, runnerHostId, runnerHostName, label, used, limit, lastSeenAt, retryAt, reason,
-                rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+        return toBuilder().credentialLabel(label).build();
     }
 
     private QueueReason withLastSeenAt(@Nullable Instant at) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, at, retryAt, reason,
-                rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+        return toBuilder().lastSeenAt(at).build();
     }
 
     private QueueReason withRetryAt(@Nullable Instant at) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, at,
-                reason, rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+        return toBuilder().retryAt(at).build();
     }
 
     private QueueReason withReason(@Nullable String cause) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                Texts.cut(cause, MAX_CODE_LENGTH), rejectCode, message, runtime, isolationLevel, levelChosen,
-                rejections);
+        return toBuilder().reason(Texts.cut(cause, MAX_CODE_LENGTH)).build();
     }
 
     private QueueReason withMessage(@Nullable String text) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                reason, rejectCode, Texts.cut(text, MAX_MESSAGE_LENGTH), runtime, isolationLevel, levelChosen,
-                rejections);
+        return toBuilder().message(Texts.cut(text, MAX_MESSAGE_LENGTH)).build();
     }
 
     private QueueReason withUsage(int usedSlots, int slotLimit) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, usedSlots, slotLimit, lastSeenAt,
-                retryAt, reason, rejectCode, message, runtime, isolationLevel, levelChosen, rejections);
+        return toBuilder().used(usedSlots).limit(slotLimit).build();
     }
 
     private QueueReason withRuntime(RuntimeKind kind) {
-        return new QueueReason(code, runnerHostId, runnerHostName, credentialLabel, used, limit, lastSeenAt, retryAt,
-                reason, rejectCode, message, kind, isolationLevel, levelChosen, rejections);
+        return toBuilder().runtime(kind).build();
     }
 
     private static void put(Map<String, Object> details, String name, @Nullable Object value) {

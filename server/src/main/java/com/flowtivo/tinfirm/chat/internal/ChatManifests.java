@@ -17,6 +17,7 @@ import java.util.zip.ZipOutputStream;
 
 import javax.imageio.ImageIO;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
@@ -39,6 +40,7 @@ import com.flowtivo.tinfirm.system.ChatSystemInfo;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class ChatManifests {
 
     static final List<String> SLACK_BOT_SCOPES = List.of("app_mentions:read", "chat:write", "chat:write.customize",
@@ -57,12 +59,6 @@ class ChatManifests {
     private final CompanyAccessGuard guard;
 
     private final TinfirmProperties tinfirm;
-
-    ChatManifests(ChatAdmin admin, CompanyAccessGuard guard, TinfirmProperties tinfirm) {
-        this.admin = admin;
-        this.guard = guard;
-        this.tinfirm = tinfirm;
-    }
 
     ChatManifest manifest(UUID companyId, UUID systemId) {
         ChatSystemInfo system = admin.inTransaction(() -> {

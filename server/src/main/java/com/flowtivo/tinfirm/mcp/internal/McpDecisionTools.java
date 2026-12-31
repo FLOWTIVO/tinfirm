@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 import java.util.Locale;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -27,6 +28,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
  * point 15). A decision decided here is audited with {@code via CLIENT} and the credential's id.
  */
 @Component
+@RequiredArgsConstructor
 class McpDecisionTools implements McpToolSet {
 
     private static final ConversationView CLIENT = ConversationView.CLIENT;
@@ -38,14 +40,6 @@ class McpDecisionTools implements McpToolSet {
     private final ToolInvoker invoker;
 
     private final Withholding withholding;
-
-    McpDecisionTools(ConversationReads reads, ConversationCommands commands, ToolInvoker invoker,
-            Withholding withholding) {
-        this.reads = reads;
-        this.commands = commands;
-        this.invoker = invoker;
-        this.withholding = withholding;
-    }
 
     @McpTool(name = "get_inbox", title = "What waits for the person",
             description = """

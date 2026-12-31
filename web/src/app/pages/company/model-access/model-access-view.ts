@@ -9,6 +9,7 @@ import type {
 } from '../../../api/generated/models';
 import { parseThresholds } from '../../../shared/governance-labels';
 import { formatDay, formatPeriod, formatUsd } from '../../../shared/labels';
+import { joinWords, withPeriod } from '../../../shared/words';
 
 /**
  * The words of Model access (plan §5): the company's gateway, the default budget, period and models,
@@ -87,12 +88,7 @@ export function gatewayStatus(settings: ModelSettings): GatewayStatusView {
 
 /** Why a test failed, and what that means. */
 export function failedText(reason: string): string {
-  return `${sentence(reason)} Nothing is paid by a budget until a test passes.`;
-}
-
-function sentence(text: string): string {
-  const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  return `${withPeriod(reason)} Nothing is paid by a budget until a test passes.`;
 }
 
 /** The rail's line for the gateway: "Bundled · ready", "Your own · test failed", "Not set up". */
@@ -534,11 +530,9 @@ export interface ReachedPrincipal {
 
 /** "A, B and C"; past `max` names, "A, B, C and 4 more". */
 export function namesPhrase(names: readonly string[], max = 4): string {
-  if (names.length <= 1) return names.join('');
-  if (names.length > max) {
-    return `${names.slice(0, max - 1).join(', ')} and ${names.length - max + 1} more`;
-  }
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return names.length > max
+    ? joinWords([...names.slice(0, max - 1), `${names.length - max + 1} more`])
+    : joinWords(names);
 }
 
 /**

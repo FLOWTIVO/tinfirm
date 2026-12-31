@@ -18,8 +18,6 @@ import org.springframework.data.jpa.repository.Query;
  */
 interface SecretRepository extends JpaRepository<SecretEntity, UUID> {
 
-    Optional<SecretEntity> findByIdAndCompanyId(UUID id, UUID companyId);
-
     /** Any secret of the company, owned or not: for the reveal, which then checks the owner. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from SecretEntity s where s.id = :id and s.companyId = :companyId")

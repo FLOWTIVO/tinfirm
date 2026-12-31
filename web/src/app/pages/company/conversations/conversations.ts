@@ -37,9 +37,9 @@ import { CurrentCompany } from '../../../core/current-company';
 import { pagedResource } from '../../../core/paged-resource';
 import { isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
+import { LoadMore } from '../../../shared/load-more';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { initials } from '../../../shared/forms';
-import { plural } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
@@ -47,6 +47,7 @@ import { formatCost, formatTokens } from '../../../shared/run-status';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
 import { WaitingOnBadge } from '../../../shared/waiting-on';
+import { plural } from '../../../shared/words';
 import {
   type ConversationFilters,
   conversationTitle,
@@ -105,6 +106,7 @@ interface ListParams extends ConversationFilters {
     HlmNativeSelectImports,
     HlmSpinner,
     ErrorState,
+    LoadMore,
     ShadowBadge,
     ListSkeleton,
     PageHeader,
@@ -261,19 +263,7 @@ interface ListParams extends ConversationFilters {
           </ul>
           @if (subjects.hasMore()) {
             <div class="flex justify-center">
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                type="button"
-                [disabled]="subjects.loadingMore()"
-                (click)="subjects.loadMore()"
-              >
-                @if (subjects.loadingMore()) {
-                  <hlm-spinner aria-hidden="true" />
-                }
-                Load more
-              </button>
+              <app-load-more [list]="subjects" />
             </div>
           }
         }
@@ -572,19 +562,7 @@ interface ListParams extends ConversationFilters {
           />
         } @else if (!listLoading() && conversations.hasMore()) {
           <div class="flex justify-center">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              [disabled]="conversations.loadingMore()"
-              (click)="conversations.loadMore()"
-            >
-              @if (conversations.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="conversations" />
           </div>
         }
       }

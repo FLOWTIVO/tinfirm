@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,16 +25,13 @@ import com.flowtivo.tinfirm.shared.sql.Constraints;
  * §3.4, §3.5).
  */
 @Repository
+@RequiredArgsConstructor
 class AgentSkillStore {
 
     /** The foreign key that keeps a switch a narrowing: a skill the agent does not have is refused (I4). */
     static final String SWITCH_KEY = "agent_settings_skill_skill_fk";
 
     private final JdbcClient jdbc;
-
-    AgentSkillStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A skill of an agent at the version it pins. */
     record Pin(UUID skillId, int version) {

@@ -13,9 +13,8 @@ import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -42,9 +41,8 @@ import jakarta.annotation.PreDestroy;
  * A replica that dies between the send and its record sends the notification once more: at least once, never lost.
  */
 @Component
+@Slf4j
 class Deliveries {
-
-    private static final Logger log = LoggerFactory.getLogger(Deliveries.class);
 
     /** The waits after the first tries; the last one repeats. */
     static final List<Duration> WAITS = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2), Duration.ofMinutes(10),

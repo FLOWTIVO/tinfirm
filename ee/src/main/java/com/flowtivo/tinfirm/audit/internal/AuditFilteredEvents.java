@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,13 +21,10 @@ import org.springframework.stereotype.Repository;
  * caller can read.
  */
 @Repository
+@RequiredArgsConstructor
 class AuditFilteredEvents {
 
     private final JdbcClient jdbc;
-
-    AuditFilteredEvents(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Newest first: events of the chain with {@code seq < beforeSeq} (all when null) that match the query, its

@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * is the caller's ({@link TriggerLocks}): the snapshots, then the conversation, then the outbox row.
  */
 @Repository
+@RequiredArgsConstructor
 class OutboxStore {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -58,10 +60,6 @@ class OutboxStore {
             + " OR o.decision_id = ANY (CAST(? AS uuid[])))";
 
     private final JdbcClient jdbc;
-
-    OutboxStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A row to queue.

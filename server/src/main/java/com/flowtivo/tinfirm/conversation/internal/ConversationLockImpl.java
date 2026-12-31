@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.run.ConversationLock;
  * own lock ({@link ConversationStore#lock}), the one every transaction of this module takes first.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationLockImpl implements ConversationLock {
 
     private final ConversationStore store;
-
-    ConversationLockImpl(ConversationStore store) {
-        this.store = store;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.shared.retention.IdentityContent;
  * same comments, decisions and runs, changing nothing.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerIdentityContent implements IdentityContent {
 
     private static final String WORDS = """
@@ -51,11 +53,6 @@ class TriggerIdentityContent implements IdentityContent {
     private final JdbcClient jdbc;
 
     private final ObjectProvider<ConversationCopies> copies;
-
-    TriggerIdentityContent(JdbcClient jdbc, ObjectProvider<ConversationCopies> copies) {
-        this.copies = copies;
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<UUID> conversationsOf(UUID companyId, UUID systemId, String externalId) {

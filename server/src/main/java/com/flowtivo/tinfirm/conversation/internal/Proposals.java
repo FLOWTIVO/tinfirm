@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -67,6 +68,7 @@ import tools.jackson.databind.node.ObjectNode;
  * content and with an erasure.
  */
 @Service
+@RequiredArgsConstructor
 class Proposals implements ShadowConversations {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -109,29 +111,6 @@ class Proposals implements ShadowConversations {
 
     /** Looked up when used: the approved calls' runner records its proposals here. */
     private final ObjectProvider<ApprovedCalls> approved;
-
-    Proposals(ProposalStore store, ConversationStore conversations, ConversationsImpl callers, DecisionStore locks,
-            DecisionPresenter presenter, BindingStore bindings, Accounts accounts, Principals principals,
-            Systems systems, UserDisplayNames users, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time, RunGitRevocations revocations, ConversationSignals signals,
-            ObjectProvider<ApprovedCalls> approved) {
-        this.approved = approved;
-        this.revocations = revocations;
-        this.signals = signals;
-        this.store = store;
-        this.conversations = conversations;
-        this.callers = callers;
-        this.locks = locks;
-        this.presenter = presenter;
-        this.bindings = bindings;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.systems = systems;
-        this.users = users;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * A write to record.

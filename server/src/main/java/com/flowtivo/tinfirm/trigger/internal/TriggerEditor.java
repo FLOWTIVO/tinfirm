@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -96,6 +97,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * The one choice ({@link #choices}) fills a table from "Use the accounts of: …".
  */
 @Component
+@RequiredArgsConstructor
 class TriggerEditor {
 
     static final int MAX_ROWS = 100;
@@ -119,21 +121,6 @@ class TriggerEditor {
     private final TriggerStore store;
 
     private final ObjectProvider<ChannelSources> channelSources;
-
-    TriggerEditor(Agents agents, TriggerSettings triggerSettings, Accounts accounts, Principals principals,
-            ModelAccess modelAccess, Hosts hosts, Systems systems, GroupMembership groups, TriggerStore store,
-            ObjectProvider<ChannelSources> channelSources) {
-        this.store = store;
-        this.channelSources = channelSources;
-        this.agents = agents;
-        this.triggerSettings = triggerSettings;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.modelAccess = modelAccess;
-        this.hosts = hosts;
-        this.systems = systems;
-        this.groups = groups;
-    }
 
     // ---- what is checked -------------------------------------------------------------------------------------------
 

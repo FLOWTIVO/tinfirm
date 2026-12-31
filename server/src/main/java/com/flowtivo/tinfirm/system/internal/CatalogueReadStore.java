@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,16 +24,13 @@ import com.flowtivo.tinfirm.system.internal.http.Json;
  * never read, and is due. A transaction that locks the system's row too locks it first (CONVENTIONS §10).
  */
 @Repository
+@RequiredArgsConstructor
 class CatalogueReadStore {
 
     private static final String COLUMNS = "system_id, company_id, next_read_at, lease_until, read_at, read_with,"
             + " credential_id, credential_required, last_error, last_error_at, failures";
 
     private final JdbcClient jdbc;
-
-    CatalogueReadStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** What a catalogue was read with. */
     enum With {

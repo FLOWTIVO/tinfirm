@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * reviews waits in {@code outbox_review} until the review is approved (T14).
  */
 @Component
+@RequiredArgsConstructor
 class PlaceOutboxImpl implements PlaceOutbox {
 
     private final OutboxStore store;
@@ -38,18 +40,6 @@ class PlaceOutboxImpl implements PlaceOutbox {
     private final OutboxDelivery delivery;
 
     private final TimeSource time;
-
-    PlaceOutboxImpl(OutboxStore store, TriggerStore triggers, Conversations conversations,
-            TriggerConversations triggerConversations, ConversationLock locks, OutboxDelivery delivery,
-            TimeSource time) {
-        this.store = store;
-        this.triggers = triggers;
-        this.conversations = conversations;
-        this.triggerConversations = triggerConversations;
-        this.locks = locks;
-        this.delivery = delivery;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

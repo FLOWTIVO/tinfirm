@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -20,13 +21,10 @@ import com.flowtivo.tinfirm.trigger.TriggerReads;
  * to the same service, with the same inputs, so the client sees exactly what the API shows the caller.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerClientReads implements TriggerReads {
 
     private final TriggerService triggers;
-
-    TriggerClientReads(TriggerService triggers) {
-        this.triggers = triggers;
-    }
 
     @Override
     public TriggerPage list(UUID companyId, Filter filter, @Nullable Integer limit, @Nullable String cursor) {

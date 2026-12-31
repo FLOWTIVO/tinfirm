@@ -4,6 +4,7 @@ import type {
   RunFindingStatus,
   RunReviewJob,
 } from '../../../api/generated/models';
+import { capitalised } from '../../../shared/words';
 
 /**
  * The words of the security review of runs (ADR-0125): a finding's severity and status, a job's
@@ -136,7 +137,7 @@ export function factLabel(key: string): string {
     .replace(/[_-]+/g, ' ')
     .trim()
     .toLowerCase();
-  return words ? words[0].toUpperCase() + words.slice(1) : key;
+  return capitalised(words) || key;
 }
 
 function factText(value: unknown): string {

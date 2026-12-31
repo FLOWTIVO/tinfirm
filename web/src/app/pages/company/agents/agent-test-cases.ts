@@ -12,7 +12,6 @@ import {
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
   lucideColumns2,
   lucideExternalLink,
   lucidePencil,
@@ -20,7 +19,6 @@ import {
   lucidePlus,
   lucideTrash2,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -34,6 +32,7 @@ import type { AgentTest, AgentTestCase, AgentTestChange } from '../../../api/gen
 import { problemMessage } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { pollWhileVisible } from '../../../core/polling';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { LiveDot } from '../../../shared/run-status';
@@ -68,12 +67,12 @@ const POLL_MS = 5_000;
   imports: [
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     AgentTestCaseDialog,
     AgentTestComparisonDialog,
+    ErrorAlert,
     ErrorState,
     ListSkeleton,
     LiveDot,
@@ -81,7 +80,6 @@ const POLL_MS = 5_000;
   ],
   providers: [
     provideIcons({
-      lucideCircleAlert,
       lucideColumns2,
       lucideExternalLink,
       lucidePencil,
@@ -158,12 +156,7 @@ const POLL_MS = 5_000;
             conversations.
           </p>
         }
-        @if (startError(); as message) {
-          <div hlmAlert variant="destructive" role="alert" data-testid="tests-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="startError()" testId="tests-error" />
 
         @if (cases().length === 0) {
           <div
@@ -355,12 +348,7 @@ const POLL_MS = 5_000;
             it was saved from stays.
           </p>
         </hlm-alert-dialog-header>
-        @if (deleteError(); as message) {
-          <div hlmAlert variant="destructive" role="alert">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="deleteError()" />
         <hlm-alert-dialog-footer>
           <button hlmAlertDialogCancel [disabled]="busy()">Keep it</button>
           <button

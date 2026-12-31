@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +35,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * ({@link AuditCheckService}). Each runs in the caller's transaction, after its access check.
  */
 @Component
+@RequiredArgsConstructor
 class AuditCheckResults {
 
     private final AuditCheckStore checks;
@@ -47,16 +49,6 @@ class AuditCheckResults {
     private final TimeSource time;
 
     private final Licensing licensing;
-
-    AuditCheckResults(AuditCheckStore checks, AuditToolsStore acknowledgements, AuditLog auditLog,
-            UserDisplayNames users, TimeSource time, Licensing licensing) {
-        this.checks = checks;
-        this.acknowledgements = acknowledgements;
-        this.auditLog = auditLog;
-        this.users = users;
-        this.time = time;
-        this.licensing = licensing;
-    }
 
     /** The checks of the chain (the instance's when null), newest first. */
     AuditCheckPage checks(@Nullable UUID companyId, @Nullable Integer limit, @Nullable String cursor) {

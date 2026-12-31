@@ -6,9 +6,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
@@ -32,9 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
  * never a run's.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunReviewEvaluator {
-
-    private static final Logger log = LoggerFactory.getLogger(RunReviewEvaluator.class);
 
     static final String TARGET = "run_finding";
 
@@ -47,13 +47,6 @@ class RunReviewEvaluator {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    RunReviewEvaluator(RunFactsReader reader, RunReviewStore store, AuditLog auditLog, TimeSource time) {
-        this.reader = reader;
-        this.store = store;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * @param jobId the job over past runs that evaluates; null when the run just ended

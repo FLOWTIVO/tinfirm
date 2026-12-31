@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -29,16 +30,12 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * </table>
  */
 @Component
+@RequiredArgsConstructor
 class TriggerCallers {
 
     private final Principals principals;
 
     private final GroupMembership groups;
-
-    TriggerCallers(Principals principals, GroupMembership groups) {
-        this.principals = principals;
-        this.groups = groups;
-    }
 
     /**
      * A caller in a company.

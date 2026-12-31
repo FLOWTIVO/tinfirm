@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the MCP endpoint call it ({@link WebhookReads}).
  */
 @Service
+@RequiredArgsConstructor
 class WebhookService implements WebhookReads {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -67,19 +69,6 @@ class WebhookService implements WebhookReads {
     private final AuditReads auditReads;
 
     private final FeedStore feeds;
-
-    WebhookService(CompanyAccessGuard guard, Systems systems, WebhookSystems webhookSystems, WebhookStore store,
-            WebhookReceiver receiver, TriggerStore triggers, TimeSource time, AuditReads auditReads, FeedStore feeds) {
-        this.guard = guard;
-        this.systems = systems;
-        this.webhookSystems = webhookSystems;
-        this.store = store;
-        this.receiver = receiver;
-        this.triggers = triggers;
-        this.time = time;
-        this.auditReads = auditReads;
-        this.feeds = feeds;
-    }
 
     @Override
     @Transactional(readOnly = true)

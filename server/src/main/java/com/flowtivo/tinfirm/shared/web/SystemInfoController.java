@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.shared.web;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.GitProperties;
@@ -12,16 +13,12 @@ import com.flowtivo.tinfirm.shared.config.BuildInfo;
 import com.flowtivo.tinfirm.shared.config.TelemetryStatus;
 
 @RestController
+@RequiredArgsConstructor
 class SystemInfoController implements SystemApi {
 
     private final BuildInfo build;
 
     private final ObjectProvider<TelemetryStatus> telemetry;
-
-    SystemInfoController(BuildInfo build, ObjectProvider<TelemetryStatus> telemetry) {
-        this.build = build;
-        this.telemetry = telemetry;
-    }
 
     /** {@link BuildInfo#commitOf}, which this controller's tests pin. */
     static @Nullable String commitOf(@Nullable String revision, @Nullable GitProperties git) {

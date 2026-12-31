@@ -12,7 +12,7 @@ import {
   untracked,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideTriangleAlert } from '@ng-icons/lucide';
+import { lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
@@ -33,6 +33,7 @@ import type {
 } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { ACCESS_CHOICES, CREDENTIAL_MESSAGES, triggersFollowing } from './credential-labels';
 
@@ -85,9 +86,10 @@ export function borrowedElsewhere(
     HlmFieldImports,
     HlmNativeSelectImports,
     HlmSpinner,
+    ErrorAlert,
     Segmented,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideTriangleAlert })],
+  providers: [provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -112,12 +114,7 @@ export function borrowedElsewhere(
         </hlm-dialog-header>
 
         <form id="lend-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="lend-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="lend-error" />
 
           @if (to() === 'group') {
             <div hlmField>
@@ -181,7 +178,9 @@ export function borrowedElsewhere(
                 <p hlmAlertDescription class="text-foreground text-pretty">
                   {{ pickedName() }} borrows {{ other.name }} on {{ system().name }} now. Lending it
                   {{ credential()?.name }} replaces {{ other.name
-                  }}{{ other.following ? ': ' + other.following + '.' : '; no trigger acts with it.' }}
+                  }}{{
+                    other.following ? ': ' + other.following + '.' : '; no trigger acts with it.'
+                  }}
                 </p>
               </div>
             }

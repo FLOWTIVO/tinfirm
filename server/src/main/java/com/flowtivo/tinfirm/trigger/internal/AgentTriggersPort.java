@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.agent.AgentTriggers;
  * Under row-level security, in the caller's tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class AgentTriggersPort implements AgentTriggers {
 
     private final JdbcClient jdbc;
-
-    AgentTriggersPort(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     @Transactional(readOnly = true)

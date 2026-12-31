@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,6 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * §5.2). The generated interface types the answer as the JSON report; the CSV is the same rows as text.
  */
 @RestController
+@RequiredArgsConstructor
 class SpendController implements SpendApi {
 
     static final MediaType CSV = new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8);
@@ -30,11 +32,6 @@ class SpendController implements SpendApi {
     private final SpendQueryService spend;
 
     private final HttpServletRequest request;
-
-    SpendController(SpendQueryService spend, HttpServletRequest request) {
-        this.spend = spend;
-        this.request = request;
-    }
 
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})

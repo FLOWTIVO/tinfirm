@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.account.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * is the token, or the OAuth grant's JSON.
  */
 @Component
+@RequiredArgsConstructor
 class AccountSecrets {
 
     /** The name of a credential's secret, which the vault lists as managed. */
@@ -29,11 +31,6 @@ class AccountSecrets {
     private final SecretWriter secrets;
 
     private final VaultService vault;
-
-    AccountSecrets(SecretWriter secrets, VaultService vault) {
-        this.secrets = secrets;
-        this.vault = vault;
-    }
 
     /**
      * Stores the value as a new version of the account's secret, or as a new secret when it has none.

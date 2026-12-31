@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,6 +42,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * members' {@code LINK} accounts, which nothing else writes (C4).
  */
 @Component
+@RequiredArgsConstructor
 class ChatAccountsImpl implements ChatAccounts {
 
     private static final String IDENTITY_INDEX = "account_identity_uq";
@@ -62,18 +64,6 @@ class ChatAccountsImpl implements ChatAccounts {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    ChatAccountsImpl(AccountStore store, AccountService accounts, Credentials credentials, Principals principals,
-            Systems systems, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.accounts = accounts;
-        this.credentials = credentials;
-        this.principals = principals;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

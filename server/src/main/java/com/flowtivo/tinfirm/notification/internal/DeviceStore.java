@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -19,6 +20,7 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
 
 /** {@code notification_device}, V106: the browsers on which members take push notifications (ADR-0133). */
 @Repository
+@RequiredArgsConstructor
 class DeviceStore {
 
     /** The most browsers of one member; the oldest goes. */
@@ -41,10 +43,6 @@ class DeviceStore {
     }
 
     private final JdbcClient jdbc;
-
-    DeviceStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The member's browsers, the newest first. */
     List<Row> of(UUID companyId, UUID principalId) {

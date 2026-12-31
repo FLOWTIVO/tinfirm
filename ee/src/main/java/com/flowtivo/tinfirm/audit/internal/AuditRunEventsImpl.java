@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  * for an agent's calls. Row-level security decides which chain the caller reads.
  */
 @Component
+@RequiredArgsConstructor
 class AuditRunEventsImpl implements AuditRunEvents {
 
     private static final JsonMapper DETAILS = JsonMapper.builder().build();
@@ -51,13 +53,6 @@ class AuditRunEventsImpl implements AuditRunEvents {
     private final AuditNames names;
 
     private final AuditEventMapper mapper;
-
-    AuditRunEventsImpl(JdbcClient jdbc, AuditPages pages, AuditNames names, AuditEventMapper mapper) {
-        this.jdbc = jdbc;
-        this.pages = pages;
-        this.names = names;
-        this.mapper = mapper;
-    }
 
     @Override
     public long head(UUID companyId) {

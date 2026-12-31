@@ -10,8 +10,8 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
@@ -65,9 +65,9 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * Each transaction locks the triggers by id, then their conversations (CONVENTIONS §10).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class TriggerKillSwitches implements PrincipalDependents, GroupDependents, DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(TriggerKillSwitches.class);
 
     /** The triggers paused in this transaction because a system's account went, by system (for SYSTEM_REMOVED). */
     private static final String DISCONNECTED = TriggerKillSwitches.class.getName() + ".disconnected";
@@ -92,20 +92,6 @@ class TriggerKillSwitches implements PrincipalDependents, GroupDependents, Dispo
 
     private final ExecutorService executor = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("trigger-gate-", 0).factory());
-
-    TriggerKillSwitches(TriggerStore store, TriggerStates states, TriggerGateImpl gate,
-            TriggerConversations conversations, Principals principals, SystemTransactions transactions,
-            AuditLog auditLog, org.springframework.context.ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.states = states;
-        this.gate = gate;
-        this.conversations = conversations;
-        this.principals = principals;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- in the change's transaction -------------------------------------------------------------------------------
 

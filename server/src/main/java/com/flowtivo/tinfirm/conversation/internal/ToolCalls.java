@@ -11,9 +11,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
@@ -75,9 +75,9 @@ import tools.jackson.databind.json.JsonMapper;
  * bound, a little longer, never cuts one off.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ToolCalls {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolCalls.class);
 
     /** How often a request reads the row of a call that runs elsewhere. */
     static final Duration POLL = Duration.ofMillis(500);
@@ -125,26 +125,6 @@ class ToolCalls {
     private final ConversationWorkers workers;
 
     private final CheckedCalls checks;
-
-    ToolCalls(ConversationCore core, ConversationTools tools, DecisionStore decisionStore, DecisionOps decisions,
-            ParkedCalls parked, ParkedCallStore parkedStore, ToolRunner runner, ToolAudit audit, Settings settings,
-            SystemTools systemTools, SystemTransactions transactions, ToolJournal journal,
-            ConversationWorkers workers, CheckedCalls checks) {
-        this.checks = checks;
-        this.core = core;
-        this.tools = tools;
-        this.decisionStore = decisionStore;
-        this.decisions = decisions;
-        this.parked = parked;
-        this.parkedStore = parkedStore;
-        this.runner = runner;
-        this.audit = audit;
-        this.settings = settings;
-        this.systemTools = systemTools;
-        this.transactions = transactions;
-        this.journal = journal;
-        this.workers = workers;
-    }
 
     /**
      * The checks' outcome: the answer at once, or a call to run with its tool's replay class; {@code proposed} for a

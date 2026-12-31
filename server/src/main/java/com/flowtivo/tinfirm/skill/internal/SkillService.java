@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,6 +59,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * versions and hashes, never the content, and announced ({@link SkillEvents}) in its transaction.
  */
 @Service
+@RequiredArgsConstructor
 class SkillService {
 
     static final String TARGET = "skill";
@@ -93,22 +95,6 @@ class SkillService {
     private final TimeSource time;
 
     private final ObjectProvider<SkillUsage> usage;
-
-    SkillService(SkillStore store, SkillCallers callers, SkillViews views, CompanyAccessGuard companyAccess,
-            GroupMembership groups, Principals principals, VaultService vault, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time, ObjectProvider<SkillUsage> usage) {
-        this.usage = usage;
-        this.store = store;
-        this.callers = callers;
-        this.views = views;
-        this.companyAccess = companyAccess;
-        this.groups = groups;
-        this.principals = principals;
-        this.vault = vault;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- reads -------------------------------------------------------------------------------------------------
 

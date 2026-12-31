@@ -14,12 +14,16 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+#[cfg(test)]
 use ring::digest;
+#[cfg(test)]
+use tinfirm_bridge::to_hex as hex;
 use tinfirm_protocol::{PSL_CONTENT_MAX_LEN, PSL_MAX_BYTES, PslUpdate};
 
 use crate::egress_proxy::Rule;
 use crate::paths::Paths;
 use crate::secure_fs;
+use crate::util::{lock, sha256_hex};
 
 /// The file in the data directory that holds the list as the server sent it (uncompressed).
 pub const FILE_NAME: &str = "public_suffix_list.dat";
@@ -211,7 +215,7 @@ impl PublicSuffixStore {
         list.looks_like_psl()?;
         Ok(Held {
             list,
-            sha256: hex(digest::digest(&digest::SHA256, bytes).as_ref()),
+            sha256: sha256_hex(bytes),
             announced_at: None,
         })
     }
@@ -250,7 +254,7 @@ impl PublicSuffixStore {
     /// the log) the list the host held stays. A failure to write the file is only logged: the
     /// list is in use all the same.
     pub fn apply_update(&self, update: &PslUpdate) -> Result<(), String> {
-        let _serial = self.apply.lock().unwrap_or_else(|e| e.into_inner());
+        let _serial = lock(&self.apply);
         let bytes = decode(update)?;
         let mut held = Self::check(&bytes)?;
         if held.sha256 != update.sha256 {
@@ -336,14 +340,6 @@ fn decode(update: &PslUpdate) -> Result<Vec<u8>, String> {
         return Err(format!("the list is larger than {PSL_MAX_BYTES} bytes"));
     }
     Ok(out)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
 }
 
 #[cfg(test)]

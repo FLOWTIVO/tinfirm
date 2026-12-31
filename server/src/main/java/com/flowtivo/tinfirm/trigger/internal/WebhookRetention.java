@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
@@ -14,6 +15,7 @@ import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
  * {@code webhookDeliveries}. Meanwhile the admins' list shows no body older than 24 hours.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookRetention implements RetainedRecords {
 
     static final Duration ROWS_KEPT = Duration.ofDays(7);
@@ -21,10 +23,6 @@ class WebhookRetention implements RetainedRecords {
     static final Duration BODIES_KEPT = Duration.ofHours(24);
 
     private final WebhookStore store;
-
-    WebhookRetention(WebhookStore store) {
-        this.store = store;
-    }
 
     @Override
     public String kind() {

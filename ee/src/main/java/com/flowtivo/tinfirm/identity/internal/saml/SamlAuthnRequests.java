@@ -13,6 +13,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseCookie;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -46,6 +47,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * earlier request is left to the sweep.
  */
 @Component
+@RequiredArgsConstructor
 class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<AbstractSaml2AuthenticationRequest> {
 
     static final String COOKIE = "TINFIRM_SAML";
@@ -69,13 +71,6 @@ class SamlAuthnRequests implements Saml2AuthenticationRequestRepository<Abstract
     private final TimeSource time;
 
     private final SamlSignIns signIns;
-
-    SamlAuthnRequests(JdbcClient jdbc, SamlRegistrations registrations, TimeSource time, SamlSignIns signIns) {
-        this.jdbc = jdbc;
-        this.registrations = registrations;
-        this.time = time;
-        this.signIns = signIns;
-    }
 
     @Override
     public void saveAuthenticationRequest(@Nullable AbstractSaml2AuthenticationRequest authenticationRequest,

@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -44,9 +44,9 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * file. Logged at INFO with the company, the user, the grant, the size and the outcome; never the file or its name.
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class McpFilesController {
-
-    private static final Logger log = LoggerFactory.getLogger(McpFilesController.class);
 
     static final String PATH = "/api/companies/{companyId}/mcp/files";
 
@@ -57,13 +57,6 @@ class McpFilesController {
     private final Licensing licensing;
 
     private final McpMembers members;
-
-    McpFilesController(StagedFiles files, McpRateLimiter limiter, Licensing licensing, McpMembers members) {
-        this.files = files;
-        this.limiter = limiter;
-        this.licensing = licensing;
-        this.members = members;
-    }
 
     @PostMapping(path = PATH, consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

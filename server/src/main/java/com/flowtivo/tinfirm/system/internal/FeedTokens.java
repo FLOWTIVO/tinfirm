@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,7 @@ import tools.jackson.databind.node.ObjectNode;
  * scheme, host and port) of the feed's URL when it was stored: no other origin is ever sent it, whatever the URL became.
  */
 @Component
+@RequiredArgsConstructor
 class FeedTokens {
 
     /** The settings' field. */
@@ -47,13 +49,6 @@ class FeedTokens {
     private final VaultService vault;
 
     private final TimeSource time;
-
-    FeedTokens(JdbcClient jdbc, SecretWriter secrets, VaultService vault, TimeSource time) {
-        this.jdbc = jdbc;
-        this.secrets = secrets;
-        this.vault = vault;
-        this.time = time;
-    }
 
     /** How a feed's token is sent. */
     enum Scheme {

@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -89,6 +90,7 @@ import com.flowtivo.tinfirm.system.ToolInfo;
  * Each change is announced ({@link AgentEvents}) in its transaction.
  */
 @Service
+@RequiredArgsConstructor
 class AgentService {
 
     static final int MAX_NAME = 100;
@@ -163,30 +165,6 @@ class AgentService {
     private final AgentIsolations isolations;
 
     private final CandidateStore candidates;
-
-    AgentService(AgentStore store, SettingsStore settings, AgentVersions versions, AgentCallers callers,
-            AgentViews views, CompanyAccessGuard companyAccess, Systems systems, GroupMembership groups,
-            ObjectProvider<AgentRuns> runs, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
-            Principals principals, AgentSkills skills, Skills library, AgentIsolations isolations,
-            CandidateStore candidates) {
-        this.isolations = isolations;
-        this.candidates = candidates;
-        this.skills = skills;
-        this.library = library;
-        this.principals = principals;
-        this.store = store;
-        this.settings = settings;
-        this.versions = versions;
-        this.callers = callers;
-        this.views = views;
-        this.companyAccess = companyAccess;
-        this.systems = systems;
-        this.groups = groups;
-        this.runs = runs;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
 
@@ -299,7 +277,7 @@ class AgentService {
                 ? skills.replace(companyId, row.id(), input.getSkills(), caller.userId(), now) : null;
         AgentDefinition definition = store.definition(companyId, row.id());
         versions.first(companyId, row.id(), name, handle, runtimes, definition, now);
-        auditLog.record(agentAudit(AuditAction.AGENT_CREATED, actor, row).build());
+        auditLog.record(AgentVersions.audit(AuditAction.AGENT_CREATED, actor, row).build());
         if (input.getSystems() != null) {
             auditLog.record(toolsAudit(companyId, row.id(), actor, definition, 1, false).build());
         }
@@ -396,7 +374,7 @@ class AgentService {
         }
         AgentVersions.Versioned versioned = versions.next(row, before, name, handle, runtimes, null, now);
         AgentStore.AgentRow after = store.findLive(companyId, agentId).orElseThrow();
-        AuditRecord.Builder changedAudit = agentAudit(AuditAction.AGENT_CHANGED, CurrentActor.actor(), after)
+        AuditRecord.Builder changedAudit = AgentVersions.audit(AuditAction.AGENT_CHANGED, CurrentActor.actor(), after)
             .detail("changed", changed);
         if (changed.contains("isolation")) {
             changedAudit.detail("previousIsolation", AgentIsolations.audited(row.isolationLevel()));
@@ -1278,20 +1256,6 @@ class AgentService {
             .detail("version", version);
         change.details().forEach(audit::detail);
         return audit.build();
-    }
-
-    private static AuditRecord.Builder agentAudit(AuditAction action, Actor actor, AgentStore.AgentRow row) {
-        return AuditRecord.company(row.companyId(), action, actor)
-            .target(AgentVersions.TARGET, row.id())
-            .detail("name", row.name())
-            .detail("handle", row.handle())
-            .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
-            .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
-            .detail("memoryAllowed", row.memoryAllowed())
-            .detail("notificationsAllowed", row.notificationsAllowed())
-            .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
-            .detail("ownerPrincipalId", row.ownerPrincipalId() != null ? row.ownerPrincipalId().toString() : null)
-            .detail("version", row.version());
     }
 
     private static AuditRecord.Builder toolsAudit(UUID companyId, UUID agentId, Actor actor,

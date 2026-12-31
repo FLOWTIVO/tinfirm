@@ -7,9 +7,6 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -32,9 +29,10 @@ import type {
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { plural } from '../../../shared/labels';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
 
@@ -78,19 +76,17 @@ const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
   selector: 'app-notification-settings',
   imports: [
     RouterLink,
-    NgIcon,
-    HlmAlertImports,
     HlmAlertDialogImports,
     HlmButton,
     HlmInput,
     HlmSkeleton,
     HlmSpinner,
     HlmSwitchImports,
+    ErrorAlert,
     ErrorState,
     SettingRow,
     Time,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-5" data-testid="notification-settings">
@@ -361,12 +357,7 @@ const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,}$/;
             </app-setting-row>
           }
         </section>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" data-testid="notification-settings-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" testId="notification-settings-error" />
         <p class="text-muted-foreground max-w-3xl px-1 text-sm text-pretty">
           Outside Tinfirm a message carries its text only for data of the Standard level. Above it,
           it says only that something waits, with a link. Each member chooses their own channels

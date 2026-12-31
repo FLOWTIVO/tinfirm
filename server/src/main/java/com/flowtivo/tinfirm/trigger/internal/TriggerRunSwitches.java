@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.Ordered;
@@ -56,6 +57,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
+@RequiredArgsConstructor
 class TriggerRunSwitches implements CompanyRunsDependents, SystemSwitchDependents {
 
     static final String SYSTEM_PAUSED = "system.paused";
@@ -81,22 +83,6 @@ class TriggerRunSwitches implements CompanyRunsDependents, SystemSwitchDependent
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    TriggerRunSwitches(TriggerStore store, TriggerStates states, TriggerGateImpl gate,
-            TriggerConversations conversations, ConversationLock conversationLock, PollStore polls,
-            PollProperties pollProperties, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.states = states;
-        this.gate = gate;
-        this.conversations = conversations;
-        this.conversationLock = conversationLock;
-        this.polls = polls;
-        this.pollProperties = pollProperties;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- the company's stop ------------------------------------------------------------------------------------------
 

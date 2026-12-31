@@ -11,8 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideSearch } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideSearch } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
@@ -23,6 +22,7 @@ import { listTriggerSubjects, runTrigger } from '../../../api/generated/function
 import type { Trigger, TriggerFiring } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { ErrorAlert } from '../../../shared/error-alert';
 
 /** How long the search waits after a keystroke. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -58,8 +58,8 @@ export function runNowRefusal(error: unknown): string {
  */
 @Component({
   selector: 'app-run-now-dialog',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmDialogImports, HlmInput, HlmLabel, HlmSpinner],
-  providers: [provideIcons({ lucideCircleAlert, lucideSearch })],
+  imports: [NgIcon, HlmButton, HlmDialogImports, HlmInput, HlmLabel, HlmSpinner, ErrorAlert],
+  providers: [provideIcons({ lucideSearch })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -137,12 +137,7 @@ export function runNowRefusal(error: unknown): string {
               </ul>
             }
           }
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="run-now-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="run-now-error" />
         </form>
 
         <hlm-dialog-footer>

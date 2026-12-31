@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
  * row-level security. A case saved from a conversation holds a reference to its first turn and none of its words.
  */
 @Component
+@RequiredArgsConstructor
 class AgentTestStore {
 
     private static final String CASE_COLUMNS = "id, agent_id, name, source_conversation_id, source_run_id, request,"
@@ -40,10 +42,6 @@ class AgentTestStore {
             + " LEFT JOIN agent_test_case k ON k.id = t.case_id AND k.company_id = t.company_id";
 
     private final JdbcClient jdbc;
-
-    AgentTestStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A person's judgement of a test beside the old result. */
     enum Mark {

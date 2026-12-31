@@ -9,8 +9,7 @@ import java.util.regex.Pattern;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -43,11 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @Order(OAuthAccessTokenResolver.ORDER)
+@Slf4j
 class OAuthAccessTokenResolver implements BearerCredentialResolver {
 
     static final int ORDER = PersonalAccessTokenResolver.ORDER + 10;
-
-    private static final Logger log = LoggerFactory.getLogger(OAuthAccessTokenResolver.class);
 
     private static final Pattern JWT = Pattern.compile("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$");
 

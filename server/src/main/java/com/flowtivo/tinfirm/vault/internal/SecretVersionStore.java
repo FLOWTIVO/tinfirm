@@ -8,18 +8,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code secret_version}: the encrypted values. */
 @Repository
+@RequiredArgsConstructor
 class SecretVersionStore {
 
     private final JdbcClient jdbc;
-
-    SecretVersionStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A stored version with its row coordinates (needed for the AAD). */
     record StoredVersion(UUID secretId, int version, UUID companyId, EncryptedValue value) {

@@ -6,8 +6,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -26,9 +26,9 @@ import com.flowtivo.tinfirm.system.SystemInfo;
  * runs in the transaction of that change. Best effort: a failure is logged and never stops a removal.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class AccountRevocations implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(AccountRevocations.class);
 
     /** How long a shutdown waits for the revocations under way. */
     private static final Duration SHUTDOWN_WAIT = Duration.ofSeconds(10);
@@ -37,10 +37,6 @@ class AccountRevocations implements DisposableBean {
 
     private final ExecutorService background = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("account-revocation-", 0).factory());
-
-    AccountRevocations(SystemCalls calls) {
-        this.calls = calls;
-    }
 
     /**
      * A grant to revoke, read before its account went: the account, its system and its tokens. Never log the tokens.

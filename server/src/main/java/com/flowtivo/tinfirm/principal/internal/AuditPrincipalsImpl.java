@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditPrincipals;
@@ -16,13 +17,10 @@ import com.flowtivo.tinfirm.principal.PrincipalStatus;
  * user had in the company, those who left included. In the reader's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class AuditPrincipalsImpl implements AuditPrincipals {
 
     private final PrincipalStore store;
-
-    AuditPrincipalsImpl(PrincipalStore store) {
-        this.store = store;
-    }
 
     @Override
     public Map<UUID, Principal> find(UUID companyId, Collection<UUID> principalIds) {

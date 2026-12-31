@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.trigger.internal;
 
-import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -8,7 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import org.jspecify.annotations.Nullable;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -32,6 +31,7 @@ import com.flowtivo.tinfirm.trigger.Triggers;
  * transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerPortsImpl implements Triggers, TriggerLocks, TriggerAudience, TriggerTurns {
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ISO_INSTANT;
@@ -43,13 +43,6 @@ class TriggerPortsImpl implements Triggers, TriggerLocks, TriggerAudience, Trigg
     private final GroupMembership groups;
 
     private final JdbcClient jdbc;
-
-    TriggerPortsImpl(TriggerStore store, Principals principals, GroupMembership groups, JdbcClient jdbc) {
-        this.store = store;
-        this.principals = principals;
-        this.groups = groups;
-        this.jdbc = jdbc;
-    }
 
     // ---- Triggers, TriggerLocks --------------------------------------------------------------------------------------
 
@@ -113,15 +106,6 @@ class TriggerPortsImpl implements Triggers, TriggerLocks, TriggerAudience, Trigg
                 trigger.name(), trigger.agentId(), trigger.authorPrincipalId(), trigger.teamGroupId(),
                 trigger.instruction(), trigger.pausedReason() != null ? trigger.pausedReason().name() : null,
                 !trigger.live(), trigger.shadow(), trigger.source().name()));
-    }
-
-    @Override
-    public boolean sees(CompanyAccess access, UUID userId, UUID triggerId) {
-        Optional<TriggerInfo> trigger = store.find(access.companyId(), triggerId);
-        if (trigger.isEmpty()) {
-            return false;
-        }
-        return admin(access) || acts(access.companyId(), userId, trigger.get());
     }
 
     @Override
@@ -211,10 +195,5 @@ class TriggerPortsImpl implements Triggers, TriggerLocks, TriggerAudience, Trigg
     private String userName(UUID companyId, UUID userId) {
         return principals.ofMember(companyId, userId).map(PrincipalInfo::name).filter(name -> name != null)
             .orElse("a member");
-    }
-
-    /** When the instant is, for texts. */
-    static String at(@Nullable Instant instant) {
-        return instant == null ? "" : TIME.format(instant.truncatedTo(ChronoUnit.SECONDS));
     }
 }

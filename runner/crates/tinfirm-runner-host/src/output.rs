@@ -79,18 +79,7 @@ impl OutputRoot {
             Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", path.display())),
         }
         fs::create_dir(path).with_context(|| format!("cannot create {}", path.display()))?;
-        let dir = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(path)
-            .with_context(|| format!("cannot open {}", path.display()))?;
-        if !dir.metadata()?.is_dir() {
-            bail!("{} is not a directory", path.display());
-        }
-        Ok(OutputRoot {
-            path: path.to_path_buf(),
-            dir,
-        })
+        Self::open(path)
     }
 
     /// Anchors the directory at `path` as it is, with what it holds: the `/output` of a run

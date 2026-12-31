@@ -75,6 +75,7 @@ use crate::git::MirrorRef;
 use crate::git_tokens::{RevokedRepository, RunGitTokens};
 use crate::paths::Paths;
 use crate::sandbox_files::Collected;
+use crate::util::lock;
 
 /// The format of the records. A record of another one is not taken back.
 pub const RECORD_VERSION: u32 = 1;
@@ -284,6 +285,17 @@ impl BridgeRecord {
 }
 
 impl RunRecord {
+    /// The work came back from the sandbox: `repos` is how each repository (by `dir`) did.
+    fn set_collected(&mut self, repos: &[(String, CollectedRecord)]) {
+        self.collected = true;
+        for kept in &mut self.repos {
+            kept.collected = repos
+                .iter()
+                .find(|(dir, _)| *dir == kept.dir)
+                .map(|(_, collected)| collected.clone());
+        }
+    }
+
     pub fn run_id(&self) -> Uuid {
         self.assign.run_id
     }
@@ -446,7 +458,7 @@ impl Records {
     }
 
     fn owners(&self) -> std::sync::MutexGuard<'_, Owners> {
-        self.owners.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.owners)
     }
 
     /// A new handle of `run_id` owns its record from now on: an older one writes nothing more.
@@ -798,7 +810,7 @@ impl RecordHandle {
     /// Applies `change` and writes the record when it changed it, or when an earlier write
     /// failed. `true` when the record on disk is the one in memory now (or it was removed).
     fn update(&self, change: impl FnOnce(&mut RunRecord) -> bool) -> bool {
-        let mut record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        let mut record = lock(&self.record);
         let changed = change(&mut record);
         if self.removed.load(Ordering::SeqCst) {
             return true;
@@ -871,13 +883,7 @@ impl RecordHandle {
     /// from this host's own disk. `true` once that is on disk: only then may the sandbox go.
     pub fn collected(&self, repos: &[(String, CollectedRecord)]) -> bool {
         self.update(|record| {
-            record.collected = true;
-            for kept in &mut record.repos {
-                kept.collected = repos
-                    .iter()
-                    .find(|(dir, _)| *dir == kept.dir)
-                    .map(|(_, collected)| collected.clone());
-            }
+            record.set_collected(repos);
             true
         })
     }
@@ -894,19 +900,13 @@ impl RecordHandle {
         cancelled: bool,
     ) -> bool {
         self.update(|record| {
-            record.collected = true;
+            record.set_collected(repos);
             record.version = RECORD_VERSION_END;
             record.end = Some(EndRecord {
                 leak,
                 cancelled,
                 ..EndRecord::default()
             });
-            for kept in &mut record.repos {
-                kept.collected = repos
-                    .iter()
-                    .find(|(dir, _)| *dir == kept.dir)
-                    .map(|(_, collected)| collected.clone());
-            }
             true
         })
     }
@@ -948,7 +948,7 @@ impl RecordHandle {
 
     /// The files of `/output` saved so far, by the record's run's own end.
     pub fn saved_artifacts(&self) -> Vec<ArtifactResult> {
-        let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        let record = lock(&self.record);
         record
             .end
             .as_ref()
@@ -961,7 +961,7 @@ impl RecordHandle {
     /// be written (the record goes all the same, a warning: a restart before the report reaches
     /// the server then loses the run, as without a record) or a newer execution owns the record.
     pub fn report_made(&self, finished: &tinfirm_protocol::RunFinished) -> bool {
-        let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        let record = lock(&self.record);
         if self.removed.swap(true, Ordering::SeqCst) {
             return false;
         }
@@ -980,7 +980,7 @@ impl RecordHandle {
 
     /// Nothing is left to take back: the run has ended, or its sandbox did not come back.
     pub fn remove(&self) {
-        let record = self.record.lock().unwrap_or_else(|e| e.into_inner());
+        let record = lock(&self.record);
         self.removed.store(true, Ordering::SeqCst);
         self.records.remove_owned(self.owner, record.run_id());
     }

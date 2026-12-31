@@ -13,9 +13,9 @@ import { HlmButton } from '@spartan-ng/helm/button';
 import type { ConversationBinding, Decision } from '../api/generated/models';
 import { BindingCard, bindingCardText } from './binding-card';
 import { DecisionCard, decisionKindLabel, decisionTitle } from './decision-card';
-import { plural } from './labels';
 import { ResultReviewCard } from './result-review-card';
 import { boundText } from './who-acts-who-pays-view';
+import { plural } from './words';
 
 /** An open card of a conversation that waits on its reader. */
 export type PinnedItem =

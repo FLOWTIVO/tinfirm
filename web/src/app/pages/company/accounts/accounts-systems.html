@@ -151,7 +151,7 @@
             type="button"
             data-testid="account-disconnect"
             [attr.aria-label]="'Disconnect your ' + v.name + ' account'"
-            (click)="askDisconnect(item)"
+            (click)="disconnecting.ask(item)"
           >
             <ng-icon name="lucideUnplug" aria-hidden="true" />
             Disconnect
@@ -323,44 +323,23 @@
   </hlm-dialog-content>
 </hlm-dialog>
 
-<hlm-alert-dialog
-  [state]="disconnectOpen() ? 'open' : 'closed'"
-  (closed)="disconnectOpen.set(false)"
+<app-confirm-dialog
+  [open]="disconnecting.open()"
+  heading="Disconnect your {{ disconnecting.subject()?.system.name }} account?"
+  confirmLabel="Disconnect"
+  [busy]="disconnecting.busy()"
+  [error]="disconnecting.error()"
+  confirmTestId="confirm-disconnect"
+  errorTestId="disconnect-error"
+  (confirm)="confirmDisconnect()"
+  (closed)="disconnecting.close()"
 >
-  <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-    <hlm-alert-dialog-header>
-      <h2 hlmAlertDialogTitle>Disconnect your {{ disconnecting()?.system.name }} account?</h2>
-      <p hlmAlertDialogDescription>
-        Tinfirm deletes your credential, and revokes a sign-in at the system where it can.
-        Conversations that act as you there wait until you connect again.
-        @if (disconnecting()?.grants.length) {
-          New ones act through the grant of your group instead.
-        }
-      </p>
-    </hlm-alert-dialog-header>
-    @if (disconnectError(); as message) {
-      <div hlmAlert variant="destructive" data-testid="disconnect-error">
-        <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-        <p hlmAlertDescription>{{ message }}</p>
-      </div>
-    }
-    <hlm-alert-dialog-footer>
-      <button hlmAlertDialogCancel [disabled]="disconnectBusy()">Cancel</button>
-      <button
-        hlmAlertDialogAction
-        variant="destructive"
-        data-testid="confirm-disconnect"
-        [disabled]="disconnectBusy()"
-        (click)="confirmDisconnect()"
-      >
-        @if (disconnectBusy()) {
-          <hlm-spinner aria-hidden="true" />
-        }
-        Disconnect
-      </button>
-    </hlm-alert-dialog-footer>
-  </hlm-alert-dialog-content>
-</hlm-alert-dialog>
+  Tinfirm deletes your credential, and revokes a sign-in at the system where it can. Conversations
+  that act as you there wait until you connect again.
+  @if (disconnecting.subject()?.grants.length) {
+    New ones act through the grant of your group instead.
+  }
+</app-confirm-dialog>
 
 @if (current.id(); as companyId) {
   <app-add-mcp-server-dialog

@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.system.SystemSwitchDependents;
  * and a person's conversations by counts.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationSwitches implements SystemSwitchDependents, CompanyRunsDependents, PersonConversations {
 
     private final JdbcClient jdbc;
@@ -37,16 +39,6 @@ class ConversationSwitches implements SystemSwitchDependents, CompanyRunsDepende
     private final GitRevocations gitRevocations;
 
     private final ConversationStore conversationStore;
-
-    ConversationSwitches(JdbcClient jdbc, RunCancellations cancellations, ObjectProvider<ParkedCalls> parked,
-            RunGitRevocations revocations, GitRevocations gitRevocations, ConversationStore conversationStore) {
-        this.revocations = revocations;
-        this.gitRevocations = gitRevocations;
-        this.conversationStore = conversationStore;
-        this.jdbc = jdbc;
-        this.cancellations = cancellations;
-        this.parked = parked;
-    }
 
     /**
      * The company's runs are being stopped (M6), in the stop's transaction: the parked calls that have not started are

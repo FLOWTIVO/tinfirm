@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -21,16 +22,12 @@ import com.flowtivo.tinfirm.system.Systems;
 
 /** {@link Systems} over the system stores, in the caller's tenant context. */
 @Component
+@RequiredArgsConstructor
 class SystemsImpl implements Systems {
 
     private final SystemStore store;
 
     private final CatalogueStore catalogue;
-
-    SystemsImpl(SystemStore store, CatalogueStore catalogue) {
-        this.store = store;
-        this.catalogue = catalogue;
-    }
 
     @Override
     @Transactional(readOnly = true)

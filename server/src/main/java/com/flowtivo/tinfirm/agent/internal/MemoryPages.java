@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.agent.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,16 +20,12 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * client reads and deletes them alike ({@link PersonalMemory}).
  */
 @Service
+@RequiredArgsConstructor
 class MemoryPages implements PersonalMemory {
 
     private final SettingsService settings;
 
     private final AgentMemory memory;
-
-    MemoryPages(SettingsService settings, AgentMemory memory) {
-        this.settings = settings;
-        this.memory = memory;
-    }
 
     @Transactional(readOnly = true)
     public MemoryNotes get(UUID companyId, UUID agentId) {

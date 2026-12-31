@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,6 +43,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * security. A trigger's row is locked {@code FOR NO KEY UPDATE} (the lock order, {@link TriggerLocks}).
  */
 @Repository
+@RequiredArgsConstructor
 class TriggerStore {
 
     private static final String COLUMNS = "id, company_id, name, source, system_id, events::text AS events, subject,"
@@ -56,10 +58,6 @@ class TriggerStore {
             + " heard_trigger_id";
 
     private final JdbcClient jdbc;
-
-    TriggerStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- triggers --------------------------------------------------------------------------------------------------
 
@@ -364,17 +362,6 @@ class TriggerStore {
             .list();
     }
 
-    /** A firing that part a records itself: a schedule's run now (§5.6). */
-    void insertFiring(UUID id, UUID companyId, UUID triggerId, Instant dueAt, @Nullable UUID manualBy,
-            FiringOutcome outcome, @Nullable String reason, Instant at) {
-        jdbc.sql("""
-                INSERT INTO trigger_firing (id, company_id, trigger_id, event, due_at, manual_by, outcome, reason,
-                                            created_at)
-                VALUES (?, ?, ?, 'SCHEDULE', ?, ?, ?, ?, ?)""")
-            .params(id, companyId, triggerId, ts(dueAt), manualBy, outcome.name(), reason, ts(at))
-            .update();
-    }
-
     void setTeam(UUID companyId, UUID id, @Nullable UUID teamGroupId, Instant at) {
         jdbc.sql("UPDATE trigger SET team_group_id = ?, updated_at = ? WHERE company_id = ? AND id = ?")
             .params(teamGroupId, ts(at), companyId, id)
@@ -534,18 +521,6 @@ class TriggerStore {
                 + " AND deleted_at IS NULL ORDER BY id")
             .params(companyId, systemId)
             .query(TriggerStore::row)
-            .list();
-    }
-
-    /** Live triggers with a row on the system that is not their source, by id. */
-    List<UUID> liveWithRowOn(UUID companyId, UUID systemId) {
-        return jdbc.sql("""
-                SELECT t.id FROM trigger t JOIN trigger_account a ON a.trigger_id = t.id
-                 WHERE t.company_id = ? AND a.system_id = ? AND t.deleted_at IS NULL
-                   AND t.system_id IS DISTINCT FROM a.system_id
-                 ORDER BY t.id""")
-            .params(companyId, systemId)
-            .query(UUID.class)
             .list();
     }
 

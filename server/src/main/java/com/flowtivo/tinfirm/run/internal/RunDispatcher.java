@@ -9,9 +9,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -95,9 +94,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * A queue reason is written only when it changes, and every write signals the run's live streams.
  */
 @Component
+@Slf4j
 class RunDispatcher {
-
-    private static final Logger log = LoggerFactory.getLogger(RunDispatcher.class);
 
     private static final int BATCH = 100;
 

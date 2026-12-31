@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -60,6 +61,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * ({@link ConversationService#startTest}). Audited with ids and names, never with what a case says.
  */
 @Service
+@RequiredArgsConstructor
 class AgentTests {
 
     static final int MAX_CASES = 50;
@@ -102,28 +104,6 @@ class AgentTests {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    AgentTests(AgentTestStore store, AgentCandidates candidates, ConversationStore conversations,
-            ConversationsImpl callers, ConversationService starts, TestRequests requests, AgentTestResults results,
-            AttachmentStore attachments, TriggerPorts triggers, RunReads runs, CompanyAccessGuard companyAccess,
-            Principals principals, UserDisplayNames users, Systems systems, AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.candidates = candidates;
-        this.conversations = conversations;
-        this.callers = callers;
-        this.starts = starts;
-        this.requests = requests;
-        this.results = results;
-        this.attachments = attachments;
-        this.triggers = triggers;
-        this.runs = runs;
-        this.companyAccess = companyAccess;
-        this.principals = principals;
-        this.users = users;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     // ---- cases -----------------------------------------------------------------------------------------------------
 

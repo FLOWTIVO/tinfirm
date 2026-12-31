@@ -5,8 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -35,9 +34,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * first (CONVENTIONS §10). A token's revocation writes no conversation, and locks the run alone.
  */
 @Component
+@Slf4j
 class RunReaper {
-
-    private static final Logger log = LoggerFactory.getLogger(RunReaper.class);
 
     private static final int BATCH = 100;
 

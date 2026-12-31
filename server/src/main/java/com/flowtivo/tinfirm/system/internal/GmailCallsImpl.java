@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal;
 import java.net.http.HttpRequest;
 import java.util.Objects;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
@@ -13,16 +14,12 @@ import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 
 /** {@link GmailCalls}: Google's keys, at {@link GmailEndpoints}. */
 @Component
+@RequiredArgsConstructor
 class GmailCallsImpl implements GmailCalls {
 
     private final OutboundHttp http;
 
     private final GmailEndpoints endpoints;
-
-    GmailCallsImpl(OutboundHttp http, GmailEndpoints endpoints) {
-        this.http = http;
-        this.endpoints = endpoints;
-    }
 
     @Override
     public CallResult<String> googleKeys() {

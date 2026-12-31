@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,13 +13,10 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 
 /** {@link GroupMembership} over the group store, in the caller's tenant context. */
 @Component
+@RequiredArgsConstructor
 class GroupMembershipImpl implements GroupMembership {
 
     private final GroupStore store;
-
-    GroupMembershipImpl(GroupStore store) {
-        this.store = store;
-    }
 
     @Override
     @Transactional(readOnly = true)

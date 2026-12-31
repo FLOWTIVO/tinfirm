@@ -7,9 +7,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -36,9 +36,9 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * hourly pass then moves it into the slot of the key in force, audited {@code licence.key.activated}.
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 class LicenceService implements Licence {
-
-    private static final Logger log = LoggerFactory.getLogger(LicenceService.class);
 
     private final LicenceKeyStore store;
 
@@ -64,15 +64,6 @@ class LicenceService implements Licence {
 
     /** The two keys held, each null when none is held or it does not verify. */
     record Held(@Nullable LicencePayload current, @Nullable LicencePayload next) {
-    }
-
-    LicenceService(LicenceKeyStore store, LicenceTrust trust, AuditLog auditLog, TimeSource time,
-            ApplicationEventPublisher events) {
-        this.events = events;
-        this.store = store;
-        this.trust = trust;
-        this.auditLog = auditLog;
-        this.time = time;
     }
 
     LocalDate today() {

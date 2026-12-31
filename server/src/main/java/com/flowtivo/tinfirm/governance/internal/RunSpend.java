@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +36,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * {@code Conversation.cost}, for runs settled or not, and in the caller's transaction; nothing without a user.
  */
 @Component
+@RequiredArgsConstructor
 class RunSpend implements RunCosts {
 
     private final SpendQueryService queries;
@@ -46,15 +48,6 @@ class RunSpend implements RunCosts {
     private final ModelRelay relay;
 
     private final SpendLogs logs;
-
-    RunSpend(SpendQueryService queries, Conversations conversations, TriggerSpend triggers, ModelRelay relay,
-            SpendLogs logs) {
-        this.queries = queries;
-        this.conversations = conversations;
-        this.triggers = triggers;
-        this.relay = relay;
-        this.logs = logs;
-    }
 
     /** What {@code run_spend} copies of a run's conversation, which the scope goes by. */
     private record Seen(@Nullable UUID triggerId, boolean personal) {

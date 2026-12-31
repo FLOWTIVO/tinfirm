@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * {@code AGENT}, a repository's {@code WRITE} and a denial's note are given in the app.
  */
 @Component
+@RequiredArgsConstructor
 class PlaceDecisionsImpl implements PlaceDecisions {
 
     private final DecisionStore store;
@@ -51,22 +53,6 @@ class PlaceDecisionsImpl implements PlaceDecisions {
     private final ConversationTurns turns;
 
     private final com.flowtivo.tinfirm.company.GroupMembership groups;
-
-    PlaceDecisionsImpl(DecisionStore store, DecisionService decisions, ConversationStore conversations,
-            PlaceStore places, Agents agents, Principals principals, Systems systems, DecisionOps ops,
-            DecisionPresenter presenter, ConversationTurns turns, com.flowtivo.tinfirm.company.GroupMembership groups) {
-        this.ops = ops;
-        this.presenter = presenter;
-        this.turns = turns;
-        this.groups = groups;
-        this.store = store;
-        this.decisions = decisions;
-        this.conversations = conversations;
-        this.places = places;
-        this.agents = agents;
-        this.principals = principals;
-        this.systems = systems;
-    }
 
     @Override
     @Transactional(readOnly = true)

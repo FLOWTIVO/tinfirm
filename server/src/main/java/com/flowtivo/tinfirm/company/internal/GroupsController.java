@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.GroupPage;
 import com.flowtivo.tinfirm.shared.api.model.GroupUsage;
 
 @RestController
+@RequiredArgsConstructor
 class GroupsController implements GroupsApi {
 
     private final GroupService groups;
-
-    GroupsController(GroupService groups) {
-        this.groups = groups;
-    }
 
     @Override
     public ResponseEntity<GroupPage> listGroups(UUID companyId, Integer limit, @Nullable String cursor) {

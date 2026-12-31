@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.id.Ids;
  * own channels, and the code with which they connect their Telegram account.
  */
 @Repository
+@RequiredArgsConstructor
 class ChannelStore {
 
     /**
@@ -39,10 +41,6 @@ class ChannelStore {
     }
 
     private final JdbcClient jdbc;
-
-    ChannelStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- channels ----------------------------------------------------------------------------------------------------
 

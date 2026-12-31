@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * again after the commit, so that the run's next look finds it current.
  */
 @Component
+@RequiredArgsConstructor
 class ModelAccessImpl implements ModelAccess {
 
     private final Principals principals;
@@ -42,17 +44,6 @@ class ModelAccessImpl implements ModelAccess {
     private final KeyWork work;
 
     private final TimeSource time;
-
-    ModelAccessImpl(Principals principals, ModelSettingsStore settingsStore, ModelKeyStore keys,
-            RunnerDirectory runners, RunnerConnections connections, KeyWork work, TimeSource time) {
-        this.principals = principals;
-        this.settingsStore = settingsStore;
-        this.keys = keys;
-        this.runners = runners;
-        this.connections = connections;
-        this.work = work;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

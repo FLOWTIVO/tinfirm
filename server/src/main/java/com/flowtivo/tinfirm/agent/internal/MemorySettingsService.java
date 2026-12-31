@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * as they set its budget); none, and a compaction only removes duplicates. Audited as {@code memory_settings.changed}.
  */
 @Service
+@RequiredArgsConstructor
 class MemorySettingsService {
 
     private final MemorySettingsStore store;
@@ -39,15 +41,6 @@ class MemorySettingsService {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    MemorySettingsService(MemorySettingsStore store, PlatformModel platform, CompanyAccessGuard companyAccess,
-            AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.platform = platform;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public MemorySettings get(UUID companyId) {

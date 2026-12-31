@@ -10,8 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowLeft, lucideCircleAlert, lucideScrollText } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideArrowLeft, lucideScrollText } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
@@ -33,6 +32,7 @@ import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
 import { actorView, longTime, targetView } from '../../../shared/audit-event-view';
 import { EditionBadge } from '../../../shared/edition-badge';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { formatAbsolute } from '../../../shared/time';
 import {
@@ -62,7 +62,6 @@ const NOTE_MAX = 500;
   imports: [
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmFieldImports,
     HlmNativeSelectImports,
@@ -70,9 +69,10 @@ const NOTE_MAX = 500;
     HlmSpinner,
     HlmTextarea,
     EditionBadge,
+    ErrorAlert,
     ErrorState,
   ],
-  providers: [provideIcons({ lucideArrowLeft, lucideCircleAlert, lucideScrollText })],
+  providers: [provideIcons({ lucideArrowLeft, lucideScrollText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-4">
@@ -335,12 +335,7 @@ const NOTE_MAX = 500;
                 log. Write nothing of the conversation’s content here.
               </p>
             </div>
-            @if (saveError(); as message) {
-              <div hlmAlert variant="destructive" role="alert" data-testid="status-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            }
+            <app-error-alert [message]="saveError()" testId="status-error" />
             <div>
               <button
                 hlmBtn

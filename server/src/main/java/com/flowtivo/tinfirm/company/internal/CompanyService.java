@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
 @Service
+@RequiredArgsConstructor
 class CompanyService implements CompanyProvisioning {
 
     private static final int MAX_NAME_LENGTH = 100;
@@ -49,20 +51,6 @@ class CompanyService implements CompanyProvisioning {
     private final CompanyMapper mapper;
 
     private final TimeSource time;
-
-    CompanyService(CompanyRepository companies, MembershipRepository memberships, CompanyQueries queries,
-            CompanyAccessGuard companyAccess, TenantScope tenantScope, MemberPrincipals principals, AuditLog auditLog,
-            CompanyMapper mapper, TimeSource time) {
-        this.companies = companies;
-        this.memberships = memberships;
-        this.queries = queries;
-        this.companyAccess = companyAccess;
-        this.tenantScope = tenantScope;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.mapper = mapper;
-        this.time = time;
-    }
 
     /** Companies the caller is a member of; instance admins see all companies. */
     @Transactional(readOnly = true)

@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.runner.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,13 +16,10 @@ import com.flowtivo.tinfirm.shared.api.model.RunnerHostRegistration;
 import com.flowtivo.tinfirm.shared.api.model.RunnerHostUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class RunnerHostsController implements RunnerHostsApi {
 
     private final RunnerHostService hosts;
-
-    RunnerHostsController(RunnerHostService hosts) {
-        this.hosts = hosts;
-    }
 
     @Override
     public ResponseEntity<RunnerHostPage> listRunnerHosts(UUID companyId, Integer limit, @Nullable String cursor) {

@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * suspended member may still read (open point 24).
  */
 @Service
+@RequiredArgsConstructor
 class KillSwitchesService {
 
     private final CompanyAccessGuard companyAccess;
@@ -77,21 +79,6 @@ class KillSwitchesService {
     private final UserDirectory users;
 
     private final ObjectProvider<TriggerSwitchReads> triggers;
-
-    KillSwitchesService(CompanyAccessGuard companyAccess, CompanySwitches companySwitches, CompanyDirectory companies,
-            SystemSwitches systemSwitches, Systems systems, PrincipalSwitches principalSwitches, Principals principals,
-            Agents agents, UserDirectory users, ObjectProvider<TriggerSwitchReads> triggers) {
-        this.companyAccess = companyAccess;
-        this.companySwitches = companySwitches;
-        this.companies = companies;
-        this.systemSwitches = systemSwitches;
-        this.systems = systems;
-        this.principalSwitches = principalSwitches;
-        this.principals = principals;
-        this.agents = agents;
-        this.users = users;
-        this.triggers = triggers;
-    }
 
     static boolean admin(CompanyAccess access) {
         return access.viaInstanceAdmin() || access.role() == CompanyRole.OWNER || access.role() == CompanyRole.ADMIN;

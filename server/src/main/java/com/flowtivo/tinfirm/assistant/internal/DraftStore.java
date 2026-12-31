@@ -12,12 +12,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code setup_draft} (V102, V103, V105, V114), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class DraftStore {
 
     /**
@@ -94,10 +96,6 @@ class DraftStore {
     static final int MAX_PER_PERSON = 100;
 
     private final JdbcClient jdbc;
-
-    DraftStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Stores the draft; false when its run and request proposed one before (V102's unique key). */
     boolean insert(Row row) {

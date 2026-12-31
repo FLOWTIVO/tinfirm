@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.runner.RunnerDirectory;
 import com.flowtivo.tinfirm.runner.RunnerHostInfo;
 
 @Component
+@RequiredArgsConstructor
 class RunnerDirectoryImpl implements RunnerDirectory {
 
     private final RunnerHostStore store;
-
-    RunnerDirectoryImpl(RunnerHostStore store) {
-        this.store = store;
-    }
 
     @Override
     @Transactional(readOnly = true)

@@ -9,8 +9,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideEye } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideEye } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -21,6 +20,7 @@ import { Api } from '../../../api/generated/api';
 import { createAgentTestCase, updateAgentTestCase } from '../../../api/generated/functions';
 import type { AgentTestCase } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { TEST_CASE_NAME_MAX, TEST_CASE_REQUEST_MAX } from './agent-test-view';
 
 /** What the dialog saves: a request written here, a case that exists, or how a conversation began. */
@@ -45,15 +45,15 @@ export type TestCaseEdit =
   selector: 'app-agent-test-case-dialog',
   imports: [
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
     HlmTextarea,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideEye })],
+  providers: [provideIcons({ lucideEye })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="edit() ? 'open' : 'closed'" (closed)="closed.emit()">
@@ -67,12 +67,7 @@ export type TestCaseEdit =
           <p hlmDialogDescription>{{ description() }}</p>
         </hlm-dialog-header>
         <form id="test-case-form" class="flex flex-col gap-4" novalidate (submit)="save($event)">
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" role="alert" data-testid="test-case-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="error()" testId="test-case-error" />
           <div hlmField>
             <label hlmFieldLabel for="test-case-name">Name</label>
             <input

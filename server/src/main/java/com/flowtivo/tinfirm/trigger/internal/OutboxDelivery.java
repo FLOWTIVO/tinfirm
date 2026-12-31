@@ -13,9 +13,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -100,9 +99,8 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * its own credential.
  */
 @Component
+@Slf4j
 class OutboxDelivery implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(OutboxDelivery.class);
 
     /** The audit's target. */
     static final String TARGET = "outbox";

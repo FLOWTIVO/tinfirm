@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Repository;
  * company of the tenant context. An output is never deleted; a change request's state changes in place.
  */
 @Repository
+@RequiredArgsConstructor
 class OutputStore {
 
     private static final String COLUMNS = """
@@ -29,11 +31,6 @@ class OutputStore {
     private final JdbcClient jdbc;
 
     private final ConversationSignals signals;
-
-    OutputStore(JdbcClient jdbc, ConversationSignals signals) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-    }
 
     /**
      * An output as stored.

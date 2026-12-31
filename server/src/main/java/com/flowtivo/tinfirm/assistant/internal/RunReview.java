@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
  * (ADR-0127, decision 8). One scanner, made once for the answer, scans its parts.
  */
 @Component
+@RequiredArgsConstructor
 class RunReview {
 
     /** The most conversations {@code runs} lists. */
@@ -86,15 +88,6 @@ class RunReview {
     private final VaultService vault;
 
     private final JsonMapper json;
-
-    RunReview(RunApiReads runs, ConversationReads conversations, AgentReads agents, VaultService vault,
-            JsonMapper json) {
-        this.runs = runs;
-        this.conversations = conversations;
-        this.agents = agents;
-        this.vault = vault;
-        this.json = json;
-    }
 
     /**
      * Whether the reviewing conversation may read what a conversation of a security level holds (ADR-0131): its own

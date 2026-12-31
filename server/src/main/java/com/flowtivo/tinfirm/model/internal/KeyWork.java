@@ -14,9 +14,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 
@@ -34,9 +33,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * wakes a sync then, in this process (the reconciliation, should it restart meanwhile).
  */
 @Component
+@Slf4j
 class KeyWork implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(KeyWork.class);
 
     private static final int STRIPES = 64;
 

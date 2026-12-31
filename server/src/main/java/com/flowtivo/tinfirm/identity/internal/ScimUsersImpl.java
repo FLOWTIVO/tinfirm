@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 
 /** The users of a company's SCIM client (ADR-0087), behind the company module's SCIM directory. */
 @Component
+@RequiredArgsConstructor
 class ScimUsersImpl implements ScimUsers {
 
     private final UserRepository users;
@@ -36,15 +38,6 @@ class ScimUsersImpl implements ScimUsers {
     private final TimeSource time;
 
     private final ApplicationEventPublisher events;
-
-    ScimUsersImpl(UserRepository users, UserSessions sessions, AuditLog auditLog, TimeSource time,
-            ApplicationEventPublisher events) {
-        this.users = users;
-        this.sessions = sessions;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.events = events;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)

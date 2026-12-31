@@ -1,4 +1,5 @@
 import type { ModelAccessView, Role } from '../../../api/generated/models';
+import { plural } from '../../../shared/words';
 import { type BudgetMeter, budgetMeter } from './model-access-view';
 
 /**
@@ -76,7 +77,7 @@ export function budgetCounts(rows: readonly ShownRow[]): Record<BudgetFilter, nu
 export function budgetsRailDetail(counts: Record<BudgetFilter, number>): string {
   const parts = [`${counts.own} of their own`];
   if (counts.near) {
-    parts.push(`${counts.near} ${counts.near === 1 ? 'near its limit' : 'near their limit'}`);
+    parts.push(plural(counts.near, 'near its limit', 'near their limit'));
   }
   if (counts.spent) parts.push(`${counts.spent} spent`);
   return parts.join(' · ');

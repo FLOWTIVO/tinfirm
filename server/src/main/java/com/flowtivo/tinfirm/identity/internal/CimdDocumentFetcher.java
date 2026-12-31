@@ -19,9 +19,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
@@ -71,9 +70,8 @@ import io.github.bucket4j.Bucket;
  * ({@link #refuseTestSettingsOutsideTests}).
  */
 @Component
+@Slf4j
 class CimdDocumentFetcher implements ClientIdMetadataDocumentResolver {
-
-    private static final Logger log = LoggerFactory.getLogger(CimdDocumentFetcher.class);
 
     static final Duration DEFAULT_CACHE_TTL = Duration.ofMinutes(5);
 

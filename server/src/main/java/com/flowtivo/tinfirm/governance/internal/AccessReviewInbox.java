@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.time.ZoneOffset;
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,13 +22,10 @@ import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
  * not dismissible: it leaves once someone who may edit the agent marks it reviewed.
  */
 @Component
+@RequiredArgsConstructor
 class AccessReviewInbox implements InboxItems {
 
     private final AccessReviews reviews;
-
-    AccessReviewInbox(AccessReviews reviews) {
-        this.reviews = reviews;
-    }
 
     @Override
     @Transactional(readOnly = true)

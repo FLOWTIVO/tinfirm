@@ -148,6 +148,19 @@ impl<A> RequestOutcome<A> {
             RequestOutcome::RunEnded => RequestOutcome::RunEnded,
         }
     }
+
+    /// Why a request has no answer, for the agent.
+    fn why_unanswered(&self) -> &'static str {
+        match self {
+            RequestOutcome::NotConnected => {
+                "Tinfirm is not reachable right now, so the request was not sent."
+            }
+            RequestOutcome::TimedOut => "Tinfirm did not answer the request in time.",
+            RequestOutcome::RunEnded | RequestOutcome::Answered(_) => {
+                "The run is ending, so the request was not answered."
+            }
+        }
+    }
 }
 
 /// The host side of the platform tools: redaction, the file uploads and the server round
@@ -747,15 +760,7 @@ impl RunTools {
                 }
                 RepositoryRequestStatus::Rejected => ToolResult::error(ack.message),
             },
-            RequestOutcome::NotConnected => ToolResult::error(fallback(
-                "Tinfirm is not reachable right now, so the request was not sent.",
-            )),
-            RequestOutcome::TimedOut => {
-                ToolResult::error(fallback("Tinfirm did not answer the request in time."))
-            }
-            RequestOutcome::RunEnded => ToolResult::error(fallback(
-                "The run is ending, so the request was not answered.",
-            )),
+            unanswered => ToolResult::error(fallback(unanswered.why_unanswered())),
         }
     }
 
@@ -1335,15 +1340,7 @@ impl RunTools {
                 }
                 RequestStatus::Rejected => ToolResult::error(rejection(&ack)),
             },
-            RequestOutcome::NotConnected => ToolResult::error(fallback(
-                "Tinfirm is not reachable right now, so the request was not sent.",
-            )),
-            RequestOutcome::TimedOut => {
-                ToolResult::error(fallback("Tinfirm did not answer the request in time."))
-            }
-            RequestOutcome::RunEnded => ToolResult::error(fallback(
-                "The run is ending, so the request was not answered.",
-            )),
+            unanswered => ToolResult::error(fallback(unanswered.why_unanswered())),
         }
     }
 
@@ -1426,15 +1423,7 @@ impl RunTools {
                 ),
                 RequestStatus::Rejected => ToolResult::error(rejection(&ack)),
             },
-            RequestOutcome::NotConnected => ToolResult::error(fallback(
-                "Tinfirm is not reachable right now, so the request was not sent.",
-            )),
-            RequestOutcome::TimedOut => {
-                ToolResult::error(fallback("Tinfirm did not answer the request in time."))
-            }
-            RequestOutcome::RunEnded => ToolResult::error(fallback(
-                "The run is ending, so the request was not answered.",
-            )),
+            unanswered => ToolResult::error(fallback(unanswered.why_unanswered())),
         }
     }
 

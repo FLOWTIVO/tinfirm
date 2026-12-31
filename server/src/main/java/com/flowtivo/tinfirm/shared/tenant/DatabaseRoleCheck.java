@@ -4,9 +4,8 @@ import java.util.Optional;
 
 import javax.sql.DataSource;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.health.contributor.Health;
@@ -28,6 +27,7 @@ import org.springframework.stereotype.Component;
  * readiness group's {@code db} indicator is then.
  */
 @Component(DatabaseRoleCheck.NAME)
+@Slf4j
 public class DatabaseRoleCheck implements HealthIndicator, ApplicationRunner {
 
     /** The indicator's name in the health groups. */
@@ -35,8 +35,6 @@ public class DatabaseRoleCheck implements HealthIndicator, ApplicationRunner {
 
     /** The schema owner's role (CONVENTIONS §7, {@code deploy/compose/postgres/init.sql}). */
     static final String OWNER_ROLE = "tinfirm_owner";
-
-    private static final Logger log = LoggerFactory.getLogger(DatabaseRoleCheck.class);
 
     private final JdbcClient jdbc;
 

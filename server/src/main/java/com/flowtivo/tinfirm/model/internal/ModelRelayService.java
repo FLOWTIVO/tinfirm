@@ -33,9 +33,8 @@ import java.util.concurrent.TimeUnit;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -130,9 +129,8 @@ import tools.jackson.databind.node.ObjectNode;
  * </ol>
  */
 @Component
+@Slf4j
 class ModelRelayService {
-
-    private static final Logger log = LoggerFactory.getLogger(ModelRelayService.class);
 
     /** The longest error answer of LiteLLM that is read, checked and passed on. */
     private static final int MAX_ERROR_BYTES = 64 * 1024;

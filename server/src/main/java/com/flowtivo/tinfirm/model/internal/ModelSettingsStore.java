@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,6 +22,7 @@ import org.springframework.stereotype.Repository;
  * whose gateway passed its test ({@code model_settings_companies}).
  */
 @Repository
+@RequiredArgsConstructor
 class ModelSettingsStore {
 
     private static final String COLUMNS = """
@@ -29,10 +31,6 @@ class ModelSettingsStore {
             updated_by""";
 
     private final JdbcClient jdbc;
-
-    ModelSettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * {@code BUNDLED}, {@code EXTERNAL}, or from V082 {@code PROVIDED}: a company's own gateway whose keys its gateway

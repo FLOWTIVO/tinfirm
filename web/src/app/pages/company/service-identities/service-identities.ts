@@ -4,7 +4,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronRight, lucideIdCard, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { listServiceIdentities } from '../../../api/generated/functions';
 import type { ServiceIdentity } from '../../../api/generated/models';
@@ -13,6 +12,7 @@ import { Notify } from '../../../core/notify';
 import { pagedResource } from '../../../core/paged-resource';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
 import { PageHeader } from '../../../shared/page-header';
 import { IdentityDialog } from './identity-dialog';
 import { identityUsers } from './identity-labels';
@@ -33,11 +33,11 @@ const PAGE_SIZE = 200;
     NgIcon,
     HlmButton,
     HlmEmptyImports,
-    HlmSpinner,
     ErrorState,
     IdentityDialog,
     IdentityStatusChip,
     ListSkeleton,
+    LoadMore,
     PageHeader,
   ],
   providers: [provideIcons({ lucideChevronRight, lucideIdCard, lucidePlus })],
@@ -106,20 +106,7 @@ const PAGE_SIZE = 200;
         }
       </ul>
       @if (identities.hasMore()) {
-        <button
-          hlmBtn
-          variant="outline"
-          size="sm"
-          type="button"
-          class="self-center"
-          [disabled]="identities.loadingMore()"
-          (click)="identities.loadMore()"
-        >
-          @if (identities.loadingMore()) {
-            <hlm-spinner aria-hidden="true" />
-          }
-          Load more
-        </button>
+        <app-load-more [list]="identities" buttonClass="self-center" />
       }
     }
 

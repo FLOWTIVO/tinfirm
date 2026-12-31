@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  * this module writes no agent, trigger, system or account.
  */
 @Service
+@RequiredArgsConstructor
 class DraftService {
 
     static final String TARGET = "setup_draft";
@@ -79,21 +81,6 @@ class DraftService {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    DraftService(DraftStore store, Conversations conversations, Agents agents, Triggers triggers, Systems systems,
-            Accounts accounts, Principals principals, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            TimeSource time) {
-        this.store = store;
-        this.conversations = conversations;
-        this.agents = agents;
-        this.triggers = triggers;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     // ---- the API, as the person the drafts were proposed to --------------------------------------------------------
 

@@ -10,9 +10,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -64,9 +63,8 @@ import com.flowtivo.tinfirm.vault.RevealedSecret;
  * concurrent connect.
  */
 @Service
+@Slf4j
 class AccountService {
-
-    private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 
     static final String TARGET = "account";
 

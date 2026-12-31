@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -23,16 +24,13 @@ import com.flowtivo.tinfirm.agent.AgentDefinition;
  * the form of a version.
  */
 @Component
+@RequiredArgsConstructor
 class CandidateStore {
 
     private static final String COLUMNS = "id, agent_id, base_version, definition::text AS definition, instructions,"
             + " skills::text AS skills, changed, created_at";
 
     private final JdbcClient jdbc;
-
-    CandidateStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     record Row(AgentCandidates.Candidate candidate, AgentDefinition definition, AgentContent content) {
     }

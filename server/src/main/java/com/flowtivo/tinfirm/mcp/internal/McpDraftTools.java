@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -51,6 +52,7 @@ import tools.jackson.databind.node.ObjectNode;
  * can be, as its editor would, so that what its save would refuse is told to the client and not to the person.
  */
 @Component
+@RequiredArgsConstructor
 class McpDraftTools implements McpToolSet {
 
     static final String DRAFT_PREFIX = "draft:";
@@ -75,20 +77,6 @@ class McpDraftTools implements McpToolSet {
     private final TinfirmProperties properties;
 
     private final JsonMapper json;
-
-    McpDraftTools(ClientDrafts drafts, AgentReads agents, TriggerReads triggers, GroupReads groups,
-            BearerClients clients, McpReferences references, ToolInvoker invoker, TinfirmProperties properties,
-            JsonMapper json) {
-        this.drafts = drafts;
-        this.agents = agents;
-        this.triggers = triggers;
-        this.groups = groups;
-        this.clients = clients;
-        this.references = references;
-        this.invoker = invoker;
-        this.properties = properties;
-        this.json = json;
-    }
 
     // ---- agents ----------------------------------------------------------------------------------------------------
 

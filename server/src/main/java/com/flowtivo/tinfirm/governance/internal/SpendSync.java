@@ -15,9 +15,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -79,9 +80,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * which settle on demand; nothing else outside the module calls it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class SpendSync {
-
-    private static final Logger log = LoggerFactory.getLogger(SpendSync.class);
 
     static final int BATCH = 200;
 
@@ -124,22 +125,6 @@ public class SpendSync {
     private final TinfirmProperties tinfirm;
 
     private final TimeSource time;
-
-    SpendSync(SystemTransactions transactions, SpendStore store, RunReads runs, Conversations conversations,
-            ModelRelay relay, SpendLogs logs, BudgetAlerts alerts, TriggerSpend triggers, SpendProperties properties,
-            TinfirmProperties tinfirm, TimeSource time) {
-        this.transactions = transactions;
-        this.store = store;
-        this.runs = runs;
-        this.conversations = conversations;
-        this.relay = relay;
-        this.logs = logs;
-        this.alerts = alerts;
-        this.triggers = triggers;
-        this.properties = properties;
-        this.tinfirm = tinfirm;
-        this.time = time;
-    }
 
     // ---- 1. a run's end ---------------------------------------------------------------------------------------------
 

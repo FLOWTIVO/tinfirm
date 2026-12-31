@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -37,6 +38,7 @@ import com.flowtivo.tinfirm.shared.retention.IdentityContent;
  * selects the same messages, decisions, titles and runs, changing nothing.
  */
 @Component
+@RequiredArgsConstructor
 class ChatThreadIdentityContent implements IdentityContent {
 
     private static final String THREADS = """
@@ -80,11 +82,6 @@ class ChatThreadIdentityContent implements IdentityContent {
     private final JdbcClient jdbc;
 
     private final ObjectProvider<ConversationCopies> copies;
-
-    ChatThreadIdentityContent(JdbcClient jdbc, ObjectProvider<ConversationCopies> copies) {
-        this.copies = copies;
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<UUID> conversationsOf(UUID companyId, UUID systemId, String externalId) {

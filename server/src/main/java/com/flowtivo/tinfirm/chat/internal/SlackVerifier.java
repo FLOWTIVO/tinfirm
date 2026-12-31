@@ -15,9 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.security.SystemContext;
@@ -35,9 +35,9 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * it. Revealed as {@code secret.accessed} with the purpose {@code chat-signing:{systemId}}.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class SlackVerifier {
-
-    private static final Logger log = LoggerFactory.getLogger(SlackVerifier.class);
 
     static final Duration WINDOW = Duration.ofSeconds(300);
 
@@ -55,11 +55,6 @@ class SlackVerifier {
     private final ChatSystems chatSystems;
 
     private final TimeSource time;
-
-    SlackVerifier(ChatSystems chatSystems, TimeSource time) {
-        this.chatSystems = chatSystems;
-        this.time = time;
-    }
 
     /** Whether the request is the system's own, signed in the window. */
     boolean verify(ChatSystemInfo system, @Nullable String timestamp, @Nullable String signature, byte[] body) {

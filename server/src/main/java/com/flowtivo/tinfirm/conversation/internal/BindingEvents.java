@@ -7,9 +7,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -36,9 +36,9 @@ import com.flowtivo.tinfirm.system.Systems;
  * ({@link ConversationService}).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class BindingEvents implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(BindingEvents.class);
 
     private final BindingStore store;
 
@@ -52,15 +52,6 @@ class BindingEvents implements DisposableBean {
 
     private final ExecutorService executor = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("conversation-bindings-", 0).factory());
-
-    BindingEvents(BindingStore store, BindingService bindings, Principals principals, Systems systems,
-            SystemTransactions transactions) {
-        this.store = store;
-        this.bindings = bindings;
-        this.principals = principals;
-        this.systems = systems;
-        this.transactions = transactions;
-    }
 
     @TransactionalEventListener
     void accountConnected(AccountEvents.AccountConnected event) {

@@ -11,6 +11,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UrlPathHelper;
@@ -35,6 +36,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * <li>at the ACS, a request that is not a POST, or whose body is over 256 KiB: {@code invalid_response}.</li>
  * </ul>
  */
+@RequiredArgsConstructor
 final class SamlGuardFilter extends OncePerRequestFilter {
 
     static final long MAX_BODY = 256 * 1024;
@@ -53,14 +55,6 @@ final class SamlGuardFilter extends OncePerRequestFilter {
     private final Licensing licensing;
 
     private final java.util.function.Predicate<String> declared;
-
-    SamlGuardFilter(SamlRegistrations registrations, SamlSignIns signIns, Licensing licensing,
-            java.util.function.Predicate<String> declared) {
-        this.registrations = registrations;
-        this.signIns = signIns;
-        this.licensing = licensing;
-        this.declared = declared;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

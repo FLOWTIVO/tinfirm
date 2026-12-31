@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  * matched were paused, waited, or skipped), {@code MAPPING_FAILED} with the reason.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookReceiver {
 
     private final WebhookStore store;
@@ -34,14 +36,6 @@ class WebhookReceiver {
     private final WebhookFirings firings;
 
     private final SystemTransactions transactions;
-
-    WebhookReceiver(WebhookStore store, TriggerStore triggers, WebhookFirings firings,
-            SystemTransactions transactions) {
-        this.store = store;
-        this.triggers = triggers;
-        this.firings = firings;
-        this.transactions = transactions;
-    }
 
     /** What became of a delivery. */
     sealed interface Received {

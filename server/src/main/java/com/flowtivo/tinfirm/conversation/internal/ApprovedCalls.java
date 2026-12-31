@@ -5,9 +5,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -43,9 +43,9 @@ import com.flowtivo.tinfirm.system.ToolReplay;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ApprovedCalls {
-
-    private static final Logger log = LoggerFactory.getLogger(ApprovedCalls.class);
 
     private final DecisionStore store;
 
@@ -76,27 +76,6 @@ class ApprovedCalls {
     private final DecisionApprovalStore approvals;
 
     private final DecisionApprovers approvers;
-
-    ApprovedCalls(DecisionStore store, DecisionOps decisions, ConversationCore core, ConversationTools tools,
-            ToolRunner runner, ToolAudit audit, Agents agents, Settings settings, ConversationWorkers workers,
-            SystemTransactions transactions, ObjectProvider<ChangeRequestOpening> openings, TimeSource time,
-            ConversationHolds holds, DecisionApprovalStore approvals, DecisionApprovers approvers) {
-        this.approvers = approvers;
-        this.approvals = approvals;
-        this.holds = holds;
-        this.store = store;
-        this.decisions = decisions;
-        this.core = core;
-        this.tools = tools;
-        this.runner = runner;
-        this.audit = audit;
-        this.agents = agents;
-        this.settings = settings;
-        this.workers = workers;
-        this.transactions = transactions;
-        this.openings = openings;
-        this.time = time;
-    }
 
     /** Runs the approved call after the current transaction committed. */
     void runAfterCommit(UUID companyId, UUID decisionId) {

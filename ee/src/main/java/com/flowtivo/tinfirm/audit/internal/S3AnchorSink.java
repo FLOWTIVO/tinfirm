@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.audit.internal;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -16,13 +15,9 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
-import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectVersionsResponse;
@@ -33,6 +28,8 @@ import software.amazon.awssdk.services.s3.model.ObjectLockMode;
 import software.amazon.awssdk.services.s3.model.ObjectVersion;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
+
+import com.flowtivo.tinfirm.shared.net.S3Clients;
 
 /**
  * Checkpoints as objects of an S3-compatible bucket with object lock (ADR-0111, decision 3):
@@ -62,18 +59,8 @@ final class S3AnchorSink implements AnchorSink {
      * @param requireLock whether the start refuses a bucket without object lock
      */
     S3AnchorSink(AuditAnchorProperties.S3 settings, @Nullable Duration retention, boolean requireLock, Clock clock) {
-        var builder = S3Client.builder()
-            .region(Region.of(settings.region()))
-            .credentialsProvider(StaticCredentialsProvider
-                .create(AwsBasicCredentials.create(settings.accessKeyId(), settings.secretAccessKey())))
-            .forcePathStyle(settings.pathStyle())
-            .httpClientBuilder(UrlConnectionHttpClient.builder()
-                .connectionTimeout(Duration.ofSeconds(10))
-                .socketTimeout(Duration.ofSeconds(30)));
-        if (settings.endpoint() != null && !settings.endpoint().isBlank()) {
-            builder.endpointOverride(URI.create(settings.endpoint()));
-        }
-        this.s3 = builder.build();
+        this.s3 = S3Clients.of(settings.endpoint(), settings.region(), settings.pathStyle(), settings.accessKeyId(),
+                settings.secretAccessKey(), Duration.ofSeconds(30));
         this.bucket = settings.bucket();
         this.prefix = settings.prefix();
         this.retention = retention;

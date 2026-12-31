@@ -17,8 +17,7 @@ import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,9 +36,8 @@ import com.flowtivo.tinfirm.vault.InstanceKeys;
  * first calls on several replicas all insert with {@code ON CONFLICT DO NOTHING} and then read the one row that won.
  */
 @Service
+@Slf4j
 class InstanceKeysImpl implements InstanceKeys {
-
-    private static final Logger log = LoggerFactory.getLogger(InstanceKeysImpl.class);
 
     private static final Pattern NAME = Pattern.compile("^[a-z][a-z0-9-]{0,63}$");
 

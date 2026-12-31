@@ -3,9 +3,8 @@ package com.flowtivo.tinfirm.run.internal;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 /** The session bundle store that {@code tinfirm.session-bundles.store} names (ADR-0097). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(SessionBundleProperties.class)
+@Slf4j
 class BundleObjectsConfiguration {
 
     /** Whether an S3 endpoint is plain http to a host other than this machine's loopback (O-6). */
@@ -33,8 +33,6 @@ class BundleObjectsConfiguration {
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
         return !(host.equals("localhost") || host.equals("::1") || host.equals("[::1]") || host.startsWith("127."));
     }
-
-    private static final Logger log = LoggerFactory.getLogger(BundleObjectsConfiguration.class);
 
     @Bean
     BundleObjects bundleObjects(SessionBundleProperties properties) {

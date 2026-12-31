@@ -10,9 +10,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -36,9 +35,8 @@ import com.flowtivo.tinfirm.vault.StoredDataKeys;
 import com.flowtivo.tinfirm.vault.VaultService;
 
 @Service
+@Slf4j
 class VaultServiceImpl implements VaultService {
-
-    private static final Logger log = LoggerFactory.getLogger(VaultServiceImpl.class);
 
     private static final int REWRAP_BATCH = 200;
 

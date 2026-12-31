@@ -7,9 +7,6 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -17,10 +14,11 @@ import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
 import { putAssistant } from '../../../api/generated/functions';
 import type { AssistantSettings } from '../../../api/generated/models';
-import { problemMessage, toProblem } from '../../../api/problem';
+import { problemMessage, validationMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
@@ -56,17 +54,15 @@ export function parseCap(text: string): number | null {
   selector: 'app-assistant-settings',
   imports: [
     RouterLink,
-    NgIcon,
-    HlmAlertImports,
     HlmInput,
     HlmNativeSelectImports,
     HlmSkeleton,
     HlmSwitchImports,
+    ErrorAlert,
     ErrorState,
     SettingRow,
     UnsavedChangesBar,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-5" data-testid="assistant-settings">
@@ -183,12 +179,7 @@ export function parseCap(text: string): number | null {
             </p>
           }
         </section>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" data-testid="assistant-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" testId="assistant-error" />
         @if (dirty()) {
           <app-unsaved-changes-bar
             form="assistant-settings-form"
@@ -306,12 +297,7 @@ export class AssistantSettingsSection {
       this.data.assistant.set(saved);
       this.notify.success('Saved', assistantDetail(saved));
     } catch (error) {
-      const problem = toProblem(error);
-      this.error.set(
-        problem.code === 'VALIDATION_FAILED' && problem.detail
-          ? problem.detail
-          : problemMessage(error, { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED }),
-      );
+      this.error.set(validationMessage(error, { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED }));
     } finally {
       this.saving.set(false);
     }

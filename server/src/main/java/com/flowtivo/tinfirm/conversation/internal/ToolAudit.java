@@ -4,6 +4,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * ADR-0128). In the caller's transaction.
  */
 @Component
+@RequiredArgsConstructor
 class ToolAudit {
 
     static final String RUN = "run";
@@ -38,15 +40,6 @@ class ToolAudit {
     private final AgentAccessUsage usage;
 
     private final DecisionApprovalStore approvals;
-
-    ToolAudit(AuditLog auditLog, JdbcClient jdbc, TimeSource time, AgentAccessUsage usage,
-            DecisionApprovalStore approvals) {
-        this.usage = usage;
-        this.approvals = approvals;
-        this.auditLog = auditLog;
-        this.jdbc = jdbc;
-        this.time = time;
-    }
 
     /**
      * A call that ran on its system, or would have (a refused credential, a failure inside Tinfirm).

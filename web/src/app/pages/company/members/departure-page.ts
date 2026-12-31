@@ -16,7 +16,6 @@ import {
   lucideExternalLink,
 } from '@ng-icons/lucide';
 import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
@@ -39,11 +38,12 @@ import { hasProblemCode, problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { DEPARTURE_CREDENTIAL_FIXES } from '../../../shared/governance-labels';
-import { plural } from '../../../shared/labels';
 import { PageHeader } from '../../../shared/page-header';
 import { Time } from '../../../shared/time';
+import { plural } from '../../../shared/words';
 
 /**
  * The checklist of a member who left (the package 6 contract, §5.5; CONVENTIONS §15.13), computed
@@ -56,10 +56,10 @@ import { Time } from '../../../shared/time';
 @Component({
   selector: 'app-departure-page',
   imports: [
+    ConfirmDialog,
     NgIcon,
     RouterLink,
     HlmAlertImports,
-    HlmAlertDialogImports,
     HlmButton,
     HlmCardImports,
     HlmNativeSelectImports,

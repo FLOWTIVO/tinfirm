@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 
 @Service
+@RequiredArgsConstructor
 class AuditService implements AuditTrail, AuditReads {
 
     private final AuditEventStore store;
@@ -37,15 +39,6 @@ class AuditService implements AuditTrail, AuditReads {
     private final ObjectProvider<AuditTools> tools;
 
     private final ObjectProvider<AuditAnchors> anchors;
-
-    AuditService(AuditEventStore store, CompanyAccessGuard companyAccess, AuditPages pages,
-            ObjectProvider<AuditTools> tools, ObjectProvider<AuditAnchors> anchors) {
-        this.store = store;
-        this.companyAccess = companyAccess;
-        this.pages = pages;
-        this.tools = tools;
-        this.anchors = anchors;
-    }
 
     /**
      * The company's events, newest first, filtered (the package 6 contract, §5.8; CONVENTIONS §15.11). The filters are

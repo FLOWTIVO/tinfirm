@@ -15,20 +15,19 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
+
 /**
  * Checkpoints as files: {@code <dir>/<instance>/<number, 12 digits>.json}, each created once and never overwritten
  * (ADR-0111, decision 3). Its protection is the operator's: a volume that the database's hosts and administrators
  * cannot write, a WORM or append-only mount, or a directory a job ships elsewhere.
  */
+@RequiredArgsConstructor
 final class FileAnchorSink implements AnchorSink {
 
     private static final Pattern NAME = Pattern.compile("(\\d{12})\\.json");
 
     private final Path dir;
-
-    FileAnchorSink(Path dir) {
-        this.dir = dir;
-    }
 
     @Override
     public String location() {

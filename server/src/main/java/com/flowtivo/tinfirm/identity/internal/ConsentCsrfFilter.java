@@ -9,6 +9,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * (CONVENTIONS §5). Spring's authorization server exempts its endpoints from CSRF, the consent included, and relies on
  * the consent's state alone; the consent page is Tinfirm's own, so it keeps the same protection as the rest.
  */
+@RequiredArgsConstructor
 final class ConsentCsrfFilter extends OncePerRequestFilter {
 
     static final String HEADER = "X-XSRF-TOKEN";
@@ -31,12 +33,6 @@ final class ConsentCsrfFilter extends OncePerRequestFilter {
     private final CsrfTokenRepository tokens;
 
     private final ProblemWriter problems;
-
-    ConsentCsrfFilter(RequestMatcher consent, CsrfTokenRepository tokens, ProblemWriter problems) {
-        this.consent = consent;
-        this.tokens = tokens;
-        this.problems = problems;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

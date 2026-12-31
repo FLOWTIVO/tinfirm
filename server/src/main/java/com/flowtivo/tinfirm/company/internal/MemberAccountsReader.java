@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * member holds an account and whether it works, never more ({@link MemberAccounts}); only the member manages them.
  */
 @Service
+@RequiredArgsConstructor
 class MemberAccountsReader {
 
     private final MembershipRepository memberships;
@@ -25,13 +27,6 @@ class MemberAccountsReader {
     private final CompanyAccessGuard companyAccess;
 
     private final MemberAccounts accounts;
-
-    MemberAccountsReader(MembershipRepository memberships, CompanyAccessGuard companyAccess,
-            MemberAccounts accounts) {
-        this.memberships = memberships;
-        this.companyAccess = companyAccess;
-        this.accounts = accounts;
-    }
 
     /** The member's accounts on company systems, by system name; 404 for a user who is not a member. */
     @Transactional(readOnly = true)

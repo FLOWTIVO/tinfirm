@@ -6,9 +6,6 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -18,6 +15,7 @@ import type { AiApp, AiAppPolicy, AiAppsShown } from '../../../api/generated/mod
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { Segmented } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
@@ -70,18 +68,16 @@ export function parseAppAddress(text: string): string | null {
 @Component({
   selector: 'app-ai-apps-settings',
   imports: [
-    NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmInput,
     HlmSkeleton,
+    ErrorAlert,
     ErrorState,
     Segmented,
     SettingRow,
     Time,
     UnsavedChangesBar,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-5" data-testid="ai-apps">
@@ -238,12 +234,7 @@ export function parseAppAddress(text: string): string | null {
             }
           </form>
         </section>
-        @if (error(); as message) {
-          <div hlmAlert variant="destructive" data-testid="ai-apps-error">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>{{ message }}</p>
-          </div>
-        }
+        <app-error-alert [message]="error()" testId="ai-apps-error" />
         @if (changes().length > 0) {
           <app-unsaved-changes-bar
             form="ai-apps-form"

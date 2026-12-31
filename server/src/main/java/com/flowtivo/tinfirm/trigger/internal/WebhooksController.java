@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.system.WebhookSystems;
  * ({@link WebhookService}).
  */
 @RestController
+@RequiredArgsConstructor
 class WebhooksController implements WebhooksApi {
 
     private final WebhookService webhooks;
@@ -32,12 +34,6 @@ class WebhooksController implements WebhooksApi {
     private final WebhookSystems webhookSystems;
 
     private final WebhookInbox inbox;
-
-    WebhooksController(WebhookService webhooks, WebhookSystems webhookSystems, WebhookInbox inbox) {
-        this.webhooks = webhooks;
-        this.webhookSystems = webhookSystems;
-        this.inbox = inbox;
-    }
 
     @Override
     @Transactional

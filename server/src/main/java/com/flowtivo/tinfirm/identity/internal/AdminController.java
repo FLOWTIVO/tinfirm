@@ -5,6 +5,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +33,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * the owning modules.
  */
 @RestController
+@RequiredArgsConstructor
 class AdminController implements AdminApi {
 
     private final UserAdminService userAdmin;
@@ -43,15 +45,6 @@ class AdminController implements AdminApi {
     private final VaultService vault;
 
     private final HttpServletRequest request;
-
-    AdminController(UserAdminService userAdmin, PasswordService passwords, AuditTrail auditTrail, VaultService vault,
-            HttpServletRequest request) {
-        this.userAdmin = userAdmin;
-        this.passwords = passwords;
-        this.auditTrail = auditTrail;
-        this.vault = vault;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<UserPage> listUsers(Integer limit, @Nullable String cursor) {

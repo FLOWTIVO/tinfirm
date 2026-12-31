@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.model.SpendLogs;
@@ -28,6 +29,7 @@ import tools.jackson.databind.JsonNode;
  * {@code x-tinfirm-tags}, which a gateway's own logs can record.
  */
 @Component
+@RequiredArgsConstructor
 class GenericGateway implements GatewayAdapter {
 
     private static final String WHO = "The gateway";
@@ -41,10 +43,6 @@ class GenericGateway implements GatewayAdapter {
             "model[^.]{0,80}(not found|does not exist|unknown|not supported|invalid)|(unknown|invalid) model");
 
     private final GatewayHttp http;
-
-    GenericGateway(GatewayHttp http) {
-        this.http = http;
-    }
 
     @Override
     public GatewayVendor vendor() {

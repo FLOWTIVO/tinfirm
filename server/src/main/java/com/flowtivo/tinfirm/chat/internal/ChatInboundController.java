@@ -8,9 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -44,9 +44,9 @@ import tools.jackson.databind.json.JsonMapper;
  * when the database fails.
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class ChatInboundController {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatInboundController.class);
 
     static final String SLACK_EVENTS = "/api/chat/slack/{systemId}/events";
 
@@ -76,20 +76,6 @@ class ChatInboundController {
     private final InboundRefusals refusals;
 
     private final TimeSource time;
-
-    ChatInboundController(ChatStore store, ChatSystems chatSystems, SlackVerifier slack, TeamsVerifier teams,
-            ChatReceiver receiver, ChatProperties properties, SystemTransactions transactions,
-            InboundRefusals refusals, TimeSource time) {
-        this.store = store;
-        this.chatSystems = chatSystems;
-        this.slack = slack;
-        this.teams = teams;
-        this.receiver = receiver;
-        this.properties = properties;
-        this.transactions = transactions;
-        this.refusals = refusals;
-        this.time = time;
-    }
 
     /** Slack's Events API: {@code url_verification} and {@code event_callback}. */
     @PostMapping(SLACK_EVENTS)

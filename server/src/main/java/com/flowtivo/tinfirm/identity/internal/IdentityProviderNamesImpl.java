@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.identity.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -7,16 +8,12 @@ import org.springframework.util.StringUtils;
 import com.flowtivo.tinfirm.identity.IdentityProviderNames;
 
 @Component
+@RequiredArgsConstructor
 class IdentityProviderNamesImpl implements IdentityProviderNames {
 
     private final TinfirmClientRegistrations registrations;
 
     private final SamlProperties saml;
-
-    IdentityProviderNamesImpl(TinfirmClientRegistrations registrations, SamlProperties saml) {
-        this.registrations = registrations;
-        this.saml = saml;
-    }
 
     /** An OIDC registration's client name, or a SAML provider's {@code _NAME} (ADR-0086); ids are unique across both. */
     @Override

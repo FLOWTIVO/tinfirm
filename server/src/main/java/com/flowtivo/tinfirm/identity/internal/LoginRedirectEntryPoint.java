@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.web.util.UriUtils;
@@ -15,13 +16,10 @@ import org.springframework.web.util.UriUtils;
  * {@code returnTo} (ADR-0045): {@code /login?returnTo=%2Foauth2%2Fauthorize%3F...}. After a local login the SPA
  * navigates there; after an OIDC login the server does ({@link OidcLoginSuccessHandler}, from the request cache).
  */
+@RequiredArgsConstructor
 final class LoginRedirectEntryPoint implements AuthenticationEntryPoint {
 
     private final String publicBaseUrl;
-
-    LoginRedirectEntryPoint(String publicBaseUrl) {
-        this.publicBaseUrl = publicBaseUrl;
-    }
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,

@@ -16,11 +16,6 @@ import type {
  * runner hosts and subscriptions, as every page says them.
  */
 
-/** "1 question", "3 questions". */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** The icon of who proposed a draft: an AI client, the Setup assistant, a file (ADR-0132, ADR-0139). */
 export const DRAFT_SOURCE_ICONS: Record<Draft['source'], string> = {
   CLIENT: 'lucideMonitorSmartphone',

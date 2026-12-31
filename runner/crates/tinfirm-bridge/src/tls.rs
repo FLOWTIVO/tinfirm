@@ -91,10 +91,11 @@ pub fn parse_pin(text: &str) -> Result<[u8; 32]> {
 /// The bridge's TLS configuration: TLS 1.3, and only the certificate whose SHA-256 is `pin`.
 pub fn client_config(pin: [u8; 32]) -> Arc<ClientConfig> {
     let provider = provider();
-    let verifier = Arc::new(Pinned {
+    let verifier = Arc::new(PinnedServer::new(
         pin,
-        provider: provider.clone(),
-    });
+        provider.clone(),
+        "the runner host's certificate does not match the pin",
+    ));
     let config = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("the ring provider has TLS 1.3")
@@ -109,13 +110,32 @@ pub fn server_name() -> ServerName<'static> {
     ServerName::try_from(SERVER_NAME).expect("a valid DNS name")
 }
 
+/// A client's verifier that accepts one certificate, by its SHA-256, and no other: whatever
+/// name, issuer or dates it has. The handshake's signature is checked as ever, so the server
+/// holds that certificate's key.
 #[derive(Debug)]
-struct Pinned {
+pub struct PinnedServer {
     pin: [u8; 32],
     provider: Arc<CryptoProvider>,
+    refusal: &'static str,
 }
 
-impl ServerCertVerifier for Pinned {
+impl PinnedServer {
+    /// `refusal` is the handshake's error when the server has another certificate.
+    pub fn new(
+        pin: [u8; 32],
+        provider: Arc<CryptoProvider>,
+        refusal: &'static str,
+    ) -> PinnedServer {
+        PinnedServer {
+            pin,
+            provider,
+            refusal,
+        }
+    }
+}
+
+impl ServerCertVerifier for PinnedServer {
     fn verify_server_cert(
         &self,
         end_entity: &CertificateDer<'_>,
@@ -127,9 +147,7 @@ impl ServerCertVerifier for Pinned {
         if crate::secret_eq(&sha256(end_entity), &self.pin) {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General(
-                "the runner host's certificate does not match the pin".into(),
-            ))
+            Err(rustls::Error::General(self.refusal.into()))
         }
     }
 

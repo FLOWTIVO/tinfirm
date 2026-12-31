@@ -3,8 +3,8 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.Locale;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -31,9 +31,9 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * branch's latest push ({@link ChangeRequestWatch}).
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChangeRequestPolicy {
-
-    private static final Logger log = LoggerFactory.getLogger(ChangeRequestPolicy.class);
 
     private final Settings settings;
 
@@ -48,17 +48,6 @@ class ChangeRequestPolicy {
     private final TriggerPorts triggers;
 
     private final Proposals proposals;
-
-    ChangeRequestPolicy(Settings settings, ChangeRequestOpener opener, ObjectProvider<ChangeRequestApprovals> approvals,
-            ConversationMessages messages, Agents agents, TriggerPorts triggers, Proposals proposals) {
-        this.triggers = triggers;
-        this.proposals = proposals;
-        this.settings = settings;
-        this.opener = opener;
-        this.approvals = approvals;
-        this.messages = messages;
-        this.agents = agents;
-    }
 
     /**
      * A push of the conversation's branch to a repository of a GitHub or GitLab system.

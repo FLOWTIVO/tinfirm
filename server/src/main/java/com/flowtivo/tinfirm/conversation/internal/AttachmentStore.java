@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Repository;
  * security limits every statement to the company of the tenant context.
  */
 @Repository
+@RequiredArgsConstructor
 class AttachmentStore {
 
     private static final String COLUMNS = """
@@ -30,11 +32,6 @@ class AttachmentStore {
     private final JdbcClient jdbc;
 
     private final ConversationSignals signals;
-
-    AttachmentStore(JdbcClient jdbc, ConversationSignals signals) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-    }
 
     /**
      * A file of a conversation, without its content.

@@ -17,6 +17,7 @@ import type { ExternalSystem } from '../../../../api/generated/models';
 import { Notify } from '../../../../core/notify';
 import { CopyButton } from '../../../../shared/copy-button';
 import { Time } from '../../../../shared/time';
+import { capitalised } from '../../../../shared/words';
 import { FEED_POLL_DEFAULT, pollIntervalPhrase } from '../system-kinds';
 import { FeedTokenDialog } from './feed-token-dialog';
 
@@ -236,7 +237,7 @@ export class FeedSetup {
   /** The interval, as the row's value: "Every 5 minutes, while a trigger on it is active". */
   protected readonly readEvery = computed(() => {
     const phrase = pollIntervalPhrase(this.system().pollIntervalSeconds ?? FEED_POLL_DEFAULT);
-    return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}, while a trigger on it is active`;
+    return `${capitalised(phrase)}, while a trigger on it is active`;
   });
 
   protected async remove(): Promise<void> {

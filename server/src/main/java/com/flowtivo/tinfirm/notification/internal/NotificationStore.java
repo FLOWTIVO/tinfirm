@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,6 +21,7 @@ import com.flowtivo.tinfirm.shared.id.Ids;
 
 /** SQL access to {@code notification} and {@code notification_delivery} (V106), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class NotificationStore {
 
     /** What an agent told one member; the trigger is its conversation's, null in a personal one. */
@@ -44,10 +46,6 @@ class NotificationStore {
     }
 
     private final JdbcClient jdbc;
-
-    NotificationStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- notifications ---------------------------------------------------------------------------------------------
 

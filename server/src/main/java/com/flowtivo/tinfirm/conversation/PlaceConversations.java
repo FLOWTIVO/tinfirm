@@ -55,9 +55,6 @@ public interface PlaceConversations {
     /** The external-message entry point. */
     Received receive(UUID companyId, UUID conversationId, PlaceMessage message);
 
-    /** Tinfirm's note in the conversation (a {@code SYSTEM} message): its id. */
-    UUID system(UUID companyId, UUID conversationId, String body);
-
     /**
      * Ends an open conversation for good, with the reason: the person's End button ({@code USER}), Teams' next
      * direct-message conversation ({@code SUPERSEDED}), its chat system removed ({@code SYSTEM_REMOVED}). Audited as

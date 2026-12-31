@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.account.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,13 +19,10 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * of its own, which the refusal's 400 does not roll back. In the tenant context the request entered.
  */
 @Component
+@RequiredArgsConstructor
 class RefusalAudit {
 
     private final AuditLog auditLog;
-
-    RefusalAudit(AuditLog auditLog) {
-        this.auditLog = auditLog;
-    }
 
     /**
      * The system's reason, scrubbed as an error report's message ({@link RemoteText}): masked, without control

@@ -3,9 +3,8 @@ package com.flowtivo.tinfirm.identity.internal;
 import java.net.URI;
 import java.util.List;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,9 +27,8 @@ import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
  * client.
  */
 @Component
+@Slf4j
 class OAuthClients implements SmartInitializingSingleton {
-
-    private static final Logger log = LoggerFactory.getLogger(OAuthClients.class);
 
     private final JdbcRegisteredClientRepository stored;
 

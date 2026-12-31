@@ -11,9 +11,9 @@ import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -41,9 +41,9 @@ import jakarta.annotation.PreDestroy;
  * chat now belongs to, so that a person who opened somebody else's link sees it.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class TelegramLinks {
-
-    private static final Logger log = LoggerFactory.getLogger(TelegramLinks.class);
 
     /** How long Telegram holds an answer back while nobody wrote: below the outbound client's timeout. */
     static final Duration WAIT = Duration.ofSeconds(8);
@@ -78,21 +78,6 @@ class TelegramLinks {
 
     private final ExecutorService readers = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("telegram-links-", 0).factory());
-
-    TelegramLinks(NotificationSettingsStore settings, ChannelStore channels, Audience audience, TelegramCalls telegram,
-            Principals principals, CompanyDirectory companies, SystemTransactions transactions, AuditLog auditLog,
-            TinfirmProperties properties, TimeSource time) {
-        this.settings = settings;
-        this.channels = channels;
-        this.audience = audience;
-        this.telegram = telegram;
-        this.principals = principals;
-        this.companies = companies;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.properties = properties;
-        this.time = time;
-    }
 
     @Scheduled(fixedDelayString = "${tinfirm.notification.link-tick:PT2S}",
             initialDelayString = "${tinfirm.notification.link-tick:PT2S}")

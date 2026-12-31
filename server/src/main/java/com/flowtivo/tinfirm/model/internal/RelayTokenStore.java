@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.security.Sha256;
  * (47 characters), of which only {@code hex(sha256(token))} is stored.
  */
 @Repository
+@RequiredArgsConstructor
 class RelayTokenStore {
 
     private static final String PREFIX = "tfm_";
@@ -37,10 +39,6 @@ class RelayTokenStore {
             agent_id, revoked_at, security_level""";
 
     private final JdbcClient jdbc;
-
-    RelayTokenStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The relay's two formats, as the token's root. */
     enum RelayFormat {

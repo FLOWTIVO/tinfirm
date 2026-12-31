@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,16 +18,12 @@ import com.flowtivo.tinfirm.shared.api.model.DecisionPage;
 
 /** The Decisions API, through the module's public API in the {@code APP} view (the package 6 contract, §5.7). */
 @RestController
+@RequiredArgsConstructor
 class DecisionsController implements DecisionsApi {
 
     private final ConversationReads reads;
 
     private final ConversationCommands commands;
-
-    DecisionsController(ConversationReads reads, ConversationCommands commands) {
-        this.reads = reads;
-        this.commands = commands;
-    }
 
     @Override
     public ResponseEntity<DecisionPage> listDecisions(UUID companyId, Boolean open, Boolean mine, Integer limit,

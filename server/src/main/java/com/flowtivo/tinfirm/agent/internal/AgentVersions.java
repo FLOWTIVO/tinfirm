@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * the caller's transaction, with the agent's row locked.
  */
 @Component
+@RequiredArgsConstructor
 class AgentVersions {
 
     static final String TARGET = "agent";
@@ -46,15 +48,6 @@ class AgentVersions {
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
-
-    AgentVersions(AgentStore store, AgentSkillStore pins, SettingsStore settings, AuditLog auditLog,
-            ApplicationEventPublisher events) {
-        this.store = store;
-        this.pins = pins;
-        this.settings = settings;
-        this.auditLog = auditLog;
-        this.events = events;
-    }
 
     /**
      * A version just written: its number, what it allows beyond the one before, and whether it changed the
@@ -71,6 +64,21 @@ class AgentVersions {
         boolean announced() {
             return (instructionsChanged || skillsChanged) && !widening.contentChanged();
         }
+    }
+
+    /** The audit record of a change of the agent, with the agent as it is after the change. */
+    static AuditRecord.Builder audit(AuditAction action, Actor actor, AgentStore.AgentRow row) {
+        return AuditRecord.company(row.companyId(), action, actor)
+            .target(TARGET, row.id())
+            .detail("name", row.name())
+            .detail("handle", row.handle())
+            .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
+            .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
+            .detail("memoryAllowed", row.memoryAllowed())
+            .detail("notificationsAllowed", row.notificationsAllowed())
+            .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
+            .detail("ownerPrincipalId", row.ownerPrincipalId() != null ? row.ownerPrincipalId().toString() : null)
+            .detail("version", row.version());
     }
 
     /** Version 1 of a new agent: widens nothing. */

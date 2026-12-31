@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -16,16 +17,13 @@ import org.springframework.stereotype.Component;
  * although the gateway has no price for them.
  */
 @Component
+@RequiredArgsConstructor
 class ModelsWithoutPriceStore {
 
     record Allowed(String model, Instant allowedAt, @Nullable UUID allowedBy) {
     }
 
     private final JdbcClient jdbc;
-
-    ModelsWithoutPriceStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Every allowed model of the company, by name. */
     List<Allowed> all(UUID companyId) {

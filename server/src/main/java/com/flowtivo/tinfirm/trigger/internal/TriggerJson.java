@@ -2,7 +2,6 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
@@ -109,11 +108,6 @@ final class TriggerJson {
         JsonNode node = JSON.readTree(json);
         return new TriggerResults(node.path("comment").asBoolean(true), node.path("review").asBoolean(false),
                 actions(node.path("onSuccess")), actions(node.path("onFailure")));
-    }
-
-    /** A JSON object of the details, for a column such as {@code trigger_firing.actor}. */
-    static String object(Map<String, ?> values) {
-        return JSON.writeValueAsString(values);
     }
 
     private static void actions(ArrayNode array, List<TriggerAction> actions) {

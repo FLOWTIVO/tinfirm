@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -39,6 +40,7 @@ import tools.jackson.databind.node.ObjectNode;
  * follows is the caller's, and what the record says ({@link #record}).
  */
 @Component
+@RequiredArgsConstructor
 class RunReviewJudge {
 
     /** The requests' name in LiteLLM ({@code tinfirm-task:run-review}) and in the vault's audit. */
@@ -172,16 +174,6 @@ class RunReviewJudge {
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    RunReviewJudge(PlatformModel platform, ModelHostings hostings, RunReviewSettingsStore settings, AuditLog auditLog,
-            SystemTransactions transactions, TimeSource time) {
-        this.platform = platform;
-        this.hostings = hostings;
-        this.settings = settings;
-        this.auditLog = auditLog;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /** A call as the model reads it. */
     static ObjectNode call(String system, String tool, @Nullable String what, JsonNode arguments) {

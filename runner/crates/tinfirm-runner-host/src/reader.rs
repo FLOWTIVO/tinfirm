@@ -53,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use tinfirm_bridge::files::{self, Limits, ReadOne, Unpacked};
 
 use crate::confine::{self, Guarded, Plan, Status};
+use crate::git::is_object_name;
 
 /// The hidden subcommand of this binary that is the reader.
 pub const SUBCOMMAND: &str = "reader";
@@ -644,20 +645,7 @@ impl Reader {
             },
         };
         let job = serde_json::to_string(&job).unwrap_or_default();
-        let mut command = tokio::process::Command::new(&self.binary);
-        command
-            .arg(SUBCOMMAND)
-            .arg(job)
-            .env_clear()
-            .env("PATH", scrubbed_path())
-            .current_dir(repo)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
-        command
+        self.git_reader(repo, job)
     }
 
     /// A reader that writes on its stdout a pack of the objects of the clone `repo` that are
@@ -688,6 +676,12 @@ impl Reader {
         if job.len() > MAX_JOB {
             bail!("the pack's job is too long");
         }
+        Ok(self.git_reader(repo, job))
+    }
+
+    /// A reader with `job` in the clone `repo`, in a process group of its own, whose output the
+    /// caller reads.
+    fn git_reader(&self, repo: &Path, job: String) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&self.binary);
         command
             .arg(SUBCOMMAND)
@@ -701,7 +695,7 @@ impl Reader {
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        Ok(command)
+        command
     }
 
     /// Starts a reader with `work`, feeds it `input`, and reads its answer: the line and what
@@ -1019,11 +1013,6 @@ fn clear_dir(dir: &Path) {
             }
         }
     }
-}
-
-/// A full hexadecimal object name (SHA-1 or SHA-256).
-fn is_object_name(value: &str) -> bool {
-    (value.len() == 40 || value.len() == 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The names of a pack's job: `head` and at most [`MAX_PACK_EXCLUDE`] tips to leave out, all full

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
@@ -21,16 +22,12 @@ import tools.jackson.databind.JsonNode;
  */
 @Primary
 @Component
+@RequiredArgsConstructor
 class GatewayAdapters implements GatewayAdapter {
 
     private final LiteLlm litellm;
 
     private final GenericGateway generic;
-
-    GatewayAdapters(LiteLlm litellm, GenericGateway generic) {
-        this.litellm = litellm;
-        this.generic = generic;
-    }
 
     /** The adapter of the gateway's vendor. */
     GatewayAdapter of(Gateway gateway) {

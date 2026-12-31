@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,13 +22,10 @@ import com.flowtivo.tinfirm.shared.api.model.AgentTestStartRequest;
 
 /** The test cases of an agent and their tests (ADR-0138). */
 @RestController
+@RequiredArgsConstructor
 class AgentTestsController implements AgentTestsApi {
 
     private final AgentTests tests;
-
-    AgentTestsController(AgentTests tests) {
-        this.tests = tests;
-    }
 
     @Override
     public ResponseEntity<AgentTestCaseList> listAgentTestCases(UUID companyId, UUID agentId) {

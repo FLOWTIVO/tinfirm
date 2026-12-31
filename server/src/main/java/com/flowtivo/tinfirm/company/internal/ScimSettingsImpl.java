@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,16 +11,12 @@ import com.flowtivo.tinfirm.company.scim.ScimSettings;
 
 /** The company's SCIM from its declaration ({@link ScimSettings}). */
 @Component
+@RequiredArgsConstructor
 class ScimSettingsImpl implements ScimSettings {
 
     private final DeclaredCompaniesProperties declarations;
 
     private final CompanyQueries queries;
-
-    ScimSettingsImpl(DeclaredCompaniesProperties declarations, CompanyQueries queries) {
-        this.declarations = declarations;
-        this.queries = queries;
-    }
 
     /** The company's SCIM, off for a company no declaration names. */
     @Override

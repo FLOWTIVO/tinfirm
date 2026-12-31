@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -47,6 +48,7 @@ import tools.jackson.databind.node.ObjectNode;
  * ({@link SystemSecretKeeper}), and they go with the system.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookSystemsImpl implements WebhookSystems {
 
     static final String SECRET_NAME = "WEBHOOK_SECRET";
@@ -76,16 +78,6 @@ class WebhookSystemsImpl implements WebhookSystems {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    WebhookSystemsImpl(JdbcClient jdbc, SecretWriter secrets, VaultService vault, SystemTransactions transactions,
-            AuditLog auditLog, TimeSource time) {
-        this.jdbc = jdbc;
-        this.secrets = secrets;
-        this.vault = vault;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /** A system's row with its secrets' ids. */
     record Row(WebhookSystem system, @Nullable UUID secretId, @Nullable UUID previousId) {

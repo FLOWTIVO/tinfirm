@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.skill.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.skill.SkillEvents;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
+@RequiredArgsConstructor
 class SkillDependents implements PrincipalDependents, GroupDependents {
 
     private final SkillStore store;
@@ -42,15 +44,6 @@ class SkillDependents implements PrincipalDependents, GroupDependents {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    SkillDependents(SkillStore store, SkillService skills, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time) {
-        this.store = store;
-        this.skills = skills;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

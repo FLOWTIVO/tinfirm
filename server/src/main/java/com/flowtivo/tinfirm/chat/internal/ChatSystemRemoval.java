@@ -3,8 +3,8 @@ package com.flowtivo.tinfirm.chat.internal;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -19,21 +19,15 @@ import com.flowtivo.tinfirm.system.SystemEvents;
  * links, its bot and its chat rows went with it in the removal's transaction.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatSystemRemoval {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatSystemRemoval.class);
 
     private final PlaceConversations places;
 
     private final ChatBot bot;
 
     private final SystemTransactions transactions;
-
-    ChatSystemRemoval(PlaceConversations places, ChatBot bot, SystemTransactions transactions) {
-        this.places = places;
-        this.bot = bot;
-        this.transactions = transactions;
-    }
 
     @TransactionalEventListener
     void systemDeleted(SystemEvents.SystemDeleted event) {

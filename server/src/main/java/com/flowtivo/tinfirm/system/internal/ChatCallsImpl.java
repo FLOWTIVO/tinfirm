@@ -10,9 +10,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
@@ -31,18 +31,13 @@ import com.flowtivo.tinfirm.system.internal.teams.BotFramework;
  * inside a database transaction, is refused.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatCallsImpl implements ChatCalls {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatCallsImpl.class);
 
     private final OutboundHttp http;
 
     private final ChatEndpoints endpoints;
-
-    ChatCallsImpl(OutboundHttp http, ChatEndpoints endpoints) {
-        this.http = http;
-        this.endpoints = endpoints;
-    }
 
     private SlackApi slack(SystemInfo system) {
         NoTransaction.require("A call to a chat system");

@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
@@ -66,6 +67,7 @@ import tools.jackson.databind.json.JsonMapper;
  * who may open the conversation ({@link Conversations#maySee}); everyone else gets the id, as the audit log shows it.
  */
 @Component
+@RequiredArgsConstructor
 class RunReviewsImpl implements RunReviews {
 
     /** The longest period one job covers. */
@@ -102,24 +104,6 @@ class RunReviewsImpl implements RunReviews {
     private final Licensing licensing;
 
     private final TimeSource time;
-
-    RunReviewsImpl(RunReviewStore store, RunRules rules, RunReviewSettingsStore settings, PlatformModel platform,
-            Conversations conversations, AgentDisplayNames agents,
-            UserDisplayNames users, TriggerDirectory triggers, ObjectProvider<AuditRunEvents> events,
-            AuditLog auditLog, Licensing licensing, TimeSource time) {
-        this.store = store;
-        this.rules = rules;
-        this.settings = settings;
-        this.platform = platform;
-        this.conversations = conversations;
-        this.agents = agents;
-        this.users = users;
-        this.triggers = triggers;
-        this.events = events;
-        this.auditLog = auditLog;
-        this.licensing = licensing;
-        this.time = time;
-    }
 
     @Override
     public RunFindingPage findings(CompanyAccess access, @Nullable RunFindingStatus status,

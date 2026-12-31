@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -15,13 +16,10 @@ import org.springframework.stereotype.Repository;
  * beside {@link AuditEventStore} and {@link AuditCheckStore}, whose chains, pages and daily checks every edition runs.
  */
 @Repository
+@RequiredArgsConstructor
 class AuditToolsStore {
 
     private final JdbcClient jdbc;
-
-    AuditToolsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The first position at or after the time; empty when no event is. */
     Optional<Long> firstSeqFrom(UUID companyId, Instant from) {

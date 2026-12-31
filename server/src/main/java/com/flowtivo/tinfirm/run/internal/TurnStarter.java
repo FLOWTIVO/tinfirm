@@ -6,9 +6,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -41,9 +41,9 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * Both lock the conversation's row first (CONVENTIONS §10), at no cost for the caller that holds it already.
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 class TurnStarter implements Turns {
-
-    private static final Logger log = LoggerFactory.getLogger(TurnStarter.class);
 
     private final RunStore runs;
 
@@ -64,21 +64,6 @@ class TurnStarter implements Turns {
     private final TimeSource time;
 
     private final GitRevocationService revocations;
-
-    TurnStarter(RunStore runs, RunPorts ports, RunCommandStore commands, RunCompletion completion,
-            RunnerConnections connections, RunEventHub hub, ApplicationEventPublisher publisher, AuditLog auditLog,
-            TimeSource time, GitRevocationService revocations) {
-        this.revocations = revocations;
-        this.runs = runs;
-        this.ports = ports;
-        this.commands = commands;
-        this.completion = completion;
-        this.connections = connections;
-        this.hub = hub;
-        this.publisher = publisher;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

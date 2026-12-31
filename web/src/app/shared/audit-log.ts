@@ -12,7 +12,6 @@ import { lucideChevronRight, lucideFilter, lucideHistory, lucideX } from '@ng-ic
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../api/generated/api';
 import type { ListCompanyAuditEvents$Params } from '../api/generated/fn/audit/list-company-audit-events';
 import { listCompanyAuditEvents, listInstanceAuditEvents } from '../api/generated/functions';
@@ -33,6 +32,7 @@ import {
 } from './audit-event-view';
 import { CopyButton } from './copy-button';
 import { ErrorState } from './error-state';
+import { LoadMore } from './load-more';
 
 export type AuditScope = { kind: 'company'; companyId: string } | { kind: 'instance' };
 
@@ -78,7 +78,7 @@ const numbers = new Intl.NumberFormat('en-GB');
  */
 @Component({
   selector: 'app-audit-log',
-  imports: [HlmButton, HlmEmptyImports, HlmSkeleton, HlmSpinner, NgIcon, CopyButton, ErrorState],
+  imports: [HlmButton, HlmEmptyImports, HlmSkeleton, NgIcon, CopyButton, ErrorState, LoadMore],
   providers: [provideIcons({ lucideChevronRight, lucideFilter, lucideHistory, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
@@ -219,8 +219,9 @@ const numbers = new Intl.NumberFormat('en-GB');
                     [class.max-md:hidden]="!row.target"
                   >
                     @if (row.target; as target) {
-                      <span class="text-muted-foreground">{{ target.noun }}</span
-                      >{{ target.name ? ' ' + target.name : '' }}
+                      <span class="text-muted-foreground">{{ target.noun }}</span>{{
+                        target.name ? ' ' + target.name : ''
+                      }}
                       @if (target.shortId) {
                         <span class="text-faint font-mono text-[0.71875rem]">
                           · {{ target.shortId }}</span
@@ -316,8 +317,8 @@ const numbers = new Intl.NumberFormat('en-GB');
                           @if (event.prevHash === genesis) {
                             The chain’s start: no event comes before it.
                           } @else {
-                            Event <span class="font-mono">{{ event.seq - 1 }}</span
-                            >’s hash, which this event’s hash includes.
+                            Event <span class="font-mono">{{ event.seq - 1 }}</span>’s hash, which
+                            this event’s hash includes.
                           }
                         </span>
                       </dd>
@@ -393,20 +394,7 @@ const numbers = new Intl.NumberFormat('en-GB');
               ><span class="font-mono">{{ count(events.items().length) }}</span> shown, newest
               first</span
             >
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              class="max-sm:h-11 max-sm:w-full"
-              [disabled]="events.loadingMore()"
-              (click)="events.loadMore()"
-            >
-              @if (events.loadingMore()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Load more
-            </button>
+            <app-load-more [list]="events" buttonClass="max-sm:h-11 max-sm:w-full" />
           } @else {
             <span data-testid="audit-end"
               >{{ count(events.items().length) }}

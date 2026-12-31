@@ -5,6 +5,7 @@ import java.io.IOException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -15,13 +16,10 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * JSON 401 and 403 for {@code /api/**} (never a redirect): delegates to the MVC exception handling, so the body is
  * the same problem detail format as every other API error.
  */
+@RequiredArgsConstructor
 final class ProblemSecurityHandlers implements AuthenticationEntryPoint, AccessDeniedHandler {
 
     private final HandlerExceptionResolver resolver;
-
-    ProblemSecurityHandlers(HandlerExceptionResolver resolver) {
-        this.resolver = resolver;
-    }
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,

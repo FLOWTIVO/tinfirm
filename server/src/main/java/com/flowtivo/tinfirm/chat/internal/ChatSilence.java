@@ -5,8 +5,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -26,9 +25,8 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * watch of {@code worker} replicas). Socket Mode has no such failure.
  */
 @Component
+@Slf4j
 class ChatSilence {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatSilence.class);
 
     static final String KIND = "SUBSCRIPTION_SILENT";
 

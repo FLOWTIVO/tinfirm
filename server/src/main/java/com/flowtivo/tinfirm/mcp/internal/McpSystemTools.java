@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -25,16 +26,12 @@ import tools.jackson.databind.node.ObjectNode;
  * changes nothing else; no tool registers, changes or removes a system, its app or its tools.
  */
 @Component
+@RequiredArgsConstructor
 class McpSystemTools implements McpToolSet {
 
     private final SystemReads systems;
 
     private final ToolInvoker invoker;
-
-    McpSystemTools(SystemReads systems, ToolInvoker invoker) {
-        this.systems = systems;
-        this.invoker = invoker;
-    }
 
     @McpTool(name = "list_systems", title = "List systems",
             description = """

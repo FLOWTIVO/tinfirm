@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * a channel switched off meanwhile carries nothing more. Runs in the caller's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class Audience {
 
     private final NotificationSettingsStore settings;
@@ -48,18 +50,6 @@ class Audience {
     private final VaultService vault;
 
     private final MemberMessages chats;
-
-    Audience(NotificationSettingsStore settings, ChannelStore channels, DeviceStore devices, MailProperties mail,
-            Principals principals, UserDirectory users, VaultService vault, MemberMessages chats) {
-        this.settings = settings;
-        this.channels = channels;
-        this.devices = devices;
-        this.mail = mail;
-        this.principals = principals;
-        this.users = users;
-        this.vault = vault;
-        this.chats = chats;
-    }
 
     /** The members among the principals who act in the company now, each with their account. */
     Map<UUID, UserSummary> members(UUID companyId, Collection<UUID> principalIds) {

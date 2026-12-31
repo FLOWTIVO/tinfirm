@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.retention.IdentityContent;
@@ -22,13 +23,10 @@ import com.flowtivo.tinfirm.shared.retention.IdentityContent;
  * caller's transaction after the conversations were locked, and the chat's rows come after them (CONVENTIONS §10).
  */
 @Component
+@RequiredArgsConstructor
 class ChatIdentityContent implements IdentityContent {
 
     private final ChatStore store;
-
-    ChatIdentityContent(ChatStore store) {
-        this.store = store;
-    }
 
     @Override
     public Set<UUID> conversationsOf(UUID companyId, UUID systemId, String externalId) {

@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.audit.internal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,13 +16,10 @@ import com.flowtivo.tinfirm.shared.api.model.AuditEventPage;
 import com.flowtivo.tinfirm.shared.api.model.AuditVerification;
 
 @RestController
+@RequiredArgsConstructor
 class AuditController implements AuditApi {
 
     private final AuditService auditService;
-
-    AuditController(AuditService auditService) {
-        this.auditService = auditService;
-    }
 
     @Override
     public ResponseEntity<AuditEventPage> listCompanyAuditEvents(UUID companyId, Integer limit,

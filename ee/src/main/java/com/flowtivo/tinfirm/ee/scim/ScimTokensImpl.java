@@ -5,6 +5,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -34,6 +35,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * caller authorised the OWNER and holds the company's lock.
  */
 @Component
+@RequiredArgsConstructor
 class ScimTokensImpl implements ScimTokens {
 
     private static final int MAX_NAME = 100;
@@ -49,16 +51,6 @@ class ScimTokensImpl implements ScimTokens {
     private final TimeSource time;
 
     private final UserDirectory users;
-
-    ScimTokensImpl(ScimTokenStore store, ScimSettings settings, Licensing licensing, AuditLog auditLog,
-            TimeSource time, UserDirectory users) {
-        this.store = store;
-        this.settings = settings;
-        this.licensing = licensing;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.users = users;
-    }
 
     @Override
     public ScimTokenCreated issue(UUID companyId, ScimTokenCreateRequest request) {

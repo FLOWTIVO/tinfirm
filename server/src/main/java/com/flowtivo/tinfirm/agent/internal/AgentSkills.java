@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +36,7 @@ import com.flowtivo.tinfirm.skill.Skills;
  * reaches the pins through {@link AgentSkillUsage}.
  */
 @Component
+@RequiredArgsConstructor
 class AgentSkills {
 
     static final int MAX_SKILLS = 20;
@@ -42,11 +44,6 @@ class AgentSkills {
     private final AgentSkillStore store;
 
     private final Skills skills;
-
-    AgentSkills(AgentSkillStore store, Skills skills) {
-        this.store = store;
-        this.skills = skills;
-    }
 
     /**
      * What a replacement changed, for {@code agent.skills_changed}.

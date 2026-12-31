@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -67,6 +68,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class TurnSourceImpl implements TurnSource {
 
     private final ConversationStore store;
@@ -85,8 +87,6 @@ class TurnSourceImpl implements TurnSource {
 
     private final SystemTransactions transactions;
 
-    private final DecisionStore decisions;
-
     private final ObjectProvider<TurnTools> tools;
 
     private final ObjectProvider<TurnAttachments> attachments;
@@ -96,6 +96,8 @@ class TurnSourceImpl implements TurnSource {
     private final ObjectProvider<PromptSection.Files> files;
 
     private final ObjectProvider<PromptSection.Outputs> outputs;
+
+    private final DecisionStore decisions;
 
     private final TriggerPorts triggers;
 
@@ -113,39 +115,6 @@ class TurnSourceImpl implements TurnSource {
     private final ConversationLevels levels;
 
     private final TestRequests tests;
-
-    TurnSourceImpl(ConversationStore store, WorkspaceService workspace, ConversationBindings bindings,
-            BindingTexts texts, Principals principals, Systems systems, RunReads runs,
-            SystemTransactions transactions, ObjectProvider<TurnTools> tools,
-            ObjectProvider<TurnAttachments> attachments, ObjectProvider<PromptSection.Answers> answers,
-            ObjectProvider<PromptSection.Files> files, ObjectProvider<PromptSection.Outputs> outputs,
-            DecisionStore decisions, TriggerPorts triggers,
-            ObjectProvider<com.flowtivo.tinfirm.conversation.PlacePrompts> places, MemoryPrompt memory,
-            ConversationHolds holds, Accounts accounts, BindingStore bindingStore, ConversationLevels levels,
-            TestRequests tests) {
-        this.tests = tests;
-        this.levels = levels;
-        this.bindingStore = bindingStore;
-        this.accounts = accounts;
-        this.holds = holds;
-        this.memory = memory;
-        this.triggers = triggers;
-        this.decisions = decisions;
-        this.places = places;
-        this.store = store;
-        this.workspace = workspace;
-        this.bindings = bindings;
-        this.texts = texts;
-        this.principals = principals;
-        this.systems = systems;
-        this.runs = runs;
-        this.transactions = transactions;
-        this.tools = tools;
-        this.attachments = attachments;
-        this.answers = answers;
-        this.files = files;
-        this.outputs = outputs;
-    }
 
     // ---- plan ------------------------------------------------------------------------------------------------------
 

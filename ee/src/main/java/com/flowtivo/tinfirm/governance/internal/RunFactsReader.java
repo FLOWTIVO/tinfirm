@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * context.
  */
 @Component
+@RequiredArgsConstructor
 class RunFactsReader {
 
     /** The most events of one run that are read; a run past it is judged on its first ones. */
@@ -40,10 +42,6 @@ class RunFactsReader {
     static final Duration BASELINE_PERIOD = Duration.ofDays(90);
 
     private final ObjectProvider<AuditRunEvents> events;
-
-    RunFactsReader(ObjectProvider<AuditRunEvents> events) {
-        this.events = events;
-    }
 
     /**
      * The facts of the run from its events up to {@code uptoSeq}; empty for a run that has not ended by then, or

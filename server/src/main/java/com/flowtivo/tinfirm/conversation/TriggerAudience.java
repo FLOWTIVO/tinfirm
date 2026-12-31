@@ -24,12 +24,6 @@ public interface TriggerAudience {
     Optional<TriggerView> trigger(UUID companyId, UUID triggerId);
 
     /**
-     * Whether the caller sees the trigger, its firings and its conversations: its author, a member of its team, OWNER
-     * and ADMIN (an instance admin acting in the company too).
-     */
-    boolean sees(CompanyAccess access, UUID userId, UUID triggerId);
-
-    /**
      * The triggers whose conversations the caller sees through their audience (as {@link #sees}), for lists, counts
      * and the inbox. {@link Seen#all()} for OWNER and ADMIN.
      */

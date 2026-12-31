@@ -61,15 +61,6 @@ final class SamlIdpMetadata {
         String reason() {
             return reason;
         }
-
-        static Problem of(String reason) {
-            for (Problem problem : values()) {
-                if (problem.reason.equals(reason)) {
-                    return problem;
-                }
-            }
-            throw new IllegalArgumentException(reason);
-        }
     }
 
     /** A document refused, with its reason and what was wrong, for the log. */

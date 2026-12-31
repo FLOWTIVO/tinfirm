@@ -6,9 +6,9 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -48,11 +48,11 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * </ul>
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class RunnerSessionBundleController {
 
     static final String PATH = "/api/runner/v1/runs/{runId}/session-bundle";
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerSessionBundleController.class);
 
     /** How long a host waits before it tries a store that was out again. */
     static final Duration RETRY_AFTER = Duration.ofSeconds(30);
@@ -71,13 +71,6 @@ class RunnerSessionBundleController {
     private final SessionBundlesImpl bundles;
 
     private final Licensing licensing;
-
-    RunnerSessionBundleController(RunnerAuthentication authentication, SessionBundlesImpl bundles,
-            Licensing licensing) {
-        this.authentication = authentication;
-        this.bundles = bundles;
-        this.licensing = licensing;
-    }
 
     @GetMapping(path = PATH, produces = "application/gzip")
     ResponseEntity<Resource> download(@PathVariable UUID runId, @RequestParam long epoch,

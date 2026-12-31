@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * open writes is the consent, the lender's notice and the credential's page are the oversight.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerExposures {
 
     private final TriggerStore store;
@@ -30,12 +32,6 @@ class TriggerExposures {
     private final Accounts accounts;
 
     private final TimeSource time;
-
-    TriggerExposures(TriggerStore store, Accounts accounts, TimeSource time) {
-        this.store = store;
-        this.accounts = accounts;
-        this.time = time;
-    }
 
     /** Records the credentials the trigger's table exposes to its open source, once each, in the save's transaction. */
     @Transactional(propagation = Propagation.MANDATORY)

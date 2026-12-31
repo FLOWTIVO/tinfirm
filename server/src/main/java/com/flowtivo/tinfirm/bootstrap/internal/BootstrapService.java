@@ -2,8 +2,7 @@ package com.flowtivo.tinfirm.bootstrap.internal;
 
 import java.util.Locale;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -24,9 +23,8 @@ import com.flowtivo.tinfirm.shared.security.SystemContext;
  */
 @Service
 @EnableConfigurationProperties(BootstrapProperties.class)
+@Slf4j
 class BootstrapService {
-
-    private static final Logger log = LoggerFactory.getLogger(BootstrapService.class);
 
     /** Arbitrary constant key of the bootstrap advisory lock. */
     private static final long BOOTSTRAP_LOCK_KEY = 0x7469_6e66_6972_6d01L;

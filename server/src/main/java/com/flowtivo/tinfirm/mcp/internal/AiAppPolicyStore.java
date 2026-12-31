@@ -11,12 +11,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /** {@code ai_app_policy} (V121; ADR-0131, decision 8), under row-level security: one row per company that changed it. */
 @Component
+@RequiredArgsConstructor
 class AiAppPolicyStore {
 
     /** Which AI apps are shown conversations above {@code STANDARD}. */
@@ -46,10 +48,6 @@ class AiAppPolicyStore {
     }
 
     private final JdbcClient jdbc;
-
-    AiAppPolicyStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     Policy of(UUID companyId) {
         return find(companyId, "").orElse(Policy.DEFAULT);

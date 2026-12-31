@@ -24,6 +24,7 @@ use bollard::Docker;
 use bollard::query_parameters::{BuildImageOptionsBuilder, InspectImageOptions};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
+use tinfirm_bridge::to_hex;
 use tinfirm_protocol::Runtime;
 
 pub const BASE_IMAGE: &str = "tinfirm-runner-base:local";
@@ -237,10 +238,7 @@ pub fn build_id() -> &'static str {
             ctx.update(spec(def, &BASE, &[]).as_bytes());
             ctx.update(b"\n");
         }
-        let digest: String = ctx.finish().as_ref()[..6]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let digest = to_hex(&ctx.finish().as_ref()[..6]);
         format!("{}+images.{digest}", env!("CARGO_PKG_VERSION"))
     })
 }
@@ -353,11 +351,7 @@ pub fn spec(def: &ImageDef, base: &ImageDef, args: &[(String, String)]) -> Strin
     if def.on_base() {
         field("base", spec(base, base, args).as_bytes());
     }
-    ctx.finish()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    to_hex(ctx.finish().as_ref())
 }
 
 /// What `images build` chose on this host, for the rebuilds of `run` ([`refresh`]): the build

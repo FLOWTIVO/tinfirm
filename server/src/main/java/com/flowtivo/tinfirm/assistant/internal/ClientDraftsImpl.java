@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.assistant.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /** {@link ClientDrafts} over the drafts' service and the checks the Setup assistant's proposals pass. */
 @Component
+@RequiredArgsConstructor
 class ClientDraftsImpl implements ClientDrafts {
 
     private static final int MAX_NOTE = 2000;
@@ -47,17 +49,6 @@ class ClientDraftsImpl implements ClientDrafts {
     private final Triggers triggers;
 
     private final Systems systems;
-
-    ClientDraftsImpl(DraftService drafts, DraftChecks checks, CompanyAccessGuard companyAccess,
-            Principals principals, Agents agents, Triggers triggers, Systems systems) {
-        this.drafts = drafts;
-        this.checks = checks;
-        this.companyAccess = companyAccess;
-        this.principals = principals;
-        this.agents = agents;
-        this.triggers = triggers;
-        this.systems = systems;
-    }
 
     @Override
     @Transactional

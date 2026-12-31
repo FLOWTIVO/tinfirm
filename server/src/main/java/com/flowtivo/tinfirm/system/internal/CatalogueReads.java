@@ -11,9 +11,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -57,9 +56,8 @@ import jakarta.annotation.PreDestroy;
  * interval, and as long as a {@code Retry-After} asks, up to the interval too.
  */
 @Component
+@Slf4j
 class CatalogueReads implements SystemCatalogues {
-
-    private static final Logger log = LoggerFactory.getLogger(CatalogueReads.class);
 
     /** The servers read at once by a replica. */
     static final int READERS = 8;

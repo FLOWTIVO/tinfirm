@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -18,6 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * that, counted from its creation time, is deleted before the security context is loaded from it. A SAML session also
  * ends at its assertion's {@code SessionNotOnOrAfter} when that comes first (ADR-0086, decision 4).
  */
+@RequiredArgsConstructor
 final class SessionMaxAgeFilter extends OncePerRequestFilter {
 
     /** The session attribute that holds a SAML session's end, in epoch milliseconds. */
@@ -26,11 +28,6 @@ final class SessionMaxAgeFilter extends OncePerRequestFilter {
     private final Duration maxAge;
 
     private final Clock clock;
-
-    SessionMaxAgeFilter(Duration maxAge, Clock clock) {
-        this.maxAge = maxAge;
-        this.clock = clock;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

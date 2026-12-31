@@ -14,6 +14,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  * its status is conditional on {@code status = 'OPEN'} (I16), and the database's trigger refuses the rest.
  */
 @Repository
+@RequiredArgsConstructor
 class DecisionStore {
 
     /** The inbox's condition: an open decision of a conversation that ended is nobody's to decide. */
@@ -52,12 +56,6 @@ class DecisionStore {
     private final ConversationSignals signals;
 
     private final TimeSource time;
-
-    DecisionStore(JdbcClient jdbc, ConversationSignals signals, TimeSource time) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-        this.time = time;
-    }
 
     enum Kind {
         QUESTION, APPROVAL
@@ -85,6 +83,7 @@ class DecisionStore {
      *                      after a passing failure that called nothing
      * @param twoApprovers  whether the approval needs two approvers (ADR-0124): set when it is raised, never changed
      */
+    @Builder(toBuilder = true, access = AccessLevel.PRIVATE)
     record DecisionRow(UUID id, UUID companyId, UUID conversationId, @Nullable UUID runId, @Nullable UUID requestId,
             Kind kind, @Nullable String question, List<String> options, @Nullable DecisionSubject subject,
             @Nullable String reason, @Nullable UUID approverPrincipalId, Status status, @Nullable Outcome outcome,
@@ -118,18 +117,12 @@ class DecisionStore {
 
         /** The same decision, its approver the given principal or group (a trigger's conversation, §5.8). */
         DecisionRow approvedBy(@Nullable UUID principalId, @Nullable UUID groupId) {
-            return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
-                    reason, principalId, status, outcome, answer, option, note, scope, access, result,
-                    decidedByPrincipalId, decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt,
-                    groupId, decidedByName, decidedByMessageId, approverAdmins, twoApprovers);
+            return toBuilder().approverPrincipalId(principalId).approverGroupId(groupId).build();
         }
 
         /** The same decision, an approval that needs two approvers (ADR-0124). */
         DecisionRow withTwoApprovers() {
-            return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
-                    reason, approverPrincipalId, status, outcome, answer, option, note, scope, access, result,
-                    decidedByPrincipalId, decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt,
-                    approverGroupId, decidedByName, decidedByMessageId, approverAdmins, true);
+            return toBuilder().twoApprovers(true).build();
         }
 
         /**
@@ -137,10 +130,7 @@ class DecisionStore {
          * Viewers, who answer and decide nothing (ADR-0077, decision 5).
          */
         DecisionRow toAdmins() {
-            return new DecisionRow(id, companyId, conversationId, runId, requestId, kind, question, options, subject,
-                    reason, null, status, outcome, answer, option, note, scope, access, result, decidedByPrincipalId,
-                    decidedAt, cancelCause, createdAt, reportedRunId, callStartedAt, purgedAt, null, decidedByName,
-                    decidedByMessageId, true, twoApprovers);
+            return toBuilder().approverPrincipalId(null).approverGroupId(null).approverAdmins(true).build();
         }
 
         boolean open() {

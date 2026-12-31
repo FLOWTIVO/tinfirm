@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  * the conversation of a chat thread (C8); how a decision was decided from the place.
  */
 @Repository
+@RequiredArgsConstructor
 class PlaceStore {
 
     private final JdbcClient jdbc;
@@ -32,12 +34,6 @@ class PlaceStore {
     private final ConversationStore conversations;
 
     private final TimeSource time;
-
-    PlaceStore(JdbcClient jdbc, ConversationStore conversations, TimeSource time) {
-        this.jdbc = jdbc;
-        this.conversations = conversations;
-        this.time = time;
-    }
 
     /**
      * A message of the place, unless the conversation holds one of this external id: its id, or empty for a

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Repository;
  * that every edition runs are the core's ({@link SessionBundleStore}).
  */
 @Repository
+@RequiredArgsConstructor
 class SessionBundleRows {
 
     private static final String COLUMNS = "company_id, conversation_id, agent_id, runtime, session_id, object_name, "
@@ -21,11 +23,6 @@ class SessionBundleRows {
     private final JdbcClient jdbc;
 
     private final SessionBundleStore store;
-
-    SessionBundleRows(JdbcClient jdbc, SessionBundleStore store) {
-        this.jdbc = jdbc;
-        this.store = store;
-    }
 
     /** A bundle's row: what finds its object, opens it and checks it. */
     record BundleRow(UUID companyId, UUID conversationId, UUID agentId, String runtime, String sessionId,

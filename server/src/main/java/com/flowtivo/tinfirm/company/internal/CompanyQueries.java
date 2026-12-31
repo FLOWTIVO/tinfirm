@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -26,13 +27,10 @@ import com.flowtivo.tinfirm.shared.access.RoleSource;
  * membership predicates are the application-level check on top of it.
  */
 @Repository
+@RequiredArgsConstructor
 class CompanyQueries {
 
     private final JdbcClient jdbc;
-
-    CompanyQueries(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A company as seen by one user; {@code myRole} is null when the user is not a member. */
     record CompanyRow(UUID id, String name, @Nullable String key, Instant createdAt, @Nullable CompanyRole myRole) {

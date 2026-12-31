@@ -42,10 +42,6 @@ public class ScimException extends RuntimeException {
         return new ScimException(400, "invalidSyntax", detail);
     }
 
-    public static ScimException invalidPath(String detail) {
-        return new ScimException(400, "invalidPath", detail);
-    }
-
     public static ScimException mutability(String detail) {
         return new ScimException(400, "mutability", detail);
     }

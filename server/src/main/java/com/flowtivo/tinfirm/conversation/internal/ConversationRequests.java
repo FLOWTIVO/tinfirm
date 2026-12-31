@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * ADR-0127) are answered by that module, as the memory tools are here.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationRequests implements RunRequests {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -38,16 +40,6 @@ class ConversationRequests implements RunRequests {
     private final GitTokenRefresh gitTokens;
 
     private final ObjectProvider<ServerTools> serverTools;
-
-    ConversationRequests(ToolCalls tools, PlatformRequests platform, MemoryTools memory, SystemNotes notes,
-            GitTokenRefresh gitTokens, ObjectProvider<ServerTools> serverTools) {
-        this.serverTools = serverTools;
-        this.gitTokens = gitTokens;
-        this.tools = tools;
-        this.platform = platform;
-        this.memory = memory;
-        this.notes = notes;
-    }
 
     @Override
     public RunnerMessages.RunRequestAck request(ActiveRun run, RunnerMessages.RequestKind kind, UUID requestId,

@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.agent.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -13,13 +14,10 @@ import com.flowtivo.tinfirm.shared.api.model.AccessReviewSettings;
 import com.flowtivo.tinfirm.shared.api.model.DueAccessReviews;
 
 @RestController
+@RequiredArgsConstructor
 class AccessReviewsController implements AccessReviewsApi {
 
     private final AccessReviewService reviews;
-
-    AccessReviewsController(AccessReviewService reviews) {
-        this.reviews = reviews;
-    }
 
     @Override
     public ResponseEntity<AccessReview> getAgentAccessReview(UUID companyId, UUID agentId) {

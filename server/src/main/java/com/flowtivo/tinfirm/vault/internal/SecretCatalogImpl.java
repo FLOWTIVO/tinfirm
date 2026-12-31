@@ -5,19 +5,17 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowtivo.tinfirm.vault.SecretCatalog;
 
 @Component
+@RequiredArgsConstructor
 class SecretCatalogImpl implements SecretCatalog {
 
     private final SecretRepository secrets;
-
-    SecretCatalogImpl(SecretRepository secrets) {
-        this.secrets = secrets;
-    }
 
     @Override
     @Transactional(readOnly = true)

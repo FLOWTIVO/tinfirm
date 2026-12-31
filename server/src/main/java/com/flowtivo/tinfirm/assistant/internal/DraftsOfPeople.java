@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.assistant.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.principal.PrincipalDependents;
@@ -12,13 +13,10 @@ import com.flowtivo.tinfirm.shared.retention.PersonContent;
  * erasure. The Setup assistant's go with their conversations ({@link DraftSweep}, V102's cascade).
  */
 @Component
+@RequiredArgsConstructor
 class DraftsOfPeople implements PrincipalDependents, PersonContent {
 
     private final DraftStore store;
-
-    DraftsOfPeople(DraftStore store) {
-        this.store = store;
-    }
 
     @Override
     public void principalDeleting(UUID companyId, UUID principalId) {

@@ -10,8 +10,7 @@ import {
 } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideCircleAlert, lucideShieldCheck } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideChevronRight, lucideShieldCheck } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmCardImports } from '@spartan-ng/helm/card';
@@ -23,6 +22,7 @@ import { changeOwnPassword } from '../../api/generated/functions';
 import { mapSubmissionError } from '../../api/problem';
 import { Notify } from '../../core/notify';
 import { Session } from '../../core/session';
+import { ErrorAlert } from '../../shared/error-alert';
 import { firstError, initials } from '../../shared/forms';
 import { PageHeader } from '../../shared/page-header';
 import { RoleBadge } from '../../shared/role-badge';
@@ -38,20 +38,20 @@ const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword:
     FormField,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmBadge,
     HlmButton,
     HlmCardImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
+    ErrorAlert,
     PageHeader,
     ConnectedApps,
     GmailLinks,
     PersonalTokens,
     RoleBadge,
   ],
-  providers: [provideIcons({ lucideChevronRight, lucideCircleAlert, lucideShieldCheck })],
+  providers: [provideIcons({ lucideChevronRight, lucideShieldCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-6">
@@ -148,12 +148,7 @@ const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword:
                   aria-hidden="true"
                   tabindex="-1"
                 />
-                @if (formError(); as message) {
-                  <div hlmAlert variant="destructive">
-                    <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                    <p hlmAlertDescription>{{ message }}</p>
-                  </div>
-                }
+                <app-error-alert [message]="formError()" />
                 <div hlmField>
                   <label hlmFieldLabel for="current-password">Current password</label>
                   <input

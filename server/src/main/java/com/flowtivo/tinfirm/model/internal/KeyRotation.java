@@ -10,9 +10,10 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -62,9 +63,9 @@ import com.flowtivo.tinfirm.vault.SecretWriter;
  * calls it.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class KeyRotation {
-
-    private static final Logger log = LoggerFactory.getLogger(KeyRotation.class);
 
     /** The steps one run may take: a previous key's two, a rotation, and the new previous key's block. */
     private static final int MAX_STEPS = 6;
@@ -140,22 +141,6 @@ public class KeyRotation {
     private final TimeSource time;
 
     private final Map<UUID, Step> crashes = new ConcurrentHashMap<>();
-
-    KeyRotation(SystemTransactions transactions, ModelSettingsStore settingsStore, ModelKeyStore keys,
-            Principals principals, Gateways gateways, GatewayAdapter adapter, KeySync sync, SecretWriter secrets,
-            AuditLog auditLog, ModelProperties properties, TimeSource time) {
-        this.transactions = transactions;
-        this.settingsStore = settingsStore;
-        this.keys = keys;
-        this.principals = principals;
-        this.gateways = gateways;
-        this.adapter = adapter;
-        this.sync = sync;
-        this.secrets = secrets;
-        this.auditLog = auditLog;
-        this.properties = properties;
-        this.time = time;
-    }
 
     /** Runs what is due of the key's rotation now, on the caller's thread, which must hold no transaction. */
     Outcome run(KeyHolder holder) {

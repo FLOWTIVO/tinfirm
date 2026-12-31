@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -31,16 +32,12 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * runs. The access check is the core's; everything after it is {@link RunReviews}', under {@code ee/}.
  */
 @Service
+@RequiredArgsConstructor
 class RunReviewService {
 
     private final CompanyAccessGuard companyAccess;
 
     private final ObjectProvider<RunReviews> reviews;
-
-    RunReviewService(CompanyAccessGuard companyAccess, ObjectProvider<RunReviews> reviews) {
-        this.companyAccess = companyAccess;
-        this.reviews = reviews;
-    }
 
     @Transactional(readOnly = true)
     public RunFindingPage findings(UUID companyId, @Nullable RunFindingStatus status,

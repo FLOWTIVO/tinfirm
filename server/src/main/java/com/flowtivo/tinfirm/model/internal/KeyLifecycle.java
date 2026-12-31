@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.model.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.vault.SecretWriter;
  * them to ({@code model_key.revoke_requested}).
  */
 @Component
+@RequiredArgsConstructor
 class KeyLifecycle implements PrincipalDependents {
 
     private final ModelKeyStore keys;
@@ -39,13 +41,6 @@ class KeyLifecycle implements PrincipalDependents {
     private final KeyWork work;
 
     private final AuditLog auditLog;
-
-    KeyLifecycle(ModelKeyStore keys, SecretWriter secrets, KeyWork work, AuditLog auditLog) {
-        this.keys = keys;
-        this.secrets = secrets;
-        this.work = work;
-        this.auditLog = auditLog;
-    }
 
     @TransactionalEventListener
     void created(PrincipalEvents.PrincipalCreated event) {

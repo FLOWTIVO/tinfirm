@@ -262,4 +262,13 @@ describe('ChatLinkPage', () => {
     expect(chatLinkToken('c1')).toBeNull();
     expect(by('link-no-token')).not.toBeNull();
   });
+
+  it('forgets the token of an earlier link when it is opened with a damaged one', async () => {
+    stashChatLinkToken('c1', TOKEN);
+    await open('/link/c1#damaged');
+    expect(TestBed.inject(Router).url).toBe('/link/c1');
+    expect(chatLinkToken('c1')).toBeNull();
+    expect(by('link-no-token')).not.toBeNull();
+    http.expectNone(READ);
+  });
 });

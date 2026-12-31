@@ -9,9 +9,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -70,9 +70,9 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * a reassignment) make their waiting rows due at once.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class OutboxQueue implements DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(OutboxQueue.class);
 
     private final OutboxStore store;
 
@@ -108,29 +108,6 @@ class OutboxQueue implements DisposableBean {
 
     private final ExecutorService executor = Executors
         .newThreadPerTaskExecutor(Thread.ofVirtual().name("trigger-outbox-queue-", 0).factory());
-
-    OutboxQueue(OutboxStore store, TriggerStore triggers, Conversations conversations,
-            TriggerConversations triggerConversations, ConversationBindings bindings, ConversationLock locks,
-            Systems systems, Agents agents, RunReads runs, Principals principals, OutboxDelivery delivery,
-            PlaceOutboxImpl placeOutbox, TinfirmProperties tinfirm, SystemTransactions transactions,
-            AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.triggers = triggers;
-        this.conversations = conversations;
-        this.triggerConversations = triggerConversations;
-        this.bindings = bindings;
-        this.locks = locks;
-        this.systems = systems;
-        this.agents = agents;
-        this.runs = runs;
-        this.principals = principals;
-        this.delivery = delivery;
-        this.placeOutbox = placeOutbox;
-        this.tinfirm = tinfirm;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     public void destroy() {

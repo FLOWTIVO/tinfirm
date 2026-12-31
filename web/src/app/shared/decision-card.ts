@@ -34,6 +34,7 @@ import { Markdown } from './markdown';
 import { Segmented, type SegmentedOption } from './segmented';
 import { ShadowBadge } from './shadow-badge';
 import { Time } from './time';
+import { capitalised } from './words';
 
 /** A button of an open decision: what it sends. */
 export interface DecisionAction {
@@ -185,7 +186,7 @@ export function toolCallWhat(s: {
   name?: string | null;
 }): string {
   const what = s.what ?? `call ${s.tool ?? s.name ?? 'a tool'}`;
-  return what.charAt(0).toUpperCase() + what.slice(1);
+  return capitalised(what);
 }
 
 /** A tool call's arguments as the card shows them: pretty JSON. */

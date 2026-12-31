@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.SecretKeeper;
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.vault.SecretKeeper;
  * send (ADR-0129), the same way.
  */
 @Component
+@RequiredArgsConstructor
 class SystemSecretKeeper implements SecretKeeper {
 
     private final SystemStore store;
@@ -29,15 +31,6 @@ class SystemSecretKeeper implements SecretKeeper {
     private final GitHubAppStore gitHubApps;
 
     private final FeedTokens feedTokens;
-
-    SystemSecretKeeper(SystemStore store, ChatSystemsImpl chatSystems, WebhookSystemsImpl webhookSystems,
-            GitHubAppStore gitHubApps, FeedTokens feedTokens) {
-        this.feedTokens = feedTokens;
-        this.gitHubApps = gitHubApps;
-        this.store = store;
-        this.chatSystems = chatSystems;
-        this.webhookSystems = webhookSystems;
-    }
 
     @Override
     public Optional<String> keeperOf(UUID companyId, UUID secretId) {

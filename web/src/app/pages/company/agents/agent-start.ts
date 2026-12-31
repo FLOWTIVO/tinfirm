@@ -20,8 +20,8 @@ import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { agentPrefill } from '../drafts/draft-prefill';
 import { factsWanted, NO_FACTS, readFacts } from '../drafts/draft-reads';
+import { joinWords } from '../../../shared/words';
 import { type AgentDraft, draftOf, effectiveMode } from './agent-draft';
-import { namesText } from './agent-labels';
 
 /** What a new agent starts from, when it is not an empty form (ADR-0139). */
 export interface AgentStarted {
@@ -53,7 +53,7 @@ export function copyOf(agent: Agent, seen: SeenByCopier): AgentStarted {
   const unseen = whole.systems.filter((s) => !seen.systems.has(s.systemId));
   if (unseen.length > 0) {
     notes.push(
-      `You do not see ${namesText(unseen.map((s) => s.name))}, so the copy goes without ${unseen.length === 1 ? 'it' : 'them'}.`,
+      `You do not see ${joinWords(unseen.map((s) => s.name))}, so the copy goes without ${unseen.length === 1 ? 'it' : 'them'}.`,
     );
   }
   const systems = whole.systems.filter((s) => !unseen.includes(s));
@@ -61,13 +61,13 @@ export function copyOf(agent: Agent, seen: SeenByCopier): AgentStarted {
     const gone = system.tools.filter((t) => !t.offered);
     if (gone.length === 0) continue;
     notes.push(
-      `${system.name} no longer serves ${namesText(gone.map((t) => t.title ?? t.name))}: left out.`,
+      `${system.name} no longer serves ${joinWords(gone.map((t) => t.title ?? t.name))}: left out.`,
     );
   }
   const lost = whole.skills.filter((k) => k.deleted || !seen.skills.has(k.skillId));
   if (lost.length > 0) {
     notes.push(
-      `${namesText(lost.map((k) => k.name))} ${lost.length === 1 ? 'is a skill' : 'are skills'} deleted or not shared with you: left out.`,
+      `${joinWords(lost.map((k) => k.name))} ${lost.length === 1 ? 'is a skill' : 'are skills'} deleted or not shared with you: left out.`,
     );
   }
   return {

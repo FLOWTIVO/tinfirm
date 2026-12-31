@@ -10,9 +10,6 @@ import {
   untracked,
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -23,6 +20,7 @@ import { createServiceIdentity, updateServiceIdentity } from '../../../api/gener
 import type { ServiceIdentity, ServiceIdentityUpdateRequest } from '../../../api/generated/models';
 import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { firstError } from '../../../shared/forms';
 
 const FORBIDDEN = { 'status:403': 'Only owners and admins can manage service accounts.' };
@@ -47,15 +45,13 @@ export function identityChanges(
   selector: 'app-identity-dialog',
   imports: [
     FormField,
-    NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmDialogImports,
     HlmFieldImports,
     HlmInput,
     HlmSpinner,
+    ErrorAlert,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
@@ -79,12 +75,7 @@ export function identityChanges(
           </p>
         </hlm-dialog-header>
         <form id="identity-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription>{{ message }}</p>
-            </div>
-          }
+          <app-error-alert [message]="formError()" />
           <div hlmField>
             <label hlmFieldLabel for="identity-name">Name</label>
             <input

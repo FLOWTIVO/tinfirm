@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.notification.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.principal.PrincipalDependents;
@@ -9,6 +10,7 @@ import com.flowtivo.tinfirm.shared.retention.PersonContent;
 
 /** A member's channels and what agents told them go with the member: when they leave the company, and with their erasure. */
 @Component
+@RequiredArgsConstructor
 class NotificationsOfPeople implements PrincipalDependents, PersonContent {
 
     private final NotificationStore notifications;
@@ -16,12 +18,6 @@ class NotificationsOfPeople implements PrincipalDependents, PersonContent {
     private final ChannelStore channels;
 
     private final DeviceStore devices;
-
-    NotificationsOfPeople(NotificationStore notifications, ChannelStore channels, DeviceStore devices) {
-        this.notifications = notifications;
-        this.channels = channels;
-        this.devices = devices;
-    }
 
     @Override
     public void principalDeleting(UUID companyId, UUID principalId) {

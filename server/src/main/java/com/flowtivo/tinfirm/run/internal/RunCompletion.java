@@ -10,9 +10,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -59,9 +59,9 @@ import com.flowtivo.tinfirm.shared.tx.AfterCommit;
  * conversation is told in this transaction.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunCompletion {
-
-    private static final Logger log = LoggerFactory.getLogger(RunCompletion.class);
 
     static final String TARGET = "run";
 
@@ -96,24 +96,6 @@ class RunCompletion {
     private final TimeSource time;
 
     private final AgentAccessUsage usage;
-
-    RunCompletion(RunStore runs, RunRepositoryStore repositories, RunCommandStore commands, RunEventStore events,
-            RunPorts ports, ModelRelay relay, ModelAccess modelAccess, RunnerConnections connections, RunEventHub hub,
-            ApplicationEventPublisher publisher, AuditLog auditLog, TimeSource time, AgentAccessUsage usage) {
-        this.usage = usage;
-        this.runs = runs;
-        this.repositories = repositories;
-        this.commands = commands;
-        this.events = events;
-        this.ports = ports;
-        this.relay = relay;
-        this.modelAccess = modelAccess;
-        this.connections = connections;
-        this.hub = hub;
-        this.publisher = publisher;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /** Ends an active run with a final status other than LOST; the caller holds its conversation's and its lock. */
     @Transactional(propagation = Propagation.MANDATORY)

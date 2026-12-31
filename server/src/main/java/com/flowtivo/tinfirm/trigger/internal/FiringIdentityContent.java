@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.run.RunInfo;
@@ -24,16 +25,12 @@ import com.flowtivo.tinfirm.shared.retention.IdentityContent;
  * events the caller purges.
  */
 @Component
+@RequiredArgsConstructor
 class FiringIdentityContent implements IdentityContent {
 
     private final TriggerStore triggers;
 
     private final RunReads runs;
-
-    FiringIdentityContent(TriggerStore triggers, RunReads runs) {
-        this.triggers = triggers;
-        this.runs = runs;
-    }
 
     @Override
     public Set<UUID> conversationsOf(UUID companyId, UUID systemId, String externalId) {

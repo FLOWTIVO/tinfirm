@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -21,13 +22,10 @@ import org.springframework.stereotype.Component;
  * and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookStore {
 
     private final JdbcClient jdbc;
-
-    WebhookStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A delivery as kept. */
     record Delivery(UUID id, UUID companyId, UUID systemId, String deliveryId, @Nullable Instant signedAt,

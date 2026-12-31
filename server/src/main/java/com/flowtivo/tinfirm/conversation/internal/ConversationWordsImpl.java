@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.system.Systems;
 
 /** {@link ConversationWords}, from the conversation's messages, its agent's settings and its trigger (ADR-0142). */
 @Component
+@RequiredArgsConstructor
 class ConversationWordsImpl implements ConversationWords {
 
     private final Conversations conversations;
@@ -39,17 +41,6 @@ class ConversationWordsImpl implements ConversationWords {
     private final TriggerPorts triggers;
 
     private final Systems systems;
-
-    ConversationWordsImpl(Conversations conversations, ConversationStore store, DecisionStore decisions, Agents agents,
-            Settings settings, TriggerPorts triggers, Systems systems) {
-        this.conversations = conversations;
-        this.store = store;
-        this.decisions = decisions;
-        this.agents = agents;
-        this.settings = settings;
-        this.triggers = triggers;
-        this.systems = systems;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

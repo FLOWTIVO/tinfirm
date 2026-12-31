@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * the caller's transaction after its access check ({@link HoldService}, which lists and lifts them in every edition).
  */
 @Component
+@RequiredArgsConstructor
 class LegalHoldsImpl implements LegalHolds {
 
     private final RetentionStore store;
@@ -43,17 +45,6 @@ class LegalHoldsImpl implements LegalHolds {
     private final TimeSource time;
 
     private final Licensing licensing;
-
-    LegalHoldsImpl(RetentionStore store, RetentionWrites writes, Conversations conversations, Principals principals,
-            AuditLog auditLog, TimeSource time, Licensing licensing) {
-        this.store = store;
-        this.writes = writes;
-        this.conversations = conversations;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.licensing = licensing;
-    }
 
     /**
      * {@code GET /holds/conversations/{key}}: a conversation to hold, by its key; its id and key alone, so not a read

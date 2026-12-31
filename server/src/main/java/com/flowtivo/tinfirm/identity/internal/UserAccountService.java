@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 
 /** User lookups for other modules, and local user creation shared by the admin API and bootstrap. */
 @Service
+@RequiredArgsConstructor
 class UserAccountService implements UserDirectory, UserAccounts, UserDisplayNames {
 
     static final int MIN_PASSWORD_LENGTH = 12;
@@ -43,13 +45,6 @@ class UserAccountService implements UserDirectory, UserAccounts, UserDisplayName
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    UserAccountService(UserRepository users, PasswordHasher hasher, AuditLog auditLog, TimeSource time) {
-        this.users = users;
-        this.hasher = hasher;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

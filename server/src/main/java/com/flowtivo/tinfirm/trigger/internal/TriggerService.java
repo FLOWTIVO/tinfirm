@@ -40,7 +40,6 @@ import com.flowtivo.tinfirm.company.GroupMembership;
 import com.flowtivo.tinfirm.conversation.ShadowConversations;
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
 import com.flowtivo.tinfirm.model.ModelAccessChoice;
-import com.flowtivo.tinfirm.model.RunModelAccess;
 import com.flowtivo.tinfirm.principal.PrincipalInfo;
 import com.flowtivo.tinfirm.principal.PrincipalKind;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
@@ -1950,11 +1949,6 @@ class TriggerService {
             return groupId == null ? null : groupNames.computeIfAbsent(groupId,
                     id -> Optional.ofNullable(groups.groupNames(companyId, List.of(id)).get(id))).orElse(null);
         }
-    }
-
-    /** The run's model access, for the preview's payer: what package 2 answered. */
-    static @Nullable RunModelAccess payment(TriggerEditor.Checked checked) {
-        return checked.payment();
     }
 
     /**

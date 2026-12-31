@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * again).
  */
 @RestController
+@RequiredArgsConstructor
 class ErrorReportsController implements ErrorReportsApi {
 
     private final ErrorCapture capture;
@@ -38,15 +40,6 @@ class ErrorReportsController implements ErrorReportsApi {
     private final ErrorReportingSettings reporting;
 
     private final HttpServletRequest request;
-
-    ErrorReportsController(ErrorCapture capture, ClientErrors clientErrors, ErrorReports reports,
-            ErrorReportingSettings reporting, HttpServletRequest request) {
-        this.capture = capture;
-        this.clientErrors = clientErrors;
-        this.reports = reports;
-        this.reporting = reporting;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<Void> reportClientError(ClientError error) {

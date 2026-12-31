@@ -97,9 +97,4 @@ public record ConnectedHost(UUID runnerHostId, @Nullable UUID companyId, @Nullab
     public List<ConnectedHost> placements() {
         return new TreeMap<>(presences).keySet().stream().map(company -> in(company).orElseThrow()).toList();
     }
-
-    /** Whether the row with this id is the host's: its own, its machine's, or one of its presences'. */
-    public boolean owns(UUID hostId) {
-        return hostId.equals(runnerHostId) || hostId.equals(personalHostId) || presences.containsValue(hostId);
-    }
 }

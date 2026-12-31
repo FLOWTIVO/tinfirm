@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * access check.
  */
 @Component
+@RequiredArgsConstructor
 class GmailDeployments {
 
     static final String FILE_NAME = "tinfirm-gmail-deployment.json";
@@ -48,14 +50,6 @@ class GmailDeployments {
     private final GmailAddOnProperties settings;
 
     private final Licensing licensing;
-
-    GmailDeployments(CompanyAccessGuard guard, TinfirmProperties tinfirm, GmailAddOnProperties settings,
-            Licensing licensing) {
-        this.guard = guard;
-        this.tinfirm = tinfirm;
-        this.settings = settings;
-        this.licensing = licensing;
-    }
 
     @Transactional(readOnly = true)
     GmailDeployment deployment(UUID companyId) {

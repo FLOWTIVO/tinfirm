@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -73,6 +74,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * while the output is.
  */
 @Service
+@RequiredArgsConstructor
 class AttachmentService {
 
     static final String TARGET = "attachment";
@@ -119,26 +121,6 @@ class AttachmentService {
     private final Principals principals;
 
     private final StagedFileStore staged;
-
-    AttachmentService(AttachmentStore attachments, Conversations conversations, CompanyAccessGuard companyAccess,
-            VaultService vault, Agents agents, UserDisplayNames userNames, AgentDisplayNames agentNames,
-            AuditLog auditLog, AttachmentProperties properties, TimeSource time, OwnerReads ownerReads,
-            SubmissionKeys keys, Principals principals, StagedFileStore staged) {
-        this.attachments = attachments;
-        this.conversations = conversations;
-        this.companyAccess = companyAccess;
-        this.vault = vault;
-        this.agents = agents;
-        this.userNames = userNames;
-        this.agentNames = agentNames;
-        this.auditLog = auditLog;
-        this.properties = properties;
-        this.time = time;
-        this.ownerReads = ownerReads;
-        this.keys = keys;
-        this.principals = principals;
-        this.staged = staged;
-    }
 
     /** A file's content with its row, for a download. */
     record Download(AttachmentStore.AttachmentRow attachment, byte[] content) {

@@ -8,8 +8,7 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Set;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 
 import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
@@ -40,9 +39,8 @@ import com.flowtivo.tinfirm.shared.tx.FailedAfterCommit;
  * too, is answered as it was before this rule. Outside a request nothing changes: the exceptions are what they are. An
  * MCP tool answers {@link #SAVED_THEN_FAILED} in its error where this rule says so ({@code mcp.internal.ToolInvoker}).
  */
+@Slf4j
 public final class ServerBusy {
-
-    private static final Logger log = LoggerFactory.getLogger(ServerBusy.class);
 
     /** How long the client waits before it asks again. */
     public static final Duration RETRY_AFTER = Duration.ofSeconds(2);

@@ -9,9 +9,8 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -63,9 +62,8 @@ import tools.jackson.databind.node.ObjectNode;
  * §10).
  */
 @Component
+@Slf4j
 class ToolJournal {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolJournal.class);
 
     static final int RUNNING_MARGIN_SECONDS = 15;
 
@@ -415,16 +413,6 @@ class ToolJournal {
             interrupt(row, Cause.RESTART);
             return true;
         }));
-    }
-
-    /** The run ended, in its end's transaction: its rows' answers are cleared. */
-    void runEnded(UUID runId) {
-        store.runEnded(runId, time.now());
-    }
-
-    /** A run lost by lease expiry runs again: its rows stay. */
-    void runResumed(UUID runId) {
-        store.runResumed(runId);
     }
 
     /**

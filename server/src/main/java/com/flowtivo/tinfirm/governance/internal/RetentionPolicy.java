@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.licence.Feature;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class RetentionPolicy {
 
     /** How the periods in force came about. */
@@ -31,11 +33,6 @@ class RetentionPolicy {
     private final RetentionStore store;
 
     private final Licensing licensing;
-
-    RetentionPolicy(RetentionStore store, Licensing licensing) {
-        this.store = store;
-        this.licensing = licensing;
-    }
 
     Mode mode() {
         LicenceStatus status = licensing.status();

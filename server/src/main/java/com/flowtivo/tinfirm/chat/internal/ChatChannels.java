@@ -14,9 +14,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -53,9 +52,8 @@ import com.flowtivo.tinfirm.trigger.ChannelTriggers;
  * replica, so that members listing them do not spend the bot's rate on Slack: the kept list in between.
  */
 @Component
+@Slf4j
 class ChatChannels {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatChannels.class);
 
     /** A system's channels are read again from Slack at most this often (per replica). */
     static final Duration REFRESH_EVERY = Duration.ofMinutes(1);
@@ -302,12 +300,5 @@ class ChatChannels {
     /** The channel's name, for words; null when the bot does not know it. */
     @Nullable String name(UUID systemId, String channelId) {
         return store.channel(systemId, channelId).map(ChatStore.Channel::name).orElse(null);
-    }
-
-    /** The channels of the system the bot knows, by id. */
-    Map<String, ChatStore.Channel> byId(UUID systemId, List<String> channelIds) {
-        Map<String, ChatStore.Channel> found = new java.util.LinkedHashMap<>();
-        store.channels(systemId, channelIds).forEach(channel -> found.put(channel.channelId(), channel));
-        return found;
     }
 }

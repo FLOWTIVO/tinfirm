@@ -4,6 +4,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * and the rule, as the finding does, never a conversation.
  */
 @Component
+@RequiredArgsConstructor
 class FindingInbox implements InboxItems {
 
     private final RunReviewStore store;
@@ -32,13 +34,6 @@ class FindingInbox implements InboxItems {
     private final AgentDisplayNames agents;
 
     private final Licensing licensing;
-
-    FindingInbox(RunReviewStore store, RunRules rules, AgentDisplayNames agents, Licensing licensing) {
-        this.store = store;
-        this.rules = rules;
-        this.agents = agents;
-        this.licensing = licensing;
-    }
 
     @Override
     @Transactional(readOnly = true)
