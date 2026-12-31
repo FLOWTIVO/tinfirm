@@ -15087,6 +15087,9 @@ components:
       required: [repositoryId, name, source, readOnly]
       properties:
         repositoryId: { type: string, format: uuid }
+        source:
+          allOf: [{ $ref: '#/components/schemas/TriggerSource' }]
+          description: "What starts the trigger: a FEED's conversations have the place WEBHOOK too (ADR-0129); absent once the trigger is unknown"
         systemId: { type: string, format: uuid, nullable: true }
         name: { type: string }
         url: { type: string, nullable: true }

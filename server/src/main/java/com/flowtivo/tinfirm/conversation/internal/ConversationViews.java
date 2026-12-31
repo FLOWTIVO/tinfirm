@@ -58,6 +58,7 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationWaitingOn;
 import com.flowtivo.tinfirm.shared.api.model.RunModelAccess;
 import com.flowtivo.tinfirm.shared.api.model.RunResult;
 import com.flowtivo.tinfirm.shared.api.model.Subject;
+import com.flowtivo.tinfirm.shared.api.model.TriggerSource;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
@@ -604,6 +605,8 @@ class ConversationViews {
         ConversationTrigger view = new ConversationTrigger(info.triggerId(),
                 triggers.name(info.companyId(), info.triggerId()), info.authorPrincipalId(), info.chainDepth())
             .authorName(names.get(info.authorPrincipalId()));
+        triggers.trigger(info.companyId(), info.triggerId())
+            .ifPresent(trigger -> view.source(TriggerSource.fromValue(trigger.source())));
         if (row.placeRef() != null) {
             JsonNode ref = JSON.readTree(row.placeRef());
             if (ref.hasNonNull("kind")) {

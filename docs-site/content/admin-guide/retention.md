@@ -24,7 +24,7 @@ The Owner sees three sections: **Periods**, **Legal holds** and **Erase on reque
 |---|---|---|---|---|
 | **Conversations' content** | Messages, titles, questions and answers, results and outputs' titles; what triggers kept of the event that started or continued them, and what was written back to an issue or a chat | The end of the conversation | 30 to 3650 days | 365 days |
 | **Files** | Files people added and documents the agents made | The end of the conversation | 7 to 3650 days | 365 days |
-| **Chats' and webhooks' words** | Messages and answers of conversations in a chat or from a webhook, and what was posted back | The end of the conversation | 1 to 3650 days | 30 days |
+| **Chats' and webhooks' words** | Messages and answers of conversations in a chat, or from a webhook or a feed, and what was posted back | The end of the conversation | 1 to 3650 days | 30 days |
 | **Transcripts** | What the agent did in each turn: its steps, tool calls and their results | The end of the turn, in an ended conversation | 7 to 3650 days | 90 days |
 | **Agents' memory notes** | Notes an agent keeps for a person or a trigger | Their last use: being shown to an agent counts, tidying does not | 30 to 3650 days | 730 days |
 

@@ -263,7 +263,7 @@ export const PLACE_LABELS: Record<RetentionOpenConversation['place'], string> = 
   CHAT_THREAD: 'In a chat',
   TRACKER_ISSUE: 'On an issue',
   SCHEDULE: 'On a schedule',
-  WEBHOOK: 'From a webhook',
+  WEBHOOK: 'From a webhook or a feed',
 };
 
 /** A period in days, or "Keep" for `null`. */
