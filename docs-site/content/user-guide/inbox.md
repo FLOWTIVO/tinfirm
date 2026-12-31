@@ -147,7 +147,7 @@ A notice that only informs you ends with **Dismiss**. It leaves your inbox at on
 
 ## If you are an Owner or Admin
 
-Owners and Admins also get items about the company itself. Those that keep conversations waiting are in **Needs you**; the others are notices.
+Owners and Admins also get items about the company itself. Those that keep conversations waiting, a failed check of the audit log and serious security findings are in **Needs you**; the others are notices.
 
 | Item | What to do |
 |---|---|
@@ -160,6 +160,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *{system} stopped sending events* | Slack disabled the app's event subscriptions; re-enable them at Slack |
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
 | *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Model access** |
+| *A serious security finding waits for you* (marked **Security**; Pro and Enterprise) | The review of runs found a run that wrote, without an approval, to a system where its agent had not written for 90 days. **Review** opens the finding; look at what the run did and set its status. It leaves once each serious finding has one ([Findings](../admin-guide/findings.md)) |
 | *{name} left the company* | Their checklist is not closed: hand over their triggers and agents, and check their accounts, under **Members** |
 | *Review what {agent} can reach* | The agent's owner cannot review it: they left, are suspended, or are a Viewer. Review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
 | *{name} joined as a Viewer: every seat was taken* | Free a seat or add seats, then change their role under **Members** |

@@ -184,6 +184,13 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     link: CONVERSATION,
     action: null,
   },
+  SECURITY_FINDINGS: {
+    label: 'Security',
+    title: 'A serious security finding waits for you',
+    tone: 'human',
+    link: 'findings/f-write',
+    action: null,
+  },
   ACCESS_REVIEW: {
     label: 'Access review',
     title: 'Review what Business analyst can reach',
@@ -212,7 +219,7 @@ describe('inbox words (plan §5)', () => {
       Object.entries(INBOX_KIND_GROUPS)
         .filter(([, g]) => g === 'needs')
         .map(([k]) => k),
-    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK', 'DRAFTS']);
+    ).toEqual(['DECISION', 'BINDING', 'ACCOUNT', 'AUDIT_CHECK', 'SECURITY_FINDINGS', 'DRAFTS']);
     expect(INBOX_KIND_GROUPS.FAILED).toBe('turns');
     expect(INBOX_KIND_GROUPS.CHAT_LINKED).toBe('notices');
     expect(inboxGroupOf('stopped')).toBe('turns');
@@ -559,6 +566,24 @@ describe('inbox words (plan §5)', () => {
       },
       { grantId: 'grant-gone', access: 'READ' },
     ]);
+  });
+});
+
+describe('serious security findings (ADR-0125)', () => {
+  it('opens the one finding, or the list of those that are open', () => {
+    const item = INBOX_ITEMS.SECURITY_FINDINGS();
+    expect(inboxRowView(item, OWNER).body).toBe(
+      'Business analyst: Unapproved write on a system the agent never wrote to. Look at what the run did, then set the finding’s status.',
+    );
+    item.securityFindings = { ...item.securityFindings!, count: 3, newestAgentName: null };
+    const view = inboxRowView(item, OWNER);
+    expect(view.title).toBe('3 serious security findings wait for you');
+    expect(view.body).toMatch(/^The newest is An agent that is gone: Unapproved write/);
+    expect(view.link).toEqual({
+      label: 'Review',
+      commands: ['findings'],
+      queryParams: { severity: 'HIGH', status: 'OPEN' },
+    });
   });
 });
 

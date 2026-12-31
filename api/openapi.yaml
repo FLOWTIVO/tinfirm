@@ -14400,8 +14400,11 @@ components:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
-             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION]
+             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION, SECURITY_FINDINGS]
       description: |
+        `SECURITY_FINDINGS` (OWNER and ADMIN; Pro and Enterprise, `RUN_REVIEW`; ADR-0125): the open findings of severity
+        `HIGH` of the security review of runs, one item however many they are, in `securityFindings`, since the oldest
+        was found. It goes once each has a status; not dismissible.
         `NOTIFICATION` (whom it was sent to; ADR-0133): what an agent told the caller with its tool `notify`, in
         `notification`, beside its `conversation`, for 30 days; dismissible.
         `DRAFTS` (the person they were proposed to; ADR-0132): the drafts of one AI client, or of one conversation with
@@ -14585,6 +14588,9 @@ components:
         accessReview:
           allOf: [{ $ref: '#/components/schemas/InboxAccessReview' }]
           nullable: true
+        securityFindings:
+          allOf: [{ $ref: '#/components/schemas/InboxSecurityFindings' }]
+          nullable: true
         drafts:
           allOf: [{ $ref: '#/components/schemas/InboxDrafts' }]
           nullable: true
@@ -14607,9 +14613,9 @@ components:
           default: false
           description: |
             Whether the caller may dismiss the notice for themselves: true for a notice that only informs them; false
-            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, a `TRIGGER` whose agent's
-            widening waits for acceptance, whose author left, or whose account is broken), for every kind but the
-            notices, and for a caller without a principal in the company
+            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, `SECURITY_FINDINGS`, a
+            `TRIGGER` whose agent's widening waits for acceptance, whose author left, or whose account is broken), for
+            every kind but the notices, and for a caller without a principal in the company
     InboxCounts:
       type: object
       required: [decisions, bindings, failed, waiting, accounts]
@@ -14620,7 +14626,7 @@ components:
         waiting: { type: integer, format: int32 }
         accounts: { type: integer, format: int32 }
         drafts: { type: integer, format: int32, description: 'Drafts proposed to the caller that wait to be applied or discarded' }
-        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT and NOTIFICATION, but those the caller dismissed' }
+        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, NOTIFICATION and SECURITY_FINDINGS, but those the caller dismissed' }
     Inbox:
       type: object
       required: [items, counts]
@@ -16650,6 +16656,18 @@ components:
         agentName: { type: string }
         dueAt: { type: string, format: date-time }
         lastReviewedAt: { type: string, format: date-time, nullable: true }
+    InboxSecurityFindings:
+      type: object
+      description: |
+        The open findings of severity `HIGH` (ADR-0125), with the one found last. It names no conversation, as the
+        finding does only for a caller who may open it
+      required: [count, newestId, newestRuleTitle, newestAgentId]
+      properties:
+        count: { type: integer, format: int32, description: How many }
+        newestId: { type: string, format: uuid, description: The finding found last }
+        newestRuleTitle: { type: string, description: The title of its rule }
+        newestAgentId: { type: string, format: uuid }
+        newestAgentName: { type: string, nullable: true, description: The agent's name; null for one that is gone }
     InboxDeparture:
       type: object
       required: [principalId, userId, name]

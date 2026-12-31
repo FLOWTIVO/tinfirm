@@ -103,6 +103,26 @@ class RunReviewStore {
             .optional();
     }
 
+    /**
+     * The company's serious findings nobody has decided on.
+     *
+     * @param count  how many
+     * @param since  when the oldest was found
+     * @param newest the one found last
+     */
+    record Serious(int count, Instant since, FindingRow newest) {
+    }
+
+    /** The open findings of severity {@code HIGH}, on V118's index; empty for none. */
+    Optional<Serious> serious(UUID companyId) {
+        return jdbc.sql("SELECT " + FINDING_COLUMNS + ", count(*) OVER () AS serious, min(detected_at) OVER () AS since"
+                + " FROM run_finding WHERE company_id = ? AND status = 'OPEN' AND severity = 'HIGH'"
+                + " ORDER BY detected_at DESC, id DESC LIMIT 1")
+            .params(companyId)
+            .query((row, number) -> new Serious(row.getInt("serious"), instant(row, "since"), finding(row, number)))
+            .optional();
+    }
+
     void setStatus(UUID id, String status, UUID by, Instant at, @Nullable String note) {
         jdbc.sql("UPDATE run_finding SET status = ?, status_by = ?, status_at = ?, note = ? WHERE id = ?")
             .params(status, by, ts(at), note, id)

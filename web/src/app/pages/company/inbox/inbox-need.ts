@@ -466,7 +466,9 @@ export class InboxNeed {
   protected readonly tileIcon = computed(() => {
     const { kind, drafts } = this.item();
     if (drafts) return DRAFT_SOURCE_ICONS[drafts.source];
-    return kind === 'AUDIT_CHECK' ? 'lucideShieldAlert' : 'lucideKeyRound';
+    return kind === 'AUDIT_CHECK' || kind === 'SECURITY_FINDINGS'
+      ? 'lucideShieldAlert'
+      : 'lucideKeyRound';
   });
   protected readonly tileClass = computed(
     () => `${TILE} ${this.agentTile() ? TILE_AGENT : TILE_NEUTRAL}`,

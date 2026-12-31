@@ -607,6 +607,66 @@ class RunReviewIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void seriousFindingsAreInTheInboxOfWhoReadsThemUntilEachHasAStatus() {
+        TestCompany company = companyWithRoles();
+        ApiClient owner = loginAs(company.email("OWNER"));
+        ApiClient admin = loginAs(company.email("ADMIN"));
+        ApiClient member = loginAs(company.email("MEMBER"));
+        UUID agent = TestRuns.agent(company.id());
+        UUID subject = UUID.randomUUID();
+        for (int earlier = 0; earlier < 20; earlier++) {
+            run(company, agent, UUID.randomUUID(), run -> run.called(1, subject, "READ", "ALLOW"));
+        }
+        UUID conversation = UUID.randomUUID();
+        record(company, AuditRecord.company(company.id(), AuditAction.CONVERSATION_STARTED, Actor.SYSTEM)
+            .target("conversation", conversation)
+            .detail("agentId", agent.toString())
+            .detail("subjectSystemId", subject.toString()));
+        pass(company);
+
+        // Medium: on the Findings page only.
+        run(company, agent, conversation, run -> run.denied(5));
+        pass(company);
+        assertThat(findings(owner, company, "")).hasSize(1);
+        assertThat(notices(owner, company)).isEmpty();
+
+        run(company, agent, conversation, run -> run.called(1, UUID.randomUUID(), "WRITE", "ALLOW"));
+        run(company, agent, conversation, run -> run.called(1, UUID.randomUUID(), "WRITE", "ALLOW"));
+        pass(company);
+        List<JsonNode> serious = findings(owner, company, "?severity=HIGH");
+        assertThat(serious).hasSize(2);
+        assertThat(notices(member, company)).isEmpty();
+        assertThat(notices(admin, company)).singleElement().satisfies(item -> {
+            JsonNode found = item.get("securityFindings");
+            assertThat(found.get("count").asInt()).isEqualTo(2);
+            assertThat(found.get("newestId").asString()).isEqualTo(serious.getFirst().get("id").asString());
+            assertThat(found.get("newestRuleTitle").asString())
+                .isEqualTo(serious.getFirst().get("ruleTitle").asString());
+            assertThat(found.get("newestAgentId").asString()).isEqualTo(agent.toString());
+            assertThat(found.get("newestAgentName").asString()).isNotBlank();
+            assertThat(item.get("since").asString()).isEqualTo(serious.getLast().get("detectedAt").asString());
+            assertThat(item.get("dismissible").asBoolean()).isFalse();
+            assertThat(item.hasNonNull("conversation")).isFalse();
+            assertThat(admin.put(company.path("/inbox/dismissals/" + item.get("noticeKey").asString()), Map.of())
+                .problemCode()).isEqualTo("NOTICE_NOT_DISMISSIBLE");
+        });
+
+        // Each one's status takes it out, for everyone; the last one's, the notice.
+        decide(admin, company, serious.getFirst(), "FALSE_POSITIVE");
+        assertThat(notices(owner, company)).singleElement()
+            .satisfies(item -> assertThat(item.get("securityFindings").get("count").asInt()).isEqualTo(1));
+        decide(owner, company, serious.getLast(), "CONFIRMED");
+        assertThat(notices(owner, company)).isEmpty();
+        assertThat(notices(admin, company)).isEmpty();
+
+        // Open again, it is back; not while the licence holds no review.
+        decide(owner, company, serious.getLast(), "OPEN");
+        assertThat(notices(admin, company)).hasSize(1);
+        TestLicences.clear();
+        assertThat(notices(admin, company)).isEmpty();
+    }
+
+    @Test
     void aFailedWriteMakesNoSystemUsualAndTheUsualIsReadFromTheChainsOwnBounds() {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
@@ -1090,6 +1150,18 @@ class RunReviewIntegrationTest extends IntegrationTest {
         List<JsonNode> items = new ArrayList<>();
         response.json().get("items").forEach(items::add);
         return items;
+    }
+
+    /** The inbox's items of serious findings. */
+    private static List<JsonNode> notices(ApiClient reader, TestCompany company) {
+        List<JsonNode> items = new ArrayList<>();
+        reader.get(company.path("/inbox")).json().get("items").forEach(items::add);
+        return items.stream().filter(item -> "SECURITY_FINDINGS".equals(item.get("kind").asString())).toList();
+    }
+
+    private static void decide(ApiClient actor, TestCompany company, JsonNode finding, String status) {
+        assertThat(actor.put(company.path("/run-findings/" + finding.get("id").asString() + "/status"),
+                Map.of("status", status)).status()).isEqualTo(200);
     }
 
     private static ApiResponse job(ApiClient actor, TestCompany company, String ruleId, Instant from, Instant to) {

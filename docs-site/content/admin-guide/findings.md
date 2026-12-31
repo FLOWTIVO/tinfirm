@@ -14,7 +14,7 @@ Tinfirm prevents harm before it happens: sandboxes, tools that wait for an appro
 
 After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. No model is involved: a rule counts events and compares them with a threshold. A rule that matches raises a **finding**.
 
-The review detects. It does not stop a run, pause an agent or tell anyone: you decide what follows.
+The review detects. It does not stop a run or pause an agent: you decide what follows. When a finding of **High** severity is open, your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin) says so, for every Owner and Admin. The others wait on the **Findings** page.
 
 ## The rules
 
@@ -57,6 +57,8 @@ A finding does not let you read a conversation you could not read before. The co
 2. Under **Status**, choose **Confirmed** when the run did something it should not have, or **False positive** when it was the agent's ordinary work.
 3. Add a **Note** if it helps the next reader: up to 500 characters. Do not write a person's name where an id will do.
 4. Save.
+
+A high finding leaves every Owner's and Admin's inbox once it has a status. Set it back to **Open**, and it is there again.
 
 The finding records who set the status and when. Each change is an event in the audit log, `run_finding.status_changed`, with the former and the new status. The note stays on the finding and is not in the audit log.
 
