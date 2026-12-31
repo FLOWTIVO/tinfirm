@@ -600,9 +600,9 @@ interface Loaded<T> {
             }
 
             @if (draftId()) {
-              <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
+              <app-edited-draft [class.max-lg:hidden]="nav.onSection()" />
             } @else if (!editing()) {
-              <app-agent-start-note [class.max-lg:hidden]="phoneOnSection()" />
+              <app-agent-start-note [class.max-lg:hidden]="nav.onSection()" />
             }
 
             @if (widening().length > 0) {

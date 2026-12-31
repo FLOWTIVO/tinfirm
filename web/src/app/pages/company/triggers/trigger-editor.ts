@@ -348,7 +348,7 @@ function failureTarget(failure: TriggerFailure): string {
             </p>
           }
           @if (draftId()) {
-            <app-edited-draft [class.max-lg:hidden]="phoneOnSection()" />
+            <app-edited-draft [class.max-lg:hidden]="nav.onSection()" />
           }
           <form
             class="flex min-w-0 flex-col gap-5"
