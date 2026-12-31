@@ -1,8 +1,8 @@
 # ADR-0135: No budget pays for a model without a price
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose second is this one: refuse a request when a budget in USD pays and the model has no price, naming the model, take an explicit price of 0 as a price, and show admins the models without one under **Model access**. Asked by card the same day whether to refuse at once, warn first, or refuse with a switch, they chose the switch; asked on 2026-12-31 whether one switch should allow every such model, they chose "Allow model by model" (decision 8), and that requests pass while the prices cannot be read. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose second is this one: refuse a request when a budget in USD pays and the model has no price, naming the model, take an explicit price of 0 as a price, and show admins the models without one under **Model access**. Asked by card the same day whether to refuse at once, warn first, or refuse with a switch, they chose the switch; asked on 2026-12-31 whether one switch should allow every such model, they chose "Allow model by model" (decision 8), and that requests pass while the prices cannot be read. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
 - Sources: [ADR-0059](0059-litellm-budgets-and-the-model-proxy.md) (one key per principal with a budget in LiteLLM, the relay); [ADR-0065](0065-company-model-key.md) (the company's own key); [ADR-0094](0094-more-than-one-model-gateway.md) (a `PROVIDED` gateway); [ADR-0121](0121-the-cost-of-a-run-before-it-settles.md) (LiteLLM's prices read from `/model/info`); [ADR-0131](0131-security-levels-and-model-hosting.md) (the relay refuses a model by its name); [CONVENTIONS.md](../CONVENTIONS.md) §15.4
 - Changes: V109 (`run_model_token.model_without_price`, the run failure class `MODEL_PRICE_MISSING`), V122 (the table `model_without_price`, in place of V109's `model_settings.allow_without_price`); the model module's `ModelPricing`, `GatewayAdapter.priced` and their use in `ModelRelayService`, `PlatformModelService` and `ModelSettingsService`; `ModelRelay.modelWithoutPrice`; `RunCompletion`; `ModelsWithoutPriceService`; the API's `GatewayModelList.withoutPrice` and `withoutPriceAllowed`, and `GET` and `PUT /model-settings/models-without-price`; the web app's **Model access** and every model picker; [CONVENTIONS.md](../CONVENTIONS.md) §15.41
@@ -38,11 +38,13 @@ LiteLLM says which models have none. `GET /model/info` lists every name with the
 7. **Shown before a turn fails.** **Model access** lists the served models without a price and says how to add one. The model picker of an agent's settings, of a trigger, of the memory settings and of the Setup assistant marks them "no price, so no budget pays for it".
 8. **An admin can allow one by its name.** The section **Models without a price** of **Model access** lists the served models without a price, each with a switch, off at first. An admin (`MANAGE_MODEL_ACCESS`) allows the models the company means: the relay and the company's own key then pass them, and no budget limits them. The page says so of each, with who allowed it and when, and the pickers mark it "no price, so no budget limits it". Every other model without a price stays refused, so a new one never passes unnoticed. A name that only a wildcard of the gateway serves is typed. The choice counts from the next request, and every change is in the audit with the model's name. A model that gets a price later is limited by the budgets again, and the page says that too.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **Requests pass while the prices cannot be read.** The owner decided on 2026-12-31: "Keep agents working". A gateway that serves models but not `/model/info` keeps working, and the budget still limits every model that has a price. The other choice stops every turn on a budget when the gateway's admin API fails for a moment.
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
+
+1. **Requests pass while the prices cannot be read.** A gateway that serves models but not `/model/info` keeps working, and the budget still limits every model that has a price. The other choice stops every turn on a budget when the gateway's admin API fails for a moment. *"Keep agents working".*
 2. **Settings may still name such a model.** It is marked in the picker, not removed or refused there, since an operator can add the price at any time, and a subscription may pay for the same settings.
-3. **A model's name, not one switch for the company.** The owner decided on 2026-12-31: "Allow model by model". The author had built one switch for every such model, with which a new model without a price would have passed unnoticed (V109; never released).
+3. **A model's name, not one switch for the company.** The author had built one switch for every such model, with which a new model without a price would have passed unnoticed (V109; never released). *"Allow model by model".*
 
 ## Consequences
 

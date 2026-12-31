@@ -1,10 +1,10 @@
 # ADR-0140: Triggers that hear each other, for a limited number of rounds
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose seventh is this one: an option on a trigger to also hear the comments and pushes of other named triggers, a limit on rounds after which a person is asked, and a guide for the part that works today. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose seventh is this one: an option on a trigger to also hear the comments and pushes of other named triggers, a limit on rounds after which a person is asked, and a guide for the part that works today. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
-- Sources: [ADR-0043](0043-automation-rules.md) and [ADR-0058](0058-triggers-redesigned.md) (triggers, the record of Tinfirm's own writes, the chain of three), [PLATFORM.md](../PLATFORM.md) §8, [threat model](../threat-model.md) 7.9 and 8.14
+- Sources: [ADR-0043](0043-trigger-rules.md) and [ADR-0058](0058-authority-from-the-audience.md) (triggers, the record of Tinfirm's own writes, the chain of three), [PLATFORM.md](../PLATFORM.md) §8, [threat model](../threat-model.md) 7.9 and 8.14
 - Changes: V115 (`trigger.hears`, `trigger.max_rounds`, `system_write.trigger_id`, `trigger_firing.heard_trigger_id`, the outcome `SKIPPED_ROUNDS`); `EventDetector`, `SubjectHandling` and `Firings` in the trigger module; `hears` on a trigger, the operation `continueTriggerRounds`, the inbox reason `ROUNDS_ENDED` and the problem code `ROUNDS_NOT_WAITING`; the web app's trigger editor, trigger page and inbox; [CONVENTIONS.md](../CONVENTIONS.md) §15.46
 
 ## Context
@@ -23,10 +23,12 @@ The rule is right for everyone who did not ask for a loop. It is in the way of t
 6. **Asking is an inbox item, a word in the conversation, and a button.** The author and the team see that it waits and where. **Let it go on**, on the trigger's page, gives the conversation what came last and starts the count again. A person who pushes, or comments where that fires one of them, does the same without the button. An item waits 30 days.
 7. **Every other limit stays:** the firings an hour, the payer's budget, the chain of three, the gate. Another agent's comment never answers a question that an agent asked people.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **Three rounds unless the trigger says otherwise.** A webhook's echo stops after three too. The alternative is one round, which asks after every fix.
-2. **Whoever may run the trigger lets it go on:** its author, its team and the admins. It costs what a run costs, and nothing more is reached.
+The owner answered each of these points on 2026-12-31; the quote in italics is the answer.
+
+1. **Three rounds unless the trigger says otherwise.** A webhook's echo stops after three too. The alternative is one round, which asks after every fix. *"3 rounds".*
+2. **Whoever may run the trigger lets it go on:** its author, its team and the admins. It costs what a run costs, and nothing more is reached. *"Yes, all of them".*
 
 ## Consequences
 
