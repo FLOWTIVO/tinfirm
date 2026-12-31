@@ -10,19 +10,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 
 import jakarta.annotation.PreDestroy;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -43,9 +36,8 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationWaitingOn;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.security.SessionWatch;
 import com.flowtivo.tinfirm.shared.security.SessionWatches;
-import com.flowtivo.tinfirm.shared.tenant.TenantContext;
-import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 import com.flowtivo.tinfirm.shared.web.ApiException;
+import com.flowtivo.tinfirm.shared.web.WatchedStream;
 
 /**
  * {@code GET /conversations/{id}/stream}: a conversation's changes as Server-Sent Events, signals only, never its
@@ -114,28 +106,22 @@ class ConversationStreams {
     /** Opens the stream: 404 for a conversation the caller does not see in the app, as its read answers. */
     SseEmitter stream(UUID companyId, UUID conversationId) {
         UUID userId = CurrentActor.requireUser().id();
-        Granted granted = transactions.execute(status -> {
+        WatchedStream.Granted granted = transactions.execute(status -> {
             CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_COMPANY);
             seen(access, userId, conversationId);
-            return new Granted(access, TenantContextHolder.current());
+            return WatchedStream.Granted.now(access);
         });
-        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
         // The session of this request, from its thread: the stream's own thread has no request.
-        SessionWatch session = sessionWatches.open();
-        SseEmitter emitter = new SseEmitter(timeout.toMillis());
-        Stream stream = new Stream(conversationId, userId, granted.context(), caller, session, granted.access(),
-                emitter);
-        emitter.onCompletion(stream::close);
-        emitter.onTimeout(stream::close);
-        emitter.onError(error -> stream.close());
-        try {
-            pumps.execute(stream::pump);
-        }
-        catch (RuntimeException ex) {
-            log.debug("The stream of conversation {} could not start", conversationId, ex);
-            emitter.complete();
-        }
-        return emitter;
+        Stream stream = new Stream(conversationId, userId, granted, sessionWatches.open());
+        return stream.start(pump -> {
+            try {
+                pumps.execute(pump);
+            }
+            catch (RuntimeException ex) {
+                log.debug("The stream of conversation {} could not start", conversationId, ex);
+                stream.complete();
+            }
+        });
     }
 
     /** The conversation, when the caller sees it in the app; 404 otherwise. */
@@ -147,10 +133,6 @@ class ConversationStreams {
             throw ApiException.notFound("Conversation not found");
         }
         return row;
-    }
-
-    /** The access the stream was granted, and the tenant context it was granted in. */
-    private record Granted(CompanyAccess access, TenantContext context) {
     }
 
     /** A {@code conversation-status} frame: what it reports of the conversation. */
@@ -165,50 +147,30 @@ class ConversationStreams {
             .activeRunId(info.activeRunId());
     }
 
-    private final class Stream {
+    private final class Stream extends WatchedStream {
 
         private final UUID conversationId;
 
         private final UUID userId;
 
-        private final TenantContext context;
-
-        private final @Nullable Authentication caller;
-
-        private final SessionWatch session;
-
-        private final SseEmitter emitter;
-
-        private final Semaphore signal = new Semaphore(0);
-
         /** The parts signalled since the last {@code conversation-changed}. */
         private final Set<ConversationSignals.Part> pending = EnumSet.noneOf(ConversationSignals.Part.class);
 
-        private volatile boolean closed;
-
-        private CompanyAccess access;
-
-        Stream(UUID conversationId, UUID userId, TenantContext context, @Nullable Authentication caller,
-                SessionWatch session, CompanyAccess access, SseEmitter emitter) {
+        Stream(UUID conversationId, UUID userId, Granted granted, SessionWatch session) {
+            super("The stream of conversation " + conversationId, timeout, keepAlive, companyAccess, readOnly, granted,
+                    session);
             this.conversationId = conversationId;
             this.userId = userId;
-            this.context = context;
-            this.caller = caller;
-            this.session = session;
-            this.access = access;
-            this.emitter = emitter;
         }
 
-        void close() {
-            closed = true;
-            signal.release();
-        }
-
-        private void signalled(Set<ConversationSignals.Part> parts) {
-            synchronized (pending) {
-                pending.addAll(parts);
-            }
-            signal.release();
+        @Override
+        protected AutoCloseable subscribe() {
+            return signals.subscribe(conversationId, parts -> {
+                synchronized (pending) {
+                    pending.addAll(parts);
+                }
+                signal();
+            });
         }
 
         private Set<ConversationSignals.Part> takePending() {
@@ -220,101 +182,56 @@ class ConversationStreams {
             }
         }
 
-        void pump() {
-            // The caller's authentication on the stream's thread, for the checks of every read.
-            SecurityContext acting = SecurityContextHolder.createEmptyContext();
-            acting.setAuthentication(caller);
-            SecurityContextHolder.setContext(acting);
-            try (TenantContextHolder.Scope scope = TenantContextHolder.open(context);
-                    AutoCloseable subscription = signals.subscribe(conversationId, this::signalled)) {
-                ConversationInfo first = read();
-                if (first == null) {
-                    emitter.complete();
+        @Override
+        protected void follow() throws IOException, InterruptedException {
+            ConversationInfo now = read();
+            if (now == null) {
+                complete();
+                return;
+            }
+            ConversationStatus shown = status(now);
+            sendStatus(shown);
+            if (!now.open()) {
+                // Ended already: its status is the final one.
+                complete();
+                return;
+            }
+            while (!closed() && now.open()) {
+                awaitSignal();
+                if (closed()) {
+                    break;
+                }
+                // Checked again at every signal and every keep-alive: the caller may no longer see it.
+                now = read();
+                if (now == null) {
+                    completeUnseen();
                     return;
                 }
-                ConversationStatus shown = status(first);
-                sendStatus(shown);
-                if (!first.open()) {
-                    // Ended already: its status is the final one.
-                    emitter.complete();
-                    return;
+                Set<ConversationSignals.Part> parts = takePending();
+                if (!parts.isEmpty()) {
+                    send("conversation-changed", new ConversationChanged(new ArrayList<>(parts.stream()
+                        .map(part -> ConversationStreamPart.fromValue(part.name()))
+                        .toList())));
                 }
-                ConversationInfo now = first;
-                while (!closed && now.open()) {
-                    if (!signal.tryAcquire(keepAlive.toMillis(), TimeUnit.MILLISECONDS)) {
-                        emitter.send(SseEmitter.event().comment("keep-alive"));
-                    }
-                    signal.drainPermits();
-                    if (closed) {
-                        break;
-                    }
-                    // Checked again at every signal and every keep-alive: the caller may no longer see it.
-                    ConversationInfo next = read();
-                    if (next == null) {
-                        log.debug("The stream of conversation {} ended: the caller no longer sees it", conversationId);
-                        emitter.complete();
-                        return;
-                    }
-                    now = next;
-                    Set<ConversationSignals.Part> parts = takePending();
-                    if (!parts.isEmpty()) {
-                        emitter.send(SseEmitter.event().name("conversation-changed").data(new ConversationChanged(
-                                new ArrayList<>(parts.stream()
-                                    .map(part -> ConversationStreamPart.fromValue(part.name()))
-                                    .toList())), MediaType.APPLICATION_JSON));
-                    }
-                    ConversationStatus status = status(now);
-                    if (!status.equals(shown) && now.open()) {
-                        sendStatus(status);
-                        shown = status;
-                    }
-                }
-                if (!closed) {
-                    // Ended: the final status, then the stream closes.
-                    sendStatus(status(now));
-                    emitter.complete();
+                ConversationStatus status = status(now);
+                if (!status.equals(shown) && now.open()) {
+                    sendStatus(status);
+                    shown = status;
                 }
             }
-            catch (IOException | IllegalStateException ex) {
-                // The client went away or the stream timed out.
-                log.debug("The stream of conversation {} ended: {}", conversationId, ex.getClass().getSimpleName());
-            }
-            catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                emitter.complete();
-            }
-            catch (Exception ex) {
-                log.warn("The stream of conversation {} failed", conversationId, ex);
-                emitter.completeWithError(ex);
-            }
-            finally {
-                SecurityContextHolder.clearContext();
+            if (!closed()) {
+                // Ended: the final status, then the stream closes.
+                sendStatus(status(now));
+                complete();
             }
         }
 
-        /**
-         * The conversation while the caller still sees it and the HTTP session the stream was opened with lives (checked
-         * outside the transaction: the session store may delete an expired session); null when not, which ends the
-         * stream.
-         */
         private @Nullable ConversationInfo read() {
-            if (session.ended()) {
-                return null;
-            }
-            try {
-                return readOnly.execute(status -> {
-                    access = companyAccess.recheck(access, CompanyPermission.VIEW_COMPANY);
-                    return seen(access, userId, conversationId).info();
-                });
-            }
-            catch (ApiException | AuthenticationException ex) {
-                // Caught outside the transaction, which the guard's refusal marked for rollback.
-                return null;
-            }
+            return read(access -> seen(access, userId, conversationId).info());
         }
 
         private void sendStatus(ConversationStatus status) throws IOException {
-            emitter.send(SseEmitter.event().name("conversation-status").data(status, MediaType.APPLICATION_JSON));
+            send("conversation-status", status);
         }
     }
 }

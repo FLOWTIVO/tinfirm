@@ -5,16 +5,9 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.http.MediaType;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,9 +23,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunEventPage;
 import com.flowtivo.tinfirm.shared.api.model.RunEventType;
 import com.flowtivo.tinfirm.shared.security.SessionWatch;
 import com.flowtivo.tinfirm.shared.security.SessionWatches;
-import com.flowtivo.tinfirm.shared.tenant.TenantContext;
-import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
 import com.flowtivo.tinfirm.shared.web.ApiException;
+import com.flowtivo.tinfirm.shared.web.WatchedStream;
 
 /**
  * Run events over HTTP: pages, and the live stream as Server-Sent Events.
@@ -123,27 +115,15 @@ class RunEventService {
      * no longer may, or when the HTTP session it was opened with no longer exists or is past its absolute lifetime.
      */
     SseEmitter stream(UUID companyId, UUID runId, long afterSeq) {
-        Granted granted = transactions.execute(status -> {
+        WatchedStream.Granted granted = transactions.execute(status -> {
             CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_COMPANY);
             // The stream is one read, recorded when it opens; each poll checks again without recording.
             runService.visible(access, runId, RunVisibility.Read.STREAM);
-            return new Granted(access, TenantContextHolder.current());
+            return WatchedStream.Granted.now(access);
         });
-        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
         // The session of this request, from its thread: the stream's own thread has no request.
-        SessionWatch session = sessionWatches.open();
-        SseEmitter emitter = new SseEmitter(properties.streamTimeout().toMillis());
-        EventStream stream = new EventStream(runId, afterSeq, granted.context(), caller, session, granted.access(),
-                emitter);
-        emitter.onCompletion(stream::close);
-        emitter.onTimeout(stream::close);
-        emitter.onError(error -> stream.close());
-        workers.execute("event stream of run " + runId, stream::pump);
-        return emitter;
-    }
-
-    /** The access the stream was granted, and the tenant context it was granted in. */
-    private record Granted(CompanyAccess access, TenantContext context) {
+        return new EventStream(runId, afterSeq, granted, sessionWatches.open())
+            .start(pump -> workers.execute("event stream of run " + runId, pump));
     }
 
     /** What one poll of the database saw: the run first, then its events after the last one sent. */
@@ -158,136 +138,69 @@ class RunEventService {
     private record Shown(RunStatus status, @Nullable QueueReason queueReason, @Nullable Instant queueReasonSince) {
     }
 
-    private final class EventStream {
+    private final class EventStream extends WatchedStream {
 
         private final UUID runId;
 
-        private final TenantContext context;
-
-        private final @Nullable Authentication caller;
-
-        private final SessionWatch session;
-
-        private final SseEmitter emitter;
-
-        private final Semaphore signal = new Semaphore(0);
-
-        private volatile boolean closed;
-
         private long lastSeq;
 
-        private CompanyAccess access;
-
-        EventStream(UUID runId, long afterSeq, TenantContext context, @Nullable Authentication caller,
-                SessionWatch session, CompanyAccess access, SseEmitter emitter) {
+        EventStream(UUID runId, long afterSeq, Granted granted, SessionWatch session) {
+            super("Event stream of run " + runId, properties.streamTimeout(), properties.streamKeepAlive(),
+                    companyAccess, readOnly, granted, session);
             this.runId = runId;
             this.lastSeq = afterSeq;
-            this.context = context;
-            this.caller = caller;
-            this.session = session;
-            this.access = access;
-            this.emitter = emitter;
         }
 
-        void close() {
-            closed = true;
-            signal.release();
+        @Override
+        protected AutoCloseable subscribe() {
+            return hub.subscribe(runId, this::signal);
         }
 
-        void pump() {
-            // The caller's authentication on the stream's thread, for the checks of every poll.
-            SecurityContext acting = SecurityContextHolder.createEmptyContext();
-            acting.setAuthentication(caller);
-            SecurityContextHolder.setContext(acting);
-            try (TenantContextHolder.Scope scope = TenantContextHolder.open(context);
-                    AutoCloseable subscription = hub.subscribe(runId, signal::release)) {
-                Snapshot first = poll();
-                if (first == null) {
-                    emitter.complete();
-                    return;
+        @Override
+        protected void follow() throws IOException, InterruptedException {
+            Snapshot snapshot = poll();
+            if (snapshot == null) {
+                complete();
+                return;
+            }
+            sendStatus(snapshot.run());
+            Shown lastShown = snapshot.shown();
+            while (!closed()) {
+                for (RunEventStore.EventRow event : snapshot.events()) {
+                    send("run-event", Long.toString(event.seq()), presenter.event(event));
+                    lastSeq = event.seq();
                 }
-                sendStatus(first.run());
-                Shown lastShown = first.shown();
-                Snapshot snapshot = first;
-                while (!closed) {
-                    for (RunEventStore.EventRow event : snapshot.events()) {
-                        emitter.send(SseEmitter.event()
-                            .name("run-event")
-                            .id(Long.toString(event.seq()))
-                            .data(presenter.event(event), MediaType.APPLICATION_JSON));
-                        lastSeq = event.seq();
+                if (snapshot.events().size() < REPLAY_PAGE) {
+                    if (!snapshot.run().status().active()) {
+                        sendStatus(snapshot.run());
+                        complete();
+                        return;
                     }
-                    if (snapshot.events().size() < REPLAY_PAGE) {
-                        RunStatus status = snapshot.run().status();
-                        if (!status.active()) {
-                            sendStatus(snapshot.run());
-                            emitter.complete();
-                            return;
-                        }
-                        if (!snapshot.shown().equals(lastShown)) {
-                            sendStatus(snapshot.run());
-                            lastShown = snapshot.shown();
-                        }
-                        if (!signal.tryAcquire(properties.streamKeepAlive().toMillis(), TimeUnit.MILLISECONDS)) {
-                            emitter.send(SseEmitter.event().comment("keep-alive"));
-                        }
-                        signal.drainPermits();
+                    if (!snapshot.shown().equals(lastShown)) {
+                        sendStatus(snapshot.run());
+                        lastShown = snapshot.shown();
                     }
-                    if (!closed) {
-                        Snapshot next = poll();
-                        if (next == null) {
-                            log.debug("Event stream of run {} ended: the caller no longer sees the run", runId);
-                            emitter.complete();
-                            return;
-                        }
-                        snapshot = next;
+                    awaitSignal();
+                }
+                if (!closed()) {
+                    snapshot = poll();
+                    if (snapshot == null) {
+                        completeUnseen();
+                        return;
                     }
                 }
             }
-            catch (IOException | IllegalStateException ex) {
-                // The client went away or the stream timed out.
-                log.debug("Event stream of run {} ended: {}", runId, ex.getClass().getSimpleName());
-            }
-            catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                emitter.complete();
-            }
-            catch (Exception ex) {
-                log.warn("Event stream of run {} failed", runId, ex);
-                emitter.completeWithError(ex);
-            }
-            finally {
-                SecurityContextHolder.clearContext();
-            }
         }
 
-        /**
-         * The run and its events after the last one sent, while the caller still may see them: the company's access
-         * (a member removed, a role lowered, a user deactivated) and the run's visibility (its conversation) are
-         * checked again each time, and so is the HTTP session the stream was opened with (outside the transaction: the
-         * session store may delete an expired session). Null when they no longer may, which ends the stream.
-         */
+        /** The run and its events after the last one sent, while the caller still may see them. */
         private @Nullable Snapshot poll() {
-            if (session.ended()) {
-                return null;
-            }
-            try {
-                return readOnly.execute(status -> {
-                    access = companyAccess.recheck(access, CompanyPermission.VIEW_COMPANY);
-                    RunStore.RunRow run = runService.stillVisible(access, runId);
-                    return new Snapshot(run, events.after(runId, lastSeq, REPLAY_PAGE));
-                });
-            }
-            catch (ApiException | AuthenticationException ex) {
-                // Caught outside the transaction, which the guard's refusal marked for rollback.
-                return null;
-            }
+            return read(access -> new Snapshot(runService.stillVisible(access, runId),
+                    events.after(runId, lastSeq, REPLAY_PAGE)));
         }
 
         private void sendStatus(RunStore.RunRow run) throws IOException {
             // Built in a read of its own, as a request's: its cost reads the spend in the caller's scope (ADR-0121).
-            Run shown = readOnly.execute(status -> presenter.run(run));
-            emitter.send(SseEmitter.event().name("run-status").data(shown, MediaType.APPLICATION_JSON));
+            send("run-status", readOnly.execute(status -> presenter.run(run)));
         }
     }
 }
