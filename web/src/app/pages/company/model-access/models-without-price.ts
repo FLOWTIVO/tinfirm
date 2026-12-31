@@ -314,7 +314,8 @@ export class ModelsWithoutPrice {
 
   protected async save(model: string, allowed: boolean): Promise<boolean> {
     const companyId = this.current.id();
-    if (!companyId) return false;
+    // One at a time: Enter in the form submits while a switch is being saved, too.
+    if (!companyId || this.saving()) return false;
     this.saving.set({ model, allowed });
     try {
       const answer = await this.api.invoke(putModelWithoutPrice, {

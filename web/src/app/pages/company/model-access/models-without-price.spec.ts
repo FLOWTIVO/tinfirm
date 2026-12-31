@@ -146,6 +146,8 @@ describe('ModelsWithoutPrice', () => {
     );
     typeInto(input(), ' openrouter/new ');
     submitForm(q('without-price-add'));
+    // Enter again before the answer: one request.
+    submitForm(q('without-price-add'));
     await render();
     const put = http.expectOne({ method: 'PUT', url: URL });
     expect(put.request.body).toEqual({ model: 'openrouter/new', allowed: true });
