@@ -253,13 +253,10 @@ class SpendStore {
             .single();
     }
 
-    /** What the principal paid for runs that ended in {@code [from, to)}. */
-    Totals paidBy(UUID companyId, UUID principalId, Instant from, Instant to) {
-        return totals("company_id = ? AND payer_principal_id = ? AND ended_at >= ? AND ended_at < ?", companyId,
-                principalId, ts(from), ts(to));
-    }
-
-    /** {@link #paidBy}, of one agent's runs (the Setup assistant's daily cap, ADR-0127). */
+    /**
+     * What the principal paid for one agent's runs that ended in {@code [from, to)} (the Setup assistant's daily cap,
+     * ADR-0127).
+     */
     Totals paidFor(UUID companyId, UUID principalId, UUID agentId, Instant from, Instant to) {
         return totals("company_id = ? AND payer_principal_id = ? AND agent_id = ? AND ended_at >= ? AND ended_at < ?",
                 companyId, principalId, agentId, ts(from), ts(to));

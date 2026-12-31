@@ -13,7 +13,7 @@ import com.flowtivo.tinfirm.shared.api.model.SpendReport;
 import com.flowtivo.tinfirm.shared.api.model.SpendSource;
 
 /**
- * Spend for other modules (the package 6 contract, §5.7's {@code get_my_spend}). {@link #paidBy} runs in the caller's
+ * Spend for other modules (the package 6 contract, §5.7's {@code get_my_spend}). {@link #paidFor} runs in the caller's
  * tenant context and transaction, and who may see it is the caller's to check; {@link #report} is the Spend API's
  * {@code getSpend}, with its scope.
  */
