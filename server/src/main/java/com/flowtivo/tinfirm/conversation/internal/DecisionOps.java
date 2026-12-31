@@ -442,16 +442,7 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
                     store.answeredBy(open.id(), decidedByName != null ? cut(decidedByName, 255) : null, messageId);
                 }
                 PlaceDeciding.Context place = PlaceDeciding.current();
-                AuditRecord.Builder audit = AuditRecord.company(open.companyId(), AuditAction.DECISION_DECIDED,
-                        CurrentActor.actor())
-                    .target(TARGET, open.id())
-                    .detail("conversationId", open.conversationId().toString())
-                    .detail("kind", open.kind().name())
-                    .detail("outcome", DecisionStore.Outcome.ANSWERED.name())
-                    .detail("decidedByPrincipalId", principalId != null ? principalId.toString() : null)
-                    .detail("messageId", messageId.toString());
-                fromPlace(audit, open.id(), place);
-                auditLog.record(audit.build());
+                auditAnswer(open, principalId, messageId, place);
                 decided.add(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(),
                         open.id(), open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId,
                         decidedByName, messageId));
@@ -487,6 +478,18 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
         }
         store.answeredBy(open.id(), cut(decidedByName, 255), messageId);
         PlaceDeciding.Context place = PlaceDeciding.current();
+        auditAnswer(open, principalId, messageId, place);
+        events.publishEvent(new ConversationEvents.DecisionClosed(open.companyId(), open.conversationId(), open.id(),
+                DecisionStore.Outcome.ANSWERED.name(), place != null ? place.via() : "APP", messageId));
+        events.publishEvent(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(), open.id(),
+                open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId, decidedByName, messageId));
+        core.turns().refreshWaiting(conversation.companyId(), conversation.id());
+        return true;
+    }
+
+    /** Records that a message of the conversation answered the question. */
+    private void auditAnswer(DecisionStore.DecisionRow open, @Nullable UUID principalId, UUID messageId,
+            PlaceDeciding.@Nullable Context place) {
         AuditRecord.Builder audit = AuditRecord.company(open.companyId(), AuditAction.DECISION_DECIDED,
                 CurrentActor.actor())
             .target(TARGET, open.id())
@@ -497,12 +500,6 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
             .detail("messageId", messageId.toString());
         fromPlace(audit, open.id(), place);
         auditLog.record(audit.build());
-        events.publishEvent(new ConversationEvents.DecisionClosed(open.companyId(), open.conversationId(), open.id(),
-                DecisionStore.Outcome.ANSWERED.name(), place != null ? place.via() : "APP", messageId));
-        events.publishEvent(new ConversationEvents.DecisionDecided(open.companyId(), open.conversationId(), open.id(),
-                open.kind().name(), DecisionStore.Outcome.ANSWERED.name(), principalId, decidedByName, messageId));
-        core.turns().refreshWaiting(conversation.companyId(), conversation.id());
-        return true;
     }
 
     // ---- ChangeRequestApprovals (part 3) ---------------------------------------------------------------------------

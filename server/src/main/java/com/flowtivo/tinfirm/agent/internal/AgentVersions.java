@@ -66,6 +66,21 @@ class AgentVersions {
         }
     }
 
+    /** The audit record of a change of the agent, with the agent as it is after the change. */
+    static AuditRecord.Builder audit(AuditAction action, Actor actor, AgentStore.AgentRow row) {
+        return AuditRecord.company(row.companyId(), action, actor)
+            .target(TARGET, row.id())
+            .detail("name", row.name())
+            .detail("handle", row.handle())
+            .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
+            .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
+            .detail("memoryAllowed", row.memoryAllowed())
+            .detail("notificationsAllowed", row.notificationsAllowed())
+            .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
+            .detail("ownerPrincipalId", row.ownerPrincipalId() != null ? row.ownerPrincipalId().toString() : null)
+            .detail("version", row.version());
+    }
+
     /** Version 1 of a new agent: widens nothing. */
     void first(UUID companyId, UUID agentId, String name, String handle, List<RuntimeKind> runtimes,
             AgentDefinition definition, Instant at) {

@@ -255,22 +255,17 @@ class SpendStore {
 
     /** What the principal paid for runs that ended in {@code [from, to)}. */
     Totals paidBy(UUID companyId, UUID principalId, Instant from, Instant to) {
-        return jdbc.sql("""
-                SELECT count(DISTINCT run_id) AS runs, coalesce(sum(requests), 0) AS requests,
-                       coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
-                       coalesce(sum(cost_usd), 0) AS cost_usd,
-                       coalesce(sum(input_tokens + output_tokens + cached_input_tokens + cache_write_tokens)
-                                FILTER (WHERE source = 'SUBSCRIPTION'), 0) AS subscription_tokens
-                  FROM run_spend
-                 WHERE company_id = ? AND payer_principal_id = ? AND ended_at >= ? AND ended_at < ?""")
-            .params(companyId, principalId, ts(from), ts(to))
-            .query((rs, row) -> new Totals(rs.getLong("runs"), rs.getLong("requests"), rs.getLong("input_tokens"),
-                    rs.getLong("output_tokens"), rs.getBigDecimal("cost_usd"), rs.getLong("subscription_tokens")))
-            .single();
+        return totals("company_id = ? AND payer_principal_id = ? AND ended_at >= ? AND ended_at < ?", companyId,
+                principalId, ts(from), ts(to));
     }
 
     /** {@link #paidBy}, of one agent's runs (the Setup assistant's daily cap, ADR-0127). */
     Totals paidFor(UUID companyId, UUID principalId, UUID agentId, Instant from, Instant to) {
+        return totals("company_id = ? AND payer_principal_id = ? AND agent_id = ? AND ended_at >= ? AND ended_at < ?",
+                companyId, principalId, agentId, ts(from), ts(to));
+    }
+
+    private Totals totals(String where, Object... params) {
         return jdbc.sql("""
                 SELECT count(DISTINCT run_id) AS runs, coalesce(sum(requests), 0) AS requests,
                        coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
@@ -278,9 +273,8 @@ class SpendStore {
                        coalesce(sum(input_tokens + output_tokens + cached_input_tokens + cache_write_tokens)
                                 FILTER (WHERE source = 'SUBSCRIPTION'), 0) AS subscription_tokens
                   FROM run_spend
-                 WHERE company_id = ? AND payer_principal_id = ? AND agent_id = ? AND ended_at >= ?
-                   AND ended_at < ?""")
-            .params(companyId, principalId, agentId, ts(from), ts(to))
+                 WHERE\s""" + where)
+            .params(params)
             .query((rs, row) -> new Totals(rs.getLong("runs"), rs.getLong("requests"), rs.getLong("input_tokens"),
                     rs.getLong("output_tokens"), rs.getBigDecimal("cost_usd"), rs.getLong("subscription_tokens")))
             .single();

@@ -195,18 +195,8 @@ class BuiltInAgentsImpl implements BuiltInAgents {
     }
 
     private static AuditRecord.Builder audit(AuditAction action, AgentStore.AgentRow row) {
-        return AuditRecord.company(row.companyId(), action, CurrentActor.actor())
-            .target(AgentVersions.TARGET, row.id())
-            .detail("name", row.name())
-            .detail("handle", row.handle())
-            .detail("runtimes", row.runtimes().stream().map(Enum::name).toList())
-            .detail("turnTimeLimitMinutes", row.turnTimeLimitMinutes())
-            .detail("memoryAllowed", row.memoryAllowed())
-            .detail("notificationsAllowed", row.notificationsAllowed())
-            .detail("isolation", AgentIsolations.audited(row.isolationLevel()))
-            .detail("ownerPrincipalId", null)
-            .detail("builtIn", row.builtinKey())
-            .detail("version", row.version());
+        return AgentVersions.audit(action, CurrentActor.actor(), row)
+            .detail("builtIn", row.builtinKey());
     }
 
     static String shipped(String resource) {
