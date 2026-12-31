@@ -187,6 +187,9 @@ export class AgentImportDialog {
       : 'A file that Tinfirm exported, here or in another company. You see what the agent could do before it is made.';
   });
 
+  /** The latest file picked: an earlier one that is read after it is dropped. */
+  private latestPick = 0;
+
   protected async picked(event: Event): Promise<void> {
     const field = event.target as HTMLInputElement;
     const file = field.files?.[0];
@@ -194,11 +197,16 @@ export class AgentImportDialog {
     field.value = '';
     if (!file) return;
     this.error.set(null);
-    if (file.size > TEXT_MAX * 4) {
+    const pick = ++this.latestPick;
+    // A character takes at most four bytes: a larger file is not read at all.
+    const text = file.size > TEXT_MAX * 4 ? null : await file.text();
+    // Another file was picked while this one was read.
+    if (pick !== this.latestPick) return;
+    if (text === null || text.length > TEXT_MAX) {
       this.error.set(`${file.name} is too large to be an agent’s file.`);
       return;
     }
-    this.file.set({ name: file.name, text: await file.text() });
+    this.file.set({ name: file.name, text });
   }
 
   protected async send(event: Event): Promise<void> {

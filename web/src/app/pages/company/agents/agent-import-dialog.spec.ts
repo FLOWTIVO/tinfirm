@@ -77,4 +77,25 @@ describe('AgentImportDialog', () => {
     expect($('agent-import-error').textContent).toContain('An agent’s file has no key "tols"');
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it('refuses a file too large to be an agent’s before it is sent', async () => {
+    await open();
+    await pick('dump.md', 'a'.repeat(200_001));
+    expect($('agent-import-error').textContent).toContain('dump.md is too large');
+    expect($<HTMLButtonElement>('agent-import-send').disabled).toBe(true);
+  });
+
+  it('keeps the file picked last when an earlier one is read after it', async () => {
+    await open();
+    let slowText!: (text: string) => void;
+    const slow = new File(['slow'], 'slow.agent.md');
+    slow.text = () => new Promise((resolve) => (slowText = resolve));
+    const field = $<HTMLInputElement>('agent-import-file');
+    Object.defineProperty(field, 'files', { value: [slow], configurable: true });
+    field.dispatchEvent(new Event('change'));
+    await pick('triager.agent.md', FILE);
+    slowText('slow');
+    await settle();
+    expect($('agent-import-chosen').textContent).toContain('triager.agent.md');
+  });
 });
