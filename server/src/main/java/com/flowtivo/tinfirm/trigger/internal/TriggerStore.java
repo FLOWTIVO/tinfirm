@@ -1134,7 +1134,8 @@ class TriggerStore {
 
     /**
      * How often others that the trigger hears fired it on the subject since a person last fired it or one of them there,
-     * a person who let the rounds go on included.
+     * a person who let the rounds go on included. A subject's id is its system's: a trigger of the loop on another
+     * system may know another subject by the same one, so only those on the trigger's own system count.
      */
     int rounds(TriggerInfo trigger, String subjectId) {
         return jdbc.sql("""
@@ -1143,12 +1144,14 @@ class TriggerStore {
                    AND heard_trigger_id IS NOT NULL AND outcome IN ('STARTED', 'CONTINUED')
                    AND created_at >= coalesce((
                        SELECT max(created_at) FROM trigger_firing
-                        WHERE company_id = :companyId AND subject_id = :subjectId AND trigger_id IN (:loop)
+                        WHERE company_id = :companyId AND subject_id = :subjectId
+                          AND trigger_id IN (SELECT id FROM trigger WHERE id IN (:loop) AND system_id = :systemId)
                           AND heard_trigger_id IS NULL AND outcome IN ('STARTED', 'CONTINUED')), '-infinity')""")
             .param("companyId", trigger.companyId())
             .param("subjectId", subjectId)
             .param("triggerId", trigger.id())
             .param("loop", loop(trigger))
+            .param("systemId", trigger.systemId())
             .query(Integer.class)
             .single();
     }
@@ -1167,7 +1170,9 @@ class TriggerStore {
                    AND NOT EXISTS (
                        SELECT 1 FROM trigger_firing later
                         WHERE later.company_id = held.company_id AND later.subject_id = held.subject_id
-                          AND later.trigger_id IN (:loop) AND later.created_at >= held.created_at
+                          AND later.trigger_id IN (SELECT id FROM trigger
+                                                    WHERE id IN (:loop) AND system_id = :systemId)
+                          AND later.created_at >= held.created_at
                           AND later.outcome IN ('STARTED', 'CONTINUED')
                           AND (later.trigger_id = held.trigger_id OR later.heard_trigger_id IS NULL))
                  ORDER BY created_at, id""")
@@ -1175,6 +1180,7 @@ class TriggerStore {
             .param("triggerId", trigger.id())
             .param("since", ts(since))
             .param("loop", loop(trigger))
+            .param("systemId", trigger.systemId())
             .query(TriggerStore::firing)
             .list();
     }

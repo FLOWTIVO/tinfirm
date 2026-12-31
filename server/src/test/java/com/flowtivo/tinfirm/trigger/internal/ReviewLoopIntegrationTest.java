@@ -148,7 +148,8 @@ class ReviewLoopIntegrationTest extends PollingTestSupport {
         UUID fix = trigger(bench, github, "Fix", List.of(event("LABEL_ADDED", "ai")), "ISSUE", null);
         UUID review = trigger(bench, github, "Review", List.of(event("CHANGE_REQUEST_OPENED"),
                 event("CHANGE_REQUEST_UPDATED")), "CHANGE_REQUEST", List.of(Map.of("authors", "TINFIRM")));
-        assertThat(hear(bench.alice(), bench, fix, 2, review).status()).isEqualTo(200);
+        UUID elsewhere = trigger(bench, github(bench), "Elsewhere", List.of(event("LABEL_ADDED", "ai")), "ISSUE", null);
+        assertThat(hear(bench.alice(), bench, fix, 2, review, elsewhere).status()).isEqualTo(200);
         ApiResponse hears = hear(bench.alice(), bench, review, 3, fix);
         assertThat(hears.status()).as("%s", hears).isEqualTo(200);
         assertThat(hears.json().get("hears").get("triggers").get(0).get("triggerId").asString()).isEqualTo(fix.toString());
@@ -196,6 +197,14 @@ class ReviewLoopIntegrationTest extends PollingTestSupport {
         // A second round, and the third comment waits for a person: recorded and told once.
         change.comment(review, "alice", "And the tax.");
         pass(bench, poll);
+        // A person fires another trigger of the loop, on another system whose subject has the same id: no reset.
+        try (TenantSql sql = TenantSql.in(bench.id())) {
+            assertThat(sql.update("INSERT INTO trigger_firing SELECT (jsonb_populate_record(f, jsonb_build_object('id',"
+                    + " gen_random_uuid(), 'trigger_id', CAST(? AS text), 'subject_id', '902', 'conversation_id', null, 'run_id',"
+                    + " null, 'created_at', now()))).* FROM trigger_firing f WHERE f.trigger_id = ?"
+                    + " AND f.outcome = 'STARTED'", elsewhere, fix)).isEqualTo(1);
+            sql.commit();
+        }
         change.comment(review, "alice", "And the label.");
         pass(bench, poll);
         change.comment(review, "alice", "And the title.");
