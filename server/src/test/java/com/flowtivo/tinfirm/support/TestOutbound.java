@@ -1,10 +1,15 @@
 package com.flowtivo.tinfirm.support;
 
+import java.time.Duration;
 import java.util.Set;
 
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.mock.env.MockEnvironment;
 
+import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
+import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
 import com.flowtivo.tinfirm.system.internal.http.PersonalStubHosts;
 
 /**
@@ -19,5 +24,14 @@ public class TestOutbound {
     @Bean
     PersonalStubHosts personalStubHosts() {
         return new PersonalStubHosts(Set.of("localhost"));
+    }
+
+    /** The server's outbound HTTP client for a unit test, which may reach the stubs on {@code localhost}. */
+    public static OutboundHttp http() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("test");
+        return new OutboundHttp(new OutboundProperties(true, false, Duration.ofSeconds(5), Duration.ofSeconds(10),
+                Set.of("localhost"), Set.of()), environment,
+                new DefaultListableBeanFactory().getBeanProvider(PersonalStubHosts.class));
     }
 }

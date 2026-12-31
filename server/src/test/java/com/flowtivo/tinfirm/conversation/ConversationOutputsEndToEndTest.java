@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation;
 
+import static com.flowtivo.tinfirm.support.TestContent.sha256;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -9,9 +10,6 @@ import static org.awaitility.Awaitility.await;
 
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +47,7 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
         Bench bench = bench(true);
         UUID agentId = agent(bench.member(), bench, "Writer", "You write reports.", List.of(), "WRITE", List.of());
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        try (FakeRunner runner = connect(host)) {
+        try (FakeRunner runner = connectConfigured(host, 4)) {
             // A first conversation, with the brief its person added.
             JsonNode first = start(bench.member(), bench, agentId, "Draft the brief");
             JsonNode firstAssign = runner.expect("run.assign");
@@ -213,22 +211,6 @@ class ConversationOutputsEndToEndTest extends ConversationTestBench {
                     "secret.accessed")).anySatisfy(event -> assertThat(event.get("details").get("purpose").asString())
                         .isEqualTo("change-request:" + runId)));
             runner.assertFramesValid();
-        }
-    }
-
-    private FakeRunner connect(RunnerHostRef host) {
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
-    }
-
-    private static String sha256(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        }
-        catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
         }
     }
 }

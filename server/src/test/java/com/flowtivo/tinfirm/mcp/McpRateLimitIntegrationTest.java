@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.mcp;
 
+import static com.flowtivo.tinfirm.support.McpCalls.personalToken;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
@@ -21,13 +22,6 @@ class McpRateLimitIntegrationTest extends IntegrationTest {
 
     private static final int LIMIT = 30;
 
-    private String token(ApiClient session) {
-        ApiResponse response = session.post("/api/me/tokens", Map.of("currentPassword", PASSWORD,
-                "name", "rate test", "scope", "READ"));
-        assertThat(response.status()).as("create token: %s", response).isEqualTo(201);
-        return response.json().get("token").asString();
-    }
-
     private ApiResponse ping(UUID companyId, String token, int id) {
         return client().send("POST", "/api/companies/" + companyId + "/mcp",
                 Map.of("jsonrpc", "2.0", "id", id, "method", "ping"), Map.of("Authorization", "Bearer " + token));
@@ -37,8 +31,8 @@ class McpRateLimitIntegrationTest extends IntegrationTest {
     void aCredentialOverTheLimitGets429WithRetryAfterAndRecovers() throws Exception {
         TestCompany company = companyWithRoles();
         ApiClient member = loginAs(company.email("MEMBER"));
-        String token = token(member);
-        String other = token(member);
+        String token = personalToken(member, "READ");
+        String other = personalToken(member, "READ");
 
         int admitted = 0;
         ApiResponse refused = null;

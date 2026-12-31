@@ -6,22 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
-import org.springframework.mock.env.MockEnvironment;
 
+import com.flowtivo.tinfirm.support.TestOutbound;
 import com.flowtivo.tinfirm.system.internal.http.Json;
-import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
-import com.flowtivo.tinfirm.system.internal.http.OutboundProperties;
-import com.flowtivo.tinfirm.system.internal.http.PersonalStubHosts;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -39,14 +33,6 @@ class OAuthDiscoveryTest {
 
     /** What the issuer's metadata names; each test changes it. */
     private Map<String, Object> metadata;
-
-    private OutboundHttp http() {
-        MockEnvironment environment = new MockEnvironment();
-        environment.setActiveProfiles("test");
-        return new OutboundHttp(new OutboundProperties(true, false, Duration.ofSeconds(5), Duration.ofSeconds(10),
-                Set.of("localhost"), Set.of()), environment,
-                new DefaultListableBeanFactory().getBeanProvider(PersonalStubHosts.class));
-    }
 
     @BeforeEach
     void start() throws IOException {
@@ -116,7 +102,7 @@ class OAuthDiscoveryTest {
 
     @Test
     void endpointsOnTheIssuersOriginAreTaken() {
-        OAuthDiscovery.Outcome outcome = new OAuthDiscovery(http()).discover(endpoint());
+        OAuthDiscovery.Outcome outcome = new OAuthDiscovery(TestOutbound.http()).discover(endpoint());
 
         assertThat(outcome.error()).isNull();
         assertThat(outcome.discovered()).isNotNull();
@@ -129,7 +115,7 @@ class OAuthDiscoveryTest {
                 "registration_endpoint")) {
             Object before = metadata.put(field, other() + "/" + field);
 
-            OAuthDiscovery.Outcome outcome = new OAuthDiscovery(http()).discover(endpoint());
+            OAuthDiscovery.Outcome outcome = new OAuthDiscovery(TestOutbound.http()).discover(endpoint());
 
             assertThat(outcome.discovered()).as(field).isNull();
             assertThat(outcome.error()).as(field)
@@ -145,13 +131,14 @@ class OAuthDiscoveryTest {
         metadata.put("revocation_endpoint", other() + "/revoke");
         OAuthDiscoveryProperties allowed = new OAuthDiscoveryProperties(List.of(" " + other() + "/ ", ""));
 
-        OAuthDiscovery.Outcome outcome = new OAuthDiscovery(http(), allowed.origins()).discover(endpoint());
+        OAuthDiscovery.Outcome outcome = new OAuthDiscovery(TestOutbound.http(), allowed.origins())
+                .discover(endpoint());
 
         assertThat(outcome.error()).isNull();
         assertThat(outcome.discovered().tokenEndpoint()).isEqualTo(other() + "/token");
         // The list names that origin only: another port is still refused.
         metadata.put("revocation_endpoint", "http://localhost:" + (otherHost.getAddress().getPort() + 1) + "/r");
-        assertThat(new OAuthDiscovery(http(), allowed.origins()).discover(endpoint()).error())
+        assertThat(new OAuthDiscovery(TestOutbound.http(), allowed.origins()).discover(endpoint()).error())
             .contains("not on the issuer's origin");
     }
 

@@ -24,7 +24,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
@@ -48,9 +47,6 @@ abstract class OutboxTestSupport extends IntegrationTest {
     static final Duration WAIT = Duration.ofSeconds(30);
 
     final FakeLiteLlm litellm = FakeLiteLlm.bundled();
-
-    @Autowired
-    RunnerConnections connections;
 
     @Autowired
     SystemTransactions transactions;
@@ -91,8 +87,7 @@ abstract class OutboxTestSupport extends IntegrationTest {
         UUID bobPrincipal = memberPrincipal(company, bobUser);
         ModelGateways.configureBundled(owner, company);
         for (UUID principal : List.of(alicePrincipal, bobPrincipal)) {
-            ModelGateways.awaitKey(litellm, company, principal);
-            ModelGateways.awaitStatus(owner, company, principal, "OK");
+            ModelGateways.awaitUsableKey(litellm, owner, company, principal);
         }
         UUID users = createGroup(owner, company, unique("Users"), List.of(company.userId("MEMBER"), bobUser));
         UUID team = createGroup(owner, company, unique("Team"), List.of(bobUser));
@@ -177,9 +172,7 @@ abstract class OutboxTestSupport extends IntegrationTest {
     /** A fake runner host of the company, connected and configured. */
     FakeRunner runner(Bench bench) {
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
+        FakeRunner runner = connectConfigured(host, 4);
         hosts.put(runner, host);
         return runner;
     }
@@ -365,5 +358,28 @@ abstract class OutboxTestSupport extends IntegrationTest {
     /** The audit's {@code source.written} records of the company. */
     List<JsonNode> sourceWritten(Bench bench) {
         return auditEvents(bench.owner(), bench.company(), "source.written");
+    }
+
+    /** The conversation's queued run that waits {@code RETRY_SCHEDULED}, or null. */
+    static @Nullable UUID scheduled(UUID companyId, UUID conversationId) {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            List<Object> ids = sql.column("SELECT id FROM run WHERE conversation_id = ? AND status = 'QUEUED' AND "
+                    + "queue_reason = 'RETRY_SCHEDULED' AND dispatch_after > now()", conversationId);
+            return ids.isEmpty() ? null : (UUID) ids.getFirst();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /** Runs a statement that changes one row in the company's context, and commits it. */
+    static void sql(UUID companyId, String statement, Object... params) {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            assertThat(sql.update(statement, params)).isEqualTo(1);
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 }

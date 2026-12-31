@@ -6,7 +6,6 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -42,11 +41,7 @@ class DatabasePoolIntegrationTest extends IntegrationTest {
     void concurrentListsOfTheOwnerNeverWaitForThePoolsTimeout() throws Exception {
         TestCompany company = companyWithRoles();
         ApiClient member = loginAs(company.email("MEMBER"));
-        ApiResponse agent = member.post(company.path("/agents"), Map.of("name", unique("Helper"), "runtimes",
-                List.of("CLAUDE_CODE"), "instructions", "", "systems", List.of(), "repositories", List.of(),
-                "shareGroupIds", List.of()));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
-        UUID agentId = UUID.fromString(agent.json().get("id").asString());
+        UUID agentId = createAgent(member, company);
         UUID memberPrincipal = memberPrincipal(company, company.userId("MEMBER"));
         for (int i = 0; i < 3; i++) {
             TestConversations.bare(company.id(), UUID.randomUUID(), unique("c"), agentId, memberPrincipal,

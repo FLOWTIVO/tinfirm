@@ -1,10 +1,12 @@
 package com.flowtivo.tinfirm.mcp;
 
+import static com.flowtivo.tinfirm.support.TestContent.sha256;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -15,10 +17,8 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.ee.licence.EnterpriseLicence;
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeGoogle;
@@ -53,9 +53,6 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
 
     private final FakeLiteLlm litellm = FakeLiteLlm.bundled();
 
-    @Autowired
-    private RunnerConnections connections;
-
     private record Bench(TestCompany company, ApiClient owner, ApiClient member, UUID memberPrincipal) {
 
         UUID id() {
@@ -69,17 +66,8 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         UUID member = memberPrincipal(company, company.userId("MEMBER"));
         ModelGateways.configureBundled(owner, company);
-        ModelGateways.awaitKey(litellm, company, member);
-        ModelGateways.awaitStatus(owner, company, member, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, member);
         return new Bench(company, owner, loginAs(company.email("MEMBER")), member);
-    }
-
-    private FakeRunner companyHost(Bench bench) {
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
     }
 
     /** An agent the member creates and may use, with a model named for them. */
@@ -229,7 +217,7 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
         assertThat(start.findValues("value").stream().map(JsonNode::asString)).contains(agentId.toString());
         FakeGoogle.server().verify(0, getRequestedFor(urlPathEqualTo("/gmail/v1/users/me/messages/" + email.id())));
 
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             // Summarise: the email is read with the event's tokens, and the conversation is the member's own.
             JsonNode conversationCard = card(act(bench.id(), account, email, Map.of("do", "start", "action",
                     "SUMMARISE"), Map.of("agent", agentId.toString())));
@@ -315,7 +303,7 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
         link(bench, account, email);
         assertThat(texts(card(open(bench.id(), account, email)))).contains("Send its attachments too");
 
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             card(act(bench.id(), account, email, Map.of("do", "start", "action", "TRIAGE"),
                     Map.of("agent", agentId.toString(), "attachments", "yes")));
             JsonNode assign = runner.expect("run.assign");
@@ -392,7 +380,7 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
         Map<String, String> click = Map.of("do", "start", "action", "TRIAGE", "card", cardId(start));
         Map<String, String> inputs = Map.of("agent", agentId.toString(), "attachments", "yes");
 
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             JsonNode first = card(act(bench.id(), account, email, click, inputs));
             runner.expect("run.assign");
             JsonNode again = card(act(bench.id(), account, email, click, inputs));
@@ -527,11 +515,6 @@ class GmailAddOnIntegrationTest extends IntegrationTest {
     private String linkTokenFor(UUID companyId, Account account) {
         return signInToken(card(google(companyId, "home", event(account, null, Map.of(), Map.of(), null),
                 FakeGoogle.systemToken(endpoint(companyId, "home")))), companyId);
-    }
-
-    private static String sha256(String token) throws Exception {
-        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-            .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     @Test

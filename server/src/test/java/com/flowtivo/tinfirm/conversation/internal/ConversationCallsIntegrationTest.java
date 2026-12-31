@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation.internal;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -10,10 +11,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +32,6 @@ import com.flowtivo.tinfirm.support.JiraStub;
 import com.flowtivo.tinfirm.support.OAuthStubs;
 import com.flowtivo.tinfirm.support.TenantSql;
 import com.flowtivo.tinfirm.support.TestConversations;
-import com.flowtivo.tinfirm.support.TestDatabase;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 
@@ -61,7 +57,7 @@ class ConversationCallsIntegrationTest extends ConversationBench {
                 "/rest/oauth2/latest/token"))).atPriority(1).withRequestBody(containing(
                         "refresh_token=test-refresh-flaky")).willReturn(aResponse().withStatus(503)));
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
 
         RunnerMessages.RunRequestAck failed = call(conversation, handle + "_get", Map.of("key", "SHOP-4"));
         assertThat(failed.code()).as("%s", failed).isEqualTo(ToolCalls.TOOL_FAILED);
@@ -88,7 +84,7 @@ class ConversationCallsIntegrationTest extends ConversationBench {
         Bench bench = bench();
         connectOwnJira(bench, "test-ending-call", "eli");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
 
         // The call reads the conversation open, then waits for its row while the person ends it.
         RunnerMessages.RunRequestAck answer = whileTheConversationEnds(conversation, () -> call(conversation,
@@ -130,7 +126,7 @@ class ConversationCallsIntegrationTest extends ConversationBench {
                     TestConversations.bind(bench.companyId(), conversation.id(), bench.jiraId(), accountId,
                             bench.personPrincipalId(), null);
                 }
-                String handle = handle(bench);
+                String handle = jiraHandle(bench);
 
                 // Two calls in each conversation, released together: each turns the account RECONNECT or meets it,
                 // checks its binding again and parks on it, while the account's event looks at both bindings.
@@ -170,34 +166,12 @@ class ConversationCallsIntegrationTest extends ConversationBench {
             ending.accepted("UPDATE conversation SET state = 'ENDED', ended_reason = 'USER', ended_at = now() "
                     + "WHERE id = ?", conversation.id());
             Future<T> result = thread.submit(work);
-            await().atMost(WAIT).until(ConversationCallsIntegrationTest::waitsForAConversationsRow);
+            await().atMost(WAIT).until(() -> waitingForLock("%FROM conversation WHERE %FOR NO KEY UPDATE%") > 0);
             ending.commit();
             return result.get(30, TimeUnit.SECONDS);
         }
         finally {
             thread.shutdownNow();
         }
-    }
-
-    /** Whether a session of the runtime role waits for a lock on a conversation's row. */
-    private static boolean waitsForAConversationsRow() throws SQLException {
-        try (Connection connection = TestDatabase.connectAsApp(); PreparedStatement statement = connection
-            .prepareStatement("""
-                    SELECT count(*) FROM pg_stat_activity
-                     WHERE wait_event_type = 'Lock' AND query LIKE '%FROM conversation WHERE %FOR NO KEY UPDATE%'""");
-                ResultSet count = statement.executeQuery()) {
-            count.next();
-            return count.getLong(1) > 0;
-        }
-    }
-
-    private String handle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
-    }
-
-    private String systemName(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT name FROM external_system WHERE id = ?",
-                bench.jiraId()).get("name"));
     }
 }

@@ -46,13 +46,9 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     /** A company host connected over protocol v2 with these features, configured. */
     private FakeRunner host(RunnerHostRef ref, List<String> features, List<Map<String, Object>> activeRuns) {
-        FakeRunner runner = FakeRunner.connect(port, ref.token());
         Map<String, Object> hello = FakeRunner.helloV2(List.of(), activeRuns, RUNNER_VERSION, 4);
         hello.put("features", features);
-        runner.send(hello);
-        runner.expect("welcome");
-        await().atMost(WAIT).until(() -> connections.isConfigured(ref.id()));
-        return runner;
+        return connectConfigured(ref, hello);
     }
 
     private RunnerHostRef hostRef(Bench bench) {
@@ -71,6 +67,27 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         return new Lent(credential, createGrant(bench.owner(), bench.company(), credential, group, access), name);
     }
 
+    /** An agent that works in a repository of a code host, through a credential lent to the bench's member. */
+    private record Shop(Bench bench, UUID system, Lent credential, UUID agentId) {
+    }
+
+    private Shop shop() {
+        Bench bench = bench(true);
+        UUID[] git = gitHost(bench, "Shop");
+        return new Shop(bench, git[0], lent(bench, git[0], "WRITE"), builder(bench, git));
+    }
+
+    private UUID builder(Bench bench, UUID[] git) {
+        return agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+    }
+
+    /** An admin disables the shop's credential, or enables it again. */
+    private static void setEnabled(Shop shop, boolean enabled) {
+        ApiResponse changed = shop.bench().owner().patch(shop.bench().path("/systems/" + shop.system()
+                + "/credentials/" + shop.credential().credentialId()), Map.of("enabled", enabled));
+        assertThat(changed.status()).as("%s", changed).isEqualTo(200);
+    }
+
     /** The member starts a conversation; its run is assigned to the host and accepted: the assignment. */
     private JsonNode running(Bench bench, FakeRunner runner, UUID agentId) {
         start(bench.member(), bench, agentId, "Fix the cart");
@@ -80,6 +97,22 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         await().atMost(WAIT).until(() -> "RUNNING".equals(bench.member().get(bench.path("/runs/" + runId)).json()
             .get("status").asString()));
         return assign;
+    }
+
+    private JsonNode running(Shop shop, FakeRunner runner) {
+        return running(shop.bench(), runner, shop.agentId());
+    }
+
+    /** A run of the shop's agent, whose host goes away while it runs: its assignment. */
+    private JsonNode runningAsItsHostLeaves(Shop shop, RunnerHostRef ref) {
+        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
+            return running(shop, runner);
+        }
+    }
+
+    /** The run as its host reports it in its hello. */
+    private static List<Map<String, Object>> reported(String runId, long epoch) {
+        return List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq", 0));
     }
 
     private static Map<String, Object> notPushed(JsonNode assign, String message) {
@@ -115,22 +148,20 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aCredentialDisabledDuringARunStopsItsNextPush() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
             JsonNode workspace = assign.get("workspaces").get(0);
-            assertThat(workspace.get("git").get("token").asString()).isEqualTo("test-ci-" + credential.name());
+            assertThat(workspace.get("git").get("token").asString()).isEqualTo("test-ci-" + shop.credential().name());
             // Neither an expiry nor a mirror key: a stored token lives until the run ends (decision 8).
             assertThat(workspace.get("git").has("expiresAt")).isFalse();
             assertThat(workspace.get("git").has("mirrorKey")).isFalse();
 
             // An admin disables the credential: the host hears it within a second of the commit.
-            ApiResponse disabled = bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                    + credential.credentialId()), Map.of("enabled", false));
+            ApiResponse disabled = bench.owner().patch(bench.path("/systems/" + shop.system() + "/credentials/"
+                    + shop.credential().credentialId()), Map.of("enabled", false));
             assertThat(disabled.status()).as("%s", disabled).isEqualTo(200);
             JsonNode revoke = runner.expect(REVOKE, Duration.ofSeconds(1));
             assertThat(revoke.get("runId").asString()).isEqualTo(runId);
@@ -140,7 +171,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
             assertThat(revoke.get("reason").asString()).isEqualTo("RECONNECT_COMPANY");
             String message = revoke.get("message").asString();
             assertThat(message).startsWith("Tinfirm revoked this run's access to " + workspace.get("name").asString()
-                    + ": the shared credential " + credential.name() + " on ")
+                    + ": the shared credential " + shop.credential().name() + " on ")
                 .contains(" was disabled.");
             assertThat(message).doesNotContain("test-ci-");
 
@@ -178,15 +209,14 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
     @Test
     void aWithdrawnGrantRevokesAndAHostThatReconnectsGetsTheRevocationAgainBeforeACancel() {
         ConnectionWatch.Mark mark = ConnectionWatch.mark();
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
         JsonNode assign;
         try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-            assertThat(bench.owner().delete(bench.path("/grants/" + credential.grantId())).status()).isEqualTo(204);
+            assign = running(shop, runner);
+            assertThat(bench.owner().delete(bench.path("/grants/" + shop.credential().grantId())).status())
+                .isEqualTo(204);
             JsonNode revoke = runner.expect(REVOKE);
             assertThat(revoke.get("reason").asString()).isEqualTo("GRANT_REMOVED");
             assertThat(revoke.get("message").asString()).contains("the shared credential's grant was withdrawn");
@@ -197,8 +227,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
         ApiResponse cancelled = bench.member().post(bench.path("/runs/" + runId + "/cancel"), Map.of());
         assertThat(cancelled.status()).as("%s", cancelled).isBetween(200, 204);
-        try (FakeRunner again = host(ref, List.of(REVOKE), List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq",
-                0)))) {
+        try (FakeRunner again = host(ref, List.of(REVOKE), reported(runId, epoch))) {
             JsonNode revoke = again.expect(REVOKE);
             assertThat(revoke.get("runId").asString()).isEqualTo(runId);
             assertThat(revoke.get("reason").asString()).isEqualTo("GRANT_REMOVED");
@@ -272,13 +301,11 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aSystemPausedWithStopRunningRevokesBeforeItCancels() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
-            ApiResponse paused = bench.owner().post(bench.path("/systems/" + git[0] + "/pause"),
+            JsonNode assign = running(shop, runner);
+            ApiResponse paused = bench.owner().post(bench.path("/systems/" + shop.system() + "/pause"),
                     Map.of("reason", "The token leaked", "stopRunning", true));
             assertThat(paused.status()).as("%s", paused).isEqualTo(200);
             JsonNode revoke = runner.expect(REVOKE);
@@ -291,7 +318,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
                 .toList();
             assertThat(order).containsExactly(REVOKE, "run.cancel");
             JsonNode audit = revocations(bench, assign.get("runId").asString()).getFirst();
-            assertThat(audit.get("details").get("systemId").asString()).isEqualTo(git[0].toString());
+            assertThat(audit.get("details").get("systemId").asString()).isEqualTo(shop.system().toString());
             runner.assertFramesValid();
         }
     }
@@ -299,15 +326,13 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
     /** A revocation sent whose mark fails after the pause's commit: the pause is answered, the mark goes at the hello. */
     @Test
     void aRevocationSentWhoseMarkFailsLeavesThePauseAnsweredAndTheRevocationPending() throws Exception {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             ApiResponse paused;
             try (AutoCloseable busy = ConnectionWatch.timeOutKeptWorkAt(REVOCATIONS)) {
-                paused = bench.owner().post(bench.path("/systems/" + git[0] + "/pause"),
+                paused = bench.owner().post(bench.path("/systems/" + shop.system() + "/pause"),
                         Map.of("reason", "The token leaked"));
             }
             assertThat(paused.status()).as("%s", paused).isEqualTo(200);
@@ -318,22 +343,20 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aSystemPausedWithoutStopRunningRevokesAndLetsTheRunGoOn() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
-            assertThat(bench.owner().post(bench.path("/systems/" + git[0] + "/pause"), Map.of("reason", "hold"))
+            JsonNode assign = running(shop, runner);
+            assertThat(bench.owner().post(bench.path("/systems/" + shop.system() + "/pause"), Map.of("reason", "hold"))
                 .status()).isEqualTo(200);
             assertThat(runner.expect(REVOKE).get("reason").asString()).isEqualTo("SYSTEM_PAUSED");
             runner.expectNone("run.cancel", Duration.ofSeconds(1));
             assertThat(bench.member().get(bench.path("/runs/" + assign.get("runId").asString())).json()
                 .get("status").asString()).isEqualTo("RUNNING");
             // Resumed and paused again: the repository was revoked for this run already, so nothing more goes.
-            assertThat(bench.owner().post(bench.path("/systems/" + git[0] + "/resume"), Map.of()).status())
+            assertThat(bench.owner().post(bench.path("/systems/" + shop.system() + "/resume"), Map.of()).status())
                 .isEqualTo(200);
-            assertThat(bench.owner().post(bench.path("/systems/" + git[0] + "/pause"), Map.of("reason", "again"))
+            assertThat(bench.owner().post(bench.path("/systems/" + shop.system() + "/pause"), Map.of("reason", "again"))
                 .status()).isEqualTo(200);
             runner.expectNone(REVOKE, Duration.ofSeconds(1));
             assertThat(revocations(bench, assign.get("runId").asString())).hasSize(1);
@@ -344,15 +367,12 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aHostWithoutTheFeatureGetsNothingAndTheRunKeepsItsTokenWhichTheConversationSays() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
-            assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                    + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+            setEnabled(shop, false);
             await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
             runner.expectNone(REVOKE, Duration.ofSeconds(1));
             JsonNode audit = revocations(bench, runId).getFirst();
@@ -372,23 +392,20 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aBindingThatFailsBetweenTheRevealAndTheSendKeepsTheAssignmentFromGoing() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
             // The conversation's first content is revealed, then the credential is disabled and its binding waits,
             // before the third phase records the assignment.
             List<String> conversationIds = new ArrayList<>();
             java.util.function.Consumer<com.flowtivo.tinfirm.run.TurnSource.TurnRef> hook = turn -> {
-                assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                        + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+                setEnabled(shop, false);
                 await().atMost(WAIT).until(() -> "WAITING".equals(bench.member().get(bench.path("/conversations/"
                         + turn.conversationId())).json().get("bindings").get(0).get("state").asString()));
                 conversationIds.add(turn.conversationId().toString());
             };
-            TestTurns.afterAnyContent(agentId, hook);
-            JsonNode conversation = start(bench.member(), bench, agentId, "Fix the cart");
+            TestTurns.afterAnyContent(shop.agentId(), hook);
+            JsonNode conversation = start(bench.member(), bench, shop.agentId(), "Fix the cart");
             String runId = lastTurn(conversation).get("id").asString();
             await().atMost(WAIT).until(() -> !conversationIds.isEmpty());
             // Nothing went: no assignment, and no revocation, since no run held the token.
@@ -406,22 +423,19 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
             }
         }
         finally {
-            TestTurns.afterAnyContent(agentId, null);
+            TestTurns.afterAnyContent(shop.agentId(), null);
         }
     }
 
     @Test
     void aBindingThatWaitsAndIsBoundAgainBetweenTheRevealAndTheSendSendsTheAssignmentPreparedAgain() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
-        String path = bench.path("/systems/" + git[0] + "/credentials/" + credential.credentialId());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
             // After the first reveal, the credential is disabled and enabled again: the binding waits and is bound
             // again, to the same account, before the third phase. Its version moved, so that token does not go.
             java.util.concurrent.atomic.AtomicLong revealedAt = new java.util.concurrent.atomic.AtomicLong(-1);
-            TestTurns.afterAnyContent(agentId, turn -> {
+            TestTurns.afterAnyContent(shop.agentId(), turn -> {
                 try (TenantSql sql = TenantSql.in(bench.id())) {
                     revealedAt.set(sql.count("SELECT epoch FROM run WHERE id = ?", turn.runId()));
                 }
@@ -429,14 +443,14 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
                     throw new IllegalStateException(ex);
                 }
                 String conversation = bench.path("/conversations/" + turn.conversationId());
-                assertThat(bench.owner().patch(path, Map.of("enabled", false)).status()).isEqualTo(200);
+                setEnabled(shop, false);
                 await().atMost(WAIT).until(() -> "WAITING".equals(bench.member().get(conversation).json()
                     .get("bindings").get(0).get("state").asString()));
-                assertThat(bench.owner().patch(path, Map.of("enabled", true)).status()).isEqualTo(200);
+                setEnabled(shop, true);
                 await().atMost(WAIT).until(() -> "BOUND".equals(bench.member().get(conversation).json()
                     .get("bindings").get(0).get("state").asString()));
             });
-            JsonNode conversation = start(bench.member(), bench, agentId, "Fix the cart");
+            JsonNode conversation = start(bench.member(), bench, shop.agentId(), "Fix the cart");
             String runId = lastTurn(conversation).get("id").asString();
             // The run goes back to the queue and is prepared again: one assignment reaches the host, a later one.
             JsonNode assign = runner.expect("run.assign");
@@ -452,7 +466,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
             assertThat(revocations(bench, runId)).isEmpty();
         }
         finally {
-            TestTurns.afterAnyContent(agentId, null);
+            TestTurns.afterAnyContent(shop.agentId(), null);
         }
     }
 
@@ -460,19 +474,16 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aRevocationOfAnAssignedRunGoesAgainWhenTheHostAcceptsIt() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            start(bench.member(), bench, agentId, "Fix the cart");
+            start(bench.member(), bench, shop.agentId(), "Fix the cart");
             JsonNode assign = runner.expect("run.assign");
             String runId = assign.get("runId").asString();
             long epoch = assign.get("epoch").asLong();
             // Assigned, not accepted yet: the revocation goes at once, and a host that had not taken the assignment
             // yet would have dropped it.
-            assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                    + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+            setEnabled(shop, false);
             JsonNode first = runner.expect(REVOKE);
             assertThat(first.get("runId").asString()).isEqualTo(runId);
             runner.accepted(UUID.fromString(runId), epoch);
@@ -531,7 +542,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         Bench bench = bench(true);
         UUID[] git = gitHost(bench, "Shop");
         connectOwn(bench.member(), bench, git[0], "test-own-token");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        UUID agentId = builder(bench, git);
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
             JsonNode assign = running(bench, runner, agentId);
             String runId = assign.get("runId").asString();
@@ -565,20 +576,15 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aRevocationRecordedWhileTheRunWasTrackedGoesBeforeTheCancelOfARunLostPastTheWindow() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
         // The system is paused while the host is away: the revocation waits for its hello.
-        assertThat(bench.owner().post(bench.path("/systems/" + git[0] + "/pause"), Map.of("reason", "hold"))
+        assertThat(bench.owner().post(bench.path("/systems/" + shop.system() + "/pause"), Map.of("reason", "hold"))
             .status()).isEqualTo(200);
         await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
         assertThat(revocations(bench, runId).getFirst().get("details").get("delivery").asString())
@@ -589,8 +595,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         lostLongAgo(bench, ref, runId);
 
         // The host comes back with the run it took back: it cannot be resumed, and is cancelled, after the revocation.
-        try (FakeRunner again = host(ref, List.of(REVOKE), List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq",
-                0)))) {
+        try (FakeRunner again = host(ref, List.of(REVOKE), reported(runId, epoch))) {
             JsonNode revoke = again.expect(REVOKE);
             assertThat(revoke.get("runId").asString()).isEqualTo(runId);
             assertThat(revoke.get("epoch").asLong()).isEqualTo(epoch);
@@ -607,37 +612,30 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aCauseAfterTheServerStoppedTrackingTheRunIsRevokedBeforeTheCancelAtTheHostsHello() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         String conversationId = bench.member().get(bench.path("/runs/" + runId)).json().get("conversationId")
             .asString();
         lostLongAgo(bench, ref, runId);
         // The credential is disabled after the window: no revocation reaches a run the server no longer tracks.
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> "WAITING".equals(bench.member().get(bench.path("/conversations/"
                 + conversationId)).json().get("bindings").get(0).get("state").asString()));
         assertThat(revocations(bench, runId)).isEmpty();
 
         // Its host comes back with it: the hello checks the run's bindings before it cancels the run.
-        try (FakeRunner again = host(ref, List.of(REVOKE), List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq",
-                0)))) {
+        try (FakeRunner again = host(ref, List.of(REVOKE), reported(runId, epoch))) {
             JsonNode revoke = again.expect(REVOKE);
             assertThat(revoke.get("runId").asString()).isEqualTo(runId);
             assertThat(revoke.get("epoch").asLong()).isEqualTo(epoch);
             assertThat(revoke.get("reason").asString()).isEqualTo("RECONNECT_COMPANY");
             assertThat(revoke.get("componentIds").get(0).asString()).isEqualTo(assign.get("workspaces").get(0)
                 .get("componentId").asString());
-            assertThat(revoke.get("message").asString()).contains("the shared credential " + credential.name());
+            assertThat(revoke.get("message").asString()).contains("the shared credential " + shop.credential().name());
             again.expect("run.cancel");
             again.expect(DONE);
             assertThat(answerOrder(again)).containsExactly(REVOKE, "run.cancel", DONE);
@@ -651,8 +649,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
             .get("gitRevoked").get("reason").asString()).isEqualTo("RECONNECT_COMPANY");
 
         // It comes back again: the recorded revocation goes again before the cancel, and nothing is recorded twice.
-        try (FakeRunner third = host(ref, List.of(REVOKE), List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq",
-                0)))) {
+        try (FakeRunner third = host(ref, List.of(REVOKE), reported(runId, epoch))) {
             third.expect(REVOKE);
             third.expect(DONE);
             assertThat(answerOrder(third)).containsExactly(REVOKE, "run.cancel", DONE);
@@ -671,23 +668,17 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
     @Test
     void aRevocationInAHellosAnswerCountsAsSentOnlyOnceTheAnswerWasWritten() {
         ConnectionWatch.Mark mark = ConnectionWatch.mark();
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
         assertThat(deliveryOf(bench, runId)).isEqualTo("PENDING");
-        List<Map<String, Object>> reported = List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq", 0));
+        List<Map<String, Object>> reported = reported(runId, epoch);
         try (FakeRunner again = host(ref, List.of(REVOKE), reported)) {
             again.expect(REVOKE);
             again.expect(DONE);
@@ -718,25 +709,19 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aRunThatAHostWithoutTheFeatureReportsAndThatIsCancelledShowsItsRevocationUnsupported() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
         lostLongAgo(bench, ref, runId);
         assertThat(deliveryOf(bench, runId)).isEqualTo("PENDING");
         // The host comes back an older release, with the run: it is cancelled and can never be told.
-        try (FakeRunner older = host(ref, List.of(), List.of(Map.of("runId", runId, "epoch", epoch, "lastSeq", 0)))) {
+        try (FakeRunner older = host(ref, List.of(), reported(runId, epoch))) {
             older.expect("run.cancel");
             older.expectNone(REVOKE, Duration.ofMillis(500));
         }
@@ -752,26 +737,19 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
      */
     @Test
     void aHostThatNamesAnotherHostsRunInItsHelloGetsNoRevocationAndNoneIsRecorded() throws SQLException {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         String conversationId = bench.member().get(bench.path("/runs/" + runId)).json().get("conversationId")
             .asString();
         lostLongAgo(bench, ref, runId);
         // The credential is disabled after the window: the cause is found only when a host reports the run.
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> "WAITING".equals(bench.member().get(bench.path("/conversations/"
                 + conversationId)).json().get("bindings").get(0).get("state").asString()));
-        List<Map<String, Object>> reported = List.of(Map.of("runId", runId, "epoch", assign.get("epoch").asLong(),
-                "lastSeq", 0));
+        List<Map<String, Object>> reported = reported(runId, assign.get("epoch").asLong());
 
         // Another host of the company names the run: its cancel alone, and nothing of the run.
         try (FakeRunner other = host(hostRef(bench), List.of(REVOKE), reported)) {
@@ -806,8 +784,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
     void aRevocationOfAnotherHostsRunIsNeitherSentToNorMarkedForAHostThatNamesTheRun() {
         Pending pending = pendingRevocation();
         Bench bench = pending.bench();
-        List<Map<String, Object>> reported = List.of(Map.of("runId", pending.runId(), "epoch", pending.epoch(),
-                "lastSeq", 0));
+        List<Map<String, Object>> reported = reported(pending.runId(), pending.epoch());
         RunnerHostRef other = hostRef(bench);
         try (FakeRunner older = host(other, List.of(), reported)) {
             older.expect("run.cancel");
@@ -900,18 +877,15 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aHostThatConfirmsARevocationShowsItConfirmedAndIsAuditedOnce() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
         try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
             long epoch = assign.get("epoch").asLong();
             List<String> component = List.of(assign.get("workspaces").get(0).get("componentId").asString());
-            assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                    + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+            setEnabled(shop, false);
             runner.expect(REVOKE);
             // Written, not confirmed yet.
             await().atMost(WAIT).until(() -> "SENT".equals(deliveryOf(bench, runId)));
@@ -949,21 +923,15 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aRevocationThatCommitsBeforeWelcomeDoneIsWrittenGoesBeforeIt() throws Exception {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
         // The hello's reconciliation read the run's revocations before this one committed: it is not in its answer.
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
         assertThat(deliveryOf(bench, runId)).isEqualTo("PENDING");
         Map<ConnectedHost, List<RunnerMessages.ActiveRun>> listed = Map.of(new ConnectedHost(ref.id(), bench.id(), 2),
@@ -1015,19 +983,13 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
     }
 
     private Pending pendingRevocation() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
-        assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> !revocations(bench, runId).isEmpty());
         assertThat(deliveryOf(bench, runId)).isEqualTo("PENDING");
         return new Pending(bench, ref, runId, assign.get("epoch").asLong());
@@ -1067,14 +1029,14 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
      * The run is assigned again (as a later assignment would: a new epoch, the earlier rows replaced), and then the
      * credential its earlier assignment cloned with is disabled: nothing is recorded for that earlier execution.
      */
-    private long assignedAgainThenDisabled(Bench bench, String runId, UUID system, Lent credential) {
+    private long assignedAgainThenDisabled(Shop shop, String runId) {
+        Bench bench = shop.bench();
         UUID run = UUID.fromString(runId);
         sql(bench, "UPDATE run SET epoch = epoch + 1 WHERE id = ?", run);
         sql(bench, "DELETE FROM run_repository WHERE run_id = ?", run);
         String conversationId = bench.member().get(bench.path("/runs/" + runId)).json().get("conversationId")
             .asString();
-        assertThat(bench.owner().patch(bench.path("/systems/" + system + "/credentials/"
-                + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+        setEnabled(shop, false);
         await().atMost(WAIT).until(() -> "WAITING".equals(bench.member().get(bench.path("/conversations/"
                 + conversationId)).json().get("bindings").get(0).get("state").asString()));
         assertThat(revocations(bench, runId)).isEmpty();
@@ -1088,15 +1050,13 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aHeartbeatOfAnEarlierEpochGetsTheCheckOfItsRepositoriesBeforeItsCancel() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
             long earlier = assign.get("epoch").asLong();
-            assertThat(assignedAgainThenDisabled(bench, runId, git[0], credential)).isGreaterThan(earlier);
+            assertThat(assignedAgainThenDisabled(shop, runId)).isGreaterThan(earlier);
 
             runner.heartbeat(UUID.fromString(runId), earlier);
             JsonNode revoke = runner.expect(REVOKE);
@@ -1115,22 +1075,16 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void anEarlierExecutionWhoseRowsALaterAssignmentReplacedIsCheckedAtTheHostsHello() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long earlier = assign.get("epoch").asLong();
         await().atMost(WAIT).until(() -> !connections.isConnected(ref.id()));
-        assignedAgainThenDisabled(bench, runId, git[0], credential);
+        assignedAgainThenDisabled(shop, runId);
 
-        try (FakeRunner again = host(ref, List.of(REVOKE), List.of(Map.of("runId", runId, "epoch", earlier,
-                "lastSeq", 0)))) {
+        try (FakeRunner again = host(ref, List.of(REVOKE), reported(runId, earlier))) {
             JsonNode revoke = again.expect(REVOKE);
             assertThat(revoke.get("epoch").asLong()).isEqualTo(earlier);
             assertThat(revoke.get("reason").asString()).isEqualTo("RECONNECT_COMPANY");
@@ -1221,7 +1175,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         Bench bench = bench(true);
         UUID[] git = gitHost(bench, "Shop");
         connectOwn(bench.member(), bench, git[0], "test-own-token");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        UUID agentId = builder(bench, git);
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
             JsonNode assign = running(bench, runner, agentId);
             String runId = assign.get("runId").asString();
@@ -1278,7 +1232,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         Bench bench = bench(true);
         UUID[] git = gitHost(bench, "Shop");
         connectOwn(bench.member(), bench, git[0], "test-own-token");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        UUID agentId = builder(bench, git);
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
             JsonNode assign = running(bench, runner, agentId);
             String runId = assign.get("runId").asString();
@@ -1341,12 +1295,10 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aMemberWhoLeavesHasTheirRunsGitAccessRevokedBeforeItsCancel() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(REVOKE), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
             assertThat(bench.owner().delete(bench.path("/members/" + bench.company().userId("MEMBER"))).status())
                 .isEqualTo(204);
@@ -1378,7 +1330,7 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
         Bench bench = bench(true);
         UUID[] git = gitHost(bench, "Shop");
         connectOwn(bench.member(), bench, git[0], "test-own-token");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        UUID agentId = builder(bench, git);
         try (FakeRunner runner = host(hostRef(bench), List.of(), List.of())) {
             JsonNode assign = running(bench, runner, agentId);
             String runId = assign.get("runId").asString();
@@ -1395,12 +1347,10 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aLeavingMembersRunOnAHostWithoutTheFeatureSaysItKeepsItsTokenOnce() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         try (FakeRunner runner = host(hostRef(bench), List.of(), List.of())) {
-            JsonNode assign = running(bench, runner, agentId);
+            JsonNode assign = running(shop, runner);
             String runId = assign.get("runId").asString();
             assertThat(bench.owner().delete(bench.path("/members/" + bench.company().userId("MEMBER"))).status())
                 .isEqualTo(204);
@@ -1417,23 +1367,17 @@ class GitRevocationIntegrationTest extends ConversationTestBench {
 
     @Test
     void aLostRunsConnectedHostHearsAtOnceAndAgainWhenAHeartbeatResumesTheRun() {
-        Bench bench = bench(true);
-        UUID[] git = gitHost(bench, "Shop");
-        Lent credential = lent(bench, git[0], "WRITE");
-        UUID agentId = agent(bench.member(), bench, "Builder", "", List.<UUID[]>of(git), "WRITE", List.of());
+        Shop shop = shop();
+        Bench bench = shop.bench();
         RunnerHostRef ref = hostRef(bench);
-        JsonNode assign;
-        try (FakeRunner runner = host(ref, List.of(REVOKE), List.of())) {
-            assign = running(bench, runner, agentId);
-        }
+        JsonNode assign = runningAsItsHostLeaves(shop, ref);
         String runId = assign.get("runId").asString();
         long epoch = assign.get("epoch").asLong();
         lost(bench, ref, runId);
         // The host is back, without the run in its hello (it took the run back later): the run stays lost.
         try (FakeRunner again = host(ref, List.of(REVOKE), List.of())) {
             again.expect(DONE);
-            assertThat(bench.owner().patch(bench.path("/systems/" + git[0] + "/credentials/"
-                    + credential.credentialId()), Map.of("enabled", false)).status()).isEqualTo(200);
+            setEnabled(shop, false);
             // The lost run's host is connected and takes revocations: it hears at once.
             JsonNode revoke = again.expect(REVOKE, Duration.ofSeconds(1));
             assertThat(revoke.get("runId").asString()).isEqualTo(runId);

@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.mcp;
 
+import static com.flowtivo.tinfirm.support.McpCalls.personalToken;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -19,10 +20,8 @@ import java.util.concurrent.TimeUnit;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLiteLlm;
@@ -46,9 +45,6 @@ class McpFilesIntegrationTest extends IntegrationTest {
 
     private final FakeLiteLlm litellm = FakeLiteLlm.bundled();
 
-    @Autowired
-    private RunnerConnections connections;
-
     @Value("${tinfirm.attachment.max-files-per-conversation}")
     private int maxFilesPerConversation;
 
@@ -64,8 +60,7 @@ class McpFilesIntegrationTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         UUID member = memberPrincipal(company, company.userId("MEMBER"));
         ModelGateways.configureBundled(owner, company);
-        ModelGateways.awaitKey(litellm, company, member);
-        ModelGateways.awaitStatus(owner, company, member, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, member);
         ApiClient session = loginAs(company.email("MEMBER"));
         Map<String, Object> body = new HashMap<>();
         body.put("name", unique("Support"));
@@ -79,21 +74,6 @@ class McpFilesIntegrationTest extends IntegrationTest {
         UUID agentId = UUID.fromString(agent.json().get("id").asString());
         TestSettings.nameModel(company.id(), agentId, member);
         return new Bench(company, owner, session, member, agentId);
-    }
-
-    private FakeRunner companyHost(Bench bench) {
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, host.token());
-        runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-        await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
-        return runner;
-    }
-
-    private String token(ApiClient session, String scope) {
-        ApiResponse response = session.post("/api/me/tokens", Map.of("currentPassword", PASSWORD,
-                "name", "files", "scope", scope));
-        assertThat(response.status()).as("%s", response).isEqualTo(201);
-        return response.json().get("token").asString();
     }
 
     private ApiResponse upload(UUID companyId, String token, String name, String content) {
@@ -125,7 +105,7 @@ class McpFilesIntegrationTest extends IntegrationTest {
     @Test
     void aClientHoldsFilesThatItsStartMovesIntoTheConversation() {
         Bench bench = bench();
-        String write = token(bench.member(), "WRITE");
+        String write = personalToken(bench.member(), "WRITE");
 
         ApiResponse held = upload(bench.id(), write, "../invoice.txt", "Invoice 2026-114: 1 200 EUR");
         assertThat(held.status()).as("%s", held).isEqualTo(201);
@@ -136,7 +116,7 @@ class McpFilesIntegrationTest extends IntegrationTest {
         String fileId = held.json().get("id").asString();
 
         // A token that may only read holds nothing; a credential is refused as an upload's is.
-        ApiResponse readOnly = upload(bench.id(), token(bench.member(), "READ"), "notes.txt", "notes");
+        ApiResponse readOnly = upload(bench.id(), personalToken(bench.member(), "READ"), "notes.txt", "notes");
         assertThat(readOnly.status()).isEqualTo(403);
         assertThat(readOnly.problemCode()).isEqualTo("INSUFFICIENT_SCOPE");
         ApiResponse credential = upload(bench.id(), write, "deploy.yaml", "key: ghp_" + "Ab1".repeat(12));
@@ -146,10 +126,10 @@ class McpFilesIntegrationTest extends IntegrationTest {
         assertThat(upload(companyWithRoles().id(), write, "x.txt", "x").status()).isEqualTo(404);
 
         // The OWNER's file is not the member's to start with.
-        ApiResponse owners = upload(bench.id(), token(bench.owner(), "WRITE"), "owner.txt", "the owner's");
+        ApiResponse owners = upload(bench.id(), personalToken(bench.owner(), "WRITE"), "owner.txt", "the owner's");
         assertThat(owners.status()).isEqualTo(201);
 
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             ApiResponse notTheirs = start(bench.id(), write, bench.agentId(),
                     List.of(fileId, owners.json().get("id").asString()));
             assertThat(notTheirs.json().get("result").get("isError").asBoolean()).isTrue();
@@ -182,12 +162,12 @@ class McpFilesIntegrationTest extends IntegrationTest {
     @Test
     void aStartSentAgainWithItsKeyAnswersTheFirstConversationAndMovesNoFiles() throws Exception {
         Bench bench = bench();
-        String write = token(bench.member(), "WRITE");
+        String write = personalToken(bench.member(), "WRITE");
         String first = upload(bench.id(), write, "invoice.txt", "Invoice 2026-114").json().get("id").asString();
         String second = upload(bench.id(), write, "invoice-again.txt", "Invoice 2026-114, again").json().get("id")
             .asString();
         String requestId = "gmail-click-" + UUID.randomUUID();
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             ApiResponse started = start(bench.id(), write, bench.agentId(), List.of(first), requestId);
             JsonNode conversation = started.json().get("result").get("structuredContent");
             assertThat(conversation).as("%s", started).isNotNull();
@@ -211,14 +191,14 @@ class McpFilesIntegrationTest extends IntegrationTest {
     @Test
     void aHeldFileExpiresAfterAnHourAndIsSwept() throws Exception {
         Bench bench = bench();
-        String write = token(bench.member(), "WRITE");
+        String write = personalToken(bench.member(), "WRITE");
         String fileId = upload(bench.id(), write, "old.txt", "old").json().get("id").asString();
         try (TenantSql sql = TenantSql.in(bench.id())) {
             sql.update("UPDATE staged_file SET created_at = now() - interval '2 hours', expires_at = now() - interval "
                     + "'1 hour' WHERE id = ?", UUID.fromString(fileId));
             sql.commit();
         }
-        try (FakeRunner runner = companyHost(bench)) {
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
             assertThat(start(bench.id(), write, bench.agentId(), List.of(fileId)).json().toString())
                 .contains("VALIDATION_FAILED");
         }
@@ -243,7 +223,7 @@ class McpFilesIntegrationTest extends IntegrationTest {
     void parallelHoldsOneShortOfThePersonsLimitHoldOne() throws Exception {
         TestCompany company = companyWithRoles();
         UUID person = memberPrincipal(company, company.userId("MEMBER"));
-        String write = token(loginAs(company.email("MEMBER")), "WRITE");
+        String write = personalToken(loginAs(company.email("MEMBER")), "WRITE");
         int maxFiles = maxFilesPerConversation;
         try (TenantSql sql = TenantSql.in(company.id())) {
             sql.update("""

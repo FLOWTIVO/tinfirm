@@ -47,7 +47,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-restart", "ruth");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         String comment = stubComment(bench, "test-interrupted-restart", "SHOP-31", 0);
         stubIssue(bench, "test-interrupted-restart", "SHOP-32", 0);
         UUID commented = UUID.randomUUID();
@@ -111,7 +111,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-young", "yuri");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         String comment = stubComment(bench, "test-interrupted-young", "SHOP-34", 0);
         UUID requestId = UUID.randomUUID();
         Map<String, Object> arguments = Map.of("key", "SHOP-34", "body", "Hold on.");
@@ -150,7 +150,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-record", "rita");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         // This replica's tool timeout is 2 s: a call may run 1.5 s, its record has the rest. Jira takes 1.8 s.
         String slow = stubComment(bench, "test-interrupted-record", "SHOP-39", 1800);
         UUID cut = UUID.randomUUID();
@@ -202,7 +202,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-paused", "pia");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         stubIssue(bench, "test-interrupted-paused", "SHOP-41", 0);
         UUID read = UUID.randomUUID();
         leftRunning(conversation, read, handle, "get", Map.of("key", "SHOP-41"), "READ", "SAFE");
@@ -226,7 +226,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-timeout", "tom");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         // Jira answers after 2.5 s; this replica's tool timeout is 1 s.
         String comment = stubComment(bench, "test-interrupted-timeout", "SHOP-35", 2500);
         stubIssue(bench, "test-interrupted-timeout", "SHOP-36", 2500);
@@ -268,7 +268,7 @@ class ToolInterruptedIntegrationTest extends ToolJournalBench {
         Bench bench = writer();
         connectOwnJira(bench, "test-interrupted-sweep", "sam");
         Conversation conversation = conversation(bench);
-        String handle = handle(bench);
+        String handle = jiraHandle(bench);
         String comment = stubComment(bench, "test-interrupted-sweep", "SHOP-37", 0);
         stubIssue(bench, "test-interrupted-sweep", "SHOP-38", 0);
         UUID commented = UUID.randomUUID();

@@ -2,7 +2,6 @@ package com.flowtivo.tinfirm.shared;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,12 +39,9 @@ class FailedAfterCommitIntegrationTest extends IntegrationTest {
     private Setup setup() {
         TestCompany company = companyWithRoles();
         ApiClient member = loginAs(company.email("MEMBER"));
-        ApiResponse agent = member.post(company.path("/agents"), Map.of("name", unique("Helper"), "runtimes",
-                List.of("CLAUDE_CODE"), "instructions", "", "systems", List.of(), "repositories", List.of(),
-                "shareGroupIds", List.of()));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
+        UUID agentId = createAgent(member, company);
         return new Setup(company, loginAs(company.email("OWNER")), member,
-                UUID.fromString(agent.json().get("id").asString()),
+                agentId,
                 memberPrincipal(company, company.userId("MEMBER")));
     }
 

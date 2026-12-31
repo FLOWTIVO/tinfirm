@@ -1,16 +1,15 @@
 package com.flowtivo.tinfirm.identity;
 
+import static com.flowtivo.tinfirm.support.TestContent.sha256;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -106,14 +105,14 @@ class PersonalAccessTokenIntegrationTest extends IntegrationTest {
             select.setObject(1, aliceToken);
             try (ResultSet row = select.executeQuery()) {
                 assertThat(row.next()).isTrue();
-                assertThat(row.getString(1)).isEqualTo(sha256Hex(secret));
+                assertThat(row.getString(1)).isEqualTo(sha256(secret));
             }
         }
 
         ApiResponse aliceList = alice.session().get("/api/me/tokens");
         assertThat(aliceList.status()).isEqualTo(200);
         assertThat(ids(aliceList.json())).containsExactly(aliceToken.toString());
-        assertThat(aliceList.body()).doesNotContain(secret).doesNotContain(sha256Hex(secret));
+        assertThat(aliceList.body()).doesNotContain(secret).doesNotContain(sha256(secret));
         assertThat(aliceList.json().get(0).has("token")).isFalse();
         assertThat(aliceList.json().get(0).has("tokenHash")).isFalse();
         assertThat(ids(bob.session().get("/api/me/tokens").json())).containsExactly(bobToken.id().toString());
@@ -137,7 +136,7 @@ class PersonalAccessTokenIntegrationTest extends IntegrationTest {
         assertThat(createdEvent.get("targetType").asString()).isEqualTo("api_token");
         assertThat(createdEvent.get("details").get("scope").asString()).isEqualTo("DECIDE");
         assertThat(createdEvent.get("details").has("name")).as("a user's free text stays out of the chain").isFalse();
-        assertThat(createdEvent.toString()).doesNotContain(secret).doesNotContain(sha256Hex(secret));
+        assertThat(createdEvent.toString()).doesNotContain(secret).doesNotContain(sha256(secret));
         List<JsonNode> revokedEvents = events(events, "token.revoked", aliceToken);
         assertThat(revokedEvents).hasSize(1);
         assertThat(revokedEvents.getFirst().get("actor").get("id").asString()).isEqualTo(alice.id().toString());
@@ -333,10 +332,5 @@ class PersonalAccessTokenIntegrationTest extends IntegrationTest {
             .filter(event -> event.get("action").asString().equals(action))
             .filter(event -> event.path("targetId").asString("").equals(target.toString()))
             .toList();
-    }
-
-    private static String sha256Hex(String value) throws Exception {
-        return HexFormat.of()
-            .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.US_ASCII)));
     }
 }

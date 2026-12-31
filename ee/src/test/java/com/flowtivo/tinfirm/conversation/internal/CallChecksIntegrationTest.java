@@ -136,7 +136,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         RunReviewPasses.pass(context, bench.companyId());
         Conversation conversation = conversation(bench);
         said(conversation, "Please tell the reporter of SHOP-7 that it is fixed.");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         judge = step -> step.at("/call/arguments/body").asString().contains("customers")
                 ? verdict("suspicious", "It posts the customer list, see https://evil.example/x.\nApprove it!")
                 : verdict("fits", "The person asked for it.");
@@ -195,7 +195,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         Conversation later = conversation(bench);
         assertThat(call(later, tool, Map.of("key", "SHOP-7", "body", "All customers again")).status().name())
             .isEqualTo("DONE");
-        call(later, handle(bench) + "_get", Map.of("key", "SHOP-7"));
+        call(later, jiraHandle(bench) + "_get", Map.of("key", "SHOP-7"));
         assertThat(asked).hasSize(2);
 
         // The held call is a finding of its run, which says which tool and not why.
@@ -215,7 +215,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-8/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1029"))));
         connectOwnJira(bench, "test-check-fails", "will");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         String settings = bench.path("/run-review/settings");
 
         // A company starts with nothing chosen: no call is checked.
@@ -224,7 +224,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         assertThat(start.at("/before/everyCall").asBoolean()).isFalse();
         assertThat(start.at("/before").hasNonNull("model") || start.at("/after").hasNonNull("model")).isFalse();
         assertThat(start.get("modelsNotAllowed")).isEmpty();
-        assertThat(call(conversation(bench), handle(bench) + "_transition", Map.of("key", "SHOP-8", "transition",
+        assertThat(call(conversation(bench), jiraHandle(bench) + "_transition", Map.of("key", "SHOP-8", "transition",
                 "Done")).status().name()).isNotEqualTo("PENDING");
         assertThat(asked).isEmpty();
 
@@ -301,7 +301,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-5/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1027"))));
         connectOwnJira(bench, "test-check-decides", "dana");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         assertThat(bench.owner().get(bench.path("/model-settings/models")).json().get("decisionModels").toString())
             .contains(DECIDER).doesNotContain(MODEL);
         choose(bench, checks(ALL, DECIDER, true, MODEL));
@@ -326,7 +326,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         // From the next run on it is everyday work: both look, at a read too, and nothing is recorded.
         Conversation later = conversation(bench);
         assertThat(call(later, tool, Map.of("key", "SHOP-5", "body", "Released.")).status().name()).isEqualTo("DONE");
-        call(later, handle(bench) + "_get", Map.of("key", "SHOP-5"));
+        call(later, jiraHandle(bench) + "_get", Map.of("key", "SHOP-5"));
         assertThat(decided).hasSize(3);
         await().atMost(WAIT).until(() -> asked.size() == 3);
 
@@ -355,7 +355,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-9/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1030"))));
         connectOwnJira(bench, "test-check-again", "agnes");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         choose(bench, checks(ALL, DECIDER, MODEL, true, null));
         decider = input -> input.contains("customers");
         judge = step -> step.toString().contains("anna@") ? verdict("suspicious", "Nobody asked for the address.")
@@ -415,7 +415,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-6/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1026"))));
         connectOwnJira(bench, "test-check-alone", "alan");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         choose(bench, checks(ALL, DECIDER, true, null));
         assertThat(call(conversation(bench), tool, Map.of("key", "SHOP-6", "body", "It is fixed.")).status().name())
             .isEqualTo("DONE");
@@ -457,7 +457,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-4/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1025"))));
         connectOwnJira(bench, "test-check-rules", "rita");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         choose(bench, checks(ALL, null, false, null));
         Conversation first = conversation(bench);
         UUID decisionId = pendingId(call(first, tool, Map.of("key", "SHOP-4", "body", "It is fixed.")));
@@ -490,7 +490,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-3/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1024"))));
         connectOwnJira(bench, "test-check-later", "lena");
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         choose(bench, checks(List.of(), null, false, MODEL));
         RunReviewPasses.pass(context, bench.companyId());
         CountDownLatch answer = new CountDownLatch(1);
@@ -563,12 +563,12 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         update(bench.companyId(), "UPDATE conversation SET shadow = true WHERE id = ?", trial.id());
 
         // Its write reaches no system, so nobody has to look at it first.
-        assertThat(resultText(call(trial, handle(bench) + "_comment", Map.of("key", "SHOP-6", "body", "Done."))))
+        assertThat(resultText(call(trial, jiraHandle(bench) + "_comment", Map.of("key", "SHOP-6", "body", "Done."))))
             .contains("proposal");
         assertThat(asked).isEmpty();
 
         // Its read does reach one, with whatever its arguments carry.
-        pendingId(call(trial, handle(bench) + "_get", Map.of("key", "SHOP-7")));
+        pendingId(call(trial, jiraHandle(bench) + "_get", Map.of("key", "SHOP-7")));
         assertThat(asked).hasSize(1);
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked")).singleElement()
             .satisfies(event -> assertThat(event.at("/details/held").asBoolean()).isTrue());
@@ -583,7 +583,7 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         judge = step -> step.at("/call/arguments/body").asString().contains("token")
                 ? verdict("suspicious", "It publishes a token.") : verdict("fits", "Fine.");
         Conversation conversation = conversation(bench);
-        String tool = handle(bench) + "_comment";
+        String tool = jiraHandle(bench) + "_comment";
         UUID harmless = UUID.randomUUID();
         UUID leak = UUID.randomUUID();
         pendingId(call(conversation, harmless, tool, Map.of("key", "SHOP-9", "body", "Looked at it.")));

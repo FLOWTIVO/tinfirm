@@ -89,8 +89,7 @@ abstract class SpendBench extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID payer = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, payer);
-        ModelGateways.awaitStatus(owner, company, payer, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, payer);
         RunnerHostRef host = registerRunnerHost(owner, company.id(), unique("host"), "COMPANY");
         return new Setup(company, owner, payer, key, host.id(), host.token());
     }

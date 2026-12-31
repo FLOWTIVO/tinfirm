@@ -431,18 +431,4 @@ class ConversationToolsIntegrationTest extends ConversationBench {
         assertThat(response.status()).as("token: %s", response).isEqualTo(200);
         return UUID.fromString(response.json().get("id").asString());
     }
-
-    private String jiraHandle(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT handle FROM external_system WHERE id = ?",
-                bench.jiraId()).get("handle"));
-    }
-
-    private String systemName(Bench bench) {
-        return String.valueOf(row(bench.companyId(), "SELECT name FROM external_system WHERE id = ?",
-                bench.jiraId()).get("name"));
-    }
-
-    private String displayName(Bench bench) {
-        return "User " + bench.company().email("MEMBER");
-    }
 }

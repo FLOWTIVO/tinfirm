@@ -228,10 +228,8 @@ class SecurityLevelsIntegrationTest extends ConversationTestBench {
 
     private FakeRunner host(Bench bench) {
         RunnerHostRef ref = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, ref.token());
+        FakeRunner runner = connectConfigured(ref, 4);
         opened.add(runner);
-        runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, 4);
-        org.awaitility.Awaitility.await().atMost(WAIT).until(() -> connections.isConfigured(ref.id()));
         hostToken = ref.token();
         return runner;
     }

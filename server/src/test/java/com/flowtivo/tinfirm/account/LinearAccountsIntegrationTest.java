@@ -14,7 +14,7 @@ import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeLinear;
 import com.flowtivo.tinfirm.support.IntegrationTest;
-import com.flowtivo.tinfirm.support.OAuthStubs;
+import com.flowtivo.tinfirm.support.UrlForms;
 
 import tools.jackson.databind.JsonNode;
 
@@ -90,7 +90,7 @@ class LinearAccountsIntegrationTest extends IntegrationTest {
         URI page = URI.create(started.json().get("authorizationUrl").asString());
         // People sign in at the web app's host, not at the API's.
         assertThat(page.toString()).startsWith(FakeLinear.origin() + "/oauth/authorize?");
-        Map<String, String> asked = OAuthStubs.query(page.getRawQuery());
+        Map<String, String> asked = UrlForms.query(page.toString());
         assertThat(asked).containsEntry("scope", "read,write").containsEntry("code_challenge_method", "S256");
 
         String code = "test-linear-code-" + setup.systemId();

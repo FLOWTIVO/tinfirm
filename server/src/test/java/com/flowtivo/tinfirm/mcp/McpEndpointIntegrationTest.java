@@ -1,9 +1,9 @@
 package com.flowtivo.tinfirm.mcp;
 
+import static com.flowtivo.tinfirm.support.McpCalls.connect;
+import static com.flowtivo.tinfirm.support.McpCalls.personalToken;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.http.HttpRequest;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -12,13 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import com.flowtivo.tinfirm.ee.licence.EnterpriseLicence;
-import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 
-import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 
 /**
@@ -29,24 +26,6 @@ import io.modelcontextprotocol.spec.McpSchema;
  */
 @ExtendWith(EnterpriseLicence.class)
 class McpEndpointIntegrationTest extends IntegrationTest {
-
-    private String personalToken(ApiClient session, String scope) {
-        ApiResponse response = session.post("/api/me/tokens", Map.of("currentPassword", PASSWORD,
-                "name", "mcp test", "scope", scope));
-        assertThat(response.status()).as("create token: %s", response).isEqualTo(201);
-        return response.json().get("token").asString();
-    }
-
-    private McpSyncClient connect(UUID companyId, String token) {
-        HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport
-            .builder("http://localhost:" + port)
-            .endpoint("/api/companies/" + companyId + "/mcp")
-            .requestBuilder(HttpRequest.newBuilder().header("Authorization", "Bearer " + token))
-            .build();
-        McpSyncClient client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(30)).build();
-        client.initialize();
-        return client;
-    }
 
     private static Map<String, String> bearer(String token) {
         return Map.of("Authorization", "Bearer " + token);
@@ -60,7 +39,7 @@ class McpEndpointIntegrationTest extends IntegrationTest {
     void initializeNamesTheServer() {
         TestCompany company = companyWithRoles();
         String token = personalToken(loginAs(company.email("MEMBER")), "READ");
-        try (McpSyncClient client = connect(company.id(), token)) {
+        try (McpSyncClient client = connect(port, company.id(), token)) {
             McpSchema.InitializeResult initialized = client.getCurrentInitializationResult();
             assertThat(initialized.serverInfo().name()).isEqualTo("tinfirm");
             String version = client().get("/api/system/info").json().get("version").asString();

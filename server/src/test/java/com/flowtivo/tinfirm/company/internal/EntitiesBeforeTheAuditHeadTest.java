@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.company.internal;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -51,7 +52,7 @@ class EntitiesBeforeTheAuditHeadTest extends IntegrationTest {
                     .detail("name", name)
                     .build());
             }));
-            await().atMost(Duration.ofSeconds(20)).until(() -> waiting(id, "update company%") == 1);
+            await().atMost(Duration.ofSeconds(20)).until(() -> waitingForLock("update company%") == 1);
             try (TenantSql other = TenantSql.in(id)) {
                 // The head is free while the rename waits for the row (else NOWAIT fails with 55P03).
                 assertThat(other.column("SELECT last_seq FROM audit_chain_head WHERE company_id = ? FOR UPDATE NOWAIT",
@@ -64,14 +65,6 @@ class EntitiesBeforeTheAuditHeadTest extends IntegrationTest {
             assertThat(sql.column("SELECT name FROM company WHERE id = ?", id)).containsExactly(name);
             assertThat(sql.count("SELECT count(*) FROM audit_event WHERE company_id = ? AND action = 'company.updated'"
                     + " AND details ->> 'name' = ?", id, name)).isEqualTo(1);
-        }
-    }
-
-    /** The backends of this database that wait for a lock in a statement like the pattern. */
-    private static long waiting(UUID companyId, String statement) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock' AND query ILIKE ?", statement);
         }
     }
 }

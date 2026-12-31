@@ -23,14 +23,8 @@ import org.jspecify.annotations.Nullable;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
-import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,10 +50,10 @@ public final class FakeGoogle {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static final RSAKey KEY = key("test-google-key");
+    private static final RSAKey KEY = TestKeys.rsa("test-google-key");
 
     /** Signs, with a kid the JWK set does not name. */
-    public static final RSAKey UNKNOWN_KEY = key("test-unknown-google-key");
+    public static final RSAKey UNKNOWN_KEY = TestKeys.rsa("test-unknown-google-key");
 
     static {
         SERVER.start();
@@ -68,15 +62,6 @@ public final class FakeGoogle {
     }
 
     private FakeGoogle() {
-    }
-
-    private static RSAKey key(String kid) {
-        try {
-            return new RSAKeyGenerator(2048).keyID(kid).generate();
-        }
-        catch (JOSEException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     public static WireMockServer server() {
@@ -111,7 +96,7 @@ public final class FakeGoogle {
     }
 
     public static String systemToken(String audience, String serviceAccount, RSAKey key, Duration lifetime) {
-        return sign(key, new JWTClaimsSet.Builder().issuer(ISSUER)
+        return TestKeys.sign(key, new JWTClaimsSet.Builder().issuer(ISSUER)
             .audience(audience)
             .subject("1" + Math.abs(serviceAccount.hashCode()))
             .claim("email", serviceAccount)
@@ -127,7 +112,7 @@ public final class FakeGoogle {
     }
 
     public static String userToken(Account account, String audience, RSAKey key) {
-        return sign(key, new JWTClaimsSet.Builder().issuer(ISSUER)
+        return TestKeys.sign(key, new JWTClaimsSet.Builder().issuer(ISSUER)
             .audience(audience)
             .subject(account.subject())
             .claim("email", account.email())
@@ -135,18 +120,6 @@ public final class FakeGoogle {
             .issueTime(Date.from(Instant.now()))
             .expirationTime(Date.from(Instant.now().plus(Duration.ofHours(1))))
             .build());
-    }
-
-    private static String sign(RSAKey key, JWTClaimsSet claims) {
-        try {
-            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(),
-                    claims);
-            jwt.sign(new RSASSASigner(key));
-            return jwt.serialize();
-        }
-        catch (JOSEException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     /** An email in a test's mailbox: Gmail's ids, and the tokens the event carries for it. */

@@ -48,10 +48,7 @@ class DepartureIntegrationTest extends IntegrationTest {
         jira.myself("leaver-made-token", "bot", "UTC");
         UUID credential = TestCredentials.add(leaver, company.path(""), systemId, "Bot", "leaver-made-token");
         String botAccount = company.path("/systems/" + systemId + "/credentials/" + credential);
-        ApiResponse agent = leaver.post(company.path("/agents"), Map.of("name", unique("Analyst"), "runtimes",
-                List.of("CLAUDE_CODE")));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
-        UUID agentId = UUID.fromString(agent.json().get("id").asString());
+        UUID agentId = createAgent(leaver, company);
 
         // The preview, for admins only.
         assertThat(loginAs(company.email("MEMBER")).get(company.path("/members/" + leaverUser + "/departure"))
@@ -184,9 +181,7 @@ class DepartureIntegrationTest extends IntegrationTest {
     void anAgentsNewOwnerIsAnActiveMember() {
         TestCompany company = companyWithRoles();
         ApiClient owner = loginAs(company.email("OWNER"));
-        ApiResponse agent = owner.post(company.path("/agents"), Map.of("name", unique("Agent"), "runtimes",
-                List.of("CLAUDE_CODE")));
-        UUID agentId = UUID.fromString(agent.json().get("id").asString());
+        UUID agentId = createAgent(owner, company);
         UUID bot = createServiceIdentity(owner, company, unique("Bot"));
         assertThat(owner.put(company.path("/agents/" + agentId + "/owner"), Map.of("principalId", bot.toString()))
             .status()).isEqualTo(400);

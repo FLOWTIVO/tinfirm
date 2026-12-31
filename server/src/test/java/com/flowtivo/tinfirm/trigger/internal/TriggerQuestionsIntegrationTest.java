@@ -4,7 +4,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
@@ -14,7 +13,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
@@ -36,9 +34,6 @@ import tools.jackson.databind.JsonNode;
 class TriggerQuestionsIntegrationTest extends PollingTestSupport {
 
     @Autowired
-    RunnerConnections connections;
-
-    @Autowired
     SystemTransactions transactions;
 
     @Autowired
@@ -51,8 +46,7 @@ class TriggerQuestionsIntegrationTest extends PollingTestSupport {
         ApiResponse users = bench.owner().put(bench.path("/service-identities/" + svcBa + "/users"),
                 Map.of("groupIds", List.of(bench.team().toString())));
         assertThat(users.status()).as("%s", users).isEqualTo(200);
-        ModelGateways.awaitKey(litellm, bench.company(), svcBa);
-        ModelGateways.awaitStatus(bench.owner(), bench.company(), svcBa, "OK");
+        ModelGateways.awaitUsableKey(litellm, bench.owner(), bench.company(), svcBa);
         JiraStub.Instance jira = JiraStub.newInstance();
         UUID system = createSystem(bench.owner(), bench.company(), unique("Jira"), "JIRA_DC", jira.baseUrl(), false);
         String svcToken = unique("svc-ba-token");
@@ -65,10 +59,7 @@ class TriggerQuestionsIntegrationTest extends PollingTestSupport {
         jira.searchFor(svcToken, List.of(JiraStub.issue("10001", "SHOP-7", "Refunds", "Refund in *EUR*.", "svc-ba",
                 List.of(), "To Do", jiraAgo(Duration.ofMinutes(30)), jiraAgo(Duration.ofMinutes(30)), List.of())));
 
-        RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        try (FakeRunner runner = FakeRunner.connect(port, host.token())) {
-            runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-            await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
+        try (FakeRunner runner = companyHost(bench.owner(), bench.id(), 4)) {
 
             pass(bench, poll);
             assertThat(firings(bench, trigger)).containsExactly("ASSIGNED:STARTED:SHOP-7");

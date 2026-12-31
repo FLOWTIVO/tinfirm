@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.net.URI;
@@ -21,7 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.ee.licence.EnterpriseLicence;
 import com.flowtivo.tinfirm.model.ModelRelay;
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.runner.RunnerMessages;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiClient;
@@ -32,6 +30,7 @@ import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.FakeSlack;
 import com.flowtivo.tinfirm.support.IntegrationTest;
 import com.flowtivo.tinfirm.support.JiraStub;
+import com.flowtivo.tinfirm.support.McpCalls;
 import com.flowtivo.tinfirm.support.ModelGateways;
 import com.flowtivo.tinfirm.support.RunnerFileRequests;
 import com.flowtivo.tinfirm.support.TenantSql;
@@ -55,7 +54,6 @@ class CrossTenantBodyTest extends IntegrationTest {
     private static final Duration WAIT = Duration.ofSeconds(20);
 
     /** The runner version its hosts say in {@code hello}: any, since it decides nothing (ADR-0109). */
-    private static final String RUNNER_VERSION = "0.2.0";
 
     private static final String MESSAGES = "/api/runner/v1/model/anthropic/v1/messages";
 
@@ -68,9 +66,6 @@ class CrossTenantBodyTest extends IntegrationTest {
 
     @Autowired
     private SystemTransactions transactions;
-
-    @Autowired
-    private RunnerConnections connections;
 
     /** A company with a member's conversation, a file of it and a run of it on a company host. */
     private record Tenant(TestCompany company, ApiClient owner, ApiClient member, UUID person, UUID agentId,
@@ -123,8 +118,7 @@ class CrossTenantBodyTest extends IntegrationTest {
 
         // A's run's relay token: no runner host's token, and the run it names is A's whatever the request says.
         ModelGateways.configureBundled(a.owner(), a.company());
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, a.company(), a.person());
-        ModelGateways.awaitStatus(a.owner(), a.company(), a.person(), "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, a.owner(), a.company(), a.person());
         String token = transactions.inCompany(a.company().id(), () -> relay.open(new ModelRelay.RelayedRun(
                 a.company().id(), a.runId(), 1, a.host().id(), a.person(), a.conversationId(), a.agentId()),
                 RunnerMessages.ModelAccessFormat.ANTHROPIC)).apiKey();
@@ -203,10 +197,7 @@ class CrossTenantBodyTest extends IntegrationTest {
         // H1). A user of A sees B's endpoint exactly as an endpoint of no company, and B's audit log stays as it was.
         Tenant a = tenant("a");
         Tenant b = tenant("b");
-        ApiResponse created = a.member().post("/api/me/tokens", Map.of("currentPassword", PASSWORD,
-                "name", "cross tenant", "scope", "WRITE"));
-        assertThat(created.status()).as("%s", created).isEqualTo(201);
-        Map<String, String> bearer = Map.of("Authorization", "Bearer " + created.json().get("token").asString());
+        Map<String, String> bearer = Map.of("Authorization", "Bearer " + McpCalls.personalToken(a.member(), "WRITE"));
         List<JsonNode> auditBefore = auditEvents(b.owner(), b.company());
         UUID nobody = UUID.randomUUID();
 
@@ -251,11 +242,8 @@ class CrossTenantBodyTest extends IntegrationTest {
         UUID accountOfA = serviceAccount(a, "a");
         UUID agentOfA = agent(a.member(), a.company(), "A agent");
         ModelGateways.configureBundled(a.owner(), a.company());
-        ModelGateways.awaitKey(litellm, a.company(), a.person());
-        ModelGateways.awaitStatus(a.owner(), a.company(), a.person(), "OK");
-        try (FakeRunner runner = FakeRunner.connect(port, a.host().token())) {
-            runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, 2);
-            await().atMost(WAIT).until(() -> connections.isConfigured(a.host().id()));
+        ModelGateways.awaitUsableKey(litellm, a.owner(), a.company(), a.person());
+        try (FakeRunner runner = connectConfigured(a.host(), 2)) {
 
             List<String> answers = new ArrayList<>();
             refused(answers, "POST /grants {accountId: B's}", a.owner().post(a.company().path("/grants"),

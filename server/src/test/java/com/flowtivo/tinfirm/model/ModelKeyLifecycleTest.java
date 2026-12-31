@@ -113,8 +113,7 @@ class ModelKeyLifecycleTest extends IntegrationTest {
         ModelGateways.awaitStatus(owner, company, principal, "OK");
 
         UUID bot = createServiceIdentity(owner, company, unique("bot"));
-        ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, bot);
     }
 
     @Test
@@ -175,8 +174,7 @@ class ModelKeyLifecycleTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID bot = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, bot);
         String path = company.path("/principals/" + bot + "/model-access");
 
         // The default budget of 25 USD is spent.
@@ -239,8 +237,7 @@ class ModelKeyLifecycleTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID bot = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, bot);
 
         assertThat(owner.post(company.path("/service-identities/" + bot + "/suspend"), null).status())
             .isEqualTo(200);
@@ -292,8 +289,7 @@ class ModelKeyLifecycleTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID bot = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, bot);
 
         // A block that LiteLLM refuses leaves the key ERROR, with LiteLLM's reason, until the reconciliation.
         litellm.failNext("/key/block", 500, 1);
@@ -318,8 +314,7 @@ class ModelKeyLifecycleTest extends IntegrationTest {
             litellm.down(false);
         }
         reconciliation.reconcile(company.id());
-        ModelGateways.awaitKey(litellm, company, late);
-        ModelGateways.awaitStatus(owner, company, late, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, late);
 
         // A key LiteLLM lost is made again; a key of Tinfirm's alias that no principal holds is deleted; a key that
         // is not Tinfirm's is left alone.

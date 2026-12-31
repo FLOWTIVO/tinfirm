@@ -36,13 +36,10 @@ class ServerBusyIntegrationTest extends IntegrationTest {
     private Setup setup() {
         TestCompany company = companyWithRoles();
         ApiClient member = loginAs(company.email("MEMBER"));
-        ApiResponse agent = member.post(company.path("/agents"), Map.of("name", unique("Helper"), "runtimes",
-                List.of("CLAUDE_CODE"), "instructions", "", "systems", List.of(), "repositories", List.of(),
-                "shareGroupIds", List.of()));
-        assertThat(agent.status()).as("%s", agent).isEqualTo(201);
+        UUID agentId = createAgent(member, company);
         UUID conversation = UUID.randomUUID();
         TestConversations.bare(company.id(), conversation, unique("c"),
-                UUID.fromString(agent.json().get("id").asString()), memberPrincipal(company, company.userId("MEMBER")),
+                agentId, memberPrincipal(company, company.userId("MEMBER")),
                 "CLAUDE_CODE");
         return new Setup(company, member, conversation);
     }

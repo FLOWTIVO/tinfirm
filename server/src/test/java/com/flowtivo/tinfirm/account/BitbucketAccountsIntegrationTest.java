@@ -16,7 +16,7 @@ import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeBitbucket;
 import com.flowtivo.tinfirm.support.IntegrationTest;
-import com.flowtivo.tinfirm.support.OAuthStubs;
+import com.flowtivo.tinfirm.support.UrlForms;
 
 import tools.jackson.databind.JsonNode;
 
@@ -86,7 +86,7 @@ class BitbucketAccountsIntegrationTest extends IntegrationTest {
 
         assertThat(started.status()).as("%s", started).isEqualTo(200);
         URI page = URI.create(started.json().get("authorizationUrl").asString());
-        Map<String, String> asked = OAuthStubs.query(page.getRawQuery());
+        Map<String, String> asked = UrlForms.query(page.toString());
         assertThat(asked).containsEntry("client_id", "test-bitbucket-client").containsKey("state");
         if (kind.equals("BITBUCKET_CLOUD")) {
             // Cloud's application itself says what it may do.

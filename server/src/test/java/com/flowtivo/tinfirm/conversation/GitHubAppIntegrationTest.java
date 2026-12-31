@@ -52,13 +52,9 @@ class GitHubAppIntegrationTest extends ConversationTestBench {
 
     private FakeRunner host(Bench bench, List<String> features) {
         RunnerHostRef ref = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
-        FakeRunner runner = FakeRunner.connect(port, ref.token());
         Map<String, Object> hello = FakeRunner.helloV2(List.of(), List.of(), RUNNER_VERSION, 4);
         hello.put("features", features);
-        runner.send(hello);
-        runner.expect("welcome");
-        await().atMost(WAIT).until(() -> connections.isConfigured(ref.id()));
-        return runner;
+        return connectConfigured(ref, hello);
     }
 
     /** The App set on the system, an installation on acme added as a credential, lent to the member's group. */

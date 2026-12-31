@@ -82,8 +82,7 @@ class ModelRelaySettingsTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID payer = createServiceIdentity(owner, company, unique("bot"));
-        ModelGateways.awaitKey(litellm, company, payer);
-        ModelGateways.awaitStatus(owner, company, payer, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, payer);
         return new Setup(company, owner, payer);
     }
 

@@ -49,8 +49,7 @@ class BudgetAlertTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID memberP = memberPrincipal(company, company.userId("MEMBER"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, memberP);
-        ModelGateways.awaitStatus(owner, company, memberP, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, memberP);
         return new Setup(company, owner, loginAs(company.email("ADMIN")), loginAs(company.email("MEMBER")), memberP,
                 key);
     }
@@ -175,8 +174,7 @@ class BudgetAlertTest extends IntegrationTest {
         Setup setup = setUp();
         TestCompany company = setup.company();
         UUID bot = createServiceIdentity(setup.owner(), company, unique("bot"));
-        FakeLiteLlm.Key botKey = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(setup.owner(), company, bot, "OK");
+        FakeLiteLlm.Key botKey = ModelGateways.awaitUsableKey(litellm, setup.owner(), company, bot);
         spent(setup, botKey, 20);
 
         assertThat(budgets(setup.admin(), company)).singleElement().satisfies(budget -> {
@@ -198,8 +196,7 @@ class BudgetAlertTest extends IntegrationTest {
         Setup setup = setUp();
         TestCompany company = setup.company();
         UUID bot = createServiceIdentity(setup.owner(), company, unique("bot"));
-        FakeLiteLlm.Key botKey = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(setup.owner(), company, bot, "OK");
+        FakeLiteLlm.Key botKey = ModelGateways.awaitUsableKey(litellm, setup.owner(), company, bot);
         // The member authors a schedule that the service identity pays (package 4, through TriggerDirectory).
         TestTriggers.schedule(company.id(), TestRuns.agent(company.id()), setup.memberP(), bot);
         spent(setup, botKey, 20);

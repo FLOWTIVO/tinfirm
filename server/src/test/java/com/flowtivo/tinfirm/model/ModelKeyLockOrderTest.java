@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.model;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -55,8 +56,7 @@ class ModelKeyLockOrderTest extends IntegrationTest {
         ApiClient owner = loginAs(company.email("OWNER"));
         ModelGateways.configureBundled(owner, company);
         UUID bot = createServiceIdentity(owner, company, unique("bot"));
-        FakeLiteLlm.Key key = ModelGateways.awaitKey(litellm, company, bot);
-        ModelGateways.awaitStatus(owner, company, bot, "OK");
+        FakeLiteLlm.Key key = ModelGateways.awaitUsableKey(litellm, owner, company, bot);
         return new Bot(company, owner, bot, key);
     }
 
@@ -73,13 +73,13 @@ class ModelKeyLockOrderTest extends IntegrationTest {
             holder.rows("SELECT id FROM user_group WHERE id = ? FOR UPDATE", group);
             Future<ApiResponse> users = threads.submit(() -> bot.owner().put(bot.company().path(
                     "/service-identities/" + bot.id() + "/users"), Map.of("groupIds", List.of(group))));
-            await().atMost(ModelGateways.WAIT).until(() -> waiting(bot.company().id(), "%INSERT INTO service_identity_user%") == 1);
+            await().atMost(ModelGateways.WAIT).until(() -> waitingForLock("%INSERT INTO service_identity_user%") == 1);
 
             // Meanwhile the key is made again: its sync goes through while the change waits (the change locks the row
             // FOR NO KEY UPDATE), or waits for the service identity's row too, never for the change's audit.
             modelAccess.refresh(bot.company().id(), bot.id());
-            await().atMost(ModelGateways.WAIT).until(() -> waiting(bot.company().id(), "%principal_model_key%")
-                    + waiting(bot.company().id(), "%FOR KEY SHARE%") == 1 || madeAgain(bot));
+            await().atMost(ModelGateways.WAIT).until(() -> waitingForLock("%principal_model_key%")
+                    + waitingForLock("%FOR KEY SHARE%") == 1 || madeAgain(bot));
             holder.commit();
 
             ApiResponse changed = users.get(60, TimeUnit.SECONDS);
@@ -107,8 +107,8 @@ class ModelKeyLockOrderTest extends IntegrationTest {
             deletion.update("SET LOCAL lock_timeout = '20s'");
             deletion.rows("SELECT id FROM principal WHERE id = ? FOR UPDATE", bot.id());
             modelAccess.refresh(bot.company().id(), bot.id());
-            await().atMost(ModelGateways.WAIT).until(() -> waiting(bot.company().id(), "%budget_alert%")
-                    + waiting(bot.company().id(), "%FOR KEY SHARE%") == 1);
+            await().atMost(ModelGateways.WAIT).until(() -> waitingForLock("%budget_alert%")
+                    + waitingForLock("%FOR KEY SHARE%") == 1);
             List<Map<String, Object>> key = deletion.rows("SELECT principal_id FROM principal_model_key "
                     + "WHERE principal_id = ? FOR UPDATE", bot.id());
             assertThat(key).hasSize(1);
@@ -130,15 +130,6 @@ class ModelKeyLockOrderTest extends IntegrationTest {
         try (TenantSql sql = TenantSql.in(bot.company().id())) {
             return sql.count("SELECT count(*) FROM principal_model_key WHERE principal_id = ? "
                     + "AND sync_lease_until IS NULL", bot.id()) == 1;
-        }
-    }
-
-    /** The backends of this database that wait for a lock while running a statement like this. */
-    private static long waiting(UUID companyId, String like) throws SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("""
-                    SELECT count(*) FROM pg_stat_activity
-                     WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE ?""", like);
         }
     }
 

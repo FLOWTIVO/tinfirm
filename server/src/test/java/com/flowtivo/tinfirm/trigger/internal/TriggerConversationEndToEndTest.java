@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.flowtivo.tinfirm.conversation.TriggerConversations;
-import com.flowtivo.tinfirm.runner.RunnerConnections;
 import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
@@ -49,9 +48,6 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
     final FakeLiteLlm litellm = FakeLiteLlm.bundled();
 
     @Autowired
-    RunnerConnections connections;
-
-    @Autowired
     SystemTransactions transactions;
 
     @Autowired
@@ -71,8 +67,7 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
         ApiClient bob = loginAs(bobEmail);
         UUID alicePrincipal = memberPrincipal(company, company.userId("MEMBER"));
         ModelGateways.configureBundled(owner, company);
-        ModelGateways.awaitKey(litellm, company, alicePrincipal);
-        ModelGateways.awaitStatus(owner, company, alicePrincipal, "OK");
+        ModelGateways.awaitUsableKey(litellm, owner, company, alicePrincipal);
         UUID users = createGroup(owner, company, unique("Users"), List.of(company.userId("MEMBER"), bobUser));
         UUID team = createGroup(owner, company, unique("Team"), List.of(bobUser));
         ApiResponse agent = owner.post(company.path("/agents"), Map.of("name", unique("Analyst"), "runtimes",
@@ -97,10 +92,7 @@ class TriggerConversationEndToEndTest extends IntegrationTest {
         assertThat(created.status()).as("%s", created).isEqualTo(201);
         UUID triggerId = UUID.fromString(created.json().get("id").asString());
 
-        RunnerHostRef host = registerRunnerHost(owner, company.id(), unique("host"), "COMPANY");
-        try (FakeRunner runner = FakeRunner.connect(port, host.token())) {
-            runner.helloV2AndWelcome(List.of(), List.of(), "0.2.0", 4);
-            await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
+        try (FakeRunner runner = companyHost(owner, company.id(), 4)) {
 
             // Part b's firing: the issue assigned; it starts the conversation with its first turn.
             UUID first = firing(company.id(), triggerId, null, "ASSIGNED",

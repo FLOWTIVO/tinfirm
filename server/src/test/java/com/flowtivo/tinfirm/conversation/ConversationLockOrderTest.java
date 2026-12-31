@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.conversation;
 
+import static com.flowtivo.tinfirm.support.LockWaits.waitingForLock;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -27,7 +28,6 @@ import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.JiraStub;
 import com.flowtivo.tinfirm.support.RunnerFileRequests;
 import com.flowtivo.tinfirm.support.TenantSql;
-import com.flowtivo.tinfirm.support.TestDatabase;
 import com.flowtivo.tinfirm.support.TestSettings;
 
 import tools.jackson.databind.JsonNode;
@@ -67,9 +67,7 @@ class ConversationLockOrderTest extends ConversationTestBench {
         UUID agentId = agent(bench.member(), bench, "Racer", "", List.<UUID[]>of(), "READ", List.of());
         RunnerHostRef host = registerRunnerHost(bench.owner(), bench.id(), unique("host"), "COMPANY");
         ExecutorService threads = Executors.newFixedThreadPool(3);
-        try (FakeRunner runner = FakeRunner.connect(port, host.token())) {
-            runner.helloV2AndWelcome(List.of(), List.of(), RUNNER_VERSION, 4);
-            await().atMost(WAIT).until(() -> connections.isConfigured(host.id()));
+        try (FakeRunner runner = connectConfigured(host, 4)) {
             for (int round = 0; round < ROUNDS; round++) {
                 String id = start(bench.member(), bench, agentId, "Round " + round).get("id").asString();
                 JsonNode assign = runner.expect("run.assign");
@@ -205,12 +203,12 @@ class ConversationLockOrderTest extends ConversationTestBench {
                 holder.rows("SELECT id FROM agent WHERE id = ? FOR NO KEY UPDATE", agentId);
                 Future<ApiResponse> leaving = threads.submit(() -> bench.owner().delete(bench.path("/members/"
                         + bench.company().userId("MEMBER"))));
-                await().atMost(WAIT).until(() -> waitingForLocks(bench.id()) == 1);
+                await().atMost(WAIT).until(() -> waitingForLock() == 1);
 
                 // Meanwhile the run ends: its transaction holds the conversation and writes it a second time, which
                 // checks the person's principal again.
                 runner.send(finished(runId.toString(), epoch, "SUCCEEDED", "Done."));
-                await().atMost(WAIT).until(() -> waitingForLocks(bench.id()) >= 2
+                await().atMost(WAIT).until(() -> waitingForLock() >= 2
                         || "SUCCEEDED".equals(runStatus(bench.id(), runId)));
                 holder.commit();
 
@@ -251,7 +249,7 @@ class ConversationLockOrderTest extends ConversationTestBench {
                         + bench.company().userId("MEMBER"))));
                 // The leaving's dependents and its principal.left are recorded, and its PrincipalLeft waits for the
                 // conversation.
-                await().atMost(WAIT).until(() -> waitingFor(bench.id(), "%FROM conversation%FOR NO KEY UPDATE%") == 1);
+                await().atMost(WAIT).until(() -> waitingForLock("%FROM conversation%FOR NO KEY UPDATE%") == 1);
 
                 // Then the conversation's transaction records its event: the chain's head. While an event locked the
                 // head when it was recorded, the leaving held it here, and the two deadlocked (40P01).
@@ -282,7 +280,7 @@ class ConversationLockOrderTest extends ConversationTestBench {
                 Future<ApiResponse> deleting = threads.submit(() -> bench.member().delete(bench.path("/agents/"
                         + agentId)));
                 // The deletion's agent.deleted is recorded, and its AgentDeleted waits for the conversation.
-                await().atMost(WAIT).until(() -> waitingFor(bench.id(), "%FROM conversation%FOR NO KEY UPDATE%") == 1);
+                await().atMost(WAIT).until(() -> waitingForLock("%FROM conversation%FOR NO KEY UPDATE%") == 1);
 
                 holder.rows("SELECT last_seq FROM audit_chain_head WHERE company_id = ? FOR UPDATE", bench.id());
                 holder.commit();
@@ -318,7 +316,7 @@ class ConversationLockOrderTest extends ConversationTestBench {
                 dispatcher.rows("SELECT id FROM conversation WHERE id = ? FOR NO KEY UPDATE", id);
                 Future<ApiResponse> leaving = threads.submit(() -> bench.owner().delete(bench.path("/members/"
                         + bench.company().userId("MEMBER"))));
-                await().atMost(WAIT).until(() -> waitingFor(bench.id(), "%FROM conversation%FOR NO KEY UPDATE%") == 1);
+                await().atMost(WAIT).until(() -> waitingForLock("%FROM conversation%FOR NO KEY UPDATE%") == 1);
 
                 // Then it locks the hosts that may take the run, the person's own among them: the leaving has not
                 // touched them yet, so this neither waits nor deadlocks.
@@ -351,14 +349,6 @@ class ConversationLockOrderTest extends ConversationTestBench {
         awaitConversation(bench.member(), bench, id, now -> "SUCCEEDED".equals(now.path("turnStatus").asString())
                 && !now.hasNonNull("activeRunId"));
         return UUID.fromString(id);
-    }
-
-    /** The backends of this database that wait for a lock in a statement like the pattern. */
-    private static long waitingFor(UUID companyId, String statement) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock' AND query LIKE ?", statement);
-        }
     }
 
     private static String endedReason(UUID companyId, UUID conversationId) throws java.sql.SQLException {
@@ -404,7 +394,7 @@ class ConversationLockOrderTest extends ConversationTestBench {
                 .isEmpty());
             try (TenantSql refresh = TenantSql.in(bench.id())) {
                 assertThat(refresh.column("SELECT id FROM account WHERE id = ? FOR UPDATE", accountId)).hasSize(1);
-                await().atMost(WAIT).until(ConversationLockOrderTest::aTransactionWaitsForAnAccountRow);
+                await().atMost(WAIT).until(() -> waitingForLock("%FROM account WHERE company_id%FOR UPDATE%") > 0);
                 // The record waits for the account with neither the journal row nor the audit chain head.
                 assertThat(refresh.column("SELECT state FROM tool_call WHERE run_id = ? AND request_id = ? "
                         + "FOR UPDATE NOWAIT", runId, requestId)).containsExactly("RUNNING");
@@ -422,27 +412,6 @@ class ConversationLockOrderTest extends ConversationTestBench {
                         + "('account.refused', 'tool.called') ORDER BY seq", bench.id());
                 assertThat(actions).containsExactly("account.refused", "tool.called");
             }
-        }
-    }
-
-    /** Whether a transaction of this test database waits for a lock on an account's row. */
-    private static boolean aTransactionWaitsForAnAccountRow() throws java.sql.SQLException {
-        try (java.sql.Connection superuser = TestDatabase.connectAsSuperuser(TestDatabase.jdbcUrl());
-                java.sql.PreparedStatement select = superuser.prepareStatement("""
-                        SELECT count(*) FROM pg_stat_activity
-                         WHERE datname = current_database() AND wait_event_type = 'Lock'
-                           AND query LIKE '%FROM account WHERE company_id%FOR UPDATE%'""");
-                java.sql.ResultSet row = select.executeQuery()) {
-            row.next();
-            return row.getLong(1) > 0;
-        }
-    }
-
-    /** The backends of this database that wait for a lock. */
-    private static long waitingForLocks(UUID companyId) throws java.sql.SQLException {
-        try (TenantSql sql = TenantSql.in(companyId)) {
-            return sql.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                    + "AND wait_event_type = 'Lock'");
         }
     }
 
