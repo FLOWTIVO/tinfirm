@@ -14,7 +14,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
@@ -284,7 +284,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
     ShadowBadge,
     Time,
   ],
-  providers: [provideIcons({ lucideChevronRight })],
+  providers: [provideIcons({ lucideChevronRight, lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -469,6 +469,24 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                   }
                 </div>
               }
+            }
+            @if (d.warning) {
+              <div
+                class="border-warning/40 bg-warning/10 flex items-start gap-2 rounded-md border px-3 py-2 text-[0.8125rem]"
+                data-testid="decision-warning"
+              >
+                <ng-icon
+                  name="lucideTriangleAlert"
+                  class="text-warning mt-0.5 shrink-0 text-sm"
+                  aria-hidden="true"
+                />
+                <p class="min-w-0 break-words">
+                  <strong class="font-semibold"
+                    >Tinfirm held this call: an AI model found it suspicious.</strong
+                  >
+                  {{ d.warning }}
+                </p>
+              </div>
             }
             @if (d.reason) {
               <p
@@ -840,6 +858,14 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                   </dd>
                 </div>
               }
+            }
+            @if (d.warning) {
+              <div class="flex flex-col gap-0.5">
+                <dt class="text-warning text-xs font-semibold">
+                  Tinfirm held this call: an AI model found it suspicious
+                </dt>
+                <dd class="break-words" data-testid="decision-warning">{{ d.warning }}</dd>
+              </div>
             }
             @if (d.reason) {
               <div class="flex flex-col gap-0.5">

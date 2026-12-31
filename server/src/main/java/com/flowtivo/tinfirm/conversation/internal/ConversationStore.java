@@ -596,6 +596,15 @@ class ConversationStore {
         return oldestFirst;
     }
 
+    /** The first message a person wrote in the conversation. */
+    Optional<MessageRow> firstOfPerson(UUID companyId, UUID conversationId) {
+        return jdbc.sql("SELECT " + MESSAGE_COLUMNS + " FROM message WHERE company_id = ? AND conversation_id = ?"
+                + " AND kind = 'PERSON' ORDER BY created_at, id LIMIT 1")
+            .params(companyId, conversationId)
+            .query(ConversationStore::message)
+            .optional();
+    }
+
     long countMessages(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT count(*) FROM message WHERE company_id = ? AND conversation_id = ?")
             .params(companyId, conversationId)

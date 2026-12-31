@@ -91,6 +91,12 @@ class PlatformModelService implements PlatformModel {
     @Override
     public Completion complete(UUID companyId, String purpose, String model, String system, String user,
             int maxTokens) {
+        return complete(companyId, purpose, model, system, user, maxTokens, REQUEST_TIMEOUT);
+    }
+
+    @Override
+    public Completion complete(UUID companyId, String purpose, String model, String system, String user,
+            int maxTokens, Duration within) {
         NoTransaction.require("A request on the company's own key");
         if (!PURPOSE.matcher(purpose).matches()) {
             throw new IllegalArgumentException("Not a purpose: " + purpose);
@@ -114,7 +120,8 @@ class PlatformModelService implements PlatformModel {
             .add(JSON.createObjectNode().put("role", "user").put("content", user));
         JsonNode answer;
         try (RevealedSecret key = vault.reveal(companyId, plan.secretId(), "platform:" + purpose)) {
-            answer = adapter.chat(plan.gateway(), key.asString(), "tinfirm-task:" + purpose, body, REQUEST_TIMEOUT);
+            answer = adapter.chat(plan.gateway(), key.asString(), "tinfirm-task:" + purpose, body,
+                    within.compareTo(REQUEST_TIMEOUT) < 0 ? within : REQUEST_TIMEOUT);
         }
         catch (LiteLlmException ex) {
             return new Completion.Unavailable("FAILED", ex.getMessage());

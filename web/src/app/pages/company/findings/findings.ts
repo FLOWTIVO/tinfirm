@@ -40,6 +40,7 @@ import { formatCount } from '../../../shared/governance-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { formatAbsolute, formatDay } from '../../../shared/time';
+import { CallChecks } from './call-checks';
 import {
   agentLabel,
   anyFilter,
@@ -67,10 +68,10 @@ const CHIP =
 
 /**
  * The findings of the security review of runs (ADR-0125): the runs a rule matched, newest first,
- * filtered by status, severity, agent and rule, the filters kept in the URL; and a rule run over
- * past runs, with the latest such jobs. Whoever reads the audit log reads this page. A finding
- * names ids and facts, never content; its page links to the conversation only when the server says
- * the reader may open it. Without the licence's `RUN_REVIEW` the page says what it needs and asks
+ * filtered by status, severity, agent and rule, the filters kept in the URL; the model that checks
+ * unusual calls before they run (ADR-0142); and a rule run over past runs, with the latest such
+ * jobs. Whoever reads the audit log reads this page. A finding names ids and facts, never content;
+ * its page links to the conversation only when the server says the reader may open it. Without the licence's `RUN_REVIEW` the page says what it needs and asks
  * the server nothing.
  */
 @Component({
@@ -87,6 +88,7 @@ const CHIP =
     ErrorState,
     ListSkeleton,
     PageHeader,
+    CallChecks,
   ],
   providers: [provideIcons({ lucideCircleAlert, lucideHistory, lucideShieldCheck, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -94,7 +96,7 @@ const CHIP =
     <div class="flex flex-col gap-4">
       <app-page-header
         title="Findings"
-        description="Runs that look as if an agent did what it was not asked to. Rules check each run after it ends, from the audit log alone."
+        description="Runs that look as if an agent did what it was not asked to. Rules check each run after it ends, from the audit log."
       />
 
       @if (!canView()) {
@@ -299,6 +301,8 @@ const CHIP =
             </div>
           }
         </section>
+
+        <app-call-checks />
 
         <section
           class="bg-card rounded-xl border"

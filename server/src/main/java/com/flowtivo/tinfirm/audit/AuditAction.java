@@ -777,7 +777,17 @@ public enum AuditAction {
      */
     RUN_REVIEW_JOB_STARTED("run_review.job_started"),
     /** A job over past runs was cancelled before it ended, target the job: {@code ruleId}, {@code runsChecked}. */
-    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled");
+    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled"),
+    /**
+     * The company's model judged an unusual tool call before it ran, or a run's requests for access after it (ADR-0142),
+     * by SYSTEM, target the run: {@code conversationId}, {@code agentId}, {@code kind} ({@code TOOL_CALL},
+     * {@code ACCESS_REQUESTS}), {@code systemId} and {@code tool} of a call, {@code requests} of requests,
+     * {@code verdict} ({@code FITS}, {@code SUSPICIOUS}, {@code NOT_JUDGED}), {@code model}, and {@code code} when it was
+     * not judged; never the model's reason.
+     */
+    RUN_REVIEW_CHECKED("run_review.checked"),
+    /** The model that checks unusual calls was chosen or removed (ADR-0142): {@code from} and {@code to}, null for none. */
+    RUN_REVIEW_SETTINGS_CHANGED("run_review.settings_changed");
 
     private final String value;
 

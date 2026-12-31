@@ -277,6 +277,10 @@ final class Renderings {
                 text.line("  Arguments: " + subject.get("arguments"));
             }
         }
+        if (s(decision, "warning") != null) {
+            text.line("  Warning: Tinfirm held this call, because an AI model found it suspicious: "
+                    + s(decision, "warning"));
+        }
         if (s(decision, "reason") != null) {
             text.line("  Reason: " + s(decision, "reason"));
         }

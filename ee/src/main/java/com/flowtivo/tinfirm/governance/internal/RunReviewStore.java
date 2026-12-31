@@ -65,6 +65,15 @@ class RunReviewStore {
             .update() == 1;
     }
 
+    /** Whether the run has a finding of the rule. */
+    boolean found(UUID companyId, String ruleId, UUID runId) {
+        return jdbc.sql("SELECT 1 FROM run_finding WHERE company_id = ? AND rule_id = ? AND run_id = ?")
+            .params(companyId, ruleId, runId)
+            .query(Integer.class)
+            .optional()
+            .isPresent();
+    }
+
     /** The findings that match the filters, newest first, after the cursor's. */
     List<FindingRow> findings(@Nullable String status, @Nullable String severity, @Nullable UUID agentId,
             @Nullable String ruleId, @Nullable Instant beforeAt, @Nullable UUID beforeId, int limit) {

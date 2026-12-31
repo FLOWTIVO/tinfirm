@@ -27,9 +27,9 @@ public interface AuditRunEvents {
 
     /**
      * The points at which a run is evaluated, with {@code afterSeq < seq <= uptoSeq}, oldest first, at most
-     * {@code limit}: each {@code run.finished}, and each {@code tool.called} or {@code tool.denied} of a run that had
-     * ended before it (a parked call that ran once its account was bound, a call still at its system when its run
-     * was cancelled or lost).
+     * {@code limit}: each {@code run.finished}, and each {@code tool.called}, {@code tool.denied} or
+     * {@code run_review.checked} of a tool call of a run that had ended before it (a parked call that ran, or was held,
+     * once its account was bound, a call still at its system when its run was cancelled or lost).
      */
     List<Event> runPointsAfter(UUID companyId, long afterSeq, long uptoSeq, int limit);
 
@@ -52,6 +52,15 @@ public interface AuditRunEvents {
      * and its tools' approvals.
      */
     List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit);
+
+    /**
+     * What the company's model said of the run (ADR-0142): its {@code run_review.checked} events, oldest first, at most
+     * {@code limit}. Those recorded after the run's end too.
+     */
+    List<Event> checksOfRun(UUID companyId, UUID runId, int limit);
+
+    /** Whether the company's model was asked about a call of this tool of this system in the run (ADR-0142). */
+    boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool);
 
     /** The conversation's {@code conversation.started}. */
     Optional<Event> conversationStart(UUID companyId, UUID conversationId);

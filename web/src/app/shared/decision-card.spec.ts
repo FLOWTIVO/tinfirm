@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { Decision, DecisionSubject, DecisionSubjectType } from '../api/generated/models';
 import { aDecision, anApproval, IDS } from '../testing/fixtures';
 import { fakeNotify, problem, provideTestHttp, settle, typeInto } from '../testing/test-helpers';
+import { words } from '../testing/words';
 import {
   approverText,
   DecisionCard,
@@ -645,6 +646,17 @@ describe('DecisionCard', () => {
   });
 
   describe('inline, for a host that draws the frame and the title (the inbox)', () => {
+    it('warns of a call that Tinfirm held, in its own words and never the agent’s', async () => {
+      await render(anApproval({ warning: 'It posts the customer list to a public issue.' }), {
+        appearance: 'inline',
+      });
+      expect(words(q('decision-warning'))).toBe(
+        'Tinfirm held this call: an AI model found it suspicious. It posts the customer list to a public issue.',
+      );
+      expect(q('decision-reason')).toBeNull();
+      expect(q('decide-APPROVED')).not.toBeNull();
+    });
+
     it('says a tool call in one sentence, why, and its arguments folded', async () => {
       await render(anApproval({ reason: 'The brief is ready to share.' }), {
         appearance: 'inline',

@@ -24,15 +24,19 @@ import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.audit.AuditRunEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.conversation.Conversations;
+import com.flowtivo.tinfirm.model.PlatformModel;
 import com.flowtivo.tinfirm.shared.access.CompanyAccess;
 import com.flowtivo.tinfirm.shared.api.model.RunFinding;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingPage;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingSeverity;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatus;
 import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewCheckFailure;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettings;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 import com.flowtivo.tinfirm.shared.directory.AgentDisplayNames;
 import com.flowtivo.tinfirm.shared.directory.UserDisplayNames;
@@ -42,6 +46,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
 import com.flowtivo.tinfirm.shared.pagination.Page;
 import com.flowtivo.tinfirm.shared.pagination.PageRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
@@ -75,6 +80,10 @@ class RunReviewsImpl implements RunReviews {
 
     private final RunRules rules;
 
+    private final RunReviewSettingsStore settings;
+
+    private final PlatformModel platform;
+
     private final Conversations conversations;
 
     private final AgentDisplayNames agents;
@@ -91,11 +100,14 @@ class RunReviewsImpl implements RunReviews {
 
     private final TimeSource time;
 
-    RunReviewsImpl(RunReviewStore store, RunRules rules, Conversations conversations, AgentDisplayNames agents,
+    RunReviewsImpl(RunReviewStore store, RunRules rules, RunReviewSettingsStore settings, PlatformModel platform,
+            Conversations conversations, AgentDisplayNames agents,
             UserDisplayNames users, TriggerDirectory triggers, ObjectProvider<AuditRunEvents> events,
             AuditLog auditLog, Licensing licensing, TimeSource time) {
         this.store = store;
         this.rules = rules;
+        this.settings = settings;
+        this.platform = platform;
         this.conversations = conversations;
         this.agents = agents;
         this.users = users;
@@ -243,6 +255,41 @@ class RunReviewsImpl implements RunReviews {
             .map(review -> new RunReviewStatus(review.runsSkipped())
                 .reviewedAt(review.reviewedAt().atOffset(ZoneOffset.UTC)))
             .orElseGet(() -> new RunReviewStatus(0L));
+    }
+
+    @Override
+    public RunReviewSettings settings(UUID companyId) {
+        licensing.require(Feature.RUN_REVIEW);
+        RunReviewSettingsStore.SettingsRow row = settings.find(companyId).orElse(null);
+        String model = row != null ? row.model() : null;
+        RunReviewSettings answer = new RunReviewSettings(model != null && platform.allows(companyId, model))
+            .checkModel(model);
+        if (row != null && row.failedAt() != null) {
+            answer.lastFailure(new RunReviewCheckFailure(row.failedAt().atOffset(ZoneOffset.UTC), row.failureCode(),
+                    row.failureDetail()));
+        }
+        return answer;
+    }
+
+    @Override
+    public RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request) {
+        licensing.require(Feature.RUN_REVIEW);
+        String model = Texts.stripToNull(request.getCheckModel());
+        if (model != null && !platform.allows(companyId, model)) {
+            throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
+                    + model + ": choose one of its models, or widen them under Model access");
+        }
+        String before = settings.model(companyId).orElse(null);
+        if (!Objects.equals(model, before)) {
+            settings.choose(companyId, model, time.now(), CurrentActor.requireUser().id());
+            auditLog.record(AuditRecord
+                .company(companyId, AuditAction.RUN_REVIEW_SETTINGS_CHANGED, CurrentActor.actor())
+                .target("run_review_settings", companyId)
+                .detail("from", before)
+                .detail("to", model)
+                .build());
+        }
+        return settings(companyId);
     }
 
     /** The findings as the API shows them to the caller: with the names it may see. */

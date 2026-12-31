@@ -2,8 +2,13 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -14,6 +19,7 @@ import org.springframework.stereotype.Component;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.conversation.BindingInfo;
+import com.flowtivo.tinfirm.conversation.CallChecks;
 import com.flowtivo.tinfirm.conversation.ConversationBindings;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
 import com.flowtivo.tinfirm.run.TurnReason;
@@ -82,9 +88,13 @@ class ParkedCalls implements BindingHook {
 
     private final TimeSource time;
 
+    private final UnusualCalls unusual;
+
     ParkedCalls(ParkedCallStore store, ConversationStore conversations, ConversationCore core, ConversationTools tools,
             DecisionOps decisions, ToolRunner runner, Settings settings, ConversationWorkers workers,
-            SystemTransactions transactions, ConversationHolds holds, DecisionStore decisionStore, TimeSource time) {
+            SystemTransactions transactions, ConversationHolds holds, DecisionStore decisionStore, TimeSource time,
+            UnusualCalls unusual) {
+        this.unusual = unusual;
         this.store = store;
         this.conversations = conversations;
         this.core = core;
@@ -339,10 +349,13 @@ class ParkedCalls implements BindingHook {
 
     /**
      * Runs the binding's {@code ALLOWED} calls, each outside any transaction with the purpose
-     * {@code binding-call:{bindingId}}, keeps their results, and requests the {@code CONNECTED} turn once none waits.
+     * {@code binding-call:{bindingId}}, keeps their results, and requests the {@code CONNECTED} turn once none waits. A
+     * call that may change something is shown to the check of unusual calls first (ADR-0142): a suspicious one gets an
+     * approval instead, as one whose tool asks does at the bind.
      */
     void runAllowed(UUID companyId, UUID bindingId) {
-        List<Taken> taken = transactions.inCompany(companyId, () -> take(companyId, bindingId));
+        Judged judged = unusual.any() ? judge(companyId, bindingId) : null;
+        List<Taken> taken = transactions.inCompany(companyId, () -> take(companyId, bindingId, judged));
         List<Ran> ran = new ArrayList<>();
         for (Taken one : taken) {
             ToolRunner.Ran outcome;
@@ -361,7 +374,62 @@ class ParkedCalls implements BindingHook {
     private record Ran(Taken taken, ToolRunner.@Nullable Ran outcome) {
     }
 
-    private List<Taken> take(UUID companyId, UUID bindingId) {
+    /**
+     * The calls that were shown to the check of unusual calls, by their request ids, and why it held one. Shown before
+     * they are taken, so that a slow check never makes a call look lost ({@link #recover}).
+     */
+    private record Judged(Set<UUID> shown, Map<UUID, String> suspicions) {
+    }
+
+    /** An allowed call before it is taken; {@code prepared} null for one that will not run on its system. */
+    private record Allowed(ParkedCallStore.ParkedCall call, ToolRunner.@Nullable Prepared prepared) {
+    }
+
+    private Judged judge(UUID companyId, UUID bindingId) {
+        List<Allowed> allowed = transactions.inCompany(companyId, () -> {
+            ParkedCallStore.Parked parked = store.find(bindingId).orElse(null);
+            ConversationInfo conversation = parked != null
+                    ? core.conversations().find(companyId, parked.conversationId()).orElse(null) : null;
+            // A shadow conversation's writes are held at the gate anyway (ADR-0126).
+            if (conversation == null || !conversation.open()) {
+                return List.<Allowed>of();
+            }
+            boolean shadow = holds.shadow(conversation);
+            ConversationTools.Texts texts = tools.texts(conversation);
+            List<Allowed> found = new ArrayList<>();
+            for (ParkedCallStore.ParkedCall call : parked.calls()) {
+                if (call.status() == ParkedCallStore.Status.ALLOWED) {
+                    ToolRunner.Prepared prepared = shadow ? null : tools.resolve(conversation, call.name())
+                        .filter(target -> target.served() != null)
+                        .map(target -> prepared(conversation, parked, call, target, texts))
+                        .orElse(null);
+                    found.add(new Allowed(call, prepared));
+                }
+            }
+            return found;
+        });
+        Set<UUID> shown = new HashSet<>();
+        Map<UUID, String> suspicions = new HashMap<>();
+        for (Allowed one : allowed) {
+            shown.add(one.call().requestId());
+            if (one.prepared() != null && unusual.check(one.prepared(), one.call().what(), UnusualCalls.WAIT)
+                    instanceof CallChecks.Verdict.Suspicious suspicious) {
+                suspicions.put(one.call().requestId(), suspicious.reason());
+            }
+        }
+        return new Judged(shown, suspicions);
+    }
+
+    private static ToolRunner.Prepared prepared(ConversationInfo conversation, ParkedCallStore.Parked parked,
+            ParkedCallStore.ParkedCall call, ConversationTools.Target target, ConversationTools.Texts texts) {
+        return new ToolRunner.Prepared(conversation.companyId(), conversation.id(), call.runId(),
+                conversation.agentId(), parked.bindingId(), parked.systemId(), call.name(), call.tool(),
+                call.arguments(), Objects.requireNonNull(target.served()).effect().effective(), texts.agent(),
+                texts.person());
+    }
+
+    /** @param judged what the check of unusual calls said; null when none is checked */
+    private List<Taken> take(UUID companyId, UUID bindingId, @Nullable Judged judged) {
         lockConversationOf(companyId, bindingId);
         ParkedCallStore.Parked parked = store.lock(bindingId).orElse(null);
         if (parked == null) {
@@ -397,12 +465,30 @@ class ParkedCalls implements BindingHook {
                         + ToolRules.quoted(call.name()) + " in this conversation any more.", now));
                 continue;
             }
+            if (judged != null && !judged.shown().contains(call.requestId())) {
+                // Allowed since the calls were shown to the check: it is taken next time, checked.
+                next.add(call);
+                continue;
+            }
+            String suspicion = judged != null ? judged.suspicions().get(call.requestId()) : null;
+            if (suspicion != null) {
+                // ADR-0142: a person decides. The approval takes the call over, as at the bind.
+                if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
+                    next.add(call.settled(ParkedCallStore.Status.REFUSED, TOO_MANY_APPROVALS, now));
+                }
+                else {
+                    decisions.approval(conversation, call.runId(), call.requestId(), DecisionSubject.toolCall(
+                            parked.systemId(), call.name(), call.tool(), call.arguments(), call.what()), suspicion,
+                            true, ToolCalls.approvalCard(call.name(), call.what(),
+                                    texts.names(target.get().system()), false),
+                            false);
+                }
+                continue;
+            }
             // Taken under the binding's lock: no other thread or replica runs it too.
             ParkedCallStore.ParkedCall running = call.claimed(ParkedCallStore.Status.RUNNING, now);
             next.add(running);
-            taken.add(new Taken(running, new ToolRunner.Prepared(companyId, conversation.id(), call.runId(),
-                    conversation.agentId(), bindingId, parked.systemId(), call.name(), call.tool(), call.arguments(),
-                    target.get().served().effect().effective(), texts.agent(), texts.person())));
+            taken.add(new Taken(running, prepared(conversation, parked, running, target.get(), texts)));
         }
         store.write(bindingId, next);
         return taken;

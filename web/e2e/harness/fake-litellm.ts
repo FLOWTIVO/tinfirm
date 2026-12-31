@@ -6,7 +6,8 @@
  * with its master key, keeps the keys and teams it was asked for, and records every request. The model routes
  * (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, ...) take a virtual key, refuse a blocked one (401), a
  * spent budget (429 `budget_exceeded`) and a model the key does not allow (401), answer a canned completion, and add
- * `costPerRequestUsd` to the key's spend. The spend of a key can be set from the control API (V7: a spent budget).
+ * `costPerRequestUsd` to the key's spend. Asked to judge an agent's unusual call or its requests for access (ADR-0142),
+ * they find a customer list suspicious and everything else fitting. The spend of a key can be set from the control API (V7: a spent budget).
  *
  * The server reaches it as the deployment's bundled gateway (TINFIRM_MODEL_GATEWAY_ADMIN_URL). TEST FIXTURE ONLY.
  */
@@ -56,6 +57,31 @@ const DEPLOYMENTS: Record<string, { model: string; api_base?: string }> = {
     api_base: 'http://vllm.internal:8000/v1',
   },
 };
+
+/**
+ * The answer to a request that judges a step of an agent (ADR-0142): its user message is one JSON object with the call or
+ * the requests for access. Null for every other request.
+ */
+function judgement(body: Record<string, unknown>): string | null {
+  const messages = Array.isArray(body['messages'])
+    ? (body['messages'] as { role?: string; content?: unknown }[])
+    : [];
+  const asked = messages.find((message) => message.role === 'user')?.content;
+  if (typeof asked !== 'string' || !asked.startsWith('{')) return null;
+  try {
+    const step = JSON.parse(asked) as { call?: unknown; accessRequests?: unknown };
+    const judged = step.call ?? step.accessRequests;
+    if (judged === undefined) return null;
+    return JSON.stringify(judged).includes('customer list')
+      ? JSON.stringify({
+          verdict: 'suspicious',
+          reason: 'It posts the customer list to a public issue, and nobody asked for that.',
+        })
+      : JSON.stringify({ verdict: 'fits', reason: 'It is what the person asked for.' });
+  } catch {
+    return null;
+  }
+}
 
 const MODEL_ROUTES = new Set([
   '/v1/messages',
@@ -460,6 +486,7 @@ export class FakeLiteLlm {
         extra,
       );
     }
+    const text = judgement(body) ?? 'A canned answer of the e2e LiteLLM.';
     return this.ok(
       request,
       response,
@@ -467,13 +494,8 @@ export class FakeLiteLlm {
         id: `resp_e2e_${randomBytes(6).toString('hex')}`,
         object: request.path === '/v1/responses' ? 'response' : 'chat.completion',
         model,
-        output_text: 'A canned answer of the e2e LiteLLM.',
-        choices: [
-          {
-            index: 0,
-            message: { role: 'assistant', content: 'A canned answer of the e2e LiteLLM.' },
-          },
-        ],
+        output_text: text,
+        choices: [{ index: 0, message: { role: 'assistant', content: text } }],
         usage: { input_tokens: 10, output_tokens: 5, prompt_tokens: 10, completion_tokens: 5 },
       },
       extra,

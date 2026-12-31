@@ -10,7 +10,7 @@ The operator installs the gateway, adds its providers and models, and connects t
 |---|---|
 | A conversation | The person who started it: their budget, or a Claude or ChatGPT subscription on their own personal runner host, as **Who pays** in their **My settings** of the agent says |
 | A trigger's conversation | The trigger's payer, which its editor names: its author or a service account, from their budget. The author's subscription only where the company allows it, under **Settings**, **General**, **Triggers**, **Its author's subscription**. |
-| Tinfirm's own requests, such as tidying agents' memories | The [company key](#the-company-key) |
+| Tinfirm's own requests: tidying agents' memories, checking unusual tool calls | The [company key](#the-company-key) |
 
 Each member and each service account has one key at the gateway, with a **budget**: an amount in USD per period, and the models it may call. Tinfirm makes the keys, or, at a [gateway whose team makes the keys](#a-gateway-whose-team-makes-the-keys), you enter them; Tinfirm keeps them in its vault, and never switches a conversation's payer. A subscription is not metered: it shows on **Spend** with its tokens and no cost. Members see their own budget under **Accounts**, **Budget**: [Your budget and spend](../user-guide/spend.md).
 
@@ -114,7 +114,7 @@ A member's own subscription pays for their own work and shows no budget here.
 
 ## The company key
 
-The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: today, the tidying of agents' memories, whose model is chosen in **Settings**, **Memory**: [Company settings](settings.md). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Members' budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
+The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: the tidying of agents' memories, whose model is chosen in **Settings**, **Memory** ([Company settings](settings.md)), and the [check of unusual tool calls](findings.md#check-unusual-calls-before-they-run), whose model is chosen under **Findings** (Pro and Enterprise). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Members' budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
 
 ## When a budget is spent
 

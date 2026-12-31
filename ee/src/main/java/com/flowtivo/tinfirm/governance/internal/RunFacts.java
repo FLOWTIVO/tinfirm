@@ -22,18 +22,54 @@ import com.flowtivo.tinfirm.audit.AuditRunEvents.Event;
  * @param denials         its {@code tool.denied} events: one per denied tool
  * @param requests        the run's requests for access: the {@code decision.created} events that name it with a
  *                        host or a repository as their subject
+ * @param checks          what the company's model said of the run: its {@code run_review.checked} events (ADR-0142),
+ *                        those recorded after its end too
  * @param baselineSource  the agent's earlier runs' volumes, read when a rule first asks for them
  * @param wroteBefore     whether the agent made, in the 90 days before the run started, a call that ran of a tool
  *                        that is not {@code READ} on the system; read when a rule asks
  */
 record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @Nullable UUID triggerId,
         @Nullable UUID subjectSystemId, Instant endedAt, List<Event> calls, List<Event> denials,
-        List<Event> requests, Supplier<Baseline> baselineSource, Predicate<UUID> wroteBefore) {
+        List<Event> requests, List<Check> checks, Supplier<Baseline> baselineSource, Predicate<UUID> wroteBefore) {
 
     RunFacts {
         calls = List.copyOf(calls);
         denials = List.copyOf(denials);
         requests = List.copyOf(requests);
+        checks = List.copyOf(checks);
+    }
+
+    /**
+     * What the company's model said of a tool call of the run, or of its requests for access (ADR-0142).
+     *
+     * @param systemId a call's system; null for requests
+     * @param tool     a call's tool; null for requests
+     * @param requests how many requests it judged; 0 for a call
+     */
+    record Check(Event event, RunReviewJudge.@Nullable Kind kind, RunReviewJudge.@Nullable Verdict verdict,
+            @Nullable String systemId, @Nullable String tool, int requests) {
+
+        static Check of(Event event) {
+            return new Check(event, value(RunReviewJudge.Kind.class, event.text("kind")),
+                    value(RunReviewJudge.Verdict.class, event.text("verdict")), event.text("systemId"),
+                    event.text("tool"), event.details().get("requests") instanceof Number count ? count.intValue() : 0);
+        }
+
+        private static <E extends Enum<E>> @Nullable E value(Class<E> type, @Nullable String name) {
+            for (E value : type.getEnumConstants()) {
+                if (value.name().equals(name)) {
+                    return value;
+                }
+            }
+            return null;
+        }
+
+        /** Whether the model judged the call: it fits, or it was held for a person. */
+        boolean judged(Event call) {
+            return kind == RunReviewJudge.Kind.TOOL_CALL && verdict != null
+                    && verdict != RunReviewJudge.Verdict.NOT_JUDGED && systemId != null
+                    && systemId.equals(call.text("systemId")) && tool != null && tool.equals(call.text("tool"));
+        }
     }
 
     Baseline baseline() {

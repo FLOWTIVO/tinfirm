@@ -475,7 +475,13 @@ export class InboxNeed {
     const read = this.callRead();
     // Its content does not change; everything else is the inbox's, which the page reads again.
     return d?.contentWithheld && read?.id === d.id
-      ? { ...d, subject: read.subject, reason: read.reason, contentWithheld: false }
+      ? {
+          ...d,
+          subject: read.subject,
+          reason: read.reason,
+          warning: read.warning,
+          contentWithheld: false,
+        }
       : d;
   });
   /**

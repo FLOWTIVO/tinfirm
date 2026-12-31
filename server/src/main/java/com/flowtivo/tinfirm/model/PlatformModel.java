@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.model;
 
+import java.time.Duration;
 import java.util.UUID;
 
 /**
@@ -16,6 +17,10 @@ public interface PlatformModel {
      * tagged with {@code purpose} in LiteLLM ({@code tinfirm-task:{purpose}}).
      */
     Completion complete(UUID companyId, String purpose, String model, String system, String user, int maxTokens);
+
+    /** {@link #complete}, which waits for the model's answer for {@code within} at most: {@code FAILED} past it. */
+    Completion complete(UUID companyId, String purpose, String model, String system, String user, int maxTokens,
+            Duration within);
 
     /**
      * Whether the company's own key allows the model: its own models, else the company's default ones; none allows

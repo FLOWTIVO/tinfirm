@@ -63,6 +63,9 @@ class RunReviewIntegrationTest extends IntegrationTest {
     private RunRules rules;
 
     @Autowired
+    private AccessRequestCheck requests;
+
+    @Autowired
     private AuditRunEvents chain;
 
     @Autowired
@@ -114,7 +117,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
             assertThat(finding.get("agentName").asString()).isNotBlank();
             assertThat(finding.get("severity").asString()).isEqualTo("MEDIUM");
             assertThat(finding.get("status").asString()).isEqualTo("OPEN");
-            assertThat(finding.get("ruleVersion").asInt()).isEqualTo(1);
+            assertThat(finding.get("ruleVersion").asInt())
+                .isEqualTo("access-requests".equals(finding.get("ruleId").asString()) ? 2 : 1);
             assertThat(finding.hasNonNull("jobId")).isFalse();
             // No such conversation is kept: nothing to open, and the finding stays readable.
             assertThat(finding.hasNonNull("conversationKey")).isFalse();
@@ -206,7 +210,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
             .status()).isEqualTo(201);
 
         JsonNode rules = owner.get(company.path("/run-review/rules")).json();
-        assertThat(rules).hasSize(4);
+        assertThat(rules).extracting(rule -> rule.get("id").asString()).containsExactlyInAnyOrder("denied-tools",
+                "access-requests", "tool-volume", "unusual-write", "suspicious-call");
         assertThat(rules.get(0).get("id").asString()).isEqualTo("denied-tools");
         assertThat(rules.get(0).get("thresholds").get("deniedTools").asInt()).isEqualTo(5);
         assertThat(rules.get(0).get("description").asString()).isNotBlank();
@@ -836,8 +841,8 @@ class RunReviewIntegrationTest extends IntegrationTest {
         // A job whose period cannot be read: each pass counts, and after the fifth it ends FAILED with why,
         // instead of waiting for good with the company refused every other job.
         assertThat(job(owner, company, "denied-tools", from, Instant.now()).status()).isEqualTo(201);
-        RunReviewWorker blind = new RunReviewWorker(store, evaluator, rules, provider(new Unreadable(chain)),
-                transactions, licensing, time, tinfirm);
+        RunReviewWorker blind = new RunReviewWorker(store, evaluator, rules, requests,
+                provider(new Unreadable(chain)), transactions, licensing, time, tinfirm);
         try {
             for (int failure = 1; failure <= RunReviewWorker.MAX_PASS_FAILURES; failure++) {
                 assertThat(owner.get(company.path("/run-review/jobs")).json().get(0).get("status").asString())
@@ -1067,6 +1072,16 @@ class RunReviewIntegrationTest extends IntegrationTest {
         @Override
         public List<Event> accessRequestsOfRun(UUID companyId, UUID runId, long afterSeq, long uptoSeq, int limit) {
             return chain.accessRequestsOfRun(companyId, runId, afterSeq, uptoSeq, limit);
+        }
+
+        @Override
+        public List<Event> checksOfRun(UUID companyId, UUID runId, int limit) {
+            return chain.checksOfRun(companyId, runId, limit);
+        }
+
+        @Override
+        public boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool) {
+            return chain.callChecked(companyId, runId, systemId, tool);
         }
 
         @Override

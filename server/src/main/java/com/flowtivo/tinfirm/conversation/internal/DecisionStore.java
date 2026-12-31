@@ -152,6 +152,11 @@ class DecisionStore {
         }
 
         /** The subject of an approval; an approval always has one. */
+        /** Whether it approves a tool call. */
+        boolean toolCall() {
+            return subject != null && subject.type() == DecisionSubject.Type.TOOL_CALL;
+        }
+
         DecisionSubject requireSubject() {
             if (subject == null) {
                 throw new IllegalStateException("Decision " + id + " has no subject");
@@ -214,6 +219,16 @@ class DecisionStore {
             .params(conversationId, requestId)
             .query(DecisionStore::row)
             .optional();
+    }
+
+    /** The approvals of a network host or a repository that the run asked for, oldest first. */
+    List<DecisionRow> accessRequestsOf(UUID companyId, UUID runId) {
+        return jdbc.sql("SELECT " + COLUMNS + " " + """
+                 FROM decision WHERE company_id = ? AND run_id = ? AND subject ->> 'type' IN ('HOST', 'REPOSITORY')
+                ORDER BY created_at, id""")
+            .params(companyId, runId)
+            .query(DecisionStore::row)
+            .list();
     }
 
     /** The conversation's OPEN decisions, oldest first, locked. */

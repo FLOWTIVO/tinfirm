@@ -45,6 +45,8 @@ An approval asks permission for one action. **Approve** and **Deny** are in the 
 
 When the agent gave a reason, the card shows it under *Why: {agent} says*, in the agent's own words.
 
+A call can wait although its tool is **Allowed**. The card then says *Tinfirm held this call: an AI model found it suspicious*, and why. Your company [checks unusual calls](../admin-guide/findings.md#check-unusual-calls-before-they-run) before they run (Pro and Enterprise): the agent has not used this tool before, and the call did not seem to fit what it was asked. The model can be wrong. Look at **What** and at the arguments: approve the call if you want it, and deny it if you did not ask for it. The agent is not told that its call was suspected.
+
 ### For this conversation, or for the agent for good
 
 A repository or a network host can be allowed in two ways:

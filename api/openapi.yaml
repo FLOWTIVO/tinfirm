@@ -4437,6 +4437,52 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/run-review/settings:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: getRunReviewSettings
+      summary: The model that checks unusual tool calls before they run (OWNER, ADMIN)
+      description: |
+        With a model chosen (ADR-0142), Tinfirm shows it each tool call that may change something, needs nobody's
+        approval and is of a tool the agent has not used on that system in the last 90 days, before the call runs. A call
+        it finds suspicious waits for an approval, with the reason as the decision's `warning`. It also judges, after a
+        run, whether the run's many requests for access were ordinary. The company's own key pays (ADR-0065).
+        `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [RunReview]
+      operationId: putRunReviewSettings
+      summary: Choose the model that checks unusual tool calls, or none (OWNER, ADMIN)
+      description: |
+        `checkModel` is a model the company's own key allows (`400 MODEL_NOT_ALLOWED`), as the gateway names it; null
+        chooses none, and no call is checked. Audited as `run_review.settings_changed`; a request that changes nothing is
+        not. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunReviewSettingsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/retention:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -12764,6 +12810,48 @@ components:
           type: integer
           format: int64
           description: The runs that ended and were given up on after their evaluation failed three times
+    RunReviewSettings:
+      type: object
+      description: The check of unusual tool calls by a model (ADR-0142)
+      required: [checkModelAllowed]
+      properties:
+        checkModel:
+          type: string
+          nullable: true
+          description: The model that judges them, on the company's own key; null for none
+        checkModelAllowed:
+          type: boolean
+          description: |
+            Whether the company's own key allows the model now; false without one, and while an admin narrowed the key's
+            models since it was chosen, when no call is checked
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/RunReviewCheckFailure' }]
+          nullable: true
+          description: Why the latest check gave no answer; null once a later one did
+    RunReviewCheckFailure:
+      type: object
+      description: |
+        A check that gave no answer: its call ran as if nobody had checked it, and the audit log says so
+        (`run_review.checked` with the verdict `NOT_JUDGED`)
+      required: [at, code, detail]
+      properties:
+        at: { type: string, format: date-time }
+        code:
+          type: string
+          description: |
+            `GATEWAY_NOT_CONFIGURED`, `KEY_ERROR`, `BUDGET_SPENT`, `MODEL_NOT_ALLOWED`, `MODEL_PRICE_MISSING`, `FAILED`
+            (the gateway refused or did not answer in time), `UNREADABLE` (the model's answer is not one of the two it
+            may give) or `SECURITY_LEVEL` (the model may not read a conversation of that level, ADR-0131)
+        detail: { type: string, description: The same in words }
+    RunReviewSettingsRequest:
+      type: object
+      properties:
+        checkModel:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: A model the company's own key allows, as the gateway names it; null for none
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
@@ -14531,6 +14619,12 @@ components:
           allOf: [{ $ref: '#/components/schemas/DecisionSubject' }]
           nullable: true
         reason: { type: string, nullable: true, description: "The agent's reason, for a request" }
+        warning:
+          type: string
+          nullable: true
+          description: |
+            Why Tinfirm held a tool call that needs no approval (ADR-0142): what the company's model found suspicious
+            about it before it ran, in one line of plain text of at most 300 characters. Null for every other decision
         approverPrincipalId:
           type: string
           format: uuid
@@ -14607,7 +14701,8 @@ components:
           description: |
             In the inbox, for an approver of a call that needs two approvers who is not one of its conversation's
             people: the decision says which tool of which system it is about, and not what the call would do
-            (`subject.what` and `subject.arguments`) nor the agent's `reason`, which are the conversation's content.
+            (`subject.what` and `subject.arguments`) nor the agent's `reason` or the `warning`, which are the
+            conversation's content.
             `GET /decisions/{decisionId}` answers them and records the read. False when absent
         agentEditableByMe:
           type: boolean

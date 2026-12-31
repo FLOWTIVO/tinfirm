@@ -33,6 +33,10 @@
  * {@code SystemSwitchDependents}) or listener. Package 4's triggers are read through
  * {@link com.flowtivo.tinfirm.governance.TriggerSwitchReads}, which it implements over {@code trigger.Triggers}.
  * <p>
+ * It also holds the security review of runs (ADR-0125; Pro and Enterprise, under {@code ee/}) and the check of an unusual
+ * tool call before it runs (ADR-0142), which implements the port
+ * {@link com.flowtivo.tinfirm.conversation.CallChecks}.
+ * <p>
  * It stands on {@code conversation}, {@code run}, {@code agent}, {@code model}, {@code principal}, {@code system},
  * {@code trigger}, {@code audit} and {@code shared}, through their public types only (CONVENTIONS §10); no lower module
  * depends on it. Triggers (package 4) reach its spend through one seam, {@code internal.TriggerSpend}, answered over the

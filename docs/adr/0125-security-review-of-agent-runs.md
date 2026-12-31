@@ -27,6 +27,8 @@ The audit already holds what a review needs, with ids and names only, never argu
 
 ## Decision
 
+_Amended by [ADR-0142](0142-a-model-judges-an-unusual-tool-call.md) (2026-12-31): with a model chosen by an admin, the model judges an unusual call before it runs and a run's many requests for access after it. Its verdicts are events of the chain, which the rules read. The rules themselves still ask no model, and without a chosen model everything below holds as written._
+
 **A set of deterministic rules, with no model, is evaluated over the audit chain for every run that ends, by a worker outside the run's own path. A rule that matches raises a finding, which holds ids and minimal facts. An admin can run a rule over past runs. Those who read the audit log read and triage the findings.**
 
 1. **The audit chain is the rules' only input.** A rule is a pure function of a run's facts (`RunFacts`): the run's own events, the requests for access it raised, its conversation's start and its agent's earlier tool calls. No rule reads a run's row, a transcript, a message, a tool's arguments or a result. This has three consequences:
@@ -98,8 +100,8 @@ The audit already holds what a review needs, with ids and names only, never argu
 Three things about what the rules will and will not do, which only the owner can weigh:
 
 - **`tool-volume` will be the noisiest rule.** An agent with many short chats and one regular heavy run (a nightly batch that is under 5% of its runs) is flagged every time and never becomes usual: the 95th percentile never includes the batch, and the baseline mixes chats and trigger work. Options: a baseline per trigger (needs the trigger in `tool.called`); a finding only the first time; or leave it, at `LOW`.
-- **`unusual-write` does not cover a personal conversation without a subject**, which is threat 8.24's own case: without a subject there is no "other system". And a tool of an MCP server whose effect nobody confirmed is audited as not `READ`, so a read tool of a new server set to `ALLOW` raises a `HIGH` finding on its first use; the finding says that the effect is unconfirmed. Whether to cover conversations without a subject, and how, is open.
-- **`access-requests` fires on a coding agent's first run in a new conversation** that asks for its registry, CDN and download hosts, each of which is already an approval card a person decides. And four requests a run, or one wildcard host, pass under it.
+- **Answered by the owner on 2026-12-31** ("The check needs to be smarter and there should be some evaluation of the new system call if it looks malicious"), and built as [ADR-0142](0142-a-model-judges-an-unusual-tool-call.md). The point was: **`unusual-write` does not cover a personal conversation without a subject**, which is threat 8.24's own case: without a subject there is no "other system". And a tool of an MCP server whose effect nobody confirmed is audited as not `READ`, so a read tool of a new server set to `ALLOW` raises a `HIGH` finding on its first use; the finding says that the effect is unconfirmed. Whether to cover conversations without a subject, and how, is open.
+- **Answered by the owner on 2026-12-31** ("Needs to be smarter than just simple rule"), and built as [ADR-0142](0142-a-model-judges-an-unusual-tool-call.md), decision 6. The point was: **`access-requests` fires on a coding agent's first run in a new conversation** that asks for its registry, CDN and download hosts, each of which is already an approval card a person decides. And four requests a run, or one wildcard host, pass under it.
 
 The decisions this ADR took where the brief left them open:
 

@@ -135,6 +135,12 @@ class AccessReviewService implements AgentAccessUsage, AccessReviews {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public boolean calledSince(UUID companyId, UUID agentId, UUID systemId, String tool, LocalDate since) {
+        return reviews.usedSince(companyId, agentId, AccessReviewStore.TOOL, systemId, tool, since);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void pushed(UUID companyId, UUID agentId, UUID systemId, UUID repositoryId) {
         count(new UsageKey(agentId, AccessReviewStore.REPOSITORY, systemId, repositoryId.toString(), today()),
                 companyId);

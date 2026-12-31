@@ -40,6 +40,10 @@ class AuditRunEventsImpl implements AuditRunEvents {
             e.id, e.company_id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.target_type, e.target_id,
             e.details::text AS details, e.prev_hash, e.hash""";
 
+    /** A run's {@code run_review.checked} events, on its target's index. */
+    private static final String CHECKS = "company_id = ? AND target_type = 'run' AND target_id = ?"
+            + " AND action = 'run_review.checked' ";
+
     private final JdbcClient jdbc;
 
     private final AuditPages pages;
@@ -71,7 +75,8 @@ class AuditRunEventsImpl implements AuditRunEvents {
                   FROM audit_event e
                  WHERE e.company_id = ? AND e.seq > ? AND e.seq <= ? AND e.target_type = 'run'
                    AND (e.action = 'run.finished'
-                        OR (e.action IN ('tool.called', 'tool.denied')
+                        OR ((e.action IN ('tool.called', 'tool.denied')
+                             OR e.action = 'run_review.checked' AND e.details ->> 'kind' = 'TOOL_CALL')
                             AND EXISTS (SELECT 1
                                           FROM audit_event f
                                          WHERE f.company_id = e.company_id AND f.target_type = 'run'
@@ -117,6 +122,22 @@ class AuditRunEventsImpl implements AuditRunEvents {
                 company_id = ? AND action = 'decision.created' AND seq > ? AND seq <= ?
                    AND details ->> 'runId' = ? AND details -> 'subject' ->> 'type' IN ('HOST', 'REPOSITORY')
                  ORDER BY seq LIMIT ?""", companyId, afterSeq, uptoSeq, runId.toString(), limit);
+    }
+
+    @Override
+    public List<Event> checksOfRun(UUID companyId, UUID runId, int limit) {
+        return events(CHECKS + " ORDER BY seq LIMIT ?", companyId, runId.toString(), limit);
+    }
+
+    @Override
+    public boolean callChecked(UUID companyId, UUID runId, UUID systemId, String tool) {
+        return jdbc.sql("SELECT 1 FROM audit_event WHERE " + CHECKS + """
+                 AND details ->> 'kind' = 'TOOL_CALL' AND details ->> 'systemId' = ? AND details ->> 'tool' = ?
+                 LIMIT 1""")
+            .params(companyId, runId.toString(), systemId.toString(), tool)
+            .query(Integer.class)
+            .optional()
+            .isPresent();
     }
 
     @Override

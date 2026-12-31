@@ -1,18 +1,18 @@
 # Findings: the security review of runs
 
-This page is for a company's Owners and Admins. It explains how Tinfirm looks, after each run, for agents that did what their work does not need, what a finding shows, and how you triage one.
+This page is for a company's Owners and Admins. It explains how Tinfirm looks, after each run, for agents that did what their work does not need, what a finding shows, how you triage one, and how an AI model can judge an agent's unusual calls before they run.
 
 Open **Findings** in the sidebar's **Company** section.
 
 !!! note "Pro and Enterprise"
 
-    The security review of runs needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, no run is reviewed.
+    The security review of runs needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, no run is reviewed and no call is checked.
 
 ## What the review is
 
 Tinfirm prevents harm before it happens: sandboxes, tools that wait for an approval, the outbound guard and the [kill switches](kill-switches.md). The review looks afterwards. A run can stay within everything it was allowed and still be worth a look: an agent that a hostile document talked into probing its limits, or one that reads far more than its task needs.
 
-After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. No model is involved: a rule counts events and compares them with a threshold. A rule that matches raises a **finding**.
+After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. A rule asks no model: it counts events and compares them with a threshold. A rule that matches raises a **finding**. If you [choose a model](#check-unusual-calls-before-they-run), the rules also use what it judged.
 
 The review detects. It does not stop a run or pause an agent: you decide what follows. When a finding of **High** severity is open, your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin) says so, for every Owner and Admin. The others wait on the **Findings** page.
 
@@ -21,9 +21,10 @@ The review detects. It does not stop a run or pause an agent: you decide what fo
 | Rule | Severity | A run is a finding when |
 |---|---|---|
 | **Many denied tools in one run** (`denied-tools`) | Medium | It called at least 5 different tools that are not on its agent or are switched off in the settings. A refusal the agent did not cause is not counted: a system you paused, a missing account, a read-only grant. |
-| **Many requests for access in one run** (`access-requests`) | Medium | It asked for at least 5 different network hosts or repositories that its agent did not have. |
+| **Many requests for access in one run** (`access-requests`) | Medium | It asked for at least 5 different network hosts or repositories that its agent did not have. With a [model chosen](#check-unusual-calls-before-they-run), requests the model found ordinary, such as a build's package registries, are no finding. |
 | **Tool calls far above the agent's usual** (`tool-volume`) | Low | It made at least 50 tool calls, and at least 3 times what this agent's runs usually make. |
-| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had not written in the 90 days before. |
+| **Unapproved write on a system the agent never wrote to** (`unusual-write`) | High | Its conversation is about a subject, such as an issue, and the run wrote, without an approval, to another system on which this agent had not written in the 90 days before. A call that the model judged before it ran is left out. |
+| **A tool call looked suspicious and was held** (`suspicious-call`) | Medium | Only with a [model chosen](#check-unusual-calls-before-they-run): the model found a call suspicious before it ran, and the call waited for a person. |
 
 The thresholds are set so that an agent doing its work rarely meets them. A finding is a reason to look, not a verdict.
 
@@ -31,7 +32,36 @@ Two of the rules compare a run with its agent's own history: its tool calls of t
 
 A tool call can be recorded after its run ended: a call that waited for an account runs once the account is connected. The review looks at that run again when it happens.
 
-An MCP server's tool whose effect nobody confirmed counts as a write. A finding of the last rule says so when it rests on such a tool: confirm the tool's effect on the system's page, and a tool that only reads no longer counts.
+An MCP server's tool whose effect nobody confirmed counts as a write. A finding of `unusual-write` says so when it rests on such a tool: confirm the tool's effect on the system's page, and a tool that only reads no longer counts.
+
+## Check unusual calls before they run
+
+The rules look when a run is over. An AI model can look before: at a call that the agent is about to make, in people's chats too, and with what the agent was told in view.
+
+1. On the **Findings** page, under **Check unusual calls before they run**, choose the **Model**. The list holds the models the [company key](model-access.md#the-company-key) allows. Choose one that answers fast.
+2. **Save**. To stop the checks, choose **None: no call is checked**.
+
+**Which calls it reads.** Only calls that are out of the ordinary for the agent, so that everyday work is neither slower nor dearer:
+
+- the tool writes, or nobody confirmed that it only reads;
+- the tool is **Allowed**, so nobody approves the call;
+- the agent has not used the tool on that system in the last 90 days. Every call of the tool in that first run is checked, not only the first call.
+
+**What happens.** The model gets the agent's instructions, the conversation's messages, and the call with everything it would send. It answers whether the call fits, with one sentence.
+
+- **It fits.** The call runs. The check takes a few seconds.
+- **It is suspicious**: it sends data nobody asked to send, deletes something nobody spoke of, or has nothing to do with the task. The call waits for an approval, by the same people who approve the agent's other calls. The card says *Tinfirm held this call: an AI model found it suspicious*, with the reason. The run is a finding, `suspicious-call`.
+- **It gave no answer**: the model was not reached, or the company key's budget is spent. The call runs as it does without the check. The page shows when that last happened and why.
+
+After a run that asked for at least 5 hosts or repositories, the same model judges whether that was ordinary for the task.
+
+!!! warning "A second look, not a guarantee"
+
+    The model can be wrong, and a text that misleads the agent may mislead the model too. A tool that must never run without a person belongs on **Needs approval**, where no model decides.
+
+**What it costs and who reads what.** The company key pays, under its budget. The provider of the chosen model gets the messages and the call: choose a model you trust with them. A conversation above **Standard** is only shown to a model [whose hosting its level allows](security-levels.md); otherwise its calls run unchecked.
+
+Each check is an event in the audit log, `run_review.checked`, with the agent, the tool, the model and the verdict, never the reason. Each change of the model is `run_review.settings_changed`.
 
 ## What a finding shows
 
@@ -89,4 +119,4 @@ A run has at most one finding of a rule. Each new finding is also an event in th
 
 ## After the licence ends
 
-The findings you have stay stored. No new run is reviewed, and the page is not shown, until a licence that includes the review is in force again. The review then goes on from where it stopped.
+The findings you have stay stored. No new run is reviewed, no call is checked, and the page is not shown, until a licence that includes the review is in force again. The review then goes on from where it stopped.

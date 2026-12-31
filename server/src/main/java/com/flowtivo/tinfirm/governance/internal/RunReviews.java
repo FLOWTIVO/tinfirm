@@ -14,6 +14,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettings;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 
 /**
@@ -23,7 +25,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
  * names its implementation: without {@code ee/} the server answers as Community,
  * {@code 403 EDITION_REQUIRED}, and nothing is evaluated.
  * <p>
- * Each method runs in the caller's transaction and tenant context, after its access check ({@code VIEW_AUDIT}).
+ * Each method runs in the caller's transaction and tenant context, after its access check ({@code VIEW_AUDIT};
+ * {@code MANAGE_MODEL_ACCESS} for {@link #choose}).
  */
 interface RunReviews {
 
@@ -51,4 +54,10 @@ interface RunReviews {
 
     /** How far the review of the company's runs is, and how many runs it gave up on. */
     RunReviewStatus status(UUID companyId);
+
+    /** The model that checks unusual calls, and why its latest check gave no answer (ADR-0142). */
+    RunReviewSettings settings(UUID companyId);
+
+    /** Chooses that model, or none, as the signed-in user, and audits a change; {@code 400 MODEL_NOT_ALLOWED}. */
+    RunReviewSettings choose(UUID companyId, RunReviewSettingsRequest request);
 }
