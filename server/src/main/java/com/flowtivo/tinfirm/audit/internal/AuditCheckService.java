@@ -2,7 +2,6 @@ package com.flowtivo.tinfirm.audit.internal;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -52,8 +51,6 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 @Service
 @Slf4j
 class AuditCheckService implements AuditChecks {
-
-    private static final int BATCH_SIZE = 500;
 
     private final AuditEventStore events;
 
@@ -156,36 +153,9 @@ class AuditCheckService implements AuditChecks {
             }
         }
         if (failure == null) {
-            String previousHash = fromHash;
-            long expectedSeq = fromSeq + 1;
-            List<StoredAuditEvent> batch;
-            do {
-                batch = events.chainSlice(companyId, expectedSeq - 1, head.lastSeq(), BATCH_SIZE);
-                for (StoredAuditEvent event : batch) {
-                    checked++;
-                    if (firstInvalid == null) {
-                        if (event.seq() != expectedSeq) {
-                            firstInvalid = expectedSeq;
-                        }
-                        else if (!event.prevHash().equals(previousHash) || !event.hash().equals(
-                                AuditCanonicalForm.hash(event.prevHash(), AuditCanonicalForm.canonical(event.content())))) {
-                            firstInvalid = event.seq();
-                        }
-                    }
-                    previousHash = event.hash();
-                    expectedSeq = event.seq() + 1;
-                }
-            }
-            while (batch.size() == BATCH_SIZE);
-            long lastSeq = expectedSeq - 1;
-            if (firstInvalid == null) {
-                if (lastSeq != head.lastSeq()) {
-                    firstInvalid = lastSeq + 1;
-                }
-                else if (!previousHash.equals(head.lastHash())) {
-                    firstInvalid = Math.max(lastSeq, 1);
-                }
-            }
+            ChainWalk walk = ChainWalk.of(events, companyId, fromSeq, fromHash, head);
+            checked = walk.checked();
+            firstInvalid = walk.firstInvalidSeq();
             if (firstInvalid != null) {
                 failure = "BROKEN";
             }
