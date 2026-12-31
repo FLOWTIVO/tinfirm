@@ -1,8 +1,8 @@
 # ADR-0125: Security review of agent runs: deterministic rules over the audit chain, and findings for admins
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
-- Decided by: the owner, on review of this ADR (not decided yet, but for the edition, which the owner confirmed on 2026-12-16; [For the owner to confirm](#for-the-owner-to-confirm) lists what the feature's brief left open)
+- Decided by: the owner: the edition on 2026-12-16, and what the feature's brief left open on 2026-12-31 ([Confirmed by the owner](#confirmed-by-the-owner))
 - Edition: Pro and Enterprise (`RUN_REVIEW`), as the audit's filters and export are ([ADR-0077](0077-licence-editions-and-seats.md), decision 4); confirmed by the owner on 2026-12-16, with Enterprise only as the alternative considered
 - Sources: the [threat model](../threat-model.md), rows 7.9, 7.14 and 8.24 and risk R13; [ADR-0010](0010-hash-chained-audit-log.md) and [ADR-0111](0111-audit-chain-heads-anchored-outside-the-database.md) (the chain); [ADR-0039](0039-runner-protocol-v2-server-executed-tools.md) (the server executes every tool, so it records every call); [ADR-0104](0104-tools-as-data-sinks.md) (a READ tool is a destination of data, accepted); [ADR-0077](0077-licence-editions-and-seats.md) (editions, `ee/`); [CONVENTIONS.md](../CONVENTIONS.md) §8, §15.6, §15.7, §15.11, §15.24; the code as of this date: `ToolAudit`, `DecisionOps`, `RunCompletion`, `TurnStarter`, `ConversationService`, `TriggerConversationsImpl`, `AuditToolsImpl`
 - Changes: V099 (`run_finding`, `run_review_job`, `run_review_cursor`, `run_review_due`); V118 (the index of the open serious findings) and the inbox item `SECURITY_FINDINGS`; `Feature.RUN_REVIEW`; the audit module's port `AuditRunEvents`; the governance module's `RunReviews`, `RunReviewService` and `RunReviewController` in the core and, under `ee/`, the rules, their evaluation, the jobs and the findings; the audit actions `run_finding.opened`, `run_finding.status_changed`, `run_review.job_started` and `run_review.job_cancelled`; the problem code `RUN_REVIEW_JOB_ACTIVE`; the API's `/run-findings` and `/run-review` paths (rules, jobs with their cancel, status); `TINFIRM_RUN_REVIEW_TICK` and `_INITIAL_DELAY`; the web app's Findings page and its e2e test (`w7-governance.spec.ts`); the docs site's Findings page; CONVENTIONS §4, §6, §8, §15.24 and §15.33; PLATFORM §9; the threat model's 7.9, 7.14, 8.24, R13 and the new 9.13
@@ -95,11 +95,13 @@ _Amended by [ADR-0142](0142-checks-of-tool-calls.md) (2026-12-31): a company may
 - **A record per agent of the systems it wrote on**, kept by the worker. Rejected for a read of the chain as of the run's start: a record kept forward cannot answer for a past run, which a job over past runs needs.
 - **Enterprise only.** Not chosen: the owner confirmed Pro and Enterprise on 2026-12-16. The review reads the audit log, whose tools are Pro's.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-Three things about what the rules will and will not do, which only the owner can weigh:
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all"). Points 4, 10 and 12 were not in that list: they are the author's choices, as built.
 
-- **`tool-volume` will be the noisiest rule.** An agent with many short chats and one regular heavy run (a nightly batch that is under 5% of its runs) is flagged every time and never becomes usual: the 95th percentile never includes the batch, and the baseline mixes chats and trigger work. Options: a baseline per trigger (needs the trigger in `tool.called`); a finding only the first time; or leave it, at `LOW`.
+Three things about what the rules will and will not do:
+
+- **`tool-volume` will be the noisiest rule.** An agent with many short chats and one regular heavy run (a nightly batch that is under 5% of its runs) is flagged every time and never becomes usual: the 95th percentile never includes the batch, and the baseline mixes chats and trigger work. Options: a baseline per trigger (needs the trigger in `tool.called`); a finding only the first time; or leave it, at `LOW`. *"Keep it, at low severity".*
 - **Answered by the owner on 2026-12-31** ("The check needs to be smarter and there should be some evaluation of the new system call if it looks malicious"), and built as [ADR-0142](0142-checks-of-tool-calls.md). The point was: **`unusual-write` does not cover a personal conversation without a subject**, which is threat 8.24's own case: without a subject there is no "other system". And a tool of an MCP server whose effect nobody confirmed is audited as not `READ`, so a read tool of a new server set to `ALLOW` raises a `HIGH` finding on its first use; the finding says that the effect is unconfirmed. Whether to cover conversations without a subject, and how, is open.
 - **Answered by the owner on 2026-12-31** ("Needs to be smarter than just simple rule"), and built as [ADR-0142](0142-checks-of-tool-calls.md), decision 12. The point was: **`access-requests` fires on a coding agent's first run in a new conversation** that asks for its registry, CDN and download hosts, each of which is already an approval card a person decides. And four requests a run, or one wildcard host, pass under it.
 
@@ -113,13 +115,12 @@ The decisions this ADR took where the brief left them open:
 6. **Who triages:** `VIEW_AUDIT` covers reading, setting a status, and starting and cancelling a job; no new permission.
 7. **The job's bounds:** a period of at most 366 days, one job per company at a time, 10 seconds of each tick, cancelled by an admin, `FAILED` after five passes that could not read.
 8. **One finding per run and rule across versions:** a later version never replaces or adds to an earlier finding.
-9. **Findings are kept without a period**, as the chain is; an erasure clears their notes only, in every conversation it reaches.
+9. **Findings are kept without a period**, as the chain is; an erasure clears their notes only, in every conversation it reaches. *"Keep them for good".*
 10. **Four new audit actions**, `run_finding.opened` among them: a finding's existence is in the chain, so a deleted row is noticed.
-11. **The inbox**: see "Confirmed by the owner".
+11. **An inbox item for serious findings** (decision 13). The first version showed findings on their page only. *"Inbox notice for serious ones".*
 12. **The run's link:** the finding's page links to the run only for a reader who may open its conversation, as it does for the conversation.
 13. **A run given up after three failed evaluations** is counted and shown, not retried for ever; a job over its period checks it again.
 
-Confirmed by the owner:
+Confirmed before:
 
 - **The edition** (decision 11), on 2026-12-16: Pro and Enterprise (`RUN_REVIEW`), not Enterprise only.
-- **An inbox item for serious findings** (decision 13), on 2026-12-31. The first version showed findings on their page only; the owner chose "Inbox notice for serious ones" instead.

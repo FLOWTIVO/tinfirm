@@ -1,8 +1,8 @@
 # ADR-0138: Test cases for an agent
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose fifth is this one: save a past conversation's start as a test case of the agent, run a draft of the agent on its cases with the writes held as proposals, show the new result beside the old one, and let a person judge it. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose fifth is this one: save a past conversation's start as a test case of the agent, run a draft of the agent on its cases with the writes held as proposals, show the new result beside the old one, and let a person judge it. They answered the points under "Confirmed by the owner" on 2026-12-30 and 2026-12-31
 - Edition: the core, in every edition
 - Sources: [ADR-0126](0126-shadow-mode-for-a-trigger.md) (the gate that holds every write), [ADR-0105](0105-the-reveal-is-the-gate.md), [the package 3 contract](../reviews/2026-10-12-package-3-contract.md) §5 (versions, settings and widening)
 - Changes: V113 (`agent_candidate`, `agent_test_case`, `agent_test`, `conversation.agent_candidate_id`); `AgentCandidates` and `SettingsOwner.Candidate` in the agent module; the conversation module's `AgentTests`; the retention sweep and the erasure; the API's tag `AgentTests`; the web app's page of the cases, the agent editor and the conversation page; [CONVENTIONS.md](../CONVENTIONS.md) §15.44
@@ -25,10 +25,12 @@ Two things need care. The runs cost money, once for each case. And a saved case 
 6. **Who edits the agent does all of this.** To save a personal conversation takes its own person as well: an Owner may read it, and may not hand it to the agent's editors. A test's result is its tester's alone, since it holds what their accounts read. The other editors see that it ran, on what, and the mark.
 7. **Nothing starts by itself.** No case is picked until a person picks it, and the button says how many it starts. The tester's budget or subscription limits the cost, as for any conversation of theirs.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **Who reads a saved case.** Everyone who may edit the agent: its owner and the company's Owners and Admins. The dialog says so before a conversation is saved. The alternative is a case only its author sees.
-2. **A case goes with its conversation.** It keeps no copy, so a company that keeps conversations for 90 days has cases for 90 days. The alternative is a copy that outlives the conversation, which an erasure would then have to find by its words.
+The owner answered each of these points on 2026-12-30 (the first) and 2026-12-31; the quote in italics is the answer.
+
+1. **Who reads a saved case.** Everyone who may edit the agent: its owner and the company's Owners and Admins. The dialog says so before a conversation is saved. The alternative is a case only its author sees. *"Everyone who edits it".*
+2. **A case goes with its conversation.** It keeps no copy, so a company that keeps conversations for 90 days has cases for 90 days. The alternative is a copy that outlives the conversation, which an erasure would then have to find by its words. *"Delete them together".*
 
 ## Consequences
 

@@ -1,8 +1,8 @@
 # ADR-0128: Access reviews for agents
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
-- Decided by: the owner (open; the points under "For the owner to confirm" are the author's choices)
+- Decided by: the owner: the edition on 2026-12-16, and the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition (confirmed by the owner on 2026-12-16: "The split is correct.")
 - Sources: [ADR-0010](0010-hash-chained-audit-log.md), [ADR-0058](0058-authority-from-the-audience.md), [ADR-0103](0103-shared-agent-changes-need-acceptance.md), [ADR-0077](0077-licence-editions-and-seats.md); [CONVENTIONS.md](../CONVENTIONS.md) §8, §15.5, §15.7; the [threat model](../threat-model.md), 7.14 and 8.24; the code as of this date: `ToolAudit`, `RunCompletion`, `AgentService`, `InboxItems`
 - Changes: V098 (`agent_access_usage`, `access_review_settings`, `agent.access_review_from`, `.access_reviewed_at`, `.access_reviewed_by`); the agent module's `AgentAccessUsage`, `AccessReviews` and its port `AgentTriggers`; the audit actions `agent.access_reviewed` and `access_review_settings.changed`; the problem code `AGENT_VERSION_CHANGED`; the API's `GET` and `POST /agents/{agentId}/access-review`, `POST /agents/{agentId}/access-review/removals`, `GET /access-reviews`, `GET` and `PUT /access-review-settings`, and the inbox kind `ACCESS_REVIEW`; the web app's panel on the agent's page; CONVENTIONS §15.30
@@ -33,9 +33,11 @@ The audit log already says what an agent used: every tool call that reached its 
 9. **Admins see what is overdue.** `GET /access-reviews` (OWNER, ADMIN) lists the agents whose review is due, the longest overdue first, with the owner and the last review.
 10. **Every rule is the server's.** Who sees the panel and who removes and marks is `Agents.access`' edit right; another company's agent, and an agent the caller does not see, is 404. A Viewer who owns an agent reads its review and changes nothing (`403 VIEWER_READ_ONLY`).
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **The count of triggers the caller does not see.** `hiddenTriggers` tells an agent's editor how many triggers of other people use the agent. No endpoint tells them that today: what a member may not see is otherwise as an unknown id (CONVENTIONS §6). For it: the editor is warned before a removal breaks someone's trigger, which is what the review is for, and they learn a number, never a name or an author. Against it: it reveals that such triggers exist, and a change of the number tells when one is created or deleted. The alternative is to warn without a number ("other people's triggers may use it"), which says less to an editor of an agent no one else uses.
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all"). Point 5 was not in that list: it is the author's choice, as built.
+
+1. **The count of triggers the caller does not see.** `hiddenTriggers` tells an agent's editor how many triggers of other people use the agent. No endpoint tells them that today: what a member may not see is otherwise as an unknown id (CONVENTIONS §6). For it: the editor is warned before a removal breaks someone's trigger, which is what the review is for, and they learn a number, never a name or an author. Against it: it reveals that such triggers exist, and a change of the number tells when one is created or deleted. The alternative is to warn without a number ("other people's triggers may use it"), which says less to an editor of an agent no one else uses. *"Show the number".*
 2. **Repositories are counted by pushes only**, and so are never called unused (decision 2). Counting the runs that cloned a repository needs `run.assigned` to name them, a change of an audit action left out of this version.
 3. **Network hosts have no usage.** They are listed, removable and marked "not recorded". Usage needs the runner host's egress proxy to report the hosts a run reached: a change of the runner protocol, not in this version.
 4. **A failed call counts as use.** A call that the system refused still shows that the agent needs the tool.
@@ -43,12 +45,12 @@ The audit log already says what an agent used: every tool call that reached its 
 6. **The panel removes; it does not lower.** `ALLOW` to `ASK` and `WRITE` to `READ` stay in the editor.
 7. **Agents from before the upgrade are due 90 days after it**, not on its first day: no review was possible before, and a company would otherwise meet an inbox full of reminders.
 8. **A paused agent is still due**: it is resumed with the same ceiling.
-9. **The interval's range is 30 to 365 days**, and the reminder cannot be turned off.
+9. **The interval's range is 30 to 365 days**, and the reminder cannot be turned off. *"Always on".*
 10. **An owner who cannot act loses the reminder to the admins, not the agent.** The agent stays theirs; when they are resumed, or a member again, the reminder is theirs again. Escalation of a reminder an able owner ignores is out of scope: admins see the agent in the overdue list.
 11. **The usage rows are kept while the agent's row exists**, a deleted agent's included: at most one row per item and day of use, with no personal data. They are not part of retention.
 12. **"Mark as reviewed" does not require that every item was used or removed**, only that the version is the one shown. The audit event's counts say what the reviewer left.
 
-### Confirmed
+### Confirmed before
 
 - **Edition** (the owner, 2026-12-16, asked whether these features are core or paid: "The split is correct."). The whole feature is in the core, in every edition: it is a safety control (ADR-0077; `docs-site/content/admin-guide/editions.md`, "Safety"). Community shows the audit's last 90 days in the app, and the panel shows a "last used" date older than that: a date and a count, never an event.
 

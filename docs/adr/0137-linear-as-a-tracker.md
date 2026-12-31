@@ -1,8 +1,8 @@
 # ADR-0137: Linear as a tracker
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
-- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose fourth is this one: Linear with what Jira has, read by polling, with the events created, assigned, mentioned, commented, status, label and closed, a write-back of comments, statuses and labels, and both members' own accounts and service accounts. The points under "For the owner to confirm" are the author's choices
+- Decided by: the owner, who asked on 2026-12-30 for the features of a list whose fourth is this one: Linear with what Jira has, read by polling, with the events created, assigned, mentioned, commented, status, label and closed, a write-back of comments, statuses and labels, and both members' own accounts and service accounts. They answered the points under "Confirmed by the owner" on 2026-12-31
 - Edition: the core, in every edition
 - Sources: [the package 4 contract](../reviews/2026-10-12-package-4-contract.md) §5.4 to §5.6 (polls, edges, the write-back); [the package 3 contract](../reviews/2026-10-12-package-3-contract.md) §5.4 (fixed tools); [ADR-0093](0093-jira-cloud-service-accounts-by-client-credentials.md); Linear's documentation and its published GraphQL schema, read on 2026-12-30: [GraphQL](https://linear.app/developers/graphql), [filtering](https://linear.app/developers/filtering), [pagination](https://linear.app/developers/pagination), [rate limits](https://linear.app/developers/rate-limiting), [OAuth](https://linear.app/developers/oauth-2-0-authentication)
 - Changes: V112 (the kind `LINEAR` in `external_system`, `agent_system` and `trigger`); the package `system.internal.linear`; `SystemKind.workflow`, `jira` and `codeHost`; `SystemPolls.Listing.Kind`; `OAuthProfile`; the API's `SystemKind`; the web app's systems, agents, triggers and accounts; [CONVENTIONS.md](../CONVENTIONS.md) §15.43
@@ -31,9 +31,11 @@ Linear differs from the other four in ways that decide the design:
 7. **A label nobody made is refused.** GitHub and GitLab create one. In Linear a label belongs to a team or the workspace and has a colour and a group, so Tinfirm uses those there are.
 8. **A search of Tinfirm's own form.** Linear has filters and no query language. The tool takes words and qualifiers, such as `login team:ENG status:"In Progress" is:open`, and the server writes the filter. An agent never sends GraphQL.
 
-## For the owner to confirm
+## Confirmed by the owner
 
-1. **Documents are not uploaded.** Linear takes a file through a separate upload address, with headers of its own. The comment links to the conversation, where the documents are. **Attach the documents** stays Jira's.
+The owner answered these points on 2026-12-31. A quote in italics is the answer to a question of its own; the points without one were put to them in one list and accepted as built ("Accept them all").
+
+1. **Documents are not uploaded.** Linear takes a file through a separate upload address, with headers of its own. The comment links to the conversation, where the documents are. **Attach the documents** stays Jira's. *"Yes, link only".*
 2. **No conditions on the type.** Linear's issues have none; teams use labels.
 
 ## Consequences
