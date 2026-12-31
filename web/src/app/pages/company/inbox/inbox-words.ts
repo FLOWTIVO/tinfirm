@@ -8,6 +8,7 @@ import type {
   InboxItem,
   InboxItemKind,
   InboxLicence,
+  InboxToolsChanged,
   InboxTrigger,
   MyAccount,
   QueueReasonCode,
@@ -19,6 +20,7 @@ import {
   decisionTitle,
   toolCallWhat,
 } from '../../../shared/decision-card';
+import { joinWords } from '../../../shared/governance-labels';
 import type { QueuedRun } from '../../../shared/queue-reason';
 import { failureClassLabel, stoppedAtTimeLimit } from '../../../shared/run-status';
 import { formatDay, formatUsd, plural } from '../../../shared/labels';
@@ -56,6 +58,8 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   ACCESS_REVIEW: 'notices',
   // What an agent told the reader with its tool `notify` (ADR-0133).
   NOTIFICATION: 'notices',
+  // Tools of an MCP server that changed after the reader or another admin confirmed them (ADR-0134).
+  TOOLS_CHANGED: 'notices',
 };
 
 export interface InboxGroupView {
@@ -307,6 +311,30 @@ function draftsView(drafts: InboxDrafts): InboxRowView {
         : drafts.titles.join(', ') + (more > 0 ? ` and ${more} more` : ''),
     tone: 'human',
     link: { label: 'Review', commands: ['drafts', drafts.firstDraftId] },
+    action: null,
+  };
+}
+
+/** An MCP server's confirmed tools that changed on the server, which the reader confirms again (ADR-0134). */
+function toolsChangedView(changed: InboxToolsChanged): InboxRowView {
+  const [first] = changed.tools;
+  const more = changed.count - changed.tools.length;
+  const names = more > 0 ? [...changed.tools, `${more} more`] : changed.tools;
+  const one = changed.count === 1 && first;
+  return {
+    kind: 'Tools changed',
+    title: one
+      ? `${changed.systemName} changed its tool ${first}`
+      : `${changed.systemName} changed ${changed.count} of its tools`,
+    body: one
+      ? 'It counts as a write until you confirm it again.'
+      : `${joinWords(names)} count as writes until you confirm them again.`,
+    tone: 'human',
+    link: {
+      label: 'Review',
+      commands: ['systems', changed.systemId],
+      queryParams: { tab: 'tools' },
+    },
     action: null,
   };
 }
@@ -641,6 +669,9 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         action: null,
       };
     }
+    case 'TOOLS_CHANGED':
+      if (!item.toolsChanged) break;
+      return toolsChangedView(item.toolsChanged);
     case 'DEPARTURE': {
       const d = item.departure!;
       return {

@@ -29,11 +29,12 @@ import {
 } from '../../../testing/test-helpers';
 import {
   asksForCredential,
+  newAtRefresh,
   readWith,
   refreshSummary,
   suggestion,
   SystemTools,
-  unconfirmedBecause,
+  toConfirmFirst,
   whyNotRead,
 } from './system-tools';
 
@@ -122,17 +123,26 @@ describe('suggestion', () => {
   });
 });
 
-describe('unconfirmedBecause', () => {
-  const refreshed = { ok: true, added: ['a'], unconfirmed: ['b'] };
+describe('toConfirmFirst', () => {
+  it('puts the tools that changed on the server before those nobody confirmed yet', () => {
+    const tools = [
+      mcpTool({ name: 'new' }),
+      mcpTool({ name: 'reads', effect: 'READ' }),
+      mcpTool({ name: 'changed', confirmationLostAt: '2026-12-29T02:00:00Z' }),
+    ];
+    expect(toConfirmFirst(tools).map((tool) => tool.name)).toEqual(['changed', 'new']);
+  });
+});
+
+describe('newAtRefresh', () => {
   it.each`
-    name   | refresh                                      | says
-    ${'a'} | ${refreshed}                                 | ${'New at the last refresh'}
-    ${'b'} | ${refreshed}                                 | ${'Changed at the last refresh, so it needs confirming again'}
-    ${'c'} | ${refreshed}                                 | ${null}
-    ${'a'} | ${null}                                      | ${null}
-    ${'a'} | ${{ ok: false, added: [], unconfirmed: [] }} | ${null}
-  `('says why $name waits: $says', ({ name, refresh, says }) => {
-    expect(unconfirmedBecause(name, refresh)).toBe(says);
+    name   | refresh                       | is
+    ${'a'} | ${{ ok: true, added: ['a'] }} | ${true}
+    ${'b'} | ${{ ok: true, added: ['a'] }} | ${false}
+    ${'a'} | ${{ ok: false, added: [] }}   | ${false}
+    ${'a'} | ${null}                       | ${false}
+  `('says whether $name is new: $is', ({ name, refresh, is }) => {
+    expect(newAtRefresh(name, refresh)).toBe(is);
   });
 });
 
@@ -280,6 +290,23 @@ describe('SystemTools', () => {
       'true',
     );
     expect(text(archive.querySelector('label[for="tool-enabled-archive_note"]'))).toContain('Off');
+  });
+
+  it('puts a tool that changed on the server first, and says when it changed', async () => {
+    const changed = {
+      ...CATALOGUE[1],
+      confirmationLostAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+    };
+    await create(NOTES, [CATALOGUE[0], changed]);
+    expect(
+      Array.from(el().querySelectorAll('[data-effect]')).map((li) =>
+        li.getAttribute('data-testid'),
+      ),
+    ).toEqual(['tool-create_note', 'tool-search_notes']);
+    expect(text(tool('create_note').querySelector('[data-testid=tool-changed]'))).toBe(
+      'Changed on the server 3 hours ago, so it needs confirming again',
+    );
+    expect(tool('search_notes').querySelector('[data-testid=tool-changed]')).toBeNull();
   });
 
   it('says when every tool’s effect is confirmed', async () => {

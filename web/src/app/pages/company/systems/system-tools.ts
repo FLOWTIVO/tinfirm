@@ -123,17 +123,21 @@ export function suggestion(tool: Pick<SystemTool, 'effect' | 'suggestedEffect'>)
   }
 }
 
-/** Why a tool waits to be confirmed, as the last refresh here found it: new, or changed. */
-export function unconfirmedBecause(
+/** Whether the last refresh here found the tool: it is new, so nobody confirmed it yet. */
+export function newAtRefresh(
   name: string,
-  refreshed: Pick<SystemToolRefresh, 'ok' | 'added' | 'unconfirmed'> | null,
-): string | null {
-  if (!refreshed?.ok) return null;
-  if (refreshed.added.includes(name)) return 'New at the last refresh';
-  if (refreshed.unconfirmed.includes(name)) {
-    return 'Changed at the last refresh, so it needs confirming again';
-  }
-  return null;
+  refreshed: Pick<SystemToolRefresh, 'ok' | 'added'> | null,
+): boolean {
+  return !!refreshed?.ok && refreshed.added.includes(name);
+}
+
+/** The tools to confirm: first those that were confirmed and changed on the server since (ADR-0134). */
+export function toConfirmFirst(tools: readonly SystemTool[]): SystemTool[] {
+  const pending = tools.filter((tool) => tool.effect === 'UNKNOWN');
+  return [
+    ...pending.filter((tool) => tool.confirmationLostAt),
+    ...pending.filter((tool) => !tool.confirmationLostAt),
+  ];
 }
 
 /** How often the list is read while Tinfirm reads the server's tools, and how many times at most: a minute. */
@@ -190,7 +194,7 @@ export interface ToolsSummary {
  * for every agent. Tinfirm reads the catalogue by itself (ADR-0134), and the section follows a read
  * that is due and says when the next one is, or what it lacks for it; a refresh reads it at once. New
  * tools come unconfirmed, and a tool whose description, schema or hints changed loses its
- * confirmation (security review, row 13).
+ * confirmation (security review, row 13): it comes first, and says when it changed.
  */
 @Component({
   selector: 'app-system-tools',
@@ -526,8 +530,14 @@ export interface ToolsSummary {
                       <span class="text-human font-semibold" data-testid="tool-effect"
                         >Counts as a write until you say</span
                       >
-                      @if (because(tool.name); as why) {
-                        · {{ why }}
+                      @if (tool.confirmationLostAt; as changedAt) {
+                        ·
+                        <span data-testid="tool-changed"
+                          >Changed on the server <app-time [value]="changedAt" />, so it needs
+                          confirming again</span
+                        >
+                      } @else if (isNew(tool.name)) {
+                        · New at the last refresh
                       }
                       · <span data-testid="tool-suggestion">{{ suggestionOf(tool) }}</span>
                     </span>
@@ -822,9 +832,7 @@ export class SystemTools {
   );
   /** The tools whoever manages the server is to confirm, first; for anyone else none are. */
   protected readonly pending = computed(() =>
-    this.catalogue() && this.canManage()
-      ? this.tools().filter((tool) => tool.effect === 'UNKNOWN')
-      : [],
+    this.catalogue() && this.canManage() ? toConfirmFirst(this.tools()) : [],
   );
   protected readonly rest = computed(() => {
     const pending = new Set(this.pending());
@@ -1007,8 +1015,8 @@ export class SystemTools {
     return suggestion(tool);
   }
 
-  protected because(name: string): string | null {
-    return unconfirmedBecause(name, this.refreshed());
+  protected isNew(name: string): boolean {
+    return newAtRefresh(name, this.refreshed());
   }
 
   protected effectLabel(effect: ToolEffect): string {

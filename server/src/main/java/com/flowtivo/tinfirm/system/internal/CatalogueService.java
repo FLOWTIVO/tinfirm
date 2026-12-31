@@ -407,13 +407,13 @@ class CatalogueService {
 
     private SystemTool fixed(ToolInfo tool) {
         return mapper.toDto(new SystemMapper.ToolDetails(tool.name(), tool.title(), tool.description(),
-                Json.asMap(tool.inputSchema()), tool.effect(), null, null, null, true, true));
+                Json.asMap(tool.inputSchema()), tool.effect(), null, null, null, null, true, true));
     }
 
     private SystemTool catalogued(CatalogueStore.ToolRow tool) {
         return mapper.toDto(new SystemMapper.ToolDetails(tool.name(), tool.title(), tool.description(),
                 Json.asMap(tool.inputSchema()), tool.effect(), suggested(tool.hintReadOnly(), tool.hintDestructive()),
-                tool.hintReadOnly(), tool.hintDestructive(), tool.enabled(), false));
+                tool.hintReadOnly(), tool.hintDestructive(), tool.confirmationLostAt(), tool.enabled(), false));
     }
 
     /**

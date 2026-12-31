@@ -61,6 +61,7 @@ const SHOWN_AS: Record<InboxItemKind, string> = {
   ACCESS_REVIEW: '[data-testid=inbox-notice][data-kind=ACCESS_REVIEW]',
   SECURITY_FINDINGS: '[data-testid=inbox-need][data-kind=SECURITY_FINDINGS]',
   NOTIFICATION: '[data-testid=inbox-notice][data-kind=NOTIFICATION]',
+  TOOLS_CHANGED: '[data-testid=inbox-notice][data-kind=TOOLS_CHANGED]',
 };
 
 describe('Inbox (plan §5)', () => {
@@ -201,8 +202,8 @@ describe('Inbox (plan §5)', () => {
     ]);
     expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(6);
     expect(q('[data-testid=inbox-turns]')?.querySelectorAll('app-inbox-row')).toHaveLength(2);
-    // Twelve notices, and the trigger's own (W5).
-    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(13);
+    // Thirteen notices, and the trigger's own (W5).
+    expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(14);
     expect(
       q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-trigger-item'),
     ).toHaveLength(1);
@@ -212,7 +213,7 @@ describe('Inbox (plan §5)', () => {
     expect(q('[data-testid=inbox-given]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
     expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-need')).toHaveLength(0);
     expect(pillCount('given')).toBe('1');
-    expect(pillCount('notices')).toBe('13');
+    expect(pillCount('notices')).toBe('14');
     expect(q('[data-filter=needs] span')?.className).toContain('text-human');
     expect(q('[data-filter=turns] span')?.className).not.toContain('text-human');
     expect(q('[data-testid=inbox-truncated]')).toBeNull();
