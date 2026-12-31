@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.run.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,16 +15,12 @@ import com.flowtivo.tinfirm.shared.api.model.RunEventType;
 import com.flowtivo.tinfirm.shared.web.EventStreamSupport;
 
 @RestController
+@RequiredArgsConstructor
 class RunsController implements RunsApi {
 
     private final RunService runs;
 
     private final RunEventService events;
-
-    RunsController(RunService runs, RunEventService events) {
-        this.runs = runs;
-        this.events = events;
-    }
 
     @Override
     public ResponseEntity<Run> getRun(UUID companyId, UUID runId) {

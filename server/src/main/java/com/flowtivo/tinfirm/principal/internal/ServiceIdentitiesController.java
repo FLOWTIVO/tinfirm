@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.principal.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,13 +17,10 @@ import com.flowtivo.tinfirm.shared.api.model.ServiceIdentityUpdateRequest;
 import com.flowtivo.tinfirm.shared.api.model.ServiceIdentityUsersRequest;
 
 @RestController
+@RequiredArgsConstructor
 class ServiceIdentitiesController implements ServiceIdentitiesApi {
 
     private final ServiceIdentityService service;
-
-    ServiceIdentitiesController(ServiceIdentityService service) {
-        this.service = service;
-    }
 
     @Override
     public ResponseEntity<ServiceIdentityPage> listServiceIdentities(UUID companyId, Integer limit,

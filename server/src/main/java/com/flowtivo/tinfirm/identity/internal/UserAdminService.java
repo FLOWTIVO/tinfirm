@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.context.ApplicationEventPublisher;
@@ -32,6 +33,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 
 /** User administration for instance admins. The last active instance admin cannot be demoted or deactivated. */
 @Service
+@RequiredArgsConstructor
 class UserAdminService {
 
     private final UserRepository users;
@@ -49,18 +51,6 @@ class UserAdminService {
     private final ApplicationEventPublisher events;
 
     private final Licensing licensing;
-
-    UserAdminService(UserRepository users, UserAccounts accounts, UserSessions sessions, AuditLog auditLog,
-            UserMapper mapper, TimeSource time, ApplicationEventPublisher events, Licensing licensing) {
-        this.licensing = licensing;
-        this.events = events;
-        this.users = users;
-        this.accounts = accounts;
-        this.sessions = sessions;
-        this.auditLog = auditLog;
-        this.mapper = mapper;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public UserPage list(@Nullable Integer limit, @Nullable String cursor) {

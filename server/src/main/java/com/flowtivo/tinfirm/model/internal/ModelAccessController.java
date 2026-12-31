@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.model.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -11,6 +12,7 @@ import com.flowtivo.tinfirm.shared.api.model.ModelAccessView;
 import com.flowtivo.tinfirm.shared.api.model.ModelKeyRequest;
 
 @RestController
+@RequiredArgsConstructor
 class ModelAccessController implements ModelAccessApi {
 
     private final ModelAccessService access;
@@ -18,12 +20,6 @@ class ModelAccessController implements ModelAccessApi {
     private final ModelKeyRotationService rotation;
 
     private final ProvidedKeyService provided;
-
-    ModelAccessController(ModelAccessService access, ModelKeyRotationService rotation, ProvidedKeyService provided) {
-        this.access = access;
-        this.rotation = rotation;
-        this.provided = provided;
-    }
 
     @Override
     public ResponseEntity<ModelAccessView> getMyModelAccess(UUID companyId) {

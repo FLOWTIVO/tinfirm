@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.config.TinfirmProperties;
@@ -26,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
  * which Safari shows by itself; the web app's worker ({@code push-worker.js}) shows it in the other browsers.
  */
 @Component
+@RequiredArgsConstructor
 class PushChannel implements Channel {
 
     /** What a lock screen shows at most; the inbox has the rest. */
@@ -49,12 +51,6 @@ class PushChannel implements Channel {
         .maximumSize(1000)
         .expireAfterWrite(SIGNED.dividedBy(2))
         .build();
-
-    PushChannel(PushCalls push, TinfirmProperties properties, TimeSource time) {
-        this.push = push;
-        this.properties = properties;
-        this.time = time;
-    }
 
     @Override
     public ChannelKind kind() {

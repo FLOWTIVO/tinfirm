@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.access.CompanyRole;
  * Inside the transaction of the change, so that it is never seen half applied.
  */
 @Component
+@RequiredArgsConstructor
 class DecisionRouting {
 
     private final DecisionStore decisions;
@@ -37,15 +39,6 @@ class DecisionRouting {
     private final Principals principals;
 
     private final GroupMembership groups;
-
-    DecisionRouting(DecisionStore decisions, ConversationStore conversations, DecisionOps ops, Principals principals,
-            GroupMembership groups) {
-        this.decisions = decisions;
-        this.conversations = conversations;
-        this.ops = ops;
-        this.principals = principals;
-        this.groups = groups;
-    }
 
     @EventListener
     void roleChanged(MemberEvents.MemberRoleChanged event) {

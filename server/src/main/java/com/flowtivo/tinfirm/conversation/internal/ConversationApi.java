@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.shared.api.model.SubjectPage;
  * authorises the caller first.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationApi implements ConversationReads, ConversationCommands {
 
     private final ConversationService conversations;
@@ -40,14 +42,6 @@ class ConversationApi implements ConversationReads, ConversationCommands {
     private final InboxService inbox;
 
     private final AttachmentService attachments;
-
-    ConversationApi(ConversationService conversations, DecisionService decisions, InboxService inbox,
-            AttachmentService attachments) {
-        this.conversations = conversations;
-        this.decisions = decisions;
-        this.inbox = inbox;
-        this.attachments = attachments;
-    }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
 
@@ -108,13 +102,6 @@ class ConversationApi implements ConversationReads, ConversationCommands {
     public Submitted<Conversation> start(UUID companyId, ConversationStartRequest request,
             @Nullable String idempotencyKey) {
         return conversations.start(companyId, request, ConversationInfo.Origin.APP, 0, idempotencyKey);
-    }
-
-    @Override
-    public Submitted<Conversation> startFromClient(UUID companyId, ConversationStartRequest request, int perHour,
-            @Nullable String idempotencyKey) {
-        return ClientView.ofConversation(ConversationView.CLIENT,
-                conversations.start(companyId, request, ConversationInfo.Origin.CLIENT, perHour, idempotencyKey));
     }
 
     @Override

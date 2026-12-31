@@ -8,16 +8,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.CallChecks;
@@ -45,9 +44,9 @@ import tools.jackson.databind.node.ObjectNode;
  * leaves no event of its own beside {@code tool.called}.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class CallChecksImpl implements CallChecks {
-
-    private static final Logger log = LoggerFactory.getLogger(CallChecksImpl.class);
 
     /** How long the check after a call waits for its model: nobody waits for it. */
     static final Duration UNHURRIED = Duration.ofSeconds(30);
@@ -94,17 +93,6 @@ class CallChecksImpl implements CallChecks {
 
     /** The calls nothing flagged that could not be checked, by run, model and code: recorded once each. */
     private final Recent unchecked = new Recent();
-
-    CallChecksImpl(RunReviewSettingsStore settings, CallRules rules, ConversationWords words, Systems systems,
-            RunReviewJudge judge, Licensing licensing, SystemTransactions transactions) {
-        this.settings = settings;
-        this.rules = rules;
-        this.words = words;
-        this.systems = systems;
-        this.judge = judge;
-        this.licensing = licensing;
-        this.transactions = transactions;
-    }
 
     @PreDestroy
     void shutdown() {

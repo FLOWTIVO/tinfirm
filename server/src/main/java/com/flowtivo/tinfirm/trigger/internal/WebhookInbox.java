@@ -12,9 +12,9 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -76,9 +76,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Refusals are audited as {@code webhook.refused}, once a minute per system and reason, with their count.
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class WebhookInbox {
-
-    private static final Logger log = LoggerFactory.getLogger(WebhookInbox.class);
 
     static final String PATH = "/api/hooks/{systemId}";
 
@@ -123,19 +123,6 @@ class WebhookInbox {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    WebhookInbox(WebhookSystems webhookSystems, ObjectProvider<WebhookLimits> limits, WebhookLimiter limiter,
-            WebhookReceiver receiver, CompanySwitches switches, SystemTransactions transactions, AuditLog auditLog,
-            TimeSource time) {
-        this.webhookSystems = webhookSystems;
-        this.limits = limits;
-        this.limiter = limiter;
-        this.receiver = receiver;
-        this.switches = switches;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @PostMapping(PATH)
     ResponseEntity<?> receive(@PathVariable("systemId") String systemId, HttpServletRequest request)

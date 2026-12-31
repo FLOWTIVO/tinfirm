@@ -15,9 +15,9 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,9 +48,9 @@ import com.flowtivo.tinfirm.trigger.TriggerRepeat;
  * its row is locked with the others', in the same order.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class SubjectHandling {
-
-    private static final Logger log = LoggerFactory.getLogger(SubjectHandling.class);
 
     private final PollStore store;
 
@@ -70,17 +70,6 @@ class SubjectHandling {
     private static final Set<TriggerEvent> OBSERVED = Set.of(TriggerEvent.UPDATED, TriggerEvent.STATUS_ENTERED,
             TriggerEvent.LABEL_ADDED, TriggerEvent.LABEL_REMOVED, TriggerEvent.ASSIGNED,
             TriggerEvent.CHANGE_REQUEST_OPENED, TriggerEvent.CHANGE_REQUEST_UPDATED, TriggerEvent.CLOSED);
-
-    SubjectHandling(PollStore store, TriggerLocks locks, Firings firings, TriggerConversations conversations,
-            Conversations allConversations, ConversationLock conversationLock, ShadowConversations shadows) {
-        this.shadows = shadows;
-        this.store = store;
-        this.locks = locks;
-        this.firings = firings;
-        this.conversations = conversations;
-        this.allConversations = allConversations;
-        this.conversationLock = conversationLock;
-    }
 
     /**
      * What a pass knows when it handles a subject.

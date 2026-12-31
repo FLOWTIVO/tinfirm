@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.shared.licence.Licensing;
  * access check.
  */
 @Component
+@RequiredArgsConstructor
 class OutlookManifests implements OutlookAddIn {
 
     static final String FILE_NAME = "tinfirm-outlook-manifest.xml";
@@ -38,12 +40,6 @@ class OutlookManifests implements OutlookAddIn {
     private final TinfirmProperties tinfirm;
 
     private final Licensing licensing;
-
-    OutlookManifests(CompanyAccessGuard guard, TinfirmProperties tinfirm, Licensing licensing) {
-        this.guard = guard;
-        this.tinfirm = tinfirm;
-        this.licensing = licensing;
-    }
 
     @Override
     @Transactional(readOnly = true)

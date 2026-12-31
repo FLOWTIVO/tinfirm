@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -24,13 +25,10 @@ import tools.jackson.databind.JsonNode;
  * webhook's or a feed's delivery, a chat's thread or direct message). In the caller's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationLevels {
 
     private final Systems systems;
-
-    ConversationLevels(Systems systems) {
-        this.systems = systems;
-    }
 
     /** The strictest level of the systems, with the conversation's own level so far (none for a new one). */
     Strictest of(UUID companyId, ConversationInfo.@Nullable Subject subject, @Nullable String placeSystemId,

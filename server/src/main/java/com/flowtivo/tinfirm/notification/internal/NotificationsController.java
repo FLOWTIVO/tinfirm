@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.notification.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -17,16 +18,12 @@ import com.flowtivo.tinfirm.shared.api.model.TelegramBotRequest;
 import com.flowtivo.tinfirm.shared.api.model.TelegramLink;
 
 @RestController
+@RequiredArgsConstructor
 class NotificationsController implements NotificationsApi {
 
     private final NotificationSettingsService settings;
 
     private final MyNotificationsService mine;
-
-    NotificationsController(NotificationSettingsService settings, MyNotificationsService mine) {
-        this.settings = settings;
-        this.mine = mine;
-    }
 
     @Override
     public ResponseEntity<NotificationSettings> getNotificationSettings(UUID companyId) {

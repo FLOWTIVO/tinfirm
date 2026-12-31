@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.runner.RunnerMessages;
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * ({@link #mountNames}), which the prompt names too.
  */
 @Component
+@RequiredArgsConstructor
 class OutputPrompt implements TurnAttachments {
 
     /** Where the sandbox sees the conversation's files. */
@@ -39,12 +41,6 @@ class OutputPrompt implements TurnAttachments {
     private final OutputService outputs;
 
     private final SystemTransactions transactions;
-
-    OutputPrompt(AttachmentService attachments, OutputService outputs, SystemTransactions transactions) {
-        this.attachments = attachments;
-        this.outputs = outputs;
-        this.transactions = transactions;
-    }
 
     @Override
     public List<RunnerMessages.AssignedAttachment> attachments(TurnContext turn) {

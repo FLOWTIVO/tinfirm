@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.identity.internal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -12,6 +13,7 @@ import com.flowtivo.tinfirm.shared.api.model.OwnPasswordChangeRequest;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 
 @RestController
+@RequiredArgsConstructor
 class MeController implements MeApi {
 
     private final CurrentUserService currentUsers;
@@ -19,12 +21,6 @@ class MeController implements MeApi {
     private final PasswordService passwords;
 
     private final HttpServletRequest request;
-
-    MeController(CurrentUserService currentUsers, PasswordService passwords, HttpServletRequest request) {
-        this.currentUsers = currentUsers;
-        this.passwords = passwords;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<CurrentUser> getCurrentUser() {

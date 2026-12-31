@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -18,16 +19,12 @@ import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 
 /** {@link AgentReads} over the services the REST controller calls. */
 @Component
+@RequiredArgsConstructor
 class AgentReadsImpl implements AgentReads {
 
     private final AgentService agents;
 
     private final ReadinessService readiness;
-
-    AgentReadsImpl(AgentService agents, ReadinessService readiness) {
-        this.agents = agents;
-        this.readiness = readiness;
-    }
 
     @Override
     public AgentPage list(UUID companyId, @Nullable Boolean usable, @Nullable Integer limit, @Nullable String cursor) {

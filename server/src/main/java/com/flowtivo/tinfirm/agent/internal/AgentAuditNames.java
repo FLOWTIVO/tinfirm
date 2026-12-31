@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -16,13 +17,10 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * name at its deletion stays in its {@code agent.deleted} event's details.
  */
 @Component
+@RequiredArgsConstructor
 class AgentAuditNames implements AuditTargetNames {
 
     private final JdbcClient jdbc;
-
-    AgentAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {

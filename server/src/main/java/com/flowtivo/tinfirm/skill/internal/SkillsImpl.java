@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,16 +17,12 @@ import com.flowtivo.tinfirm.skill.Skills;
 
 /** {@link Skills}: the library's lookups for other modules, in the caller's transaction. */
 @Component
+@RequiredArgsConstructor
 class SkillsImpl implements Skills {
 
     private final SkillStore store;
 
     private final SkillCallers callers;
-
-    SkillsImpl(SkillStore store, SkillCallers callers) {
-        this.store = store;
-        this.callers = callers;
-    }
 
     @Override
     @Transactional(readOnly = true)

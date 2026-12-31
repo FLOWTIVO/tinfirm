@@ -13,9 +13,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentInfo;
@@ -60,9 +60,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Idempotent by the run and request id; written in one transaction with the check that the run still runs.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class NotifyTool implements ServerTools {
-
-    private static final Logger log = LoggerFactory.getLogger(NotifyTool.class);
 
     static final String NAME = "notify";
 
@@ -130,23 +130,6 @@ class NotifyTool implements ServerTools {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    NotifyTool(Conversations conversations, TriggerAudience triggers, Agents agents, Principals principals,
-            GroupMembership groups, RunReads runs, VaultService vault, NotificationStore store, Audience audience,
-            SystemTransactions transactions, AuditLog auditLog, TimeSource time) {
-        this.conversations = conversations;
-        this.triggers = triggers;
-        this.agents = agents;
-        this.principals = principals;
-        this.groups = groups;
-        this.runs = runs;
-        this.vault = vault;
-        this.store = store;
-        this.audience = audience;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     public List<RunnerMessages.ToolSpec> specs(ConversationInfo conversation, EffectiveSettings settings) {

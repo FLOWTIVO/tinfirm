@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * the caller's transaction, with the agent's row locked.
  */
 @Component
+@RequiredArgsConstructor
 class AgentVersions {
 
     static final String TARGET = "agent";
@@ -46,15 +48,6 @@ class AgentVersions {
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
-
-    AgentVersions(AgentStore store, AgentSkillStore pins, SettingsStore settings, AuditLog auditLog,
-            ApplicationEventPublisher events) {
-        this.store = store;
-        this.pins = pins;
-        this.settings = settings;
-        this.auditLog = auditLog;
-        this.events = events;
-    }
 
     /**
      * A version just written: its number, what it allows beyond the one before, and whether it changed the

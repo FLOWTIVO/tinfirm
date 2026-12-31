@@ -9,9 +9,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.chat.MemberMessages;
@@ -36,9 +36,9 @@ import com.flowtivo.tinfirm.system.ChatCalls;
  * seconds), a {@code 5xx} or no answer is tried again after 1, 2 and 4 seconds.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatPoster {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatPoster.class);
 
     static final int ATTEMPTS = 4;
 
@@ -81,10 +81,6 @@ class ChatPoster {
         Optional<T> optional() {
             return ok() ? Optional.ofNullable(value) : Optional.empty();
         }
-
-        <R> Sent<R> as() {
-            return new Sent<>(null, noBot, failure, partial);
-        }
     }
 
     /** What a post is for, recorded with it. */
@@ -105,14 +101,6 @@ class ChatPoster {
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    ChatPoster(ChatBot bot, ChatCalls calls, ChatStore store, SystemTransactions transactions, TimeSource time) {
-        this.bot = bot;
-        this.calls = calls;
-        this.store = store;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /**
      * Posts the message, split in parts; more than {@link ChatMarkdown#MAX_PARTS} post the first and then the whole
@@ -172,11 +160,6 @@ class ChatPoster {
             upload(companyId, systemId, target, "answer.md", message.markdown().getBytes(StandardCharsets.UTF_8));
         }
         return Sent.ok(Objects.requireNonNullElse(first, ""));
-    }
-
-    /** Replaces a message the bot posted. */
-    boolean update(UUID companyId, UUID systemId, Target target, String externalId, ChatCards.Message message) {
-        return update(companyId, systemId, target, externalId, message, Attempts.RETRIED).ok();
     }
 
     /** {@link #update}, made as {@code attempts} says, answering what came of it. */

@@ -7,9 +7,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.TransactionStatus;
@@ -46,9 +45,8 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
  * in CONVENTIONS §10): work left kept there, or a transaction still counted, is a bug, logged as an error; the work is
  * run and the thread's state is reset. It also forgets {@link #savedInThisWork}.
  */
+@Slf4j
 public final class AfterTransaction {
-
-    private static final Logger log = LoggerFactory.getLogger(AfterTransaction.class);
 
     private static final ThreadLocal<State> STATE = new ThreadLocal<>();
 

@@ -369,11 +369,6 @@ public final class JiraTracker implements Tracker {
         return comments;
     }
 
-    /** A user: Data Center's by name, Cloud's by account id; null without one (an app, a deleted account). */
-    static Subject.@Nullable User user(@Nullable JsonNode node, boolean cloud) {
-        return user(JiraIssues.user(node), cloud);
-    }
-
     private static Subject.@Nullable User user(JiraIssue.@Nullable User user, boolean cloud) {
         String name = user == null ? null : cloud ? user.accountId() : user.name();
         return name != null && !name.isBlank() ? new Subject.User(name, user.displayName()) : null;

@@ -4,9 +4,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentInfo;
@@ -38,9 +37,8 @@ import com.flowtivo.tinfirm.system.ChatSystemInfo;
  * from a linked member of the trigger's team (or its author), anyone else told so alone (§5.8).
  */
 @Component
+@Slf4j
 class ChatActions implements ChatInbox.Handler {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatActions.class);
 
     private final ChatInbox inbox;
 

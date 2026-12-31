@@ -9,9 +9,9 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -50,9 +50,9 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  * An error that cannot be sent to the client (no valid redirect URI, an unknown client) is 400 with the OAuth error.
  */
+@RequiredArgsConstructor
+@Slf4j
 final class AuthorizationResponses implements AuthenticationSuccessHandler, AuthenticationFailureHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(AuthorizationResponses.class);
 
     private static final OAuth2TokenType CODE = new OAuth2TokenType(OAuth2ParameterNames.CODE);
 
@@ -63,13 +63,6 @@ final class AuthorizationResponses implements AuthenticationSuccessHandler, Auth
     private final OAuth2AuthorizationService authorizations;
 
     private final OAuthGrantService grants;
-
-    AuthorizationResponses(OAuthResources resources, OAuth2AuthorizationService authorizations,
-            OAuthGrantService grants) {
-        this.resources = resources;
-        this.authorizations = authorizations;
-        this.grants = grants;
-    }
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,

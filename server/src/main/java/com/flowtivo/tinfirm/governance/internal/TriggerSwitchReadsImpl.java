@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +21,12 @@ import com.flowtivo.tinfirm.trigger.Triggers;
  * audit record ({@code trigger.paused}), not here.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerSwitchReadsImpl implements TriggerSwitchReads {
 
     private final Triggers triggers;
 
     private final TriggerConversations conversations;
-
-    TriggerSwitchReadsImpl(Triggers triggers, TriggerConversations conversations) {
-        this.triggers = triggers;
-        this.conversations = conversations;
-    }
 
     @Override
     @Transactional(readOnly = true)

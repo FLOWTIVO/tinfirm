@@ -5,11 +5,10 @@ import java.util.Date;
 import java.util.Objects;
 import java.util.Properties;
 
+import lombok.extern.slf4j.Slf4j;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.time.TimeSource;
@@ -32,9 +31,8 @@ import jakarta.mail.internet.MimeMessage;
  * repeat an address.
  */
 @Component
+@Slf4j
 class EmailChannel implements Channel {
-
-    private static final Logger log = LoggerFactory.getLogger(EmailChannel.class);
 
     private final MailProperties properties;
 

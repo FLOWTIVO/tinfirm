@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  */
 @Entity
 @Table(name = "secret")
+@Getter
 class SecretEntity {
 
     @Id
@@ -40,8 +42,10 @@ class SecretEntity {
 
     private @Nullable Instant lastAccessedAt;
 
+    /** The person who owns the secret (ADR-0049 §5), or null for a secret of the company. */
     private @Nullable UUID ownerUserId;
 
+    /** Whether Tinfirm keeps the secret for itself (the package 2 contract, §3.2), out of the Secrets API's reach. */
     private boolean internal;
 
     @Version
@@ -91,58 +95,8 @@ class SecretEntity {
         this.lastAccessedAt = now;
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getCompanyId() {
-        return companyId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    @Nullable
-    public String getDescription() {
-        return description;
-    }
-
-    public int getCurrentVersion() {
-        return currentVersion;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    @Nullable
-    public UUID getCreatedBy() {
-        return createdBy;
-    }
-
-    @Nullable
-    public Instant getLastAccessedAt() {
-        return lastAccessedAt;
-    }
-
-    /** The person who owns the secret (ADR-0049 §5), or null for a secret of the company. */
-    @Nullable
-    public UUID getOwnerUserId() {
-        return ownerUserId;
-    }
-
     /** Whether a person owns the secret. */
     boolean owned() {
         return ownerUserId != null;
-    }
-
-    /** Whether Tinfirm keeps the secret for itself (the package 2 contract, §3.2), out of the Secrets API's reach. */
-    public boolean isInternal() {
-        return internal;
     }
 }

@@ -11,9 +11,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -52,9 +52,9 @@ import com.flowtivo.tinfirm.vault.SecretWriter;
  * payer's waiting runs would start on it.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class KeySync {
-
-    private static final Logger log = LoggerFactory.getLogger(KeySync.class);
 
     /** How long a sync may hold a key's row; a replica that died lets go after it. */
     static final Duration LEASE = Duration.ofMinutes(2);
@@ -93,24 +93,6 @@ class KeySync {
     private final TimeSource time;
 
     private final BudgetAlertStore alerts;
-
-    KeySync(SystemTransactions transactions, ModelSettingsStore settingsStore, ModelKeyStore keys,
-            Principals principals, CompanyDirectory companies, Gateways gateways, GatewayAdapter adapter,
-            SecretWriter secrets, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
-            BudgetAlertStore alerts) {
-        this.alerts = alerts;
-        this.transactions = transactions;
-        this.settingsStore = settingsStore;
-        this.keys = keys;
-        this.principals = principals;
-        this.companies = companies;
-        this.gateways = gateways;
-        this.adapter = adapter;
-        this.secrets = secrets;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     /** What a sync did. */
     enum Result {

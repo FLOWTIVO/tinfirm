@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
  * {@code ee/} (ADR-0077, decision 1).
  */
 @Component
+@RequiredArgsConstructor
 class GmailMessagesImpl implements GmailMessages {
 
     /** Gmail's ids of messages: hex digits today; never anything that leaves the path. */
@@ -39,11 +41,6 @@ class GmailMessagesImpl implements GmailMessages {
     private final OutboundHttp http;
 
     private final GmailEndpoints endpoints;
-
-    GmailMessagesImpl(OutboundHttp http, GmailEndpoints endpoints) {
-        this.http = http;
-        this.endpoints = endpoints;
-    }
 
     @Override
     public CallResult<String> message(String userToken, String messageToken, String messageId) {

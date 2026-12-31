@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * listed and is lifted in every edition, as after a licence expired (ADR-0077, decisions 4 and 7).
  */
 @Service
+@RequiredArgsConstructor
 class HoldService {
 
     static final String TARGET = "legal_hold";
@@ -64,17 +66,6 @@ class HoldService {
     private final TimeSource time;
 
     private final ObjectProvider<LegalHolds> holds;
-
-    HoldService(RetentionStore store, Conversations conversations, Principals principals,
-            CompanyAccessGuard companyAccess, AuditLog auditLog, TimeSource time, ObjectProvider<LegalHolds> holds) {
-        this.holds = holds;
-        this.store = store;
-        this.conversations = conversations;
-        this.principals = principals;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * {@code GET /holds/conversations/{key}}: a conversation to hold, by its key, to set a hold on ({@link LegalHolds}).

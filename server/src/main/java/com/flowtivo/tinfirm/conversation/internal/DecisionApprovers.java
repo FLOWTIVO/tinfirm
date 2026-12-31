@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.audit.AuditAction;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * count of those that count.
  */
 @Component
+@RequiredArgsConstructor
 class DecisionApprovers {
 
     /** Why an approval lapsed, as {@code decision.approval_lapsed} names it. */
@@ -43,15 +45,6 @@ class DecisionApprovers {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    DecisionApprovers(DecisionApprovalStore approvals, DecisionPresenter presenter, Principals principals,
-            AuditLog auditLog, TimeSource time) {
-        this.approvals = approvals;
-        this.presenter = presenter;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /** Whether the principal is an approver of the decision now, as its routing, the roles and the groups are now. */
     boolean eligible(DecisionStore.DecisionRow decision, ConversationInfo conversation, UUID principalId) {

@@ -19,9 +19,6 @@ import com.flowtivo.tinfirm.shared.api.model.SpendSource;
  */
 public interface Spend {
 
-    /** What the principal paid for runs that ended in {@code [from, to)}. */
-    Totals paidBy(UUID companyId, UUID principalId, Instant from, Instant to);
-
     /**
      * What the principal paid for runs of the agent that ended in {@code [from, to)}: the Setup assistant's daily cap
      * (ADR-0127).

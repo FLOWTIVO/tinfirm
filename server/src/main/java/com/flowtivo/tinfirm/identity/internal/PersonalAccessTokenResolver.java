@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.identity.internal;
 
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
@@ -11,15 +12,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Order(PersonalAccessTokenResolver.ORDER)
+@RequiredArgsConstructor
 class PersonalAccessTokenResolver implements BearerCredentialResolver {
 
     static final int ORDER = 0;
 
     private final ApiTokenService tokens;
-
-    PersonalAccessTokenResolver(ApiTokenService tokens) {
-        this.tokens = tokens;
-    }
 
     @Override
     public boolean supports(String token) {

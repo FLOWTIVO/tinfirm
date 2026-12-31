@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.identity.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,16 +15,12 @@ import com.flowtivo.tinfirm.identity.BearerCredentials;
  * keeps working in the user's other companies: it reaches only those the user is a member of.
  */
 @Component
+@RequiredArgsConstructor
 class BearerRevocations implements BearerCredentials {
 
     private final ApiTokenService tokens;
 
     private final OAuthGrantService grants;
-
-    BearerRevocations(ApiTokenService tokens, OAuthGrantService grants) {
-        this.tokens = tokens;
-        this.grants = grants;
-    }
 
     @Override
     @Transactional

@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -20,7 +21,6 @@ import com.flowtivo.tinfirm.run.TurnSource;
 import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.system.ToolEffect;
 
@@ -42,6 +42,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class OutputTurnEnd implements TurnEndHook {
 
     private final OutputService outputs;
@@ -61,20 +62,6 @@ class OutputTurnEnd implements TurnEndHook {
     private final TriggerPorts triggers;
 
     private final Settings settings;
-
-    OutputTurnEnd(OutputService outputs, ChangeRequestStore changeRequests, ChangeRequestPolicy policy,
-            Systems systems, RunReads runs, ApplicationEventPublisher events, Proposals proposals,
-            TriggerPorts triggers, Settings settings) {
-        this.proposals = proposals;
-        this.triggers = triggers;
-        this.settings = settings;
-        this.events = events;
-        this.outputs = outputs;
-        this.changeRequests = changeRequests;
-        this.policy = policy;
-        this.systems = systems;
-        this.runs = runs;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

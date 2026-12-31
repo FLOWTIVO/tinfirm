@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.system.ChatSystems;
  * system whose events stopped).
  */
 @Component
+@RequiredArgsConstructor
 class ChatPorts implements PlacePrompts, InboxItems {
 
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'");
@@ -48,16 +50,6 @@ class ChatPorts implements PlacePrompts, InboxItems {
     private final TimeSource time;
 
     private final Principals principals;
-
-    ChatPorts(PlaceConversations places, ChatSystems chatSystems, ChatStore store, SystemTransactions transactions,
-            TimeSource time, Principals principals) {
-        this.places = places;
-        this.chatSystems = chatSystems;
-        this.store = store;
-        this.transactions = transactions;
-        this.time = time;
-        this.principals = principals;
-    }
 
     @Override
     public Optional<String> where(ConversationInfo conversation) {

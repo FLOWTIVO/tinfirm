@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * core's ({@link RunnerHostStore}).
  */
 @Repository
+@RequiredArgsConstructor
 class RunnerPoolStore {
 
     private static final String POOL_COLUMNS = """
@@ -40,10 +42,6 @@ class RunnerPoolStore {
     };
 
     private final JdbcClient jdbc;
-
-    RunnerPoolStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A host's sandbox pool (ADR-0099): its ceiling from {@code hello} (null: the host keeps no ready sandboxes), the

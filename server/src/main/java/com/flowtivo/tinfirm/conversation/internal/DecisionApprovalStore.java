@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -23,16 +24,13 @@ import com.flowtivo.tinfirm.shared.id.Ids;
  * the conversation's person, by a service account, and a second live one of the same member.
  */
 @Repository
+@RequiredArgsConstructor
 class DecisionApprovalStore {
 
     /** How long the first approval waits for the second before it lapses: 3 days (ADR-0124, decision 8). */
     static final Duration WINDOW = Duration.ofHours(72);
 
     private final JdbcClient jdbc;
-
-    DecisionApprovalStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** One approval that counts. */
     record Approval(UUID decisionId, UUID principalId, Instant approvedAt) {

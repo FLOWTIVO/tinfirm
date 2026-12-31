@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -56,6 +57,7 @@ import com.flowtivo.tinfirm.trigger.TriggerSource;
  * Audited as {@code trigger.run} by the user, and as {@code trigger.fired}.
  */
 @Component
+@RequiredArgsConstructor
 class ManualFiringsImpl implements ManualFirings, SubjectSearch {
 
     /** The subjects the editor's search answers, at most. */
@@ -84,23 +86,6 @@ class ManualFiringsImpl implements ManualFirings, SubjectSearch {
     private final Conversations conversations;
 
     private final ConversationLock conversationLock;
-
-    ManualFiringsImpl(TriggerStore triggers, Firings firings, TriggerGate gate, ScheduleFirings schedules,
-            Accounts accounts, SystemPolls systemPolls, Principals principals, SystemTransactions transactions,
-            AuditLog auditLog, TimeSource time, Conversations conversations, ConversationLock conversationLock) {
-        this.conversations = conversations;
-        this.conversationLock = conversationLock;
-        this.triggers = triggers;
-        this.firings = firings;
-        this.gate = gate;
-        this.schedules = schedules;
-        this.accounts = accounts;
-        this.systemPolls = systemPolls;
-        this.principals = principals;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     public FiringView run(UUID companyId, UUID triggerId, @Nullable String subjectKey, UUID userId) {

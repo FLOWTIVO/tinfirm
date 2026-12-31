@@ -6,9 +6,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -45,9 +45,9 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * out again.
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 class BindingService implements ConversationBindings {
-
-    private static final Logger log = LoggerFactory.getLogger(BindingService.class);
 
     static final String TARGET = "conversation_binding";
 
@@ -76,25 +76,6 @@ class BindingService implements ConversationBindings {
     private final TimeSource time;
 
     private final ConversationHolds holds;
-
-    BindingService(BindingStore store, ConversationStore conversations, Accounts accounts, Principals principals,
-            BindingTexts texts, ConversationMessagesImpl messages, ObjectProvider<ConversationTurns> turns,
-            List<BindingHook> hooks, SystemTransactions transactions, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time, ConversationHolds holds) {
-        this.holds = holds;
-        this.store = store;
-        this.conversations = conversations;
-        this.accounts = accounts;
-        this.principals = principals;
-        this.texts = texts;
-        this.messages = messages;
-        this.turns = turns;
-        this.hooks = hooks;
-        this.transactions = transactions;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
 

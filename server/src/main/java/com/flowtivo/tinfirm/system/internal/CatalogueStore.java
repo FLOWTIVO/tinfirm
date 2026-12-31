@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,6 +31,7 @@ import tools.jackson.databind.JsonNode;
  * repositories and an MCP server's catalogue (the package 1 contract, §3.4 and §3.5).
  */
 @Repository
+@RequiredArgsConstructor
 class CatalogueStore {
 
     private static final String REPOSITORY_COLUMNS = "id, company_id, system_id, url, name, default_branch";
@@ -38,10 +40,6 @@ class CatalogueStore {
             + " hint_destructive, confirmed_at, confirmation_lost_at, enabled";
 
     private final JdbcClient jdbc;
-
-    CatalogueStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- Repositories ----------------------------------------------------------------------------------------------
 

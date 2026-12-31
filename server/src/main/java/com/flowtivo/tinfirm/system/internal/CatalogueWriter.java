@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
  * of whoever confirms the server's tools tells ({@code TOOLS_CHANGED}).
  */
 @Component
+@RequiredArgsConstructor
 class CatalogueWriter {
 
     private final CatalogueStore catalogue;
@@ -48,17 +50,6 @@ class CatalogueWriter {
     private final CatalogueReadProperties properties;
 
     private final TimeSource time;
-
-    CatalogueWriter(CatalogueStore catalogue, CatalogueReadStore reads, SystemStore systems, AuditLog auditLog,
-            ApplicationEventPublisher events, CatalogueReadProperties properties, TimeSource time) {
-        this.catalogue = catalogue;
-        this.reads = reads;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.properties = properties;
-        this.time = time;
-    }
 
     /**
      * What a catalogue is read with.

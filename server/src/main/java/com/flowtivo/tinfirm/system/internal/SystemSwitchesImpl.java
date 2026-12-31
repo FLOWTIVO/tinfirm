@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.system.SystemSwitches;
  * before their runs), then the switch is audited, the reason never in the chain, and announced.
  */
 @Component
+@RequiredArgsConstructor
 class SystemSwitchesImpl implements SystemSwitches {
 
     private final SystemAccess access;
@@ -42,16 +44,6 @@ class SystemSwitchesImpl implements SystemSwitches {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    SystemSwitchesImpl(SystemAccess access, SystemStore store, ObjectProvider<SystemSwitchDependents> dependents,
-            AuditLog auditLog, ApplicationEventPublisher events, TimeSource time) {
-        this.access = access;
-        this.store = store;
-        this.dependents = dependents;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional

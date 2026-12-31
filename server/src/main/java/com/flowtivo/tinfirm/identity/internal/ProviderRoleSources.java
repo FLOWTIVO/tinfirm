@@ -4,8 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -20,9 +19,8 @@ import com.flowtivo.tinfirm.identity.ProvisionedMemberships;
  * decides it (switched to {@code APP}, removed, or bound to another company) becomes the app's (decision 7).
  */
 @Component
+@Slf4j
 class ProviderRoleSources {
-
-    private static final Logger log = LoggerFactory.getLogger(ProviderRoleSources.class);
 
     private final ProvisionedMemberships memberships;
 

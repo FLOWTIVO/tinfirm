@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -32,6 +33,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * a trigger's (V011, {@code trigger_id}: the package 4 contract, §3.3).
  */
 @Repository
+@RequiredArgsConstructor
 class SettingsStore {
 
     private static final String COLUMNS = "id, company_id, agent_id, principal_id, trigger_id, runtime, model, effort,"
@@ -43,10 +45,6 @@ class SettingsStore {
     static final String WIDEN_CHECK = "agent_settings_widen_ck";
 
     private final JdbcClient jdbc;
-
-    SettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The two model accesses settings name. */
     enum ModelAccessKind {

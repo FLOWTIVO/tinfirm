@@ -7,9 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -40,9 +39,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * every pass back until its {@code Retry-After}.
  */
 @Component
+@Slf4j
 class ErrorDelivery {
-
-    private static final Logger log = LoggerFactory.getLogger(ErrorDelivery.class);
 
     /** The delivery's ShedLock lock, in {@code shedlock}. */
     static final String LOCK = "error-reports.delivery";

@@ -2,18 +2,16 @@ package com.flowtivo.tinfirm.vault.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.SecretWriter;
 
 @Component
+@RequiredArgsConstructor
 class SecretWriterImpl implements SecretWriter {
 
     private final SecretService secrets;
-
-    SecretWriterImpl(SecretService secrets) {
-        this.secrets = secrets;
-    }
 
     @Override
     public UUID create(UUID companyId, String name, String description, String value) {

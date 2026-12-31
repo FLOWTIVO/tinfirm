@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * transaction, which locked the conversation's row; the caller asks part 1 for the next turn.
  */
 @Component
+@RequiredArgsConstructor
 class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
 
     static final String TARGET = "decision";
@@ -80,24 +82,6 @@ class DecisionOps implements QuestionAnswers, ChangeRequestApprovals {
     private final DecisionApprovalStore approvals;
 
     private final DecisionApprovers approvers;
-
-    DecisionOps(DecisionStore store, ConversationCore core, AuditLog auditLog, TimeSource time,
-            TriggerPorts triggers, ApplicationEventPublisher events, PlaceStore places, CompanyDirectory roles,
-            Principals principals, GroupMembership groups, DecisionApprovalStore approvals,
-            DecisionApprovers approvers) {
-        this.approvers = approvers;
-        this.approvals = approvals;
-        this.roles = roles;
-        this.principals = principals;
-        this.groups = groups;
-        this.store = store;
-        this.core = core;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.triggers = triggers;
-        this.events = events;
-        this.places = places;
-    }
 
     /**
      * Who decides an open decision: a principal, a group, or the company's Owners and Admins; nobody for a trigger's

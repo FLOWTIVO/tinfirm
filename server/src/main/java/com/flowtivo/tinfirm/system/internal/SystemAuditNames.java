@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -17,6 +18,7 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * {@code 404} to everyone else, admins included (I6, §15.2). A removed system or repository has none.
  */
 @Component
+@RequiredArgsConstructor
 class SystemAuditNames implements AuditTargetNames {
 
     private static final String SYSTEM = "system";
@@ -24,10 +26,6 @@ class SystemAuditNames implements AuditTargetNames {
     private static final String REPOSITORY = "repository";
 
     private final JdbcClient jdbc;
-
-    SystemAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {

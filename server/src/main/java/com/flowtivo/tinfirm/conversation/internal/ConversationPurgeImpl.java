@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.SqlParameterValue;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.run.RunPurge;
  * ({@link #MESSAGE_KEPT} and its neighbours), so that a preview counts what the purge removes.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationPurgeImpl implements ConversationPurge {
 
     private static final String CHAT = "c.place IN ('CHAT_THREAD', 'WEBHOOK')";
@@ -133,16 +135,6 @@ class ConversationPurgeImpl implements ConversationPurge {
     private final AgentTestStore tests;
 
     private final ObjectProvider<ConversationCopies> copies;
-
-    ConversationPurgeImpl(JdbcClient jdbc, ToolCallStore toolCalls, InboxDismissalStore dismissals,
-            ProposalStore proposals, AgentTestStore tests, ObjectProvider<ConversationCopies> copies) {
-        this.copies = copies;
-        this.tests = tests;
-        this.proposals = proposals;
-        this.jdbc = jdbc;
-        this.toolCalls = toolCalls;
-        this.dismissals = dismissals;
-    }
 
     @Override
     public long eraseDismissals(UUID principalId) {

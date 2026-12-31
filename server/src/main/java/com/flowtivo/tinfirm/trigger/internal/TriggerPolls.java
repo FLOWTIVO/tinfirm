@@ -15,9 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -32,7 +31,6 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
 import com.flowtivo.tinfirm.system.CallCredential;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemInfo;
-import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.Systems;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
@@ -75,9 +73,8 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * {@code SYSTEM_UNREACHABLE}. The window holds in every one of them.
  */
 @Component
+@Slf4j
 class TriggerPolls {
-
-    private static final Logger log = LoggerFactory.getLogger(TriggerPolls.class);
 
     /** Polls a tick takes at most. */
     static final int BATCH = 50;
@@ -680,10 +677,5 @@ class TriggerPolls {
 
     private Duration interval(UUID companyId, PollStore.PollRow poll) {
         return systemPolls.interval(companyId, poll.systemId());
-    }
-
-    /** For a trigger's system kind: whether it is polled. */
-    static boolean polled(@Nullable SystemKind kind) {
-        return kind != null && kind.tracker();
     }
 }

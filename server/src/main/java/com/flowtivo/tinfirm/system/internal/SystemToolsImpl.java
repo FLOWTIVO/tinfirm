@@ -14,9 +14,8 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -54,9 +53,8 @@ import tools.jackson.databind.json.JsonMapper;
  * (an MCP server moved meanwhile, ADR-0079, {@link EndpointPin}) is as gone, and nothing is sent.
  */
 @Component
+@Slf4j
 class SystemToolsImpl implements SystemTools {
-
-    private static final Logger log = LoggerFactory.getLogger(SystemToolsImpl.class);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

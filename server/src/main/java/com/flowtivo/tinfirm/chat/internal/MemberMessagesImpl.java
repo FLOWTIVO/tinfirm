@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -33,6 +34,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
  * for a message from them ({@link ChatAudience}, C6): only a member of the workspace is written to.
  */
 @Service
+@RequiredArgsConstructor
 class MemberMessagesImpl implements MemberMessages {
 
     private final ChatSystems chatSystems;
@@ -50,18 +52,6 @@ class MemberMessagesImpl implements MemberMessages {
     private final ChatPoster poster;
 
     private final SystemTransactions transactions;
-
-    MemberMessagesImpl(ChatSystems chatSystems, ChatAccounts chatAccounts, Accounts accounts, ChatStore store,
-            ChatBot bot, ChatAudience audience, ChatPoster poster, SystemTransactions transactions) {
-        this.chatSystems = chatSystems;
-        this.chatAccounts = chatAccounts;
-        this.accounts = accounts;
-        this.store = store;
-        this.bot = bot;
-        this.audience = audience;
-        this.poster = poster;
-        this.transactions = transactions;
-    }
 
     @Override
     public List<String> chats(UUID companyId, Platform platform) {

@@ -12,9 +12,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,9 +48,9 @@ import tools.jackson.databind.JsonNode;
  * conversation's outputs and files for part 1 ({@link ConversationOutputs}).
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 class OutputService implements ArtifactRequests, ConversationOutputs {
-
-    private static final Logger log = LoggerFactory.getLogger(OutputService.class);
 
     static final String TARGET = "output";
 
@@ -75,17 +75,6 @@ class OutputService implements ArtifactRequests, ConversationOutputs {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    OutputService(OutputStore outputs, AttachmentStore attachments, AttachmentService attachmentService,
-            Conversations conversations, Systems systems, AuditLog auditLog, TimeSource time) {
-        this.outputs = outputs;
-        this.attachments = attachments;
-        this.attachmentService = attachmentService;
-        this.conversations = conversations;
-        this.systems = systems;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     // ---- save_artifact: a link -------------------------------------------------------------------------------------
 

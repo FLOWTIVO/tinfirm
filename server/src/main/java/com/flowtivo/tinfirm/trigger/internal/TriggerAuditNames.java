@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -15,13 +16,10 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * and ADMIN, the audit's readers, see on every trigger (§15.15). A deleted trigger is {@code 404} and has none.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerAuditNames implements AuditTargetNames {
 
     private final JdbcClient jdbc;
-
-    TriggerAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {

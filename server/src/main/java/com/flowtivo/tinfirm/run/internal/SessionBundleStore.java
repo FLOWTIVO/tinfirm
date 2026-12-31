@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -19,13 +20,10 @@ import org.springframework.stereotype.Repository;
  * and storing a bundle is the paid feature's ({@code SessionBundleRows}, under {@code ee/}).
  */
 @Repository
+@RequiredArgsConstructor
 class SessionBundleStore {
 
     private final JdbcClient jdbc;
-
-    SessionBundleStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A bundle that is due, as the sweeper's lookup answers it: the pair, its company and the object it named then. */
     record Due(UUID companyId, UUID conversationId, UUID agentId, UUID objectName) {

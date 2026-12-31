@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.identity.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
@@ -11,13 +12,10 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
  * widen a consent for company B, and a person who ticks only "read" gets only read. The stored row is the latest
  * consent of that client by that user; "Connected apps" removes it with the client's last grant.
  */
+@RequiredArgsConstructor
 final class RememberNoConsentService implements OAuth2AuthorizationConsentService {
 
     private final OAuth2AuthorizationConsentService stored;
-
-    RememberNoConsentService(OAuth2AuthorizationConsentService stored) {
-        this.stored = stored;
-    }
 
     @Override
     public void save(OAuth2AuthorizationConsent authorizationConsent) {

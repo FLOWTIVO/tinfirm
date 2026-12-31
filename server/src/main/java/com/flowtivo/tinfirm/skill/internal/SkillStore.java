@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * row-level security: the library of the skills contract, §3.1 to §3.3.
  */
 @Repository
+@RequiredArgsConstructor
 class SkillStore {
 
     private static final String COLUMNS = "id, company_id, name, owner_principal_id, latest_version, deleted_at,"
@@ -45,10 +47,6 @@ class SkillStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    SkillStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A skill row. */
     record SkillRow(UUID id, UUID companyId, String name, @Nullable UUID ownerPrincipalId, int latestVersion,

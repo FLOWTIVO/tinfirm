@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.conversation.ConversationInfo;
  * caller's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class TestRequests {
 
     private final ConversationStore conversations;
@@ -25,12 +27,6 @@ class TestRequests {
     private final AgentTestStore tests;
 
     private final TriggerPorts triggers;
-
-    TestRequests(ConversationStore conversations, AgentTestStore tests, TriggerPorts triggers) {
-        this.conversations = conversations;
-        this.tests = tests;
-        this.triggers = triggers;
-    }
 
     /**
      * A start's words.

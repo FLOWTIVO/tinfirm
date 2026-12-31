@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -17,16 +18,12 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * whatever method: open dynamic client registration ({@code /oauth2/register}) and OpenID Connect discovery. Without
  * it, a browser without a session would be sent to the login, and one with a session would get 405 from the SPA.
  */
+@RequiredArgsConstructor
 final class NotServedFilter extends OncePerRequestFilter {
 
     private final RequestMatcher notServed;
 
     private final ProblemWriter problems;
-
-    NotServedFilter(RequestMatcher notServed, ProblemWriter problems) {
-        this.notServed = notServed;
-        this.problems = problems;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

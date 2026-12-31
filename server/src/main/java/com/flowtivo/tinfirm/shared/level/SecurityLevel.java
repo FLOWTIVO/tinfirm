@@ -71,11 +71,6 @@ public enum SecurityLevel {
         return com.flowtivo.tinfirm.shared.api.model.SecurityLevel.fromValue(name());
     }
 
-    /** The level an API request names; {@link #STANDARD} for null. */
-    public static SecurityLevel of(com.flowtivo.tinfirm.shared.api.model.@Nullable SecurityLevel level) {
-        return level == null ? STANDARD : valueOf(level.getValue());
-    }
-
     /** The weakest hosting that satisfies this level. */
     public ModelHosting requiredHosting() {
         return switch (this) {

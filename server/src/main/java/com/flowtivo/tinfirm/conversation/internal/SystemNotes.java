@@ -10,9 +10,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -37,9 +37,9 @@ import com.flowtivo.tinfirm.system.Systems;
  * system's tool gets notes; a failure to read them leaves the answer as it is.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class SystemNotes {
-
-    private static final Logger log = LoggerFactory.getLogger(SystemNotes.class);
 
     static final int MAX_RUNS = 5000;
 
@@ -79,17 +79,6 @@ class SystemNotes {
             return size() > MAX_RUNS;
         }
     });
-
-    SystemNotes(AgentMemory memory, Settings settings, ConversationCore core, ConversationTools tools,
-            Systems systems, SystemTransactions transactions, TimeSource time) {
-        this.memory = memory;
-        this.settings = settings;
-        this.core = core;
-        this.tools = tools;
-        this.systems = systems;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /** The answer, with the notes of its tool's system when this is the run's first answer of that system. */
     RunnerMessages.RunRequestAck withNotes(ActiveRun run, String name, RunnerMessages.RunRequestAck answer) {

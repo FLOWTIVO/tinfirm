@@ -6,10 +6,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -37,6 +37,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * caller's transaction; resolves nothing and reveals nothing.
  */
 @Service
+@RequiredArgsConstructor
 class WorkspaceService implements ConversationWorkspace {
 
     /** The most repositories {@code run.assign.requestableRepositories} names (§5.5). */
@@ -56,16 +57,6 @@ class WorkspaceService implements ConversationWorkspace {
     private final TimeSource time;
 
     private final TriggerPorts triggers;
-
-    WorkspaceService(ConversationStore conversations, BindingStore bindings, Systems systems, Accounts accounts,
-            TimeSource time, TriggerPorts triggers) {
-        this.triggers = triggers;
-        this.conversations = conversations;
-        this.bindings = bindings;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -220,10 +211,5 @@ class WorkspaceService implements ConversationWorkspace {
             }
         }
         return repositories;
-    }
-
-    /** One repository of the company's code hosts the agent lists, by id. */
-    Optional<RepositoryInfo> repository(UUID companyId, EffectiveSettings settings, UUID repositoryId) {
-        return Optional.ofNullable(repositoriesOfAgent(companyId, settings).get(repositoryId));
     }
 }

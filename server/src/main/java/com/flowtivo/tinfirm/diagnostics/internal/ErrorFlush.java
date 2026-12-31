@@ -2,8 +2,7 @@ package com.flowtivo.tinfirm.diagnostics.internal;
 
 import java.util.List;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -20,9 +19,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * not take.
  */
 @Component
+@Slf4j
 class ErrorFlush {
-
-    private static final Logger log = LoggerFactory.getLogger(ErrorFlush.class);
 
     private final ErrorCapture capture;
 

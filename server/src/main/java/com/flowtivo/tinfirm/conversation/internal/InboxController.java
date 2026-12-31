@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,16 +17,12 @@ import com.flowtivo.tinfirm.shared.api.model.Inbox;
  * dismissals of its notices (CONVENTIONS §15.7).
  */
 @RestController
+@RequiredArgsConstructor
 class InboxController implements InboxApi {
 
     private final ConversationReads reads;
 
     private final ConversationCommands commands;
-
-    InboxController(ConversationReads reads, ConversationCommands commands) {
-        this.reads = reads;
-        this.commands = commands;
-    }
 
     @Override
     public ResponseEntity<Inbox> getInbox(UUID companyId) {

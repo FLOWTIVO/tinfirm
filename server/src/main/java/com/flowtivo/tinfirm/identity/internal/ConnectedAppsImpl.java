@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.time.Timestamps;
  * authorization ({@link OAuthGrantService}).
  */
 @Component
+@RequiredArgsConstructor
 class ConnectedAppsImpl implements ConnectedApps {
 
     private final JdbcClient jdbc;
@@ -30,13 +32,6 @@ class ConnectedAppsImpl implements ConnectedApps {
     private final OAuthResources resources;
 
     private final TimeSource time;
-
-    ConnectedAppsImpl(JdbcClient jdbc, OAuthClients clients, OAuthResources resources, TimeSource time) {
-        this.jdbc = jdbc;
-        this.clients = clients;
-        this.resources = resources;
-        this.time = time;
-    }
 
     private record Connected(String registeredClientId, int members) {
     }

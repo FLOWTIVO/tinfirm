@@ -13,9 +13,8 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -61,9 +60,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * since a cancelled run pushes its work.
  */
 @Service
+@Slf4j
 class GitRevocationService implements RunGitRevocations {
-
-    private static final Logger log = LoggerFactory.getLogger(GitRevocationService.class);
 
     private final RunStore runs;
 

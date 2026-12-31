@@ -6,9 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 import org.springaicommunity.mcp.security.common.url.InvalidUrlException;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.ClientIdMetadataDocumentRegisteredClientRepository;
@@ -43,9 +42,8 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * readable without a fetch; {@link #findByClientId}, which the authorization and token endpoints use, always goes
  * through the document.
  */
+@Slf4j
 final class CimdClients implements RegisteredClientRepository {
-
-    private static final Logger log = LoggerFactory.getLogger(CimdClients.class);
 
     static final int MAX_REDIRECT_URIS = 10;
 

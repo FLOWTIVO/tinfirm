@@ -13,9 +13,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
@@ -75,9 +75,9 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * </ul>
  */
 @Service
+@RequiredArgsConstructor
+@Slf4j
 class TurnService implements ConversationTurns, TurnEnded, TurnSteered {
-
-    private static final Logger log = LoggerFactory.getLogger(TurnService.class);
 
     static final String RUNTIME_REMOVED = "RUNTIME_REMOVED";
 
@@ -122,30 +122,6 @@ class TurnService implements ConversationTurns, TurnEnded, TurnSteered {
     private final Principals principals;
 
     private final RunAgentStart agentStart;
-
-    TurnService(ConversationStore store, BindingStore bindingStore, BindingService bindings,
-            WorkspaceService workspace, DecisionReads decisions, ConversationMessagesImpl messages, Turns turns,
-            RunReads runs, Agents agents, Settings settings, List<TurnEndHook> hooks, TimeSource time,
-            TriggerPorts triggers, ApplicationEventPublisher events, ToolCallStore toolCalls, Principals principals,
-            RunAgentStart agentStart) {
-        this.principals = principals;
-        this.agentStart = agentStart;
-        this.triggers = triggers;
-        this.events = events;
-        this.store = store;
-        this.toolCalls = toolCalls;
-        this.bindingStore = bindingStore;
-        this.bindings = bindings;
-        this.workspace = workspace;
-        this.decisions = decisions;
-        this.messages = messages;
-        this.turns = turns;
-        this.runs = runs;
-        this.agents = agents;
-        this.settings = settings;
-        this.hooks = hooks;
-        this.time = time;
-    }
 
     // ---- requesting a turn -----------------------------------------------------------------------------------------
 

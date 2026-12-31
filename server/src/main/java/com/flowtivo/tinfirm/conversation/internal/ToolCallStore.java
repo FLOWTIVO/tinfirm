@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
  * without a system, claimed and answered in the transaction that writes the memory.
  */
 @Component
+@RequiredArgsConstructor
 class ToolCallStore {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -38,10 +40,6 @@ class ToolCallStore {
             state, attempt, started_at, finished_at, result::text AS result, run_ended_at""";
 
     private final JdbcClient jdbc;
-
-    ToolCallStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** {@code RUNNING} (claimed, under way), {@code DONE} (answered), {@code INTERRUPTED} (lost track of). */
     enum State {

@@ -18,9 +18,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -106,9 +105,8 @@ import tools.jackson.databind.node.ObjectNode;
  * authorises the caller and one that stores the outcome.
  */
 @Service
+@Slf4j
 class SystemService {
-
-    private static final Logger log = LoggerFactory.getLogger(SystemService.class);
 
     static final int MAX_NAME = 100;
 

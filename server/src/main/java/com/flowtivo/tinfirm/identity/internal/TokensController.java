@@ -8,6 +8,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 
 /** The logged-in user's personal access tokens (ADR-0045). Session-only, like every other REST endpoint. */
 @RestController
+@RequiredArgsConstructor
 class TokensController implements TokensApi {
 
     private final ApiTokenService tokens;
@@ -38,15 +40,6 @@ class TokensController implements TokensApi {
     private final CompanyOwners owners;
 
     private final HttpServletRequest request;
-
-    TokensController(ApiTokenService tokens, ApiTokenMapper mapper, MembershipDirectory memberships,
-            CompanyOwners owners, HttpServletRequest request) {
-        this.tokens = tokens;
-        this.mapper = mapper;
-        this.memberships = memberships;
-        this.owners = owners;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<List<PersonalAccessToken>> listOwnTokens() {

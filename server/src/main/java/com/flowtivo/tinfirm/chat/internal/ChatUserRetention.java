@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
@@ -16,15 +17,12 @@ import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
  * touch.
  */
 @Component
+@RequiredArgsConstructor
 class ChatUserRetention implements RetainedRecords {
 
     static final Duration KEPT = Duration.ofDays(90);
 
     private final ChatStore store;
-
-    ChatUserRetention(ChatStore store) {
-        this.store = store;
-    }
 
     @Override
     public String kind() {

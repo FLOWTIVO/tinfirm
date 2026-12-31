@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.account.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -11,13 +12,10 @@ import com.flowtivo.tinfirm.system.SystemCatalogues;
  * again, or enabled, in the transaction of the change, so that the read is due once that commits.
  */
 @Component
+@RequiredArgsConstructor
 class CataloguesOfAccounts {
 
     private final SystemCatalogues catalogues;
-
-    CataloguesOfAccounts(SystemCatalogues catalogues) {
-        this.catalogues = catalogues;
-    }
 
     @EventListener
     void connected(AccountEvents.AccountConnected event) {

@@ -9,8 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Repository;
@@ -26,9 +25,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * replica, in each company's context in turn.
  */
 @Repository
+@Slf4j
 class StagedFileStore {
-
-    private static final Logger log = LoggerFactory.getLogger(StagedFileStore.class);
 
     /** The most companies one pass of the sweep visits. */
     static final int BATCH = 500;

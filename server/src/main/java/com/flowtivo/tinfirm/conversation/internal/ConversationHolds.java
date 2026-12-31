@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentAccess;
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.principal.Principals;
  * a message, a retry and the dispatcher's plan ask. Runs in the caller's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationHolds {
 
     private final CompanySwitches companySwitches;
@@ -31,13 +33,6 @@ class ConversationHolds {
     private final Agents agents;
 
     private final Principals principals;
-
-    ConversationHolds(CompanySwitches companySwitches, TriggerPorts triggers, Agents agents, Principals principals) {
-        this.companySwitches = companySwitches;
-        this.triggers = triggers;
-        this.agents = agents;
-        this.principals = principals;
-    }
 
     /** A switch that holds the conversation, and its words for the thread and the agent. */
     record Held(ConversationBindings.Hold hold, String why) {

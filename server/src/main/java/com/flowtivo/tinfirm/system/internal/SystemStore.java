@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,6 +34,7 @@ import tools.jackson.databind.JsonNode;
  * the package 1 contract, §3.3, and the company's switch of personal MCP servers (§10).
  */
 @Repository
+@RequiredArgsConstructor
 class SystemStore {
 
     private static final String COLUMNS = "id, company_id, name, handle, kind, base_url, owner_principal_id,"
@@ -42,10 +44,6 @@ class SystemStore {
             + " security_level";
 
     private final JdbcClient jdbc;
-
-    SystemStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A system's last test (V043): when it ended, its outcome, whether it reached the system with an account, who ran

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -14,6 +15,7 @@ import com.flowtivo.tinfirm.chat.MemberMessages;
 
 /** SQL access to {@code notification_settings} (V106), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class NotificationSettingsStore {
 
     /** The company's bot: the vault's internal secret with its token, and who it is. */
@@ -46,10 +48,6 @@ class NotificationSettingsStore {
     }
 
     private final JdbcClient jdbc;
-
-    NotificationSettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     Row find(UUID companyId) {
         return read(companyId, "");

@@ -9,9 +9,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.http.HttpHeaders;
@@ -67,9 +66,8 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * </ul>
  */
 @Component
+@Slf4j
 class RunnerWebSocketHandler extends TextWebSocketHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerWebSocketHandler.class);
 
     private static final String HOST = "tinfirm.runner.host";
 

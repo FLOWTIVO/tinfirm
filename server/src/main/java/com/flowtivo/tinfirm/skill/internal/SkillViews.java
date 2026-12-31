@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.skill.SkillUsage;
 
 /** The API's views of skills (the skills contract, §6), as the caller may see them. */
 @Component
+@RequiredArgsConstructor
 class SkillViews {
 
     private final SkillStore store;
@@ -37,13 +39,6 @@ class SkillViews {
     private final UserDisplayNames userNames;
 
     private final ObjectProvider<SkillUsage> usage;
-
-    SkillViews(SkillStore store, Principals principals, UserDisplayNames userNames, ObjectProvider<SkillUsage> usage) {
-        this.store = store;
-        this.principals = principals;
-        this.userNames = userNames;
-        this.usage = usage;
-    }
 
     /** The summaries of skills, in the order given. */
     List<SkillSummary> summaries(SkillCallers.Caller caller, UUID companyId, List<SkillStore.SkillRow> rows) {

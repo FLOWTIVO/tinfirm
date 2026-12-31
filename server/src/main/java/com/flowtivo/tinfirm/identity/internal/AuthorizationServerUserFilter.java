@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -33,15 +34,12 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
  * stores the authentication of an authorization in {@code oauth2_authorization} as JSON, and that must hold no
  * personal data and only types Spring's JSON allow-list reads back. It is never written to the session.
  */
+@RequiredArgsConstructor
 final class AuthorizationServerUserFilter extends OncePerRequestFilter {
 
     private final OAuthCompanyAccess users;
 
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
-
-    AuthorizationServerUserFilter(OAuthCompanyAccess users) {
-        this.users = users;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

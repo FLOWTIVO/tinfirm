@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * ({@code MANAGE_SYSTEMS}, 403 for a MEMBER); a personal server is managed by its owner only.
  */
 @Component
+@RequiredArgsConstructor
 class SystemAccess {
 
     private final CompanyAccessGuard guard;
@@ -27,12 +29,6 @@ class SystemAccess {
     private final Principals principals;
 
     private final SystemStore store;
-
-    SystemAccess(CompanyAccessGuard guard, Principals principals, SystemStore store) {
-        this.guard = guard;
-        this.principals = principals;
-        this.store = store;
-    }
 
     /**
      * The caller in the company.

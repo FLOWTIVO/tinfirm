@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Instance-level: read before any company context exists.
  */
 @Component
+@RequiredArgsConstructor
 class SamlMetadataStore {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -30,10 +32,6 @@ class SamlMetadataStore {
     };
 
     private final JdbcClient jdbc;
-
-    SamlMetadataStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A provider's row.

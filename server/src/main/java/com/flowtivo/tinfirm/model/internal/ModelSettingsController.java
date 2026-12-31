@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.model.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.shared.api.model.ModelSettingsTestResult;
 import com.flowtivo.tinfirm.shared.api.model.ModelWithoutPriceRequest;
 
 @RestController
+@RequiredArgsConstructor
 class ModelSettingsController implements ModelSettingsApi {
 
     private final ModelSettingsService settings;
@@ -27,14 +29,6 @@ class ModelSettingsController implements ModelSettingsApi {
     private final ModelHostingService hosting;
 
     private final ModelsWithoutPriceService withoutPrice;
-
-    ModelSettingsController(ModelSettingsService settings, ModelKeyRotationService rotation,
-            ModelHostingService hosting, ModelsWithoutPriceService withoutPrice) {
-        this.settings = settings;
-        this.rotation = rotation;
-        this.hosting = hosting;
-        this.withoutPrice = withoutPrice;
-    }
 
     @Override
     public ResponseEntity<ModelSettings> getModelSettings(UUID companyId) {

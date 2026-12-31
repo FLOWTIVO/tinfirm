@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * ADMIN, an instance admin: {@code MANAGE_AGENTS}), and their groups.
  */
 @Component
+@RequiredArgsConstructor
 class SkillCallers {
 
     private final Principals principals;
@@ -31,12 +33,6 @@ class SkillCallers {
     private final GroupMembership groups;
 
     private final CompanyDirectory companies;
-
-    SkillCallers(Principals principals, GroupMembership groups, CompanyDirectory companies) {
-        this.principals = principals;
-        this.groups = groups;
-        this.companies = companies;
-    }
 
     /**
      * A caller.

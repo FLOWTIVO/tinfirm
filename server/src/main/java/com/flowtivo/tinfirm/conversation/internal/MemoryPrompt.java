@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -21,16 +22,12 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * number, without times, so that the same notes are the same bytes. Null while memory is not in effect.
  */
 @Component
+@RequiredArgsConstructor
 class MemoryPrompt {
 
     private final AgentMemory memory;
 
     private final TimeSource time;
-
-    MemoryPrompt(AgentMemory memory, TimeSource time) {
-        this.memory = memory;
-        this.time = time;
-    }
 
     /**
      * The section's body, in the caller's transaction; marks the notes it shows as used.

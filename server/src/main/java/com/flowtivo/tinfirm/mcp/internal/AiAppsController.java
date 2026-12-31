@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -11,13 +12,10 @@ import com.flowtivo.tinfirm.shared.api.model.AiAppPolicyRequest;
 
 /** Which AI apps are shown conversations above Standard ({@link AiAppPolicyService}), in the REST API. */
 @RestController
+@RequiredArgsConstructor
 class AiAppsController implements AiAppsApi {
 
     private final AiAppPolicyService policies;
-
-    AiAppsController(AiAppPolicyService policies) {
-        this.policies = policies;
-    }
 
     @Override
     public ResponseEntity<AiAppPolicy> getAiAppPolicy(UUID companyId) {

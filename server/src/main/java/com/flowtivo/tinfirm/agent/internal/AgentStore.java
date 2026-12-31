@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,7 @@ import com.flowtivo.tinfirm.system.ToolEffect;
  * row-level security: the agents of the package 3 contract, §3.1 to §3.6 and §11.
  */
 @Repository
+@RequiredArgsConstructor
 class AgentStore {
 
     private static final String COLUMNS = "id, company_id, name, handle, description, instructions, runtimes,"
@@ -47,10 +49,6 @@ class AgentStore {
             + " notifications_allowed";
 
     private final JdbcClient jdbc;
-
-    AgentStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * An agent row.
@@ -421,15 +419,6 @@ class AgentStore {
                 VALUES (?, ?, ?, CAST(? AS jsonb), ?, CAST(? AS jsonb), ?, ?, ?, ?)""")
             .params(companyId, agentId, version, definition, instructions, skills, widens, decisionId, ts(at), by)
             .update();
-    }
-
-    /** The definition of one version as stored, JSON. */
-    Optional<String> versionDefinition(UUID companyId, UUID agentId, int version) {
-        return jdbc.sql("""
-                SELECT definition::text FROM agent_version WHERE company_id = ? AND agent_id = ? AND version = ?""")
-            .params(companyId, agentId, version)
-            .query(String.class)
-            .optional();
     }
 
     /** One version as stored: its ceiling and what it tells its turns (V080). */

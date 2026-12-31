@@ -8,9 +8,8 @@ import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -52,9 +51,8 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * idle timeout, or the session's absolute lifetime ({@link SessionWatch}).
  */
 @Service
+@Slf4j
 class RunEventService {
-
-    private static final Logger log = LoggerFactory.getLogger(RunEventService.class);
 
     private static final int REPLAY_PAGE = 500;
 

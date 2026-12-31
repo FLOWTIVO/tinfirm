@@ -17,8 +17,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -37,9 +36,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * shows a cost never waits on the gateway.
  */
 @Component
+@Slf4j
 class SpendLogsImpl implements SpendLogs {
-
-    private static final Logger log = LoggerFactory.getLogger(SpendLogsImpl.class);
 
     private static final Duration KEEP_PRICES = Duration.ofHours(1);
 

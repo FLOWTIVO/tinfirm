@@ -10,13 +10,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -32,6 +31,7 @@ import com.flowtivo.tinfirm.shared.text.Texts;
  * security: the conversations of the package 3 contract, §3.8 and §3.10.
  */
 @Repository
+@RequiredArgsConstructor
 class ConversationStore {
 
     private static final String COLUMNS = "id, company_id, agent_id, key, title, place, origin, person_principal_id,"
@@ -62,11 +62,6 @@ class ConversationStore {
 
     /** Each write below signals the conversation's live streams once its transaction commits. */
     private final ConversationSignals signals;
-
-    ConversationStore(JdbcClient jdbc, ConversationSignals signals) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-    }
 
     /**
      * A conversation row: what {@link ConversationInfo} shows, and the latest turn's result and failure.
@@ -118,10 +113,6 @@ class ConversationStore {
         /** A person's message the running turn took while it worked. */
         boolean steered() {
             return DELIVERED.equals(steering);
-        }
-
-        boolean external() {
-            return "EXTERNAL".equals(kind);
         }
 
         boolean person() {
@@ -187,10 +178,6 @@ class ConversationStore {
 
     // ---- conversations ---------------------------------------------------------------------------------------------
 
-    void insert(ConversationInfo conversation, @Nullable UUID subscriptionHostId, @Nullable UUID createdBy) {
-        insert(conversation, subscriptionHostId, createdBy, null);
-    }
-
     /**
      * Inserts the conversation; a trigger's with its place's reference (V011: {@code TRACKER_ISSUE}'s
      * {@code {systemId, subjectId, key, kind, url}}, {@code SCHEDULE}'s {@code {triggerId, firingId, dueAt}}), and a
@@ -237,20 +224,6 @@ class ConversationStore {
                 + " AND security_level = ANY (?)")
             .params(level.name(), companyId, id, level.below())
             .update() > 0;
-    }
-
-    /** The security levels of the conversations (ADR-0131), by id; a conversation not found is left out. */
-    Map<UUID, SecurityLevel> securityLevels(UUID companyId, Collection<UUID> ids) {
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, SecurityLevel> levels = new HashMap<>();
-        jdbc.sql("SELECT id, security_level FROM conversation WHERE company_id = ? AND id = ANY (?)")
-            .params(companyId, ids.toArray(UUID[]::new))
-            .query((rs, row) -> levels.put(rs.getObject("id", UUID.class),
-                    SecurityLevel.valueOf(rs.getString("security_level"))))
-            .list();
-        return levels;
     }
 
     Optional<ConversationRow> find(UUID companyId, UUID id) {

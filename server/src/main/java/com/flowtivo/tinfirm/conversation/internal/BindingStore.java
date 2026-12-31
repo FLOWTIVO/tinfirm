@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.conversation.BindingInfo;
  * {@link BindingService} decided.
  */
 @Repository
+@RequiredArgsConstructor
 class BindingStore {
 
     /**
@@ -40,10 +42,6 @@ class BindingStore {
             + PARKED.formatted("waiting_calls") + " AS parked, waiting_since, bound_at, run_id, version";
 
     private final JdbcClient jdbc;
-
-    BindingStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Whether a binding of the conversation holds a call that waited for it, ran or was refused, and that no turn told

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,13 +24,10 @@ import com.flowtivo.tinfirm.shared.api.model.RunReviewCallRule;
 
 /** SQL access to {@code run_review_settings} (V123, ADR-0142), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class RunReviewSettingsStore {
 
     private final JdbcClient jdbc;
-
-    RunReviewSettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * How the company's tool calls are checked.

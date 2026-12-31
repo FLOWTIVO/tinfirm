@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * them. A model's name is what a run asks the gateway for, a name that only a wildcard of the gateway serves included.
  */
 @Service
+@RequiredArgsConstructor
 class ModelsWithoutPriceService {
 
     /** The most models a company allows. */
@@ -47,15 +49,6 @@ class ModelsWithoutPriceService {
     private final UserDisplayNames names;
 
     private final TimeSource time;
-
-    ModelsWithoutPriceService(CompanyAccessGuard companyAccess, ModelsWithoutPriceStore store, AuditLog auditLog,
-            UserDisplayNames names, TimeSource time) {
-        this.companyAccess = companyAccess;
-        this.store = store;
-        this.auditLog = auditLog;
-        this.names = names;
-        this.time = time;
-    }
 
     /** The allowed models, with who allowed each and when (OWNER, ADMIN). */
     @Transactional(readOnly = true)

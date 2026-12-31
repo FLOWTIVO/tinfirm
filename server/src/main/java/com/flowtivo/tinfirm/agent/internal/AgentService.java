@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -89,6 +90,7 @@ import com.flowtivo.tinfirm.system.ToolInfo;
  * Each change is announced ({@link AgentEvents}) in its transaction.
  */
 @Service
+@RequiredArgsConstructor
 class AgentService {
 
     static final int MAX_NAME = 100;
@@ -163,30 +165,6 @@ class AgentService {
     private final AgentIsolations isolations;
 
     private final CandidateStore candidates;
-
-    AgentService(AgentStore store, SettingsStore settings, AgentVersions versions, AgentCallers callers,
-            AgentViews views, CompanyAccessGuard companyAccess, Systems systems, GroupMembership groups,
-            ObjectProvider<AgentRuns> runs, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
-            Principals principals, AgentSkills skills, Skills library, AgentIsolations isolations,
-            CandidateStore candidates) {
-        this.isolations = isolations;
-        this.candidates = candidates;
-        this.skills = skills;
-        this.library = library;
-        this.principals = principals;
-        this.store = store;
-        this.settings = settings;
-        this.versions = versions;
-        this.callers = callers;
-        this.views = views;
-        this.companyAccess = companyAccess;
-        this.systems = systems;
-        this.groups = groups;
-        this.runs = runs;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
 

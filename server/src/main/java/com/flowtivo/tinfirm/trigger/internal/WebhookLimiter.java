@@ -7,6 +7,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.web.InboundRefusals;
@@ -24,6 +25,7 @@ import com.flowtivo.tinfirm.shared.web.InboundRefusals;
  * per replica, as package 2's {@code LoginThrottle} is: a sliding minute of instants per key.
  */
 @Component
+@RequiredArgsConstructor
 class WebhookLimiter {
 
     private static final long MINUTE = 60_000;
@@ -33,10 +35,6 @@ class WebhookLimiter {
     private final Map<UUID, Deque<Long>> deliveries = new ConcurrentHashMap<>();
 
     private final Map<String, long[]> audits = new ConcurrentHashMap<>();
-
-    WebhookLimiter(InboundRefusals refusals) {
-        this.refusals = refusals;
-    }
 
     /** Whether the client address was refused more than its share for the system within the last minute. */
     boolean flooded(UUID systemId, String address, long now) {

@@ -3,9 +3,9 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.time.Duration;
 import java.util.function.Supplier;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -18,9 +18,9 @@ import com.flowtivo.tinfirm.system.ToolOutcome;
  * that fail keep no call from running.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class CheckedCalls {
-
-    private static final Logger log = LoggerFactory.getLogger(CheckedCalls.class);
 
     /** How long a call waits for its checks at most; a shorter tool timeout leaves less ({@link #within}). */
     static final Duration WAIT = Duration.ofSeconds(15);
@@ -39,10 +39,6 @@ class CheckedCalls {
     });
 
     private final ObjectProvider<CallChecks> checks;
-
-    CheckedCalls(ObjectProvider<CallChecks> checks) {
-        this.checks = checks;
-    }
 
     /** Whether any call can be checked: without the port's implementation none is. */
     boolean any() {

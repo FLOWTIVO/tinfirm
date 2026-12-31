@@ -42,11 +42,6 @@ public interface WebhookSystems {
          * {@code WEBHOOK} system's scheme: it follows from the system's kind.
          */
         FEED;
-
-        /** Whether senders post the system's deliveries, which it verifies with its secret: every scheme but a feed. */
-        public boolean posted() {
-            return this != FEED;
-        }
     }
 
     /** How a {@code BODY_SIGNATURE} header writes the signature's bytes. */
@@ -160,15 +155,6 @@ public interface WebhookSystems {
      * own. Empty when it keeps none.
      */
     Optional<Secrets> reveal(UUID companyId, UUID systemId, String purpose);
-
-    /**
-     * A new secret (§5.12): the current one is kept as the previous for 24 hours, the one before that goes. In the
-     * caller's transaction, which authorised an admin; audited as {@code system.webhook_secret_rotated}. Answers the
-     * new secret, which is shown once.
-     */
-    default String rotate(UUID companyId, UUID systemId) {
-        return rotate(companyId, systemId, false, null);
-    }
 
     /**
      * A new secret, as {@link #rotate(UUID, UUID)}; with {@code revokePrevious} the current one and any previous one

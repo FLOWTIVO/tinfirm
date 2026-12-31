@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,16 +31,13 @@ import com.flowtivo.tinfirm.principal.PrincipalStatus;
  * of the package 1 contract, §3.1 and §3.2.
  */
 @Repository
+@RequiredArgsConstructor
 class PrincipalStore {
 
     private static final String COLUMNS = "id, company_id, kind, user_id, name, description, status, created_at,"
             + " updated_at, created_by";
 
     private final JdbcClient jdbc;
-
-    PrincipalStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A principal row. */
     record PrincipalRow(UUID id, UUID companyId, PrincipalKind kind, @Nullable UUID userId, @Nullable String name,
@@ -48,10 +46,6 @@ class PrincipalStore {
 
         PrincipalInfo info() {
             return new PrincipalInfo(id, companyId, kind, userId, name, status);
-        }
-
-        PrincipalRow withStatus(PrincipalStatus next, Instant at) {
-            return new PrincipalRow(id, companyId, kind, userId, name, description, next, createdAt, at, createdBy);
         }
     }
 

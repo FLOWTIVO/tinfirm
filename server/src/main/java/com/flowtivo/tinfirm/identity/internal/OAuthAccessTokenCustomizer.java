@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.identity.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -26,6 +27,7 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
  * </ul>
  * {@code sub} (the user id), {@code scope}, {@code iss}, {@code iat}, {@code exp} and {@code jti} are Spring's.
  */
+@RequiredArgsConstructor
 final class OAuthAccessTokenCustomizer implements OAuth2TokenCustomizer<JwtEncodingContext> {
 
     static final String RESOURCE = "resource";
@@ -37,11 +39,6 @@ final class OAuthAccessTokenCustomizer implements OAuth2TokenCustomizer<JwtEncod
     private final OAuthResources resources;
 
     private final UserRepository users;
-
-    OAuthAccessTokenCustomizer(OAuthResources resources, UserRepository users) {
-        this.resources = resources;
-        this.users = users;
-    }
 
     @Override
     public void customize(JwtEncodingContext context) {

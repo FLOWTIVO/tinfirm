@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.company.MemberAccounts;
@@ -17,6 +18,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * with their status, for the admins' Members page; nothing of a personal MCP server, nor who the account is there.
  */
 @Component
+@RequiredArgsConstructor
 class AccountsOfMembers implements MemberAccounts {
 
     private final AccountStore store;
@@ -24,12 +26,6 @@ class AccountsOfMembers implements MemberAccounts {
     private final Principals principals;
 
     private final Systems systems;
-
-    AccountsOfMembers(AccountStore store, Principals principals, Systems systems) {
-        this.store = store;
-        this.principals = principals;
-        this.systems = systems;
-    }
 
     @Override
     public List<Held> accountsOf(UUID companyId, UUID userId) {

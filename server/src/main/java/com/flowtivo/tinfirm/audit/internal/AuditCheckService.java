@@ -6,9 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -51,9 +50,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * the audit's tools ({@link AuditTools}, ADR-0077, decision 4), under {@code ee/}.
  */
 @Service
+@Slf4j
 class AuditCheckService implements AuditChecks {
-
-    private static final Logger log = LoggerFactory.getLogger(AuditCheckService.class);
 
     private static final int BATCH_SIZE = 500;
 

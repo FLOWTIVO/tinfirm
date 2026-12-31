@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.chat.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.system.ChatSystems;
 
 @RestController
+@RequiredArgsConstructor
 class ChatController implements ChatApi {
 
     private final ChatAdmin admin;
@@ -25,13 +27,6 @@ class ChatController implements ChatApi {
     private final ChatSystems chatSystems;
 
     private final ChatChannels channels;
-
-    ChatController(ChatAdmin admin, ChatManifests manifests, ChatSystems chatSystems, ChatChannels channels) {
-        this.admin = admin;
-        this.manifests = manifests;
-        this.chatSystems = chatSystems;
-        this.channels = channels;
-    }
 
     @Override
     public ResponseEntity<ChatChannelList> listChatChannels(UUID companyId, UUID systemId, String query,

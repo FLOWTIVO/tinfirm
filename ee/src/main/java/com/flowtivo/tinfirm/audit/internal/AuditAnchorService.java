@@ -16,9 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -56,9 +55,8 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  */
 @Component
 @EnableConfigurationProperties(AuditAnchorProperties.class)
+@Slf4j
 class AuditAnchorService implements AuditAnchors, DisposableBean {
-
-    private static final Logger log = LoggerFactory.getLogger(AuditAnchorService.class);
 
     private final AuditAnchorProperties properties;
 

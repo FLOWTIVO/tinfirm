@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.level.SecurityLevel;
  * security: the notes of one memory, which is one settings row (ADR-0063).
  */
 @Repository
+@RequiredArgsConstructor
 class MemoryStore {
 
     private static final String COLUMNS = "id, number, state, about, system_id, repository_id, body, replaces_number,"
@@ -37,10 +39,6 @@ class MemoryStore {
     private static final int TIER_ROWS = 50;
 
     private final JdbcClient jdbc;
-
-    MemoryStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A note's row: the note and its row id. */
     record NoteRow(UUID id, AgentMemory.Note note) {

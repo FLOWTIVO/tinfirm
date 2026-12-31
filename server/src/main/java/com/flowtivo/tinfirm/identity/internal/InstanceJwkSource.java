@@ -10,6 +10,7 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import lombok.RequiredArgsConstructor;
 
 import com.flowtivo.tinfirm.vault.InstanceKeys;
 
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.vault.InstanceKeys;
  * Rotation is later work: a second key under a new name, both in the set, the old one retired (CONVENTIONS §9,
  * "Rotating the signing key").
  */
+@RequiredArgsConstructor
 final class InstanceJwkSource implements JWKSource<SecurityContext> {
 
     static final String KEY_NAME = "oauth-signing";
@@ -29,10 +31,6 @@ final class InstanceJwkSource implements JWKSource<SecurityContext> {
     private final InstanceKeys keys;
 
     private volatile JWKSet jwkSet;
-
-    InstanceJwkSource(InstanceKeys keys) {
-        this.keys = keys;
-    }
 
     @Override
     public List<JWK> get(JWKSelector selector, SecurityContext context) {

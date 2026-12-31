@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -24,6 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
  * accepts or rejects one (as a team's approval, {@code DECIDE_IN_APP}).
  */
 @Component
+@RequiredArgsConstructor
 class McpMemoryTools implements McpToolSet {
 
     private final PersonalMemory personal;
@@ -37,16 +39,6 @@ class McpMemoryTools implements McpToolSet {
     private final ToolInvoker invoker;
 
     private final Withholding withholding;
-
-    McpMemoryTools(PersonalMemory personal, TriggerMemoryReads triggers, McpReferences references,
-            TinfirmProperties properties, ToolInvoker invoker, Withholding withholding) {
-        this.personal = personal;
-        this.triggers = triggers;
-        this.references = references;
-        this.properties = properties;
-        this.invoker = invoker;
-        this.withholding = withholding;
-    }
 
     @McpTool(name = "list_memory_notes", title = "List the person's memory notes of an agent",
             description = """

@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.principal.PrincipalKind;
  * holds, lent to groups and to service accounts (ADR-0072).
  */
 @Repository
+@RequiredArgsConstructor
 class AccountStore {
 
     private static final String ACCOUNT_COLUMNS = "id, company_id, system_id, principal_id, principal_kind, name,"
@@ -42,10 +44,6 @@ class AccountStore {
     static final String SYSTEM_KIND = "SYSTEM";
 
     private final JdbcClient jdbc;
-
-    AccountStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * An account row: what {@link AccountInfo} shows, and where its credential is.

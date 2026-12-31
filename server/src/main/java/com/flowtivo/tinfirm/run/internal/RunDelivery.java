@@ -13,9 +13,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -76,17 +76,15 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * conversation's row, then the run's.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunDelivery {
-
-    private static final Logger log = LoggerFactory.getLogger(RunDelivery.class);
 
     private final RunStore runs;
 
     private final RunLocks locks;
 
     private final RunRepositoryStore repositories;
-
-    private final RunSkillStore skills;
 
     private final RunPorts ports;
 
@@ -108,29 +106,10 @@ class RunDelivery {
 
     private final TimeSource time;
 
+    private final RunSkillStore skills;
+
     /** Keeping session bundles, under {@code ee/} (ADR-0100): without it, no run gets one. */
     private final ObjectProvider<SessionBundles> bundles;
-
-    RunDelivery(RunStore runs, RunLocks locks, RunRepositoryStore repositories, RunPorts ports, ModelRelay relay,
-            RunnerConnections connections, RunCompletion completion, SystemTransactions transactions, RunEventHub hub,
-            ApplicationEventPublisher publisher, AuditLog auditLog, RunProperties properties, TimeSource time,
-            RunSkillStore skills, ObjectProvider<SessionBundles> bundles) {
-        this.skills = skills;
-        this.bundles = bundles;
-        this.runs = runs;
-        this.locks = locks;
-        this.repositories = repositories;
-        this.ports = ports;
-        this.relay = relay;
-        this.connections = connections;
-        this.completion = completion;
-        this.transactions = transactions;
-        this.hub = hub;
-        this.publisher = publisher;
-        this.auditLog = auditLog;
-        this.properties = properties;
-        this.time = time;
-    }
 
     /** The failure class of a run whose content could not be prepared ({@code RunFailureClass}). */
     static final String PREPARATION_FAILED = "INFRA";

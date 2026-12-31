@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -23,6 +24,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * {@code 100 Continue}, as curl does for a large body, gets the {@code 413} before it sends the body; otherwise Tomcat
  * reads and discards up to its {@code maxSwallowSize} (2 MB) after the answer, so that the connection stays usable.
  */
+@RequiredArgsConstructor
 final class BodylessRequestFilter extends OncePerRequestFilter {
 
     /** The largest body of a bodyless method that is ignored rather than refused. */
@@ -31,10 +33,6 @@ final class BodylessRequestFilter extends OncePerRequestFilter {
     private static final Set<String> BODYLESS = Set.of("GET", "HEAD", "DELETE", "OPTIONS");
 
     private final HandlerExceptionResolver resolver;
-
-    BodylessRequestFilter(HandlerExceptionResolver resolver) {
-        this.resolver = resolver;
-    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {

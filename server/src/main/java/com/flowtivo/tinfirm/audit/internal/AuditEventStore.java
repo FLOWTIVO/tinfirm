@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Repository;
  * caller can read and append to; the runtime role cannot update or delete events.
  */
 @Repository
+@RequiredArgsConstructor
 class AuditEventStore {
 
     static final String COLUMNS = """
@@ -32,10 +34,6 @@ class AuditEventStore {
             details::text AS details, prev_hash, hash""";
 
     private final JdbcClient jdbc;
-
-    AuditEventStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Locks the chain head until the end of the transaction. */
     Optional<ChainHead> lockHead(@Nullable UUID companyId) {

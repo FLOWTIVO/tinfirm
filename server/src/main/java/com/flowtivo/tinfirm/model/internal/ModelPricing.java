@@ -11,9 +11,9 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.model.PlatformModel;
@@ -34,9 +34,9 @@ import com.flowtivo.tinfirm.shared.tx.NoTransaction;
  * Priced#UNKNOWN}, which nobody refuses. Every call is made outside a transaction, one read of a company at a time.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ModelPricing {
-
-    private static final Logger log = LoggerFactory.getLogger(ModelPricing.class);
 
     /** How long a price the gateway listed counts without asking again. */
     static final Duration KEEP = Duration.ofHours(1);
@@ -91,11 +91,6 @@ class ModelPricing {
     private final Map<UUID, Failure> failed = new ConcurrentHashMap<>();
 
     private final Map<UUID, ReentrantLock> reads = new ConcurrentHashMap<>();
-
-    ModelPricing(GatewayAdapter adapter, TimeSource time) {
-        this.adapter = adapter;
-        this.time = time;
-    }
 
     /**
      * Whether the gateway has a price for the model.

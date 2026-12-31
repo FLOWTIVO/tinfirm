@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -87,6 +88,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * ({@code CONVERSATION_BOUND}, I15). OWNER's reads of another person's conversation are audited ({@link OwnerReads}).
  */
 @Service
+@RequiredArgsConstructor
 class ConversationService {
 
     static final String TARGET = "conversation";
@@ -142,8 +144,6 @@ class ConversationService {
 
     private final ObjectProvider<QuestionAnswers> questionAnswers;
 
-    private final ObjectProvider<ConversationAdmission> admissions;
-
     private final AuditLog auditLog;
 
     private final ApplicationEventPublisher events;
@@ -164,56 +164,13 @@ class ConversationService {
 
     private final GitRevocations gitRevocations;
 
+    private final ObjectProvider<ConversationAdmission> admissions;
+
     private final ConversationLevels levels;
 
     private final ModelHostings hostings;
 
     private final AgentTestStore tests;
-
-    ConversationService(ConversationStore store, BindingStore bindingStore, ConversationsImpl conversations,
-            BindingService bindings, TurnService turnService, ConversationViews views,
-            ConversationMessagesImpl messages, DecisionReads decisions, CompanyAccessGuard companyAccess,
-            Agents agents, Settings settings, Systems systems, Accounts accounts, ModelAccess modelAccess, Hosts hosts,
-            RunnerDirectory runners, Turns turns, ObjectProvider<OpenDecisions> openDecisions,
-            ObjectProvider<QuestionAnswers> questionAnswers, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time, AttachmentService attachments, OwnerReads ownerReads, PlaceStore places,
-            CompanySwitches companySwitches, SubmissionKeys keys, ConversationHolds holds,
-            GitRevocations gitRevocations, ObjectProvider<ConversationAdmission> admissions, ConversationLevels levels,
-            ModelHostings hostings, AgentTestStore tests) {
-        this.tests = tests;
-        this.levels = levels;
-        this.hostings = hostings;
-        this.admissions = admissions;
-        this.gitRevocations = gitRevocations;
-        this.holds = holds;
-        this.companySwitches = companySwitches;
-        this.store = store;
-        this.bindingStore = bindingStore;
-        this.conversations = conversations;
-        this.bindings = bindings;
-        this.turnService = turnService;
-        this.views = views;
-        this.messages = messages;
-        this.decisions = decisions;
-        this.companyAccess = companyAccess;
-        this.agents = agents;
-        this.settings = settings;
-        this.systems = systems;
-        this.accounts = accounts;
-        this.modelAccess = modelAccess;
-        this.hosts = hosts;
-        this.runners = runners;
-        this.turns = turns;
-        this.openDecisions = openDecisions;
-        this.questionAnswers = questionAnswers;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-        this.attachments = attachments;
-        this.ownerReads = ownerReads;
-        this.places = places;
-        this.keys = keys;
-    }
 
     // ---- start -----------------------------------------------------------------------------------------------------
 

@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.shared.api.model.Run;
  * with the token's epoch, M7). Each query runs in the caller's transaction and tenant context.
  */
 @Component
+@RequiredArgsConstructor
 class RunActivityPorts implements RunnerActivity, RunModelTokens, RunReads {
 
     private final RunStore runs;
@@ -39,14 +41,6 @@ class RunActivityPorts implements RunnerActivity, RunModelTokens, RunReads {
     private final RunPresenter presenter;
 
     private final RunnerProperties runnerProperties;
-
-    RunActivityPorts(RunStore runs, RunRepositoryStore repositories, RunPresenter presenter,
-            RunnerProperties runnerProperties) {
-        this.runs = runs;
-        this.repositories = repositories;
-        this.presenter = presenter;
-        this.runnerProperties = runnerProperties;
-    }
 
     @Override
     @Transactional(readOnly = true)

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * actors.
  */
 @Component
+@RequiredArgsConstructor
 class AgentDependents implements PrincipalDependents, GroupDependents, AgentDisplayNames {
 
     private final AgentStore store;
@@ -42,16 +44,6 @@ class AgentDependents implements PrincipalDependents, GroupDependents, AgentDisp
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    AgentDependents(AgentStore store, SettingsStore settings, AgentService agents, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.settings = settings;
-        this.agents = agents;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -9,6 +9,7 @@ import java.util.Set;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
@@ -27,16 +28,13 @@ import org.springframework.security.web.authentication.AuthenticationConverter;
  * consent POST, which Spring's other converter reads, is not touched: a consent may still authorize only scopes of
  * the (widened) request, so a scope outside the three stays {@code invalid_scope}.
  */
+@RequiredArgsConstructor
 final class ScopeWideningRequestConverter implements AuthenticationConverter {
 
     /** The additional parameter that keeps the scopes the client sent, space-separated. */
     static final String REQUESTED_SCOPE = "tinfirm_requested_scope";
 
     private final AuthenticationConverter delegate;
-
-    ScopeWideningRequestConverter(AuthenticationConverter delegate) {
-        this.delegate = delegate;
-    }
 
     /** Wraps Spring's authorization request converter in the endpoint's list; the others stay as they are. */
     static void wrap(List<AuthenticationConverter> converters) {

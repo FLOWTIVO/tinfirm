@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +23,7 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
  * module's {@link TriggerDirectory}. Governance depends on {@code trigger}, never the other way round.
  */
 @Component
+@RequiredArgsConstructor
 class TriggersSpend implements TriggerSpend {
 
     private final RunReads runs;
@@ -29,12 +31,6 @@ class TriggersSpend implements TriggerSpend {
     private final Conversations conversations;
 
     private final TriggerDirectory triggers;
-
-    TriggersSpend(RunReads runs, Conversations conversations, TriggerDirectory triggers) {
-        this.runs = runs;
-        this.conversations = conversations;
-        this.triggers = triggers;
-    }
 
     @Override
     public @Nullable UUID triggerOf(UUID companyId, UUID runId) {

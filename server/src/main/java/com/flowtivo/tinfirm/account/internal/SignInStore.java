@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,16 +22,13 @@ import org.springframework.stereotype.Repository;
  * consumes only a request of the caller from the same session.
  */
 @Repository
+@RequiredArgsConstructor
 class SignInStore {
 
     private static final String COLUMNS = "state_hash, company_id, system_id, principal_id, credential_id,"
             + " credential_name, user_id, session_hash, return_to, created_at, expires_at";
 
     private final JdbcClient jdbc;
-
-    SignInStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * A pending sign-in (V049): for a member's own account, or for one of the system's credentials (ADR-0072).
@@ -69,14 +67,6 @@ class SignInStore {
             .params(stateHash, userId, sessionHash)
             .query(SignInStore::request)
             .optional();
-    }
-
-    /** Whether a request of the state exists, whoever's it is. */
-    boolean exists(String stateHash) {
-        return jdbc.sql("SELECT count(*) FROM oauth_authorization_request WHERE state_hash = ?")
-            .param(stateHash)
-            .query(Long.class)
-            .single() > 0;
     }
 
     /** Drops the pending sign-ins of a principal (its deletion, its member's leaving). */

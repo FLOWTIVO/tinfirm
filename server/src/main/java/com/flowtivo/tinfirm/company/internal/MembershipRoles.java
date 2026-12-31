@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,6 +38,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * Public for the SCIM directory under {@code ee/}, which lives in a package of this module.
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class MembershipRoles {
 
     /** What {@link #apply} did. */
@@ -67,17 +70,6 @@ public class MembershipRoles {
     private final TimeSource time;
 
     private final JdbcClient jdbc;
-
-    MembershipRoles(MembershipRepository memberships, CompanyQueries queries, Licensing licensing, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time, JdbcClient jdbc) {
-        this.memberships = memberships;
-        this.queries = queries;
-        this.licensing = licensing;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-        this.jdbc = jdbc;
-    }
 
     /**
      * Applies the role a provider or SCIM decides to an existing membership, audited as {@code member.role.changed}

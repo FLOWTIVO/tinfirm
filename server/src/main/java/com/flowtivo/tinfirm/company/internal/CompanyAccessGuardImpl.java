@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.company.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -42,6 +43,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class CompanyAccessGuardImpl implements CompanyAccessGuard {
 
     private final CompanyQueries queries;
@@ -55,16 +57,6 @@ class CompanyAccessGuardImpl implements CompanyAccessGuard {
     private final UserDirectory users;
 
     private final ObjectProvider<MemberStatuses> statuses;
-
-    CompanyAccessGuardImpl(CompanyQueries queries, CompanyRepository companies, TenantScope tenantScope,
-            AdminAccessAudit adminAccessAudit, UserDirectory users, ObjectProvider<MemberStatuses> statuses) {
-        this.queries = queries;
-        this.companies = companies;
-        this.tenantScope = tenantScope;
-        this.adminAccessAudit = adminAccessAudit;
-        this.users = users;
-        this.statuses = statuses;
-    }
 
     private enum Mode {
         DEFAULT, ALLOW_SUSPENDED, ACTIVE_MEMBER

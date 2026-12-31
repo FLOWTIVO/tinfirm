@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.ScimTokenList;
 
 /** A company's SCIM in the app: its status and its tokens (ADR-0087, decision 11). */
 @RestController
+@RequiredArgsConstructor
 class ProvisioningController implements ProvisioningApi {
 
     private final ScimTokenService tokens;
-
-    ProvisioningController(ScimTokenService tokens) {
-        this.tokens = tokens;
-    }
 
     @Override
     public ResponseEntity<ScimStatus> getScimStatus(UUID companyId) {

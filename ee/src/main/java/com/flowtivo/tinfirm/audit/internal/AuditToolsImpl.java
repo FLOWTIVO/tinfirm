@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * licence's expiry leaves for 90 days) and the daily checks' results ({@link AuditCheckResults}).
  */
 @Component
+@RequiredArgsConstructor
 class AuditToolsImpl implements AuditTools {
 
     private final AuditFilteredEvents events;
@@ -46,19 +48,6 @@ class AuditToolsImpl implements AuditTools {
     private final ObjectProvider<AuditConversationKeys> conversationKeys;
 
     private final Licensing licensing;
-
-    AuditToolsImpl(AuditFilteredEvents events, AuditPages pages, AuditChainVerifier verifier, AuditExport export,
-            AuditCheckResults checks, ObjectProvider<AuditPrincipals> principals,
-            ObjectProvider<AuditConversationKeys> conversationKeys, Licensing licensing) {
-        this.events = events;
-        this.pages = pages;
-        this.verifier = verifier;
-        this.export = export;
-        this.checks = checks;
-        this.principals = principals;
-        this.conversationKeys = conversationKeys;
-        this.licensing = licensing;
-    }
 
     /**
      * The filters (the package 6 contract, §5.8; CONVENTIONS §15.11): a conversation's key is resolved to its id in the

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,16 +28,13 @@ import com.flowtivo.tinfirm.conversation.ConversationPurge;
  * hold set, are {@code RetentionWrites} under {@code ee/} (ADR-0077, decision 1).
  */
 @Repository
+@RequiredArgsConstructor
 class RetentionStore {
 
     private static final String HOLD_COLUMNS = "id, company_id, conversation_id, principal_id, reason, set_at, set_by,"
             + " lifted_at, lifted_by";
 
     private final JdbcClient jdbc;
-
-    RetentionStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The company's settings as stored; empty when its OWNER never set them (the defaults). */
     record SettingsRow(Periods periods, Instant updatedAt, @Nullable UUID updatedBy) {

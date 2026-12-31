@@ -1,7 +1,6 @@
 package com.flowtivo.tinfirm.shared.tx;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -10,9 +9,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * live-stream notifications, dispatcher nudges. Without an active transaction the action runs at once.
  * A failing action is logged and never undoes the committed work.
  */
+@Slf4j
 public final class AfterCommit {
-
-    private static final Logger log = LoggerFactory.getLogger(AfterCommit.class);
 
     private AfterCommit() {
     }

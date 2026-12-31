@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -24,6 +25,7 @@ import tools.jackson.databind.JsonNode;
  * same reads as the app's agent page and start page.
  */
 @Component
+@RequiredArgsConstructor
 class McpAgentTools implements McpToolSet {
 
     private final AgentReads agents;
@@ -31,12 +33,6 @@ class McpAgentTools implements McpToolSet {
     private final McpReferences references;
 
     private final ToolInvoker invoker;
-
-    McpAgentTools(AgentReads agents, McpReferences references, ToolInvoker invoker) {
-        this.agents = agents;
-        this.references = references;
-        this.invoker = invoker;
-    }
 
     @McpTool(name = "list_agents", title = "List agents",
             description = """

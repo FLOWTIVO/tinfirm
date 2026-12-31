@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -52,6 +53,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * call); part 1 starts it once nothing of the conversation is open.
  */
 @Service
+@RequiredArgsConstructor
 class DecisionService {
 
     private final DecisionStore store;
@@ -83,28 +85,6 @@ class DecisionService {
     private final SubmissionKeys keys;
 
     private final ClientLevels clientLevels;
-
-    DecisionService(DecisionStore store, DecisionOps decisions, DecisionPresenter presenter, ApprovedCalls approved,
-            ConversationCore core, Agents agents, Settings settings, Principals principals,
-            CompanyAccessGuard companyAccess, OwnerReads ownerReads, ConversationsImpl conversations,
-            ApplicationEventPublisher events, CompanySwitches companySwitches, SubmissionKeys keys,
-            ClientLevels clientLevels) {
-        this.clientLevels = clientLevels;
-        this.conversations = conversations;
-        this.events = events;
-        this.companySwitches = companySwitches;
-        this.keys = keys;
-        this.store = store;
-        this.decisions = decisions;
-        this.presenter = presenter;
-        this.approved = approved;
-        this.core = core;
-        this.agents = agents;
-        this.settings = settings;
-        this.principals = principals;
-        this.companyAccess = companyAccess;
-        this.ownerReads = ownerReads;
-    }
 
     /**
      * {@code GET /decisions}: newest first; {@code open}, {@code mine}. OWNER sees every conversation's in the app,

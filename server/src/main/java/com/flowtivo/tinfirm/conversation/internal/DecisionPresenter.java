@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -44,6 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
  * repository resolved at read time, and whether the caller decides it.
  */
 @Component
+@RequiredArgsConstructor
 class DecisionPresenter {
 
     private static final TypeReference<Map<String, Object>> ARGUMENTS = new TypeReference<>() {
@@ -74,23 +76,6 @@ class DecisionPresenter {
     private final DecisionApprovalStore approvals;
 
     private final TimeSource time;
-
-    DecisionPresenter(ConversationCore core, Agents agents, Principals principals, Systems systems,
-            DecisionStore store, GroupMembership groups, TriggerPorts triggers, BindingStore bindings,
-            BindingTexts texts, CompanyDirectory roles, DecisionApprovalStore approvals, TimeSource time) {
-        this.approvals = approvals;
-        this.time = time;
-        this.roles = roles;
-        this.bindings = bindings;
-        this.texts = texts;
-        this.store = store;
-        this.core = core;
-        this.agents = agents;
-        this.principals = principals;
-        this.systems = systems;
-        this.groups = groups;
-        this.triggers = triggers;
-    }
 
     /**
      * {@code Decisions.mayDecide(caller, decision)} (the package 3 contract, §5.8; the package 4 contract, §5.8, T12):
@@ -248,10 +233,6 @@ class DecisionPresenter {
             .map(user -> decider(companyId, user.id()))
             .orElse(Decider.NONE);
         return decisions(companyId, store.ofConversation(conversationId), decider);
-    }
-
-    Decision decision(DecisionStore.DecisionRow row, Decider decider) {
-        return decisions(row.companyId(), List.of(row), decider).getFirst();
     }
 
     private Decision decision(DecisionStore.DecisionRow row, @Nullable ConversationInfo conversation,

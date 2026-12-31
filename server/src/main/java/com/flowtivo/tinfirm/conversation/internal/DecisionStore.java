@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,6 +31,7 @@ import tools.jackson.databind.json.JsonMapper;
  * its status is conditional on {@code status = 'OPEN'} (I16), and the database's trigger refuses the rest.
  */
 @Repository
+@RequiredArgsConstructor
 class DecisionStore {
 
     /** The inbox's condition: an open decision of a conversation that ended is nobody's to decide. */
@@ -52,12 +54,6 @@ class DecisionStore {
     private final ConversationSignals signals;
 
     private final TimeSource time;
-
-    DecisionStore(JdbcClient jdbc, ConversationSignals signals, TimeSource time) {
-        this.jdbc = jdbc;
-        this.signals = signals;
-        this.time = time;
-    }
 
     enum Kind {
         QUESTION, APPROVAL

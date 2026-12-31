@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -35,6 +36,7 @@ import com.flowtivo.tinfirm.shared.web.RequestValidation;
  * conversations before their runs), and audit last, before the event. Only a person undoes the switch (G7).
  */
 @Component
+@RequiredArgsConstructor
 class CompanySwitchesImpl implements CompanySwitches {
 
     private final JdbcClient jdbc;
@@ -48,17 +50,6 @@ class CompanySwitchesImpl implements CompanySwitches {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    CompanySwitchesImpl(JdbcClient jdbc, CompanyAccessGuard companyAccess,
-            ObjectProvider<CompanyRunsDependents> dependents, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time) {
-        this.jdbc = jdbc;
-        this.companyAccess = companyAccess;
-        this.dependents = dependents;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

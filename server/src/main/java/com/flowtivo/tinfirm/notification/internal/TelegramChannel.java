@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.notification.internal;
 
 import java.util.Objects;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.text.Texts;
@@ -10,13 +11,10 @@ import com.flowtivo.tinfirm.system.TelegramCalls;
 
 /** Notifications through the company's Telegram bot (ADR-0133), to the private chat the member started with it. */
 @Component
+@RequiredArgsConstructor
 class TelegramChannel implements Channel {
 
     private final TelegramCalls telegram;
-
-    TelegramChannel(TelegramCalls telegram) {
-        this.telegram = telegram;
-    }
 
     @Override
     public ChannelKind kind() {

@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * {@code group} by its name in its company's chain, which its admins see. A deleted group has none.
  */
 @Component
+@RequiredArgsConstructor
 class CompanyAuditNames implements AuditTargetNames {
 
     private static final String COMPANY = "company";
@@ -23,10 +25,6 @@ class CompanyAuditNames implements AuditTargetNames {
     private static final String GROUP = "group";
 
     private final JdbcClient jdbc;
-
-    CompanyAuditNames(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public Set<String> targetTypes() {

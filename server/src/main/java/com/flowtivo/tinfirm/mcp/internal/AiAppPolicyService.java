@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * entry of the choice, {@link #TOKENS}.
  */
 @Service
+@RequiredArgsConstructor
 class AiAppPolicyService implements ClientLevels {
 
     /** The choice's entry of every client that signs in with a personal access token. */
@@ -64,16 +66,6 @@ class AiAppPolicyService implements ClientLevels {
     private final UserDisplayNames names;
 
     private final TimeSource time;
-
-    AiAppPolicyService(AiAppPolicyStore store, ConnectedApps apps, CompanyAccessGuard companyAccess, AuditLog auditLog,
-            UserDisplayNames names, TimeSource time) {
-        this.store = store;
-        this.apps = apps;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.names = names;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

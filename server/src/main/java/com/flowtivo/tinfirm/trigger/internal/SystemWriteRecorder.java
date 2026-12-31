@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.trigger.OutboxCause;
  * answer among them, are nobody's words to hear.
  */
 @Component
+@RequiredArgsConstructor
 class SystemWriteRecorder {
 
     private final PollStore store;
@@ -39,13 +41,6 @@ class SystemWriteRecorder {
     private final OutboxStore outbox;
 
     private final TimeSource time;
-
-    SystemWriteRecorder(PollStore store, Conversations conversations, OutboxStore outbox, TimeSource time) {
-        this.store = store;
-        this.outbox = outbox;
-        this.conversations = conversations;
-        this.time = time;
-    }
 
     @EventListener
     void written(ConversationEvents.SystemWritten event) {

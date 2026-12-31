@@ -6,6 +6,7 @@ import java.net.URI;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
@@ -25,6 +26,7 @@ import org.springframework.security.web.savedrequest.SavedRequest;
  * </ol>
  * Only a successful sign-in comes here: a failure handler never reads the return path.
  */
+@RequiredArgsConstructor
 final class OidcLoginSuccessHandler implements AuthenticationSuccessHandler {
 
     static final String AUTHORIZATION_ENDPOINT = "/oauth2/authorize";
@@ -32,11 +34,6 @@ final class OidcLoginSuccessHandler implements AuthenticationSuccessHandler {
     private final String publicBaseUrl;
 
     private final RequestCache requestCache;
-
-    OidcLoginSuccessHandler(String publicBaseUrl, RequestCache requestCache) {
-        this.publicBaseUrl = publicBaseUrl;
-        this.requestCache = requestCache;
-    }
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,

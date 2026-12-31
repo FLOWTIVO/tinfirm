@@ -6,9 +6,9 @@ import java.util.UUID;
 
 import jakarta.servlet.ServletException;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -55,9 +55,9 @@ import com.flowtivo.tinfirm.shared.web.ApiExceptionHandler;
  * </ul>
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class RunnerFilesController {
-
-    private static final Logger log = LoggerFactory.getLogger(RunnerFilesController.class);
 
     static final String DOWNLOAD_PATH = "/api/runner/v1/runs/{runId}/attachments/{attachmentId}";
 
@@ -75,15 +75,6 @@ class RunnerFilesController {
     private final AttachmentService attachments;
 
     private final OutputService outputs;
-
-    RunnerFilesController(RunnerAuthentication authentication, SystemTransactions transactions, RunReads runs,
-            AttachmentService attachments, OutputService outputs) {
-        this.authentication = authentication;
-        this.transactions = transactions;
-        this.runs = runs;
-        this.attachments = attachments;
-        this.outputs = outputs;
-    }
 
     /**
      * The answer to an upload, for the runner host.

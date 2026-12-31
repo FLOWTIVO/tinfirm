@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,7 @@ import org.jspecify.annotations.Nullable;
  * {@code seq} for a chain, or the same {@code seq} with another hash, contradicts an earlier one, and is the chain's
  * {@link #conflict}.
  */
+@RequiredArgsConstructor
 final class SinkIndex {
 
     /** A head as a checkpoint names it, with the checkpoint's time and key. */
@@ -45,10 +47,6 @@ final class SinkIndex {
     private final Map<String, Conflict> conflicts = new HashMap<>();
 
     private @Nullable String broken;
-
-    SinkIndex(UUID instance) {
-        this.instance = instance;
-    }
 
     UUID instance() {
         return instance;

@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -18,13 +19,10 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
  * a user (a conversation built for the system, not for a reader).
  */
 @Component
+@RequiredArgsConstructor
 class ConversationSpend implements ConversationCosts {
 
     private final SpendQueryService queries;
-
-    ConversationSpend(SpendQueryService queries) {
-        this.queries = queries;
-    }
 
     @Override
     public @Nullable ConversationCost of(UUID companyId, UUID conversationId) {

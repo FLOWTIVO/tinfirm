@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -68,6 +69,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * </ul>
  */
 @Component
+@RequiredArgsConstructor
 class TriggerInboxImpl implements InboxItems {
 
     private static final Duration WEEK = Duration.ofDays(7);
@@ -95,21 +97,6 @@ class TriggerInboxImpl implements InboxItems {
     private final Accounts accounts;
 
     private final Systems systems;
-
-    TriggerInboxImpl(TriggerStore store, TriggerConversations conversations, TriggerSettings triggerSettings,
-            Agents agents, Principals principals, GroupMembership groups, TimeSource time, AgentMemory memory,
-            Accounts accounts, Systems systems) {
-        this.accounts = accounts;
-        this.systems = systems;
-        this.store = store;
-        this.conversations = conversations;
-        this.triggerSettings = triggerSettings;
-        this.agents = agents;
-        this.principals = principals;
-        this.groups = groups;
-        this.time = time;
-        this.memory = memory;
-    }
 
     /**
      * A trigger that needs the caller.

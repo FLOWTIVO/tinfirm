@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.system.internal.http.NetworkProperties;
  * ({@link SystemClients#http(SystemStore.SystemRow)}), and nothing falls back to a direct request.
  */
 @Component
+@RequiredArgsConstructor
 class Networks {
 
     /** A network a company may choose for its MCP servers. */
@@ -40,12 +42,6 @@ class Networks {
 
     /** The companies' keys, read once each; a company without a key is not kept, and read again next time. */
     private final Map<UUID, String> keys = new ConcurrentHashMap<>();
-
-    Networks(NetworkProperties properties, CompanyDirectory companies, SystemTransactions transactions) {
-        this.properties = properties;
-        this.companies = companies;
-        this.transactions = transactions;
-    }
 
     /** The networks the deployment declares for the company, in key order. */
     List<Network> of(UUID companyId) {

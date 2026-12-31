@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.ConversationWords;
@@ -21,9 +21,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * a finding, as without a model.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class AccessRequestCheck {
-
-    private static final Logger log = LoggerFactory.getLogger(AccessRequestCheck.class);
 
     /** How long the review waits for the model: nobody waits for it. */
     static final Duration WITHIN = Duration.ofSeconds(30);
@@ -39,16 +39,6 @@ class AccessRequestCheck {
     private final RunReviewJudge judge;
 
     private final SystemTransactions transactions;
-
-    AccessRequestCheck(RunReviewSettingsStore settings, RunFactsReader reader, RunReviewStore store,
-            ConversationWords words, RunReviewJudge judge, SystemTransactions transactions) {
-        this.settings = settings;
-        this.reader = reader;
-        this.store = store;
-        this.words = words;
-        this.judge = judge;
-        this.transactions = transactions;
-    }
 
     private record Asked(RunReviewSettingsStore.SettingsRow row, String model, RunReviewJudge.Step step,
             ConversationWords.Words words, List<ConversationWords.AccessRequest> requests) {

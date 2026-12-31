@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,7 @@ import com.flowtivo.tinfirm.run.RunGitRevocations;
  * paused trigger (the owner's answer of 2026-11-19).
  */
 @Component
+@RequiredArgsConstructor
 class GitRevocations {
 
     private final RunGitRevocations revocations;
@@ -35,14 +37,6 @@ class GitRevocations {
     private final BindingTexts texts;
 
     private final ConversationMessagesImpl messages;
-
-    GitRevocations(RunGitRevocations revocations, BindingStore bindings, BindingTexts texts,
-            ConversationMessagesImpl messages) {
-        this.revocations = revocations;
-        this.bindings = bindings;
-        this.texts = texts;
-        this.messages = messages;
-    }
 
     @EventListener
     void bindingWaiting(ConversationEvents.BindingWaiting event) {

@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,7 @@ import com.flowtivo.tinfirm.trigger.TriggerInfo;
 
 /** {@link TriggerDirectory} on the {@code trigger} table, in the caller's transaction and tenant context. */
 @Component
+@RequiredArgsConstructor
 class TriggerDirectoryImpl implements TriggerDirectory {
 
     private final JdbcClient jdbc;
@@ -29,13 +31,6 @@ class TriggerDirectoryImpl implements TriggerDirectory {
     private final Principals principals;
 
     private final GroupMembership groups;
-
-    TriggerDirectoryImpl(JdbcClient jdbc, TriggerStore store, Principals principals, GroupMembership groups) {
-        this.jdbc = jdbc;
-        this.store = store;
-        this.principals = principals;
-        this.groups = groups;
-    }
 
     @Override
     public Set<UUID> ofPrincipal(UUID companyId, UUID principalId) {

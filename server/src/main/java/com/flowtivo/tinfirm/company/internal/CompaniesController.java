@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.company.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -12,13 +13,10 @@ import com.flowtivo.tinfirm.shared.api.model.CompanyPage;
 import com.flowtivo.tinfirm.shared.api.model.CompanyUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class CompaniesController implements CompaniesApi {
 
     private final CompanyService companyService;
-
-    CompaniesController(CompanyService companyService) {
-        this.companyService = companyService;
-    }
 
     @Override
     public ResponseEntity<CompanyPage> listCompanies(Integer limit, @Nullable String cursor) {

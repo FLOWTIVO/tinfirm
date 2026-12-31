@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -16,13 +17,10 @@ import com.flowtivo.tinfirm.runner.RunnerMessages;
 
 /** SQL access to {@code run_event}. Payloads are stored as the runner host sent them. */
 @Repository
+@RequiredArgsConstructor
 class RunEventStore {
 
     private final JdbcClient jdbc;
-
-    RunEventStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     record EventRow(long seq, String type, Instant at, String payloadJson) {
     }

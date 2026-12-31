@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -38,6 +39,7 @@ import tools.jackson.databind.node.ObjectNode;
  * in the caller's tenant context. A poll's and a snapshot's rows come first in the lock order ({@link TriggerLocks}).
  */
 @Repository
+@RequiredArgsConstructor
 class PollStore {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -52,10 +54,6 @@ class PollStore {
 
     private final JdbcClient jdbc;
 
-    PollStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
-
     // ---- polls -----------------------------------------------------------------------------------------------------
 
     /** A poll's row. */
@@ -64,13 +62,6 @@ class PollStore {
             String status, Instant nextPollAt, @Nullable Instant lastPolledAt, @Nullable Instant leaseUntil,
             int failures, @Nullable Instant backoffUntil, @Nullable Instant failingSince, @Nullable String lastError,
             Instant createdAt) {
-    }
-
-    Optional<PollRow> poll(UUID companyId, UUID pollId) {
-        return jdbc.sql("SELECT " + POLL_COLUMNS + " FROM trigger_poll WHERE company_id = ? AND id = ?")
-            .params(companyId, pollId)
-            .query(PollStore::poll)
-            .optional();
     }
 
     Optional<PollRow> pollOf(UUID companyId, UUID systemId, UUID accountId) {

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Repository;
  * (V098, ADR-0128), under row-level security.
  */
 @Repository
+@RequiredArgsConstructor
 class AccessReviewStore {
 
     static final String TOOL = "TOOL";
@@ -33,10 +35,6 @@ class AccessReviewStore {
              OR EXISTS (SELECT 1 FROM agent_host h WHERE h.agent_id = a.id))""";
 
     private final JdbcClient jdbc;
-
-    AccessReviewStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- usage -----------------------------------------------------------------------------------------------------
 

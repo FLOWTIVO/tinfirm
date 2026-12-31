@@ -10,10 +10,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.opensaml.xmlsec.signature.support.SignatureConstants;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.saml2.core.Saml2X509Credential;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistration;
 import org.springframework.security.saml2.provider.service.registration.RelyingPartyRegistrationRepository;
@@ -32,9 +32,9 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * no registration.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class SamlRegistrations implements RelyingPartyRegistrationRepository, Iterable<RelyingPartyRegistration> {
-
-    private static final Logger log = LoggerFactory.getLogger(SamlRegistrations.class);
 
     /** How long a registration is used before the stored hash is checked again. */
     static final Duration RECHECK = Duration.ofSeconds(10);
@@ -56,12 +56,6 @@ class SamlRegistrations implements RelyingPartyRegistrationRepository, Iterable<
 
     private record Cached(@Nullable String hash, @Nullable RelyingPartyRegistration registration,
             @Nullable Instant validUntil, Instant checkedAt) {
-    }
-
-    SamlRegistrations(SamlSettings settings, SamlMetadataStore store, TimeSource time) {
-        this.settings = settings;
-        this.store = store;
-        this.time = time;
     }
 
     @Override

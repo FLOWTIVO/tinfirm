@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,6 +23,7 @@ import tools.jackson.databind.node.ObjectNode;
  * row. Every change locks the binding's row first, after its conversation's (CONVENTIONS §10).
  */
 @Repository
+@RequiredArgsConstructor
 class ParkedCallStore {
 
     /** Calls a binding holds at most ({@code conversation_binding_waiting_calls_ck}). */
@@ -30,10 +32,6 @@ class ParkedCallStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JdbcClient jdbc;
-
-    ParkedCallStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Where a parked call is. */
     enum Status {

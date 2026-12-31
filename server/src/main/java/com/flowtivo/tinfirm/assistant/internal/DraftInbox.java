@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
  * discarded, or was swept.
  */
 @Component
+@RequiredArgsConstructor
 class DraftInbox implements InboxItems {
 
     private static final int TITLES = 3;
@@ -32,11 +34,6 @@ class DraftInbox implements InboxItems {
     private final DraftStore store;
 
     private final Conversations conversations;
-
-    DraftInbox(DraftStore store, Conversations conversations) {
-        this.store = store;
-        this.conversations = conversations;
-    }
 
     @Override
     @Transactional(readOnly = true)

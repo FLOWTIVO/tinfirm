@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.api.model.AuditVerification;
  * is in force (ADR-0111), the chain must also agree with the latest checkpoint outside the database that names it.
  */
 @Component
+@RequiredArgsConstructor
 class AuditChainVerifier {
 
     private static final int BATCH_SIZE = 500;
@@ -28,11 +30,6 @@ class AuditChainVerifier {
     private final AuditEventStore store;
 
     private final AuditAnchors anchors;
-
-    AuditChainVerifier(AuditEventStore store, AuditAnchors anchors) {
-        this.store = store;
-        this.anchors = anchors;
-    }
 
     AuditVerification verify(@Nullable UUID companyId) {
         ChainHead head = store.head(companyId).orElse(new ChainHead(0, AuditCanonicalForm.GENESIS_HASH));

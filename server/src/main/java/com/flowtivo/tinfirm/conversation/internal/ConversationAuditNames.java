@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -22,16 +23,12 @@ import com.flowtivo.tinfirm.audit.AuditTargetNames;
  * A purged or erased title leaves the key.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationAuditNames implements AuditTargetNames, AuditConversationKeys {
 
     private final JdbcClient jdbc;
 
     private final ConversationStore store;
-
-    ConversationAuditNames(JdbcClient jdbc, ConversationStore store) {
-        this.jdbc = jdbc;
-        this.store = store;
-    }
 
     @Override
     public Optional<UUID> idOfKey(UUID companyId, String key) {

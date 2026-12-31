@@ -5,6 +5,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,17 +27,13 @@ import com.flowtivo.tinfirm.shared.api.model.SystemCredentialUpdateRequest;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
 @RestController
+@RequiredArgsConstructor
 class CredentialsController implements CredentialsApi {
 
     private final Credentials credentials;
 
     /** The current request (a proxy), whose session a sign-in is bound to. */
     private final HttpServletRequest request;
-
-    CredentialsController(Credentials credentials, HttpServletRequest request) {
-        this.credentials = credentials;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<SystemCredentialList> listSystemCredentials(UUID companyId, UUID systemId) {

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.Accounts;
@@ -38,6 +39,7 @@ import com.flowtivo.tinfirm.system.Systems;
  * repository where decision 8 has one per access.
  */
 @Component
+@RequiredArgsConstructor
 class GitTokenRefresh {
 
     /** The user name of git over HTTPS with an installation token, as for every GitHub token. */
@@ -50,14 +52,6 @@ class GitTokenRefresh {
     private final BindingTexts texts;
 
     private final SystemTransactions transactions;
-
-    GitTokenRefresh(ConversationBindings bindings, Systems systems, BindingTexts texts,
-            SystemTransactions transactions) {
-        this.bindings = bindings;
-        this.systems = systems;
-        this.texts = texts;
-        this.transactions = transactions;
-    }
 
     RunRequests.GitTokenAnswer refresh(ActiveRun run, List<RunRequests.GitTokenRepository> repositories) {
         NoTransaction.require("Renewing a run's git tokens");

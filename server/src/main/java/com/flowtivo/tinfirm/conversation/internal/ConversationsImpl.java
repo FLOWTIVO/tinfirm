@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -36,6 +37,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * no read of it is OWNER's read of another person's conversation: nothing of it is recorded ({@link OwnerReads}).
  */
 @Component
+@RequiredArgsConstructor
 class ConversationsImpl implements Conversations, RunVisibility {
 
     private final ConversationStore store;
@@ -45,13 +47,6 @@ class ConversationsImpl implements Conversations, RunVisibility {
     private final OwnerReads ownerReads;
 
     private final TriggerPorts triggers;
-
-    ConversationsImpl(ConversationStore store, Principals principals, OwnerReads ownerReads, TriggerPorts triggers) {
-        this.store = store;
-        this.principals = principals;
-        this.ownerReads = ownerReads;
-        this.triggers = triggers;
-    }
 
     /**
      * Who asks about conversations.

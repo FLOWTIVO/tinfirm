@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -34,15 +35,12 @@ import com.flowtivo.tinfirm.shared.tenant.TenantContextHolder;
  * </ul>
  * The per-request authentication is never written back to the session.
  */
+@RequiredArgsConstructor
 final class ActiveUserFilter extends OncePerRequestFilter {
 
     private final UserRepository users;
 
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
-
-    ActiveUserFilter(UserRepository users) {
-        this.users = users;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

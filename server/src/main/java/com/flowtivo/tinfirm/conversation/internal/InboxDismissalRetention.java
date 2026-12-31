@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
@@ -15,15 +16,12 @@ import com.flowtivo.tinfirm.shared.retention.RetainedRecords;
  * as {@code inboxDismissals}; a notice whose condition held that long shows again.
  */
 @Component
+@RequiredArgsConstructor
 class InboxDismissalRetention implements RetainedRecords {
 
     static final Duration KEPT = Duration.ofDays(400);
 
     private final InboxDismissalStore store;
-
-    InboxDismissalRetention(InboxDismissalStore store) {
-        this.store = store;
-    }
 
     @Override
     public String kind() {

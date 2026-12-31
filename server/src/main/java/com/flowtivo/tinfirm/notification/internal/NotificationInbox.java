@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * trigger's team since, is left out.
  */
 @Component
+@RequiredArgsConstructor
 class NotificationInbox implements InboxItems {
 
     static final int DAYS = 30;
@@ -44,15 +46,6 @@ class NotificationInbox implements InboxItems {
     private final Agents agents;
 
     private final TimeSource time;
-
-    NotificationInbox(NotificationStore store, Conversations conversations, TriggerAudience triggers, Agents agents,
-            TimeSource time) {
-        this.store = store;
-        this.conversations = conversations;
-        this.triggers = triggers;
-        this.agents = agents;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

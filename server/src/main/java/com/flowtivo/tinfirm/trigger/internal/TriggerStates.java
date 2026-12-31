@@ -4,9 +4,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * ({@link TriggerEvents}).
  */
 @Component
+@RequiredArgsConstructor
 class TriggerStates {
 
     static final String TARGET = "trigger";
@@ -49,16 +50,6 @@ class TriggerStates {
     private final ApplicationEventPublisher events;
 
     private final TimeSource time;
-
-    TriggerStates(TriggerStore store, TriggerConversations conversations, ConversationLock locks, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time) {
-        this.store = store;
-        this.conversations = conversations;
-        this.locks = locks;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     /**
      * Pauses the locked trigger (§5.11): it fires nothing; its conversations' queued turns wait
@@ -235,10 +226,5 @@ class TriggerStates {
             ids.forEach(id -> locks.lock(trigger.companyId(), id));
         }
         return ids;
-    }
-
-    /** The trigger, locked again after a change, as it is now. */
-    Optional<TriggerInfo> reread(TriggerInfo trigger) {
-        return store.find(trigger.companyId(), trigger.id());
     }
 }

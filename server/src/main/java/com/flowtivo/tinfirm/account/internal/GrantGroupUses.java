@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.account.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.company.GroupUses;
@@ -13,13 +14,10 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
  * ({@code MANAGE_GRANTS}), by system and service identity name.
  */
 @Component
+@RequiredArgsConstructor
 class GrantGroupUses implements GroupUses {
 
     private final Grants grants;
-
-    GrantGroupUses(Grants grants) {
-        this.grants = grants;
-    }
 
     @Override
     public Uses of(CompanyAccess access, UUID groupId) {

@@ -9,9 +9,8 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,9 +35,8 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
  * replica takes effect there too.
  */
 @Service
+@Slf4j
 class ErrorReportingSettings implements TelemetryStatus {
-
-    private static final Logger log = LoggerFactory.getLogger(ErrorReportingSettings.class);
 
     private static final Pattern LABEL = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 

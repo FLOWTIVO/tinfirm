@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.account.internal;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.vault.InstanceKeys;
@@ -14,6 +15,7 @@ import com.flowtivo.tinfirm.vault.InstanceKeys;
  * nothing there yields a verifier, and the key never leaves the vault ({@link InstanceKeys#hmacSha256}).
  */
 @Component
+@RequiredArgsConstructor
 class SignInVerifiers {
 
     /** The instance key the verifiers are derived with. */
@@ -23,10 +25,6 @@ class SignInVerifiers {
     private static final String LABEL = "tinfirm sign-in pkce verifier|";
 
     private final InstanceKeys keys;
-
-    SignInVerifiers(InstanceKeys keys) {
-        this.keys = keys;
-    }
 
     /** The verifier of the sign-in of this state; the same for the same state, on any replica. Never log it. */
     String of(String state) {

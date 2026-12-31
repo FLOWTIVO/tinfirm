@@ -5,19 +5,17 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** SQL access to {@code memory_settings} (V045), under row-level security. */
 @Repository
+@RequiredArgsConstructor
 class MemorySettingsStore {
 
     private final JdbcClient jdbc;
-
-    MemorySettingsStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The model that tidies the company's memories; empty for none. */
     Optional<String> compactionModel(UUID companyId) {

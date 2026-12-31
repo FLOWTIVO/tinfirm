@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,6 +32,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
 
 /** The memberships of a company's SCIM ({@link ScimMembers}). */
 @Component
+@RequiredArgsConstructor
 class ScimMembersImpl implements ScimMembers {
 
     private static final String TARGET = "user";
@@ -56,23 +58,6 @@ class ScimMembersImpl implements ScimMembers {
     private final MembershipRoles roles;
 
     private final ApplicationEventPublisher events;
-
-    ScimMembersImpl(MembershipRepository memberships, CompanyQueries queries, MemberService members,
-            MemberPrincipals principals, ObjectProvider<MemberStatuses> statuses, Licensing licensing,
-            AuditLog auditLog, TimeSource time, JdbcClient jdbc, MembershipRoles roles,
-            ApplicationEventPublisher events) {
-        this.roles = roles;
-        this.events = events;
-        this.memberships = memberships;
-        this.queries = queries;
-        this.members = members;
-        this.principals = principals;
-        this.statuses = statuses;
-        this.licensing = licensing;
-        this.auditLog = auditLog;
-        this.time = time;
-        this.jdbc = jdbc;
-    }
 
     /** Serialises the company's membership changes until the transaction ends (the last-owner checks). */
     @Override

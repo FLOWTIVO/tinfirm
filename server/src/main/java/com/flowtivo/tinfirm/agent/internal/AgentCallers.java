@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -28,6 +29,7 @@ import com.flowtivo.tinfirm.shared.web.ApiException;
  * admin), and their groups.
  */
 @Component
+@RequiredArgsConstructor
 class AgentCallers {
 
     private final Principals principals;
@@ -37,14 +39,6 @@ class AgentCallers {
     private final CompanyDirectory companies;
 
     private final ObjectProvider<BuiltInModel> builtInModels;
-
-    AgentCallers(Principals principals, GroupMembership groups, CompanyDirectory companies,
-            ObjectProvider<BuiltInModel> builtInModels) {
-        this.principals = principals;
-        this.groups = groups;
-        this.companies = companies;
-        this.builtInModels = builtInModels;
-    }
 
     /**
      * The keys of the company's built-in agents that are switched off (ADR-0127: the Setup assistant's settings): in

@@ -12,9 +12,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,9 +34,8 @@ import jakarta.annotation.PreDestroy;
  * timeout ({@code UNAVAILABLE} past it), and the credential's token taken out of every failure's text.
  */
 @Component
+@Slf4j
 class SystemWritesImpl implements SystemWrites {
-
-    private static final Logger log = LoggerFactory.getLogger(SystemWritesImpl.class);
 
     private final SystemStore systems;
 

@@ -29,9 +29,8 @@ import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -79,9 +78,8 @@ import com.flowtivo.tinfirm.system.CallResult;
  * a network.
  */
 @Component
+@Slf4j
 public class OutboundHttp {
-
-    private static final Logger log = LoggerFactory.getLogger(OutboundHttp.class);
 
     static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
 

@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +30,7 @@ import com.flowtivo.tinfirm.system.ChatSystemInfo;
  * Only {@code MEMBER} is served.
  */
 @Component
+@RequiredArgsConstructor
 class ChatAudience {
 
     static final Duration FRESH = Duration.ofHours(1);
@@ -56,16 +58,6 @@ class ChatAudience {
     private final SystemTransactions transactions;
 
     private final TimeSource time;
-
-    ChatAudience(ChatStore store, ChatPoster poster, ChatCalls calls, ChatBot bot, SystemTransactions transactions,
-            TimeSource time) {
-        this.store = store;
-        this.poster = poster;
-        this.calls = calls;
-        this.bot = bot;
-        this.transactions = transactions;
-        this.time = time;
-    }
 
     /**
      * Who the chat user is, outside any transaction.
@@ -165,10 +157,5 @@ class ChatAudience {
             return Audience.EXTERNAL;
         }
         return Audience.MEMBER;
-    }
-
-    /** The poster, for the handlers that tell a refusal. */
-    ChatPoster poster() {
-        return poster;
     }
 }

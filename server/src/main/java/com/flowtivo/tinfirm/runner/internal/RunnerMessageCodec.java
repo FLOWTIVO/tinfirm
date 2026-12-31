@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -39,6 +40,7 @@ import tools.jackson.databind.node.ObjectNode;
  * decodes ({@link #ANY_VERSION}).
  */
 @Component
+@RequiredArgsConstructor
 class RunnerMessageCodec {
 
     /** Decode the inbound frames of every version: before {@code hello}, and in tests. */
@@ -72,10 +74,6 @@ class RunnerMessageCodec {
         .build();
 
     private final Validator validator;
-
-    RunnerMessageCodec(Validator validator) {
-        this.validator = validator;
-    }
 
     String encode(RunnerMessages.Outbound message) {
         return json.writerFor(RunnerMessages.Message.class).writeValueAsString(message);

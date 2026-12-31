@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.agent.AgentStarts;
@@ -11,13 +12,10 @@ import com.flowtivo.tinfirm.agent.AgentStarts;
  * ({@code TriggerSource.openToWriters}, as {@link TriggerExposures} counts them) starts runs from outside the company.
  */
 @Component
+@RequiredArgsConstructor
 class TriggerAgentStarts implements AgentStarts {
 
     private final TriggerStore store;
-
-    TriggerAgentStarts(TriggerStore store) {
-        this.store = store;
-    }
 
     @Override
     public boolean startsFromOutside(UUID companyId, UUID agentId) {

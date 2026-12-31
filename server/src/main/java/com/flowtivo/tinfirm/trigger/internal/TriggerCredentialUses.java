@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.CredentialUses;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.account.CredentialUses;
  * account's (ADR-0072): how many, and those open to anyone by name (the security review of 2026-10-27, D2).
  */
 @Component
+@RequiredArgsConstructor
 class TriggerCredentialUses implements CredentialUses {
 
     private final TriggerStore store;
-
-    TriggerCredentialUses(TriggerStore store) {
-        this.store = store;
-    }
 
     @Override
     public Map<Lending, Integer> liveTriggers(UUID companyId, Collection<UUID> credentialIds) {

@@ -6,9 +6,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.flowtivo.tinfirm.shared.net.InflightBytes;
 import com.flowtivo.tinfirm.shared.security.Sha256;
@@ -43,9 +42,8 @@ import tools.jackson.databind.json.JsonMapper;
  * and Anthropic's cache writes kept an hour ({@code cache_creation.ephemeral_1h_input_tokens}). Never sees a key: the
  * key's LiteLLM id is its SHA-256.
  */
+@Slf4j
 final class RelayUsageMeter {
-
-    private static final Logger log = LoggerFactory.getLogger(RelayUsageMeter.class);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.conversation.InboxItems;
@@ -46,6 +47,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * principal, the threshold, the crossing in its period), the company's spend's its month, the sync's since when.
  */
 @Component
+@RequiredArgsConstructor
 class SpendInboxItems implements InboxItems {
 
     static final int RELAY_RUNS_PER_DAY = 10;
@@ -63,16 +65,6 @@ class SpendInboxItems implements InboxItems {
     private final SpendStore store;
 
     private final TimeSource time;
-
-    SpendInboxItems(BudgetAlerts alerts, Principals principals, RunReads runs, TriggerSpend triggers,
-            SpendStore store, TimeSource time) {
-        this.alerts = alerts;
-        this.principals = principals;
-        this.runs = runs;
-        this.triggers = triggers;
-        this.store = store;
-        this.time = time;
-    }
 
     @Override
     public List<Item> itemsFor(Caller caller, int limit) {

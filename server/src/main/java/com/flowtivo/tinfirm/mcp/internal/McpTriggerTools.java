@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -31,6 +32,7 @@ import tools.jackson.databind.JsonNode;
  * and fires nothing, so it is a read.
  */
 @Component
+@RequiredArgsConstructor
 class McpTriggerTools implements McpToolSet {
 
     private final TriggerReads triggers;
@@ -40,13 +42,6 @@ class McpTriggerTools implements McpToolSet {
     private final ToolInvoker invoker;
 
     private final Withholding withholding;
-
-    McpTriggerTools(TriggerReads triggers, WebhookReads webhooks, ToolInvoker invoker, Withholding withholding) {
-        this.triggers = triggers;
-        this.webhooks = webhooks;
-        this.invoker = invoker;
-        this.withholding = withholding;
-    }
 
     @McpTool(name = "list_triggers", title = "List triggers",
             description = """

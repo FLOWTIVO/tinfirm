@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +44,7 @@ import tools.jackson.databind.JsonNode;
  * system's as the company's secret, a personal server's as its owner's own (I3), and is never returned.
  */
 @Component
+@RequiredArgsConstructor
 class SystemClients {
 
     /** The one OAuth callback of accounts on systems, the account module's ({@code GET /api/oauth/callback}). */
@@ -70,17 +72,6 @@ class SystemClients {
     private final OAuthDiscoveryProperties discoveryProperties;
 
     private final Networks networks;
-
-    SystemClients(OutboundHttp http, VaultService vault, Principals principals, TinfirmProperties tinfirm,
-            ChatEndpoints chatEndpoints, OAuthDiscoveryProperties discoveryProperties, Networks networks) {
-        this.networks = networks;
-        this.http = http;
-        this.vault = vault;
-        this.principals = principals;
-        this.tinfirm = tinfirm;
-        this.chatEndpoints = chatEndpoints;
-        this.discoveryProperties = discoveryProperties;
-    }
 
     /**
      * The system's outbound client: a personal server's never reaches private addresses; a company MCP server's goes

@@ -5,6 +5,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,13 +24,10 @@ import com.flowtivo.tinfirm.shared.licence.LicenceStatus;
  * back when the state changes.
  */
 @Component
+@RequiredArgsConstructor
 class LicenceInbox implements InboxItems {
 
     private final LicenceService licence;
-
-    LicenceInbox(LicenceService licence) {
-        this.licence = licence;
-    }
 
     @Override
     @Transactional(readOnly = true)

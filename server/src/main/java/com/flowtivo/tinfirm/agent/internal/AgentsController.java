@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.agent.internal;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -38,6 +39,7 @@ import com.flowtivo.tinfirm.shared.api.model.AgentTemplateList;
 import com.flowtivo.tinfirm.shared.api.model.AgentUpdateRequest;
 
 @RestController
+@RequiredArgsConstructor
 class AgentsController implements AgentsApi, SettingsApi {
 
     private final AgentService agents;
@@ -51,16 +53,6 @@ class AgentsController implements AgentsApi, SettingsApi {
     private final AgentFiles files;
 
     private final AgentTemplates templates;
-
-    AgentsController(AgentService agents, SettingsService settings, AgentReads reads, MemoryPages memory,
-            AgentFiles files, AgentTemplates templates) {
-        this.agents = agents;
-        this.settings = settings;
-        this.reads = reads;
-        this.memory = memory;
-        this.files = files;
-        this.templates = templates;
-    }
 
     @Override
     public ResponseEntity<AgentPage> listAgents(UUID companyId, Boolean usable, Integer limit,

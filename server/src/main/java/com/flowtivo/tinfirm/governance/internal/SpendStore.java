@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,13 +26,10 @@ import org.springframework.stereotype.Repository;
  * through the {@code SECURITY DEFINER} lookup {@code spend_due}.
  */
 @Repository
+@RequiredArgsConstructor
 class SpendStore {
 
     private final JdbcClient jdbc;
-
-    SpendStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** A run due for settlement, across companies. */
     record Due(UUID companyId, UUID runId) {

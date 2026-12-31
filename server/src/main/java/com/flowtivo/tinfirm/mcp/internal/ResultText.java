@@ -84,10 +84,6 @@ final class ResultText {
         return text.length();
     }
 
-    String tag() {
-        return tag;
-    }
-
     /** The text, cut at {@code cap} characters with a note that names where the rest is. */
     String build(int cap, String whereTheRestIs) {
         String whole = text.toString().stripTrailing();

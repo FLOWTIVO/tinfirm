@@ -4,6 +4,7 @@ import static com.flowtivo.tinfirm.shared.time.Timestamps.ts;
 
 import java.util.List;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,13 +23,10 @@ import com.flowtivo.tinfirm.system.Systems;
  * module raises them; it is below this one, so the port is implemented here.
  */
 @Component
+@RequiredArgsConstructor
 class ChangedToolsInbox implements InboxItems {
 
     private final Systems systems;
-
-    ChangedToolsInbox(Systems systems) {
-        this.systems = systems;
-    }
 
     @Override
     @Transactional(readOnly = true)

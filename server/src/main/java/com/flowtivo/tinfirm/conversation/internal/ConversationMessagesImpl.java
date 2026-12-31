@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * transaction. A body is cut to 100 000 characters; the conversation's activity moves with it.
  */
 @Component
+@RequiredArgsConstructor
 class ConversationMessagesImpl implements ConversationMessages {
 
     static final int MAX_BODY = 100_000;
@@ -23,11 +25,6 @@ class ConversationMessagesImpl implements ConversationMessages {
     private final ConversationStore store;
 
     private final TimeSource time;
-
-    ConversationMessagesImpl(ConversationStore store, TimeSource time) {
-        this.store = store;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

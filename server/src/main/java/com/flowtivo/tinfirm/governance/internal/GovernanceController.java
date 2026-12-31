@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.api.model.RetentionPreview;
 import com.flowtivo.tinfirm.shared.api.model.RetentionSettings;
 
 @RestController
+@RequiredArgsConstructor
 class GovernanceController implements RetentionApi {
 
     private final RetentionService retention;
@@ -28,12 +30,6 @@ class GovernanceController implements RetentionApi {
     private final HoldService holds;
 
     private final ErasureService erasure;
-
-    GovernanceController(RetentionService retention, HoldService holds, ErasureService erasure) {
-        this.retention = retention;
-        this.holds = holds;
-        this.erasure = erasure;
-    }
 
     @Override
     public ResponseEntity<RetentionSettings> getRetention(UUID companyId) {

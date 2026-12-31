@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -57,6 +58,7 @@ import com.flowtivo.tinfirm.vault.SecretKeeper;
  * person's own is; only {@link #createInternal} and {@link #deleteInternal} write it.
  */
 @Service
+@RequiredArgsConstructor
 class SecretService {
 
     private static final String TARGET = "secret";
@@ -78,20 +80,6 @@ class SecretService {
     private final ObjectProvider<SecretKeeper> keepers;
 
     private final TimeSource time;
-
-    SecretService(SecretRepository secrets, SecretVersionStore versions, EnvelopeCipher cipher,
-            CompanyAccessGuard companyAccess, AuditLog auditLog, UserDisplayNames userNames, SecretMapper mapper,
-            ObjectProvider<SecretKeeper> keepers, TimeSource time) {
-        this.secrets = secrets;
-        this.versions = versions;
-        this.cipher = cipher;
-        this.companyAccess = companyAccess;
-        this.auditLog = auditLog;
-        this.userNames = userNames;
-        this.mapper = mapper;
-        this.keepers = keepers;
-        this.time = time;
-    }
 
     @Transactional(readOnly = true)
     public SecretPage list(UUID companyId, @Nullable Integer limit, @Nullable String cursor) {

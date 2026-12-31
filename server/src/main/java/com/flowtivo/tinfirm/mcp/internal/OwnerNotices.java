@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.mcp.internal;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.identity.CompanyNames;
@@ -16,6 +17,7 @@ import com.flowtivo.tinfirm.identity.CompanyOwners;
  * {@code start_conversation}, and the {@code initialize} instructions say it without the names.
  */
 @Component
+@RequiredArgsConstructor
 class OwnerNotices {
 
     /** The notice of the {@code initialize} instructions, which name no company. */
@@ -26,11 +28,6 @@ class OwnerNotices {
     private final CompanyNames names;
 
     private final CompanyOwners owners;
-
-    OwnerNotices(CompanyNames names, CompanyOwners owners) {
-        this.names = names;
-        this.owners = owners;
-    }
 
     /** The notice for a company, with its name and its OWNERs' names. */
     String of(UUID companyId) {

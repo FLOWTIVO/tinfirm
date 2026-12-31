@@ -9,9 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -70,9 +69,8 @@ import tools.jackson.databind.node.ObjectNode;
  * person applies a draft in the app.
  */
 @Component
+@Slf4j
 class AssistantTools implements ServerTools {
-
-    private static final Logger log = LoggerFactory.getLogger(AssistantTools.class);
 
     static final String OVERVIEW = "overview";
 

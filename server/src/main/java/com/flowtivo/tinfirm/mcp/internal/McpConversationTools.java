@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpTool.McpAnnotations;
@@ -35,6 +36,7 @@ import tools.jackson.databind.JsonNode;
  * are destructive; ending is idempotent. The client asks the person before each write.
  */
 @Component
+@RequiredArgsConstructor
 class McpConversationTools implements McpToolSet {
 
     private static final ConversationView CLIENT = ConversationView.CLIENT;
@@ -52,17 +54,6 @@ class McpConversationTools implements McpToolSet {
     private final ToolInvoker invoker;
 
     private final Withholding withholding;
-
-    McpConversationTools(ConversationReads reads, ConversationCommands commands, McpReferences references,
-            OwnerNotices notices, McpProperties properties, ToolInvoker invoker, Withholding withholding) {
-        this.reads = reads;
-        this.commands = commands;
-        this.references = references;
-        this.notices = notices;
-        this.properties = properties;
-        this.invoker = invoker;
-        this.withholding = withholding;
-    }
 
     // ---- reads -----------------------------------------------------------------------------------------------------
 

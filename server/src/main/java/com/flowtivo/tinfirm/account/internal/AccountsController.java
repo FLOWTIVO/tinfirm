@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +22,7 @@ import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.shared.web.ApiException;
 
 @RestController
+@RequiredArgsConstructor
 class AccountsController implements AccountsApi {
 
     private final AccountService accounts;
@@ -31,14 +33,6 @@ class AccountsController implements AccountsApi {
 
     /** The current request (a proxy), whose session a sign-in is bound to. */
     private final HttpServletRequest request;
-
-    AccountsController(AccountService accounts, MyAccounts myAccounts, SignInCallback callback,
-            HttpServletRequest request) {
-        this.accounts = accounts;
-        this.myAccounts = myAccounts;
-        this.callback = callback;
-        this.request = request;
-    }
 
     @Override
     public ResponseEntity<MyAccountList> listMyAccounts(UUID companyId) {

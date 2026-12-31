@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ import com.flowtivo.tinfirm.skill.Skills;
  * ({@link AgentVersions#next}), audited with its cause.
  */
 @Component
+@RequiredArgsConstructor
 class AgentSkillUsage implements SkillUsage {
 
     static final String CAUSE = "skill.deleted";
@@ -42,16 +44,6 @@ class AgentSkillUsage implements SkillUsage {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    AgentSkillUsage(AgentStore agents, AgentSkillStore pins, AgentVersions versions, Skills skills,
-            AuditLog auditLog, TimeSource time) {
-        this.agents = agents;
-        this.pins = pins;
-        this.versions = versions;
-        this.skills = skills;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     @Transactional(readOnly = true)

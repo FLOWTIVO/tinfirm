@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -56,6 +57,7 @@ import com.flowtivo.tinfirm.trigger.TriggerRepeat;
  * question, which only a person may. Audited as {@code trigger.fired}.
  */
 @Component
+@RequiredArgsConstructor
 class Firings {
 
     /** The deepest chain of triggered conversations (row 10). */
@@ -81,18 +83,6 @@ class Firings {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    Firings(PollStore store, TriggerStore triggers, TriggerGate gate, Agents agents, FiringConversations firingConversations,
-            TriggerConversations conversations, AuditLog auditLog, TimeSource time) {
-        this.store = store;
-        this.triggers = triggers;
-        this.gate = gate;
-        this.agents = agents;
-        this.firingConversations = firingConversations;
-        this.conversations = conversations;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     /**
      * A subject's event for one trigger.

@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -51,6 +52,7 @@ import com.flowtivo.tinfirm.shared.web.RequestValidation;
  * (ADR-0087), which only it lifts, and an admin's suspension or the user's deactivation never lifts it. It also answers the company module's {@link MemberStatuses}.
  */
 @Component
+@RequiredArgsConstructor
 class Suspensions implements PrincipalSwitches, MemberStatuses {
 
     private final PrincipalStore store;
@@ -68,19 +70,6 @@ class Suspensions implements PrincipalSwitches, MemberStatuses {
     private final TimeSource time;
 
     private final UserDirectory users;
-
-    Suspensions(PrincipalStore store, CompanyAccessGuard companyAccess, CompanyDirectory companies,
-            TenantScope tenantScope, AuditLog auditLog,
-            ApplicationEventPublisher events, TimeSource time, UserDirectory users) {
-        this.users = users;
-        this.store = store;
-        this.companyAccess = companyAccess;
-        this.companies = companies;
-        this.tenantScope = tenantScope;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- MemberStatuses ------------------------------------------------------------------------------------------
 

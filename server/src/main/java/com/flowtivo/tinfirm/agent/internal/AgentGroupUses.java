@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.agent.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.company.GroupUses;
@@ -14,13 +15,10 @@ import com.flowtivo.tinfirm.shared.api.model.GroupUsageItem;
  * {@code listAgents} and their {@code shares} show them to whoever sees every agent ({@code MANAGE_AGENTS}); one query.
  */
 @Component
+@RequiredArgsConstructor
 class AgentGroupUses implements GroupUses {
 
     private final AgentStore store;
-
-    AgentGroupUses(AgentStore store) {
-        this.store = store;
-    }
 
     @Override
     public Uses of(CompanyAccess access, UUID groupId) {

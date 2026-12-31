@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Repository;
  * statement but {@link #due} to the company of the tenant context.
  */
 @Repository
+@RequiredArgsConstructor
 class RunReviewStore {
 
     private static final String FINDING_COLUMNS = """
@@ -36,10 +38,6 @@ class RunReviewStore {
             findings_raised, runs_failed, requested_by, requested_at, finished_at, failure""";
 
     private final JdbcClient jdbc;
-
-    RunReviewStore(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- findings --------------------------------------------------------------------------------------------------
 

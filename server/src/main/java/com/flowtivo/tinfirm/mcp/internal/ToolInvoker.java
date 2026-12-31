@@ -6,8 +6,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
@@ -55,9 +55,9 @@ import tools.jackson.databind.json.JsonMapper;
  * still audit.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ToolInvoker {
-
-    private static final Logger log = LoggerFactory.getLogger(ToolInvoker.class);
 
     private final JsonMapper json;
 
@@ -68,14 +68,6 @@ class ToolInvoker {
     private final TinfirmProperties properties;
 
     private final SecurityContextHolderStrategy security = SecurityContextHolder.getContextHolderStrategy();
-
-    ToolInvoker(JsonMapper json, McpToolCatalogue catalogue, MembershipDirectory memberships,
-            TinfirmProperties properties) {
-        this.json = json;
-        this.catalogue = catalogue;
-        this.memberships = memberships;
-        this.properties = properties;
-    }
 
     /** A read tool's call: the DTO {@code read} returns, rendered by {@code render} with the default cap. */
     CallToolResult read(McpTransportContext context, String tool, Function<UUID, Object> read,
@@ -108,16 +100,6 @@ class ToolInvoker {
             JsonNode structured = withhold.apply(companyId, structured(write.apply(companyId)));
             return result(structured, render.apply(structured));
         });
-    }
-
-    /**
-     * A submission's call (package R, §3.5): the DTO of what it made, rendered by {@code render}; when its
-     * {@code requestId} was sent before, the text says that it answers that request again and that nothing new was
-     * done.
-     */
-    CallToolResult submit(McpTransportContext context, String tool,
-            Function<UUID, ConversationCommands.Submitted<?>> submit, Function<JsonNode, String> render) {
-        return submit(context, tool, submit, NOTHING, render);
     }
 
     /** A submission's call whose DTO can hold content above {@code STANDARD}; as a read's. */

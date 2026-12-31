@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,7 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * for that company only.
  */
 @Component
+@RequiredArgsConstructor
 class ProvisionedMembershipsImpl implements ProvisionedMemberships {
 
     private final DeclaredCompaniesProperties declarations;
@@ -59,24 +61,6 @@ class ProvisionedMembershipsImpl implements ProvisionedMemberships {
     private final TenantScope tenantScope;
 
     private final ObjectProvider<MemberService> members;
-
-    ProvisionedMembershipsImpl(DeclaredCompaniesProperties declarations, CompanyQueries queries,
-            SystemTransactions transactions, MembershipRepository memberships, MemberPrincipals principals,
-            AuditLog auditLog, TimeSource time, Licensing licensing, MembershipRoles roles,
-            ObjectProvider<ScimMembers> scimMembers, TenantScope tenantScope, ObjectProvider<MemberService> members) {
-        this.scimMembers = scimMembers;
-        this.tenantScope = tenantScope;
-        this.members = members;
-        this.licensing = licensing;
-        this.roles = roles;
-        this.declarations = declarations;
-        this.queries = queries;
-        this.transactions = transactions;
-        this.memberships = memberships;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     public boolean declares(String companyKey) {

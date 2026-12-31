@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -46,6 +47,7 @@ import tools.jackson.databind.node.ObjectNode;
  * conversations); each conversation is locked here, by id, before its runs, bindings and decisions.
  */
 @Service
+@RequiredArgsConstructor
 class TriggerConversationsImpl implements TriggerConversations {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -90,33 +92,6 @@ class TriggerConversationsImpl implements TriggerConversations {
     private final TimeSource time;
 
     private final ConversationLevels levels;
-
-    TriggerConversationsImpl(ConversationStore store, ConversationService conversations, TurnService turns,
-            BindingService bindings, BindingStore bindingStore, ConversationMessagesImpl messages,
-            DecisionOps decisionOps, DecisionStore decisionStore, DecisionReads decisions, Turns runTurns,
-            RunReads runs, Principals principals, JdbcClient jdbc, ConversationOutputs outputs,
-            AttachmentStore attachments, AuditLog auditLog, ApplicationEventPublisher events, TimeSource time,
-            ConversationLevels levels) {
-        this.levels = levels;
-        this.outputs = outputs;
-        this.attachments = attachments;
-        this.store = store;
-        this.conversations = conversations;
-        this.turns = turns;
-        this.bindings = bindings;
-        this.bindingStore = bindingStore;
-        this.messages = messages;
-        this.decisionOps = decisionOps;
-        this.decisionStore = decisionStore;
-        this.decisions = decisions;
-        this.runTurns = runTurns;
-        this.runs = runs;
-        this.principals = principals;
-        this.jdbc = jdbc;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- start -----------------------------------------------------------------------------------------------------
 

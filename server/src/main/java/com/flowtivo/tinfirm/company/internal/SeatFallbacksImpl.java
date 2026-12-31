@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,13 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.flowtivo.tinfirm.company.SeatFallbacks;
 
 @Component
+@RequiredArgsConstructor
 class SeatFallbacksImpl implements SeatFallbacks {
 
     private final CompanyQueries queries;
-
-    SeatFallbacksImpl(CompanyQueries queries) {
-        this.queries = queries;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)

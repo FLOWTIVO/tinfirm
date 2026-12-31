@@ -10,9 +10,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -48,9 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  * as gone, and {@code worker} replicas delete them every {@code tinfirm.conversation.tool-journal.sweep-interval}.
  */
 @Component
+@Slf4j
 class SubmissionKeys {
-
-    private static final Logger log = LoggerFactory.getLogger(SubmissionKeys.class);
 
     /** 1 to 200 visible ASCII characters. */
     static final Pattern KEY = Pattern.compile("[!-~]{1,200}");

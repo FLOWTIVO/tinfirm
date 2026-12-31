@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,9 +35,9 @@ import com.flowtivo.tinfirm.shared.tx.SystemTransactions;
  * of its own on the module's workers, as SYSTEM.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class RunSwitches implements RunCancellations, CompanyRunsDependents {
-
-    private static final Logger log = LoggerFactory.getLogger(RunSwitches.class);
 
     private final RunStore runs;
 
@@ -60,22 +60,6 @@ class RunSwitches implements RunCancellations, CompanyRunsDependents {
     private final RunnerProperties runnerProperties;
 
     private final TimeSource time;
-
-    RunSwitches(RunStore runs, RunLocks locks, TurnStarter starter, RunWorkers workers,
-            SystemTransactions transactions, RunGitRevocations revocations, RunPorts ports,
-            PrincipalSwitches principals, ModelRelay relay, RunnerProperties runnerProperties, TimeSource time) {
-        this.principals = principals;
-        this.relay = relay;
-        this.runnerProperties = runnerProperties;
-        this.time = time;
-        this.revocations = revocations;
-        this.ports = ports;
-        this.runs = runs;
-        this.locks = locks;
-        this.starter = starter;
-        this.workers = workers;
-        this.transactions = transactions;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

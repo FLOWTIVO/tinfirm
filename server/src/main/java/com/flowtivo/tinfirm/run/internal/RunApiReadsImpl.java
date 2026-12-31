@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.run.internal;
 import java.util.Collection;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.run.RunApiReads;
@@ -12,16 +13,12 @@ import com.flowtivo.tinfirm.shared.api.model.RunEventType;
 
 /** {@link RunApiReads}: the Runs API's own reads, as {@link RunsController} answers them. */
 @Component
+@RequiredArgsConstructor
 class RunApiReadsImpl implements RunApiReads {
 
     private final RunService runs;
 
     private final RunEventService events;
-
-    RunApiReadsImpl(RunService runs, RunEventService events) {
-        this.runs = runs;
-        this.events = events;
-    }
 
     @Override
     public Run get(UUID companyId, UUID runId) {

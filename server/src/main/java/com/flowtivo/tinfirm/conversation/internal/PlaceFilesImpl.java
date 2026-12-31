@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
  * {@code attachment.uploaded} with {@code via}.
  */
 @Component
+@RequiredArgsConstructor
 class PlaceFilesImpl implements PlaceFiles {
 
     private final AttachmentStore attachments;
@@ -45,17 +47,6 @@ class PlaceFilesImpl implements PlaceFiles {
     private final AuditLog auditLog;
 
     private final TimeSource time;
-
-    PlaceFilesImpl(AttachmentStore attachments, ConversationStore conversations, AttachmentProperties properties,
-            VaultService vault, Principals principals, AuditLog auditLog, TimeSource time) {
-        this.attachments = attachments;
-        this.conversations = conversations;
-        this.properties = properties;
-        this.vault = vault;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -18,16 +19,12 @@ import com.flowtivo.tinfirm.shared.access.CompanyRole;
  * conversation has a trigger's audience, and no firing waits (the package 4 contract, §5.6, §5.13).
  */
 @Component
+@RequiredArgsConstructor
 class TriggerPorts {
 
     private final ObjectProvider<TriggerAudience> audience;
 
     private final ObjectProvider<TriggerTurns> turns;
-
-    TriggerPorts(ObjectProvider<TriggerAudience> audience, ObjectProvider<TriggerTurns> turns) {
-        this.audience = audience;
-        this.turns = turns;
-    }
 
     Optional<TriggerAudience.TriggerView> trigger(UUID companyId, @Nullable UUID triggerId) {
         TriggerAudience port = audience.getIfAvailable();

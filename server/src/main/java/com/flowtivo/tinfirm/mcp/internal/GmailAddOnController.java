@@ -6,9 +6,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -41,9 +41,9 @@ import jakarta.servlet.http.HttpServletRequest;
  * {@code ee/}, a card that says so.
  */
 @RestController
+@RequiredArgsConstructor
+@Slf4j
 class GmailAddOnController {
-
-    private static final Logger log = LoggerFactory.getLogger(GmailAddOnController.class);
 
     static final Set<String> TRIGGERS = Set.of("home", "open", "act");
 
@@ -60,15 +60,6 @@ class GmailAddOnController {
     private final CompanyNames companies;
 
     private final TinfirmProperties tinfirm;
-
-    GmailAddOnController(GmailAddOnProperties settings, GoogleIdTokens tokens, ObjectProvider<GmailAddOn> addOn,
-            CompanyNames companies, TinfirmProperties tinfirm) {
-        this.settings = settings;
-        this.tokens = tokens;
-        this.addOn = addOn;
-        this.companies = companies;
-        this.tinfirm = tinfirm;
-    }
 
     /** The company's endpoint of a trigger: {@code home}, {@code open} or {@code act}, the audience of its token. */
     static String endpoint(String base, UUID companyId, String trigger) {

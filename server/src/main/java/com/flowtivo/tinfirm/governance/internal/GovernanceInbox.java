@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +26,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * are older than their retention period (open point 25), with how many, never which.
  */
 @Component
+@RequiredArgsConstructor
 class GovernanceInbox implements RetentionInbox {
 
     private final AuditChecks checks;
@@ -36,15 +38,6 @@ class GovernanceInbox implements RetentionInbox {
     private final TimeSource time;
 
     private final RetentionPolicy policy;
-
-    GovernanceInbox(AuditChecks checks, ConversationPurge conversations, RetentionStore store, TimeSource time,
-            RetentionPolicy policy) {
-        this.policy = policy;
-        this.checks = checks;
-        this.conversations = conversations;
-        this.store = store;
-        this.time = time;
-    }
 
     @Override
     public List<InboxItem> items(CompanyAccess access, UUID userId, @Nullable UUID callerPrincipalId) {

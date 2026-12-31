@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.run.ConversationLock;
@@ -25,16 +26,12 @@ import com.flowtivo.tinfirm.run.RunStatus;
  * record of an assignment, a token's revocation) locks them directly.
  */
 @Component
+@RequiredArgsConstructor
 class RunLocks {
 
     private final RunStore runs;
 
     private final RunPorts ports;
-
-    RunLocks(RunStore runs, RunPorts ports) {
-        this.runs = runs;
-        this.ports = ports;
-    }
 
     /** The run, locked after its conversation; empty when the tenant context does not see it. */
     Optional<RunStore.RunRow> lock(UUID runId) {

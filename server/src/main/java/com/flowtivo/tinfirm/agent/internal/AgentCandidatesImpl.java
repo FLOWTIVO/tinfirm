@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,16 +15,12 @@ import com.flowtivo.tinfirm.shared.api.model.AgentTestChange;
 
 /** {@link AgentCandidates} over the agent's own rules ({@link AgentService#candidate}) and their store. */
 @Component
+@RequiredArgsConstructor
 class AgentCandidatesImpl implements AgentCandidates {
 
     private final AgentService agents;
 
     private final CandidateStore store;
-
-    AgentCandidatesImpl(AgentService agents, CandidateStore store) {
-        this.agents = agents;
-        this.store = store;
-    }
 
     @Override
     public AgentInfo requireEditable(UUID companyId, UUID agentId) {

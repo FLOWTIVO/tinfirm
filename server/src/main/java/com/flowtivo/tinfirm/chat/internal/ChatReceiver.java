@@ -1,7 +1,7 @@
 package com.flowtivo.tinfirm.chat.internal;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
@@ -16,9 +16,9 @@ import io.micrometer.core.instrument.MeterRegistry;
  * before the acknowledgement.
  */
 @Component
+@RequiredArgsConstructor
+@Slf4j
 class ChatReceiver {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatReceiver.class);
 
     static final String REFUSED_METRIC = "tinfirm.chat.inbound.refused";
 
@@ -39,13 +39,6 @@ class ChatReceiver {
     private final ChatSilence silence;
 
     private final MeterRegistry meters;
-
-    ChatReceiver(ChatInbox inbox, InboundLimits limits, ChatSilence silence, MeterRegistry meters) {
-        this.inbox = inbox;
-        this.limits = limits;
-        this.silence = silence;
-        this.meters = meters;
-    }
 
     /**
      * Receives a verified event of the system.

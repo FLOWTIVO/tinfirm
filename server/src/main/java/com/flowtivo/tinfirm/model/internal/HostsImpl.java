@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,13 +22,10 @@ import com.flowtivo.tinfirm.runner.RunnerHostInfo;
  * only such hosts, so no version is asked here.
  */
 @Component
+@RequiredArgsConstructor
 class HostsImpl implements Hosts {
 
     private final RunnerDirectory runners;
-
-    HostsImpl(RunnerDirectory runners) {
-        this.runners = runners;
-    }
 
     @Override
     @Transactional(readOnly = true)

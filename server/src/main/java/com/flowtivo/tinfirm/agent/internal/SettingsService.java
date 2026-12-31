@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
@@ -78,6 +79,7 @@ import com.flowtivo.tinfirm.system.ToolInfo;
  * {@code settings.changed} (never the instructions) and {@code agent.accepted}.
  */
 @Service
+@RequiredArgsConstructor
 class SettingsService {
 
     static final int MAX_INSTRUCTIONS = 20_000;
@@ -127,31 +129,6 @@ class SettingsService {
     private final ModelHostings hostings;
 
     private final CandidateStore candidates;
-
-    SettingsService(AgentStore agents, SettingsStore store, AgentVersions versions, AgentCallers callers,
-            AgentViews views, CompanyAccessGuard companyAccess, Systems systems, ModelAccess modelAccess,
-            RunnerDirectory runners, Principals principals, AuditLog auditLog, ApplicationEventPublisher events,
-            TimeSource time, AgentSkills skills, AgentSkillStore skillStore,
-            ObjectProvider<BuiltInModel> builtInModels, ModelHostings hostings, CandidateStore candidates) {
-        this.candidates = candidates;
-        this.builtInModels = builtInModels;
-        this.hostings = hostings;
-        this.skills = skills;
-        this.skillStore = skillStore;
-        this.agents = agents;
-        this.store = store;
-        this.versions = versions;
-        this.callers = callers;
-        this.views = views;
-        this.companyAccess = companyAccess;
-        this.systems = systems;
-        this.modelAccess = modelAccess;
-        this.runners = runners;
-        this.principals = principals;
-        this.auditLog = auditLog;
-        this.events = events;
-        this.time = time;
-    }
 
     // ---- the API ---------------------------------------------------------------------------------------------------
 

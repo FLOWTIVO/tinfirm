@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.runner.internal;
 
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * token and its connection stay for the person's other companies. A service identity owns no host.
  */
 @Component
+@RequiredArgsConstructor
 class RunnerHostDependents implements PrincipalDependents {
 
     private final RunnerHostStore store;
@@ -25,12 +27,6 @@ class RunnerHostDependents implements PrincipalDependents {
     private final RunnerHostService hosts;
 
     private final TimeSource time;
-
-    RunnerHostDependents(RunnerHostStore store, RunnerHostService hosts, TimeSource time) {
-        this.store = store;
-        this.hosts = hosts;
-        this.time = time;
-    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -55,6 +56,7 @@ import com.flowtivo.tinfirm.trigger.PlaceOutbox;
  * A turn that ended on its own questions posts only its questions (ADR-0036); a cancelled turn posts nothing.
  */
 @Component
+@RequiredArgsConstructor
 class ChatOutbox {
 
     /** The most option buttons of a question card; more are listed (§5.8). */
@@ -78,18 +80,6 @@ class ChatOutbox {
     private final Principals principals;
 
     private final TinfirmProperties tinfirm;
-
-    ChatOutbox(PlaceOutbox outbox, Conversations conversations, PlaceConversations places, PlaceDecisions decisions,
-            Agents agents, Systems systems, Principals principals, TinfirmProperties tinfirm) {
-        this.outbox = outbox;
-        this.conversations = conversations;
-        this.places = places;
-        this.decisions = decisions;
-        this.agents = agents;
-        this.systems = systems;
-        this.principals = principals;
-        this.tinfirm = tinfirm;
-    }
 
     /** A chat thread's conversation: its system, kind ({@code DM}, {@code CHANNEL}), thread and agent. */
     record Thread(ConversationInfo conversation, UUID systemId, boolean slack, boolean channel, String subjectKey,

@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -72,6 +73,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The API's views of conversations, built in the caller's transaction from Tinfirm's rows only. */
 @Component
+@RequiredArgsConstructor
 class ConversationViews {
 
     private final ConversationStore store;
@@ -115,33 +117,6 @@ class ConversationViews {
     private final TestRequests testRequests;
 
     private final AgentCandidates candidates;
-
-    ConversationViews(ConversationStore store, BindingStore bindings, BindingTexts texts, WorkspaceService workspace,
-            Agents agents, Settings settings, Principals principals, Systems systems, RunReads runs,
-            ConversationOutputs outputs, DecisionPresenter decisions, TriggerPorts triggers, ChatSystems chatSystems,
-            DecisionReads decisionReads, GroupMembership groups, ObjectProvider<ConversationCosts> costs,
-            Accounts accounts, AgentTestStore tests, TestRequests testRequests, AgentCandidates candidates) {
-        this.tests = tests;
-        this.testRequests = testRequests;
-        this.candidates = candidates;
-        this.costs = costs;
-        this.accounts = accounts;
-        this.chatSystems = chatSystems;
-        this.decisionReads = decisionReads;
-        this.groups = groups;
-        this.triggers = triggers;
-        this.decisions = decisions;
-        this.store = store;
-        this.bindings = bindings;
-        this.texts = texts;
-        this.workspace = workspace;
-        this.agents = agents;
-        this.settings = settings;
-        this.principals = principals;
-        this.systems = systems;
-        this.runs = runs;
-        this.outputs = outputs;
-    }
 
     /** The list's rows, with their agents' and persons' names. */
     List<ConversationSummary> summaries(UUID companyId, List<ConversationStore.ConversationRow> rows) {
