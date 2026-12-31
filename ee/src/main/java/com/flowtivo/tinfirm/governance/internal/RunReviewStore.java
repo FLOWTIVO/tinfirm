@@ -65,6 +65,15 @@ class RunReviewStore {
             .update() == 1;
     }
 
+    /** Whether the run has a finding of the rule. */
+    boolean found(UUID companyId, String ruleId, UUID runId) {
+        return jdbc.sql("SELECT 1 FROM run_finding WHERE company_id = ? AND rule_id = ? AND run_id = ?")
+            .params(companyId, ruleId, runId)
+            .query(Integer.class)
+            .optional()
+            .isPresent();
+    }
+
     /** The findings that match the filters, newest first, after the cursor's. */
     List<FindingRow> findings(@Nullable String status, @Nullable String severity, @Nullable UUID agentId,
             @Nullable String ruleId, @Nullable Instant beforeAt, @Nullable UUID beforeId, int limit) {
@@ -100,6 +109,26 @@ class RunReviewStore {
         return jdbc.sql("SELECT " + FINDING_COLUMNS + " FROM run_finding WHERE id = ?" + (lock ? " FOR UPDATE" : ""))
             .params(id)
             .query(RunReviewStore::finding)
+            .optional();
+    }
+
+    /**
+     * The company's serious findings nobody has decided on.
+     *
+     * @param count  how many
+     * @param since  when the oldest was found
+     * @param newest the one found last
+     */
+    record Serious(int count, Instant since, FindingRow newest) {
+    }
+
+    /** The open findings of severity {@code HIGH}, on V118's index; empty for none. */
+    Optional<Serious> serious(UUID companyId) {
+        return jdbc.sql("SELECT " + FINDING_COLUMNS + ", count(*) OVER () AS serious, min(detected_at) OVER () AS since"
+                + " FROM run_finding WHERE company_id = ? AND status = 'OPEN' AND severity = 'HIGH'"
+                + " ORDER BY detected_at DESC, id DESC LIMIT 1")
+            .params(companyId)
+            .query((row, number) -> new Serious(row.getInt("serious"), instant(row, "since"), finding(row, number)))
             .optional();
     }
 

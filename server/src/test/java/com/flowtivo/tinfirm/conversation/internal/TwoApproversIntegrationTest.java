@@ -120,7 +120,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
             .singleElement()
             .satisfies(item -> {
                 assertThat(item.path("conversation").isMissingNode() || item.get("conversation").isNull()).isTrue();
-                assertThat(item.toString()).doesNotContain("The secret plan");
+                assertThat(item.toString()).doesNotContain("The secret plan").doesNotContain("Pay 1000 EUR.");
             });
         // The person's own inbox does not ask them to decide it.
         assertThat(bench.person().get(bench.path("/inbox")).json().get("items"))
@@ -219,7 +219,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
     }
 
     @Test
-    void theFirstApprovalLapsesAfterADay() throws Exception {
+    void theFirstApprovalLapsesAfterThreeDays() throws Exception {
         Bench bench = bench(TOOLS);
         String comment = commentStub(bench);
         Conversation conversation = conversation(bench);
@@ -227,8 +227,14 @@ class TwoApproversIntegrationTest extends ConversationBench {
         endTurn(conversation);
         String path = bench.path("/decisions/" + decision);
 
-        assertThat(approve(bench.admin(), bench, decision).json().get("approvals")).hasSize(1);
-        backdate(decision, "25 hours");
+        JsonNode given = approve(bench.admin(), bench, decision).json();
+        assertThat(java.time.Duration.between(java.time.OffsetDateTime.parse(given.get("approvals").get(0)
+            .get("approvedAt").asString()), java.time.OffsetDateTime.parse(given.get("approvalLapsesAt").asString())))
+            .isEqualTo(java.time.Duration.ofDays(3));
+        // Two days and 23 hours later, after a weekend, it still counts.
+        backdate(decision, "71 hours");
+        assertThat(bench.admin().get(path).json().get("approvals")).hasSize(1);
+        backdate(decision, "2 hours");
         // It no longer counts: the admin may approve again, and the owner's approval is the first of two.
         JsonNode lapsed = bench.admin().get(path).json();
         assertThat(lapsed.get("approvals")).isEmpty();
@@ -344,7 +350,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
         UUID lapsed = commentCall(lapsing, conversation);
         endTurn(conversation);
         assertThat(approve(lapsing.admin(), lapsing, lapsed).json().get("mayTakeBack").asBoolean()).isTrue();
-        backdate(lapsed, "25 hours");
+        backdate(lapsed, "73 hours");
         JsonNode after = lapsing.admin().get(lapsing.path("/decisions/" + lapsed)).json();
         assertThat(after.get("mayTakeBack").asBoolean()).isFalse();
         // They decide it again as any approver, and their inbox asks them to.
@@ -396,7 +402,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
                 assertThat(item.path("conversation").isMissingNode() || item.get("conversation").isNull()).isTrue();
                 assertThat(item.get("decision").get("conversationKey").asString()).isEqualTo(conversation.key());
             });
-        assertThat(asked.toString()).doesNotContain("The secret plan");
+        assertThat(asked.toString()).doesNotContain("The secret plan").doesNotContain("Pay 1000 EUR.");
 
         // The OWNER is the first approver: the same decision, as the approval they gave, since they approved.
         assertThat(row(bench.companyId(), "SELECT count(*) AS n FROM decision_approval WHERE decision_id = ?",
@@ -422,8 +428,87 @@ class TwoApproversIntegrationTest extends ConversationBench {
                     .isBefore(java.time.OffsetDateTime.parse(shown.get("createdAt").asString()).toInstant()
                         .plusSeconds(1).minusSeconds(120));
             });
-        assertThat(given.toString()).doesNotContain("The secret plan");
+        assertThat(given.toString()).doesNotContain("The secret plan").doesNotContain("Pay 1000 EUR.");
         assertThat(auditEvents(bench.owner(), bench.company(), "conversation.read")).isEmpty();
+    }
+
+    /**
+     * ADR-0124, decision 4: what a call would do is content of the person's conversation. The inbox, which is polled,
+     * says to an approver who may not read it only which tool waits; each answer with the call's content is a
+     * {@code conversation.read}, and the person sees who read it, as for an OWNER's reads.
+     */
+    @Test
+    void eachReadOfTheCallByAnApproverIsRecordedAndShownToThePerson() {
+        Bench bench = bench(TOOLS);
+        commentStub(bench);
+        Conversation conversation = conversation(bench);
+        UUID decision = commentCall(bench, conversation);
+        endTurn(conversation);
+        String path = bench.path("/decisions/" + decision);
+        String readers = bench.path("/conversations/" + conversation.id() + "/reads");
+        String adminUser = bench.company().userId("ADMIN").toString();
+
+        // The inbox says which tool of which system, as whose account; not what the call would do. No read of it.
+        JsonNode asked = inboxDecision(bench.admin(), bench, decision);
+        assertThat(asked.get("contentWithheld").asBoolean()).isTrue();
+        assertThat(asked.get("mayDecide").asBoolean()).isTrue();
+        assertThat(asked.get("subject").get("tool").asString()).isEqualTo("comment");
+        assertThat(asked.get("subject").get("systemName").asString()).isNotBlank();
+        assertThat(asked.get("subject").get("accountText").asString()).endsWith("'s own account");
+        for (String hidden : List.of("what", "arguments")) {
+            assertThat(asked.get("subject").path(hidden).isMissingNode() || asked.get("subject").get(hidden).isNull())
+                .as(hidden).isTrue();
+        }
+        assertThat(bench.person().get(readers).json()).isEmpty();
+
+        // Each GET is a read; a decide that is refused answers no content and is none.
+        JsonNode card = bench.admin().get(path).json();
+        assertThat(card.path("contentWithheld").asBoolean(false)).isFalse();
+        assertThat(card.get("subject").get("arguments").get("body").asString()).isEqualTo("Pay 1000 EUR.");
+        bench.admin().get(path);
+        assertThat(bench.admin().post(path + "/decide", Map.of("outcome", "APPROVED", "note", "Fine.")).status())
+            .isEqualTo(400);
+        assertThat(bench.person().get(readers).json()).singleElement().satisfies(reader -> {
+            assertThat(reader.get("userId").asString()).isEqualTo(adminUser);
+            assertThat(reader.get("reads").asInt()).isEqualTo(2);
+            assertThat(strings(reader.get("kinds"))).containsExactly("approval");
+        });
+
+        // The answer of the approval shows the call again: one more. The inbox keeps it back afterwards too.
+        approve(bench.admin(), bench, decision);
+        JsonNode given = inboxDecision(bench.admin(), bench, decision);
+        assertThat(given.get("mayTakeBack").asBoolean()).isTrue();
+        assertThat(given.get("contentWithheld").asBoolean()).isTrue();
+        assertThat(auditEvents(bench.owner(), bench.company(), "conversation.read")).hasSize(3)
+            .allSatisfy(event -> {
+                assertThat(event.get("actor").get("id").asString()).isEqualTo(adminUser);
+                assertThat(event.get("details").get("conversationId").asString())
+                    .isEqualTo(conversation.id().toString());
+                assertThat(event.get("details").get("personPrincipalId").asString())
+                    .isEqualTo(bench.personPrincipalId().toString());
+                assertThat(event.get("details").get("decisionId").asString()).isEqualTo(decision.toString());
+                assertThat(event.toString()).doesNotContain("Pay 1000 EUR.");
+            });
+
+        // An OWNER reads the conversation by right, and their approval's answer is a read as well.
+        approve(bench.owner(), bench, decision);
+        assertThat(bench.person().get(readers).json()).hasSize(2).anySatisfy(reader -> {
+            assertThat(reader.get("userId").asString()).isEqualTo(bench.company().userId("OWNER").toString());
+            assertThat(strings(reader.get("kinds"))).containsExactly("decisions");
+        });
+        // The person's own reads are none.
+        int before = auditEvents(bench.owner(), bench.company(), "conversation.read").size();
+        bench.person().get(path);
+        assertThat(auditEvents(bench.owner(), bench.company(), "conversation.read")).hasSize(before);
+    }
+
+    private static JsonNode inboxDecision(ApiClient client, Bench bench, UUID decision) {
+        for (JsonNode item : client.get(bench.path("/inbox")).json().get("items")) {
+            if (item.path("decision").path("id").asString("").equals(decision.toString())) {
+                return item.get("decision");
+            }
+        }
+        throw new AssertionError("The inbox lists no decision " + decision);
     }
 
     /**
@@ -546,7 +631,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
 
         // After the lapse the admin has nothing to take back, and denies it as any approver does.
         assertThat(approve(bench.admin(), bench, lapsing).json().get("mayTakeBack").asBoolean()).isTrue();
-        backdate(lapsing, "25 hours");
+        backdate(lapsing, "73 hours");
         assertThat(bench.admin().get(bench.path("/decisions/" + lapsing)).json().get("mayTakeBack").asBoolean())
             .isFalse();
         ApiResponse denial = bench.admin().post(bench.path("/decisions/" + lapsing + "/decide"),
@@ -790,7 +875,7 @@ class TwoApproversIntegrationTest extends ConversationBench {
         UUID decision = commentCall(bench, conversation);
         endTurn(conversation);
         assertThat(approve(bench.admin(), bench, decision).status()).isEqualTo(200);
-        backdate(decision, "25 hours");
+        backdate(decision, "73 hours");
         assertThat(bench.owner().post(bench.path("/decisions/" + decision + "/decide"), Map.of("outcome", "DENIED"))
             .json().get("outcome").asString()).isEqualTo("DENIED");
         assertThat(auditEvents(bench.owner(), bench.company(), "decision.approval_lapsed")).singleElement()
@@ -858,10 +943,10 @@ class TwoApproversIntegrationTest extends ConversationBench {
             .hasMessageContaining("decision_approval_live_uq");
         assertThatThrownBy(() -> tenant(bench, "UPDATE decision SET two_approvers = false WHERE id = ?", decision))
             .hasMessageContaining("never changes");
-        // Two approvals more than 24 hours apart are not two: the database applies the window when it is decided.
+        // Two approvals more than 3 days apart are not two: the database applies the window when it is decided.
         tenant(bench, insert, UUID.randomUUID(), bench.companyId(), decision,
                 memberPrincipal(bench.company(), bench.company().userId("OWNER")));
-        backdate(decision, "25 hours");
+        backdate(decision, "73 hours");
         assertThatThrownBy(() -> tenant(bench, approveSql, admin, decision))
             .hasMessageContaining("approved by two different members");
         // The release's own statement takes no call that lacks them.

@@ -99,6 +99,7 @@ describe('problem details', () => {
     ${'TRIGGER_PAUSED'}               | ${409} | ${'The trigger is paused'}                                  | ${true}
     ${'SUBJECT_NOT_VISIBLE'}          | ${409} | ${'cannot read this issue'}                                 | ${false}
     ${'TRIGGER_CONDITIONS_FAIL'}      | ${409} | ${'does not meet the trigger’s scope or conditions'}        | ${true}
+    ${'ROUNDS_NOT_WAITING'}           | ${409} | ${'does not wait for a person any more'}                    | ${false}
     ${'PLACE_IS_EXTERNAL'}            | ${409} | ${'lives in its place'}                                     | ${false}
     ${'SERVICE_IDENTITY_IN_USE'}      | ${409} | ${'A trigger acts through this service account'}            | ${true}
   `('says the trigger code $code ($status) in words', ({ code, status, says, withDetail }) => {

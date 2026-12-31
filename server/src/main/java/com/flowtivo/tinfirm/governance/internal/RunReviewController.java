@@ -17,6 +17,8 @@ import com.flowtivo.tinfirm.shared.api.model.RunFindingStatusChange;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJob;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewJobRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewRule;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettings;
+import com.flowtivo.tinfirm.shared.api.model.RunReviewSettingsRequest;
 import com.flowtivo.tinfirm.shared.api.model.RunReviewStatus;
 
 @RestController
@@ -64,6 +66,16 @@ class RunReviewController implements RunReviewApi {
     @Override
     public ResponseEntity<RunReviewStatus> getRunReviewStatus(UUID companyId) {
         return ResponseEntity.ok(reviews.status(companyId));
+    }
+
+    @Override
+    public ResponseEntity<RunReviewSettings> getRunReviewSettings(UUID companyId) {
+        return ResponseEntity.ok(reviews.settings(companyId));
+    }
+
+    @Override
+    public ResponseEntity<RunReviewSettings> putRunReviewSettings(UUID companyId, RunReviewSettingsRequest request) {
+        return ResponseEntity.ok(reviews.choose(companyId, request));
     }
 
     @Override

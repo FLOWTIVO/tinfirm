@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -23,6 +24,7 @@ import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.TriggerAction;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerSubject;
 
 /**
@@ -66,22 +68,30 @@ final class TriggerRules {
 
     private static final int GITLAB_MAX_SEGMENTS = 10;
 
+    /** {@code workspace/repo}, or {@code PROJECT/repo} with {@code ~name} for a person's own project. */
+    private static final Pattern BITBUCKET_REPOSITORY = Pattern
+        .compile("^~?[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}/[A-Za-z0-9_.][A-Za-z0-9_.-]{0,127}$");
+
     private TriggerRules() {
     }
 
-    /** Whether a tracker of the kind has the event (ADR-0043): a workflow's statuses, a code host's change requests. */
+    /**
+     * Whether a tracker of the kind has the event (ADR-0043): a workflow's statuses, a code host's change requests;
+     * labels everywhere but on Bitbucket (ADR-0141).
+     */
     static boolean available(TriggerEvent event, SystemKind kind) {
         return switch (event) {
             case STATUS_ENTERED -> kind.workflow();
             case CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED -> kind.codeHost();
             case SCHEDULE -> false;
+            case LABEL_ADDED, LABEL_REMOVED -> !kind.bitbucket();
             default -> true;
         };
     }
 
     /**
      * Whether a tracker of the kind does the action (§3.1): Jira transitions and attaches, Linear transitions and
-     * labels (ADR-0137), code hosts label and close.
+     * labels (ADR-0137), code hosts label and close, Bitbucket only closes (ADR-0141).
      */
     static boolean available(TriggerAction.Kind action, SystemKind kind) {
         return switch (action) {
@@ -158,6 +168,9 @@ final class TriggerRules {
         if (!kind.codeHost() && subject == TriggerSubject.CHANGE_REQUEST) {
             throw invalid("a " + kind + " system has no change requests; its subjects are issues");
         }
+        if (kind.bitbucket() && subject == TriggerSubject.ISSUE) {
+            throw invalid("a " + kind + " system has no issues; its subjects are change requests");
+        }
         if (subject == TriggerSubject.ISSUE) {
             events.stream().filter(spec -> spec.event().changeRequestsOnly()).findFirst().ifPresent(spec -> {
                 throw invalid(spec.event() + " happens to change requests only, which the subject ISSUE leaves out");
@@ -169,7 +182,7 @@ final class TriggerRules {
     /**
      * The groups of conditions, at most five, any of which must hold: each with its names trimmed, deduplicated
      * ignoring case, at most 10 of 255 characters; statuses only where issues have a workflow (Jira, Linear), types not
-     * on Linear, whose issues have none. A single empty group is no condition, like none; an empty group among others
+     * on Linear or Bitbucket, which have none, nor labels on Bitbucket. A single empty group is no condition, like none; an empty group among others
      * would always hold and is refused.
      */
     static List<ConditionGroup> conditions(SystemKind kind, List<ConditionGroup> requested) {
@@ -186,8 +199,12 @@ final class TriggerRules {
             if ((!conditions.statuses().isEmpty() || !conditions.notStatuses().isEmpty()) && !kind.workflow()) {
                 throw invalid("a " + kind + " system has no statuses; conditions on statuses are for Jira and Linear");
             }
-            if ((!conditions.types().isEmpty() || !conditions.notTypes().isEmpty()) && kind == SystemKind.LINEAR) {
-                throw invalid("an issue of a " + kind + " system has no type");
+            if ((!conditions.labels().isEmpty() || !conditions.notLabels().isEmpty()) && kind.bitbucket()) {
+                throw invalid("a change request of a " + kind + " system has no labels");
+            }
+            if ((!conditions.types().isEmpty() || !conditions.notTypes().isEmpty())
+                    && (kind == SystemKind.LINEAR || kind.bitbucket())) {
+                throw invalid("what a " + kind + " system has is of no type");
             }
             if (conditions.empty()) {
                 empty = true;
@@ -208,10 +225,10 @@ final class TriggerRules {
     /**
      * Refuses an event that could never fire: a STATUS_ENTERED whose status every group excludes or does not allow; a
      * LABEL_ADDED whose label every group excludes; a LABEL_REMOVED whose label every group requires; a MENTIONED or
-     * COMMENTED, always a person's comment (§5.5), when every group wants authors TINFIRM. Without groups every event
-     * fires.
+     * COMMENTED, a person's comment (§5.5) unless the trigger hears others (ADR-0140), when every group wants authors
+     * TINFIRM. Without groups every event fires.
      */
-    static void requireSatisfiable(List<TriggerEventSpec> events, List<ConditionGroup> groups) {
+    static void requireSatisfiable(List<TriggerEventSpec> events, List<ConditionGroup> groups, boolean hears) {
         if (groups.isEmpty()) {
             return;
         }
@@ -228,7 +245,7 @@ final class TriggerRules {
                 case LABEL_REMOVED -> groups.stream().allMatch(group -> value == null
                         || containsIgnoringCase(group.labels(), value))
                                 ? "every group of conditions requires that label, which was just removed" : null;
-                case MENTIONED, COMMENTED -> groups.stream()
+                case MENTIONED, COMMENTED -> !hears && groups.stream()
                     .allMatch(group -> group.authors() == ConditionGroup.Authors.TINFIRM)
                             ? "a comment that raises an event is always a person's, and every group wants authors "
                                     + "TINFIRM"
@@ -244,11 +261,15 @@ final class TriggerRules {
 
     /**
      * The scope as the kind stores it: a Jira project key, a Linear team key, {@code owner/repo}, a GitLab path; null
-     * for the whole.
+     * for the whole, which Bitbucket does not list (ADR-0141).
      */
     static @Nullable String scope(SystemKind kind, @Nullable String requested) {
         String scope = blankToNull(requested);
         if (scope == null) {
+            if (kind.bitbucket()) {
+                throw invalid("a Bitbucket trigger names its repository as the scope: Bitbucket lists the pull "
+                        + "requests of one repository at a time");
+            }
             return null;
         }
         if (scope.length() > MAX_SCOPE) {
@@ -285,9 +306,36 @@ final class TriggerRules {
                             + GITLAB_MAX_SEGMENTS + " segments, such as acme/web");
                 }
             }
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> {
+                if (!BITBUCKET_REPOSITORY.matcher(scope).matches() || scope.endsWith("/.") || scope.endsWith("/..")) {
+                    throw invalid("the scope of a Bitbucket trigger is a repository: "
+                            + (kind == SystemKind.BITBUCKET_CLOUD ? "workspace/repository" : "PROJECT/repository")
+                            + ", such as acme/web");
+                }
+            }
             default -> throw invalid("a " + kind + " system has no scopes; leave the scope empty");
         }
         return scope;
+    }
+
+    /**
+     * The triggers it hears (ADR-0140): at most five, each once and none of them itself, and 1 to 10 rounds before a
+     * person is asked. That each is a trigger on a tracker, and one the caller sees, is the caller's to check.
+     */
+    static TriggerHears hears(@Nullable UUID self, TriggerHears requested) {
+        if (requested.triggerIds().size() > TriggerHears.MAX) {
+            throw invalid("a trigger hears at most " + TriggerHears.MAX + " others");
+        }
+        if (Set.copyOf(requested.triggerIds()).size() < requested.triggerIds().size()) {
+            throw invalid("each trigger it hears is named once");
+        }
+        if (self != null && requested.triggerIds().contains(self)) {
+            throw invalid("a trigger does not hear itself");
+        }
+        if (requested.maxRounds() < 1 || requested.maxRounds() > TriggerHears.MAX_ROUNDS) {
+            throw invalid("maxRounds is 1 to " + TriggerHears.MAX_ROUNDS);
+        }
+        return requested;
     }
 
     /** At most ten actions the kind can do, each with a value where its kind takes one. */

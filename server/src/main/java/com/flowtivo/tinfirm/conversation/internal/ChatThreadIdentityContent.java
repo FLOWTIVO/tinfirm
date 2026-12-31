@@ -9,10 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.conversation.ConversationCopies;
 import com.flowtivo.tinfirm.shared.retention.IdentityContent;
 
 /**
@@ -53,13 +56,15 @@ class ChatThreadIdentityContent implements IdentityContent {
               AND d.decided_by_external_id = ?""";
 
     /**
-     * The conversations their message started that keep the title made from it; parameters: the conversations their
-     * messages are in, their messages.
+     * The conversations their message started; parameters: the conversations their messages are in, their messages.
      */
-    private static final String TITLED = """
-            c.id = ANY (CAST(? AS uuid[])) AND c.title_purged_at IS NULL
+    private static final String STARTED = """
+            c.id = ANY (CAST(? AS uuid[]))
                AND (SELECT f.id FROM message f WHERE f.conversation_id = c.id
                      ORDER BY f.created_at, f.id LIMIT 1) = ANY (CAST(? AS uuid[]))""";
+
+    /** Those of them that keep the title made from that message; likewise. */
+    private static final String TITLED = STARTED + " AND c.title_purged_at IS NULL";
 
     /** The questions their messages answered that keep their texts; parameter: their messages. */
     private static final String ANSWERED_KEPT = "decided_by_message_id = ANY (CAST(? AS uuid[])) AND purged_at IS NULL";
@@ -74,7 +79,10 @@ class ChatThreadIdentityContent implements IdentityContent {
 
     private final JdbcClient jdbc;
 
-    ChatThreadIdentityContent(JdbcClient jdbc) {
+    private final ObjectProvider<ConversationCopies> copies;
+
+    ChatThreadIdentityContent(JdbcClient jdbc, ObjectProvider<ConversationCopies> copies) {
+        this.copies = copies;
         this.jdbc = jdbc;
     }
 
@@ -105,10 +113,20 @@ class ChatThreadIdentityContent implements IdentityContent {
         long titles = jdbc.sql("UPDATE conversation c SET title = NULL, title_purged_at = ? WHERE " + TITLED)
             .params(ts(at), reached.conversationIds(), reached.messageIds())
             .update();
-        long decisions = jdbc.sql("UPDATE decision SET decided_by_name = NULL, decided_by_external_id = NULL, "
-                + ConversationPurgeImpl.DECISION_TEXTS + " WHERE " + ANSWERED_KEPT)
-            .params(ts(at), reached.messageIds())
+        // Who started a thread of a channel is named in its place, too.
+        jdbc.sql("UPDATE conversation c SET place_ref = c.place_ref - 'askerName'"
+                + " WHERE c.place_ref ->> 'askerName' IS NOT NULL AND " + STARTED)
+            .params(reached.conversationIds(), reached.messageIds())
             .update();
+        List<UUID> answered = jdbc.sql("UPDATE decision SET decided_by_name = NULL, decided_by_external_id = NULL, "
+                + ConversationPurgeImpl.DECISION_TEXTS + " WHERE " + ANSWERED_KEPT + " RETURNING id")
+            .params(ts(at), reached.messageIds())
+            .query(UUID.class)
+            .list();
+        // What the bot posted for their messages, and of the decisions they answered or pressed, which names them.
+        copies.ifAvailable(kept -> kept.clearOf(reached.said().stream().map(QuotedMessage::id).toList(),
+                Stream.concat(answered.stream(), reached.pressed().stream()).distinct().toList(), at));
+        long decisions = answered.size();
         decisions += jdbc.sql("UPDATE decision SET decided_by_name = NULL, decided_by_external_id = NULL WHERE "
                 + ANSWERED_NAMED)
             .params(reached.messageIds(), reached.pressedIds())

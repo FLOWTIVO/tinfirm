@@ -306,7 +306,8 @@ class PollStore {
     /** A write of Tinfirm's to record ({@code system_write}). */
     record Write(UUID companyId, UUID systemId, String subjectKey, String kind, @Nullable String externalId,
             @Nullable String status, List<String> labelsAdded, List<String> labelsRemoved,
-            @Nullable UUID conversationId, @Nullable Integer chainDepth, Instant writtenAt) {
+            @Nullable UUID conversationId, @Nullable Integer chainDepth, Instant writtenAt,
+            @Nullable UUID triggerId) {
     }
 
     void insertWrite(Write write) {
@@ -324,13 +325,13 @@ class PollStore {
         }
         jdbc.sql("""
                 INSERT INTO system_write (id, company_id, system_id, subject_key, kind, external_id, written_values,
-                                          conversation_id, chain_depth, written_at)
-                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)""")
+                                          conversation_id, chain_depth, written_at, trigger_id)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)""")
             .params(com.flowtivo.tinfirm.shared.id.Ids.newId(), write.companyId(), write.systemId(),
                     cutCharacters(write.subjectKey(), 255), write.kind(), cutCharacters(write.externalId(), 255),
                     JSON.writeValueAsString(values), write.conversationId(),
                     "CHANGE_REQUEST".equals(write.kind()) || "ISSUE".equals(write.kind()) ? write.chainDepth() : null,
-                    ts(write.writtenAt()))
+                    ts(write.writtenAt()), write.triggerId())
             .update();
     }
 
@@ -344,10 +345,13 @@ class PollStore {
         Set<String> added = new LinkedHashSet<>();
         Set<String> removed = new LinkedHashSet<>();
         Set<String> pushed = new LinkedHashSet<>();
+        Map<String, UUID> voices = new LinkedHashMap<>();
+        @Nullable UUID pusher = null;
         boolean[] statusUnknown = {false};
         boolean[] closed = {false};
         jdbc.sql("""
-                SELECT kind, external_id, written_values::text AS written_values, written_at FROM system_write
+                SELECT kind, external_id, written_values::text AS written_values, written_at, trigger_id
+                  FROM system_write
                  WHERE system_id = ? AND lower(subject_key) = lower(?)""")
             .params(systemId, subjectKey)
             .query(rs -> {
@@ -359,6 +363,10 @@ class PollStore {
                     case "COMMENT" -> {
                         if (externalId != null) {
                             comments.add(externalId);
+                            UUID voice = rs.getObject("trigger_id", UUID.class);
+                            if (voice != null) {
+                                voices.put(externalId, voice);
+                            }
                         }
                     }
                     case "TRANSITION" -> {
@@ -385,13 +393,31 @@ class PollStore {
                 }
             });
         if (headSha != null) {
-            pushed.addAll(jdbc.sql("SELECT external_id FROM system_write WHERE system_id = ? AND external_id = ?"
-                    + " AND kind = 'PUSH'")
+            List<Optional<UUID>> pushes = jdbc.sql("SELECT trigger_id FROM system_write WHERE system_id = ?"
+                    + " AND external_id = ? AND kind = 'PUSH' ORDER BY written_at DESC")
                 .params(systemId, headSha)
-                .query(String.class)
-                .list());
+                .query((rs, n) -> Optional.ofNullable(rs.getObject("trigger_id", UUID.class)))
+                .list();
+            if (!pushes.isEmpty()) {
+                pushed.add(headSha);
+                pusher = pushes.getFirst().orElse(null);
+            }
         }
-        return new EventDetector.OwnWrites(comments, statuses, statusUnknown[0], added, removed, closed[0], pushed);
+        return new EventDetector.OwnWrites(comments, statuses, statusUnknown[0], added, removed, closed[0], pushed,
+                voices, pusher);
+    }
+
+    /**
+     * Whether what another trigger's agent did to the subject at that time or later reached the trigger already
+     * (ADR-0140): two polls, of two accounts, may read the change request that its conversation opened.
+     */
+    boolean heardSince(UUID triggerId, String subjectId, Instant at) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM trigger_firing WHERE trigger_id = ? AND subject_id = ?
+                                  AND heard_trigger_id IS NOT NULL AND changed_at >= ?)""")
+            .params(triggerId, subjectId, ts(at))
+            .query(Boolean.class)
+            .single();
     }
 
     /** The conversation that created the subject and its depth, when Tinfirm created it ({@code ISSUE}, a change request). */
@@ -416,7 +442,19 @@ class PollStore {
             @Nullable String commentExternalId, @Nullable Instant changedAt, @Nullable Instant dueAt,
             @Nullable UUID manualBy, boolean once, FiringOutcome outcome, @Nullable String reason, int chainDepth,
             @Nullable String request, @Nullable String subjectSummary, @Nullable UUID conversationId, Instant at,
-            @Nullable UUID actorPrincipalId) {
+            @Nullable UUID actorPrincipalId, @Nullable UUID heardTriggerId) {
+
+        /** A firing on a person's change or a time. */
+        Firing(UUID id, UUID companyId, UUID triggerId, @Nullable String subjectId, @Nullable String subjectKey,
+                TriggerEvent event, @Nullable String value, @Nullable Map<String, @Nullable String> actor,
+                @Nullable String commentExternalId, @Nullable Instant changedAt, @Nullable Instant dueAt,
+                @Nullable UUID manualBy, boolean once, FiringOutcome outcome, @Nullable String reason, int chainDepth,
+                @Nullable String request, @Nullable String subjectSummary, @Nullable UUID conversationId,
+                Instant at, @Nullable UUID actorPrincipalId) {
+            this(id, companyId, triggerId, subjectId, subjectKey, event, value, actor, commentExternalId, changedAt,
+                    dueAt, manualBy, once, outcome, reason, chainDepth, request, subjectSummary, conversationId, at,
+                    actorPrincipalId, null);
+        }
 
         /** A tracker's or a schedule's firing, whose actor is no member (package 4). */
         Firing(UUID id, UUID companyId, UUID triggerId, @Nullable String subjectId, @Nullable String subjectKey,
@@ -433,8 +471,10 @@ class PollStore {
 
     /** Inserts the firing; false when a {@code ONCE} firing of the trigger on the subject was there first (T10). */
     boolean insertFiring(Firing firing) {
+        // A skipped firing that no conversation takes has no reader for its words: it keeps none (V117).
+        boolean taken = firing.outcome() == FiringOutcome.STARTED || firing.conversationId() != null;
         String actor = null;
-        if (firing.actor() != null) {
+        if (taken && firing.actor() != null) {
             ObjectNode node = JSON.createObjectNode();
             firing.actor().forEach((key, value) -> {
                 if (value != null) {
@@ -447,16 +487,16 @@ class PollStore {
                 INSERT INTO trigger_firing (id, company_id, trigger_id, subject_id, subject_key, event, value, actor,
                                             comment_external_id, changed_at, due_at, manual_by, once, outcome, reason,
                                             chain_depth, request, subject_summary, conversation_id, created_at,
-                                            actor_principal_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                            actor_principal_id, heard_trigger_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (trigger_id, subject_id) WHERE once DO NOTHING""")
             .params(firing.id(), firing.companyId(), firing.triggerId(), cutCharacters(firing.subjectId(), 255),
                     cutCharacters(firing.subjectKey(), 255), firing.event().name(), cutCharacters(firing.value(), 255),
                     actor, cutCharacters(firing.commentExternalId(), 255), ts(firing.changedAt()), ts(firing.dueAt()),
                     firing.manualBy(), firing.once(), firing.outcome().name(), cutCharacters(firing.reason(), 2000),
-                    firing.chainDepth(), cutCharacters(firing.request(), 20_000),
-                    cutCharacters(firing.subjectSummary(), 16_384), firing.conversationId(), ts(firing.at()),
-                    firing.actorPrincipalId())
+                    firing.chainDepth(), taken ? cutCharacters(firing.request(), 20_000) : null,
+                    taken ? cutCharacters(firing.subjectSummary(), 16_384) : null, firing.conversationId(), ts(firing.at()),
+                    firing.actorPrincipalId(), firing.heardTriggerId())
             .update() == 1;
     }
 

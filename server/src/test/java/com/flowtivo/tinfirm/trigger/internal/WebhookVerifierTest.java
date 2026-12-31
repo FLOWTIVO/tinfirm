@@ -117,23 +117,23 @@ class WebhookVerifierTest {
         assertThat(WebhookMapping.failed(List.of(new WebhookCondition("/type", WebhookCondition.Op.EQUALS,
                 List.of("created")), new WebhookCondition("/issue/id", WebhookCondition.Op.IN, List.of("41", "42")),
                 new WebhookCondition("/user", WebhookCondition.Op.PRESENT, List.of()),
-                new WebhookCondition("/none", WebhookCondition.Op.ABSENT, List.of())), body)).isNull();
+                new WebhookCondition("/none", WebhookCondition.Op.ABSENT, List.of())), body, false)).isNull();
         // The first condition that fails, with what the body holds there (what the try answers).
         WebhookMapping.Mismatch.Condition closed = WebhookMapping.failed(List.of(new WebhookCondition("/user",
                 WebhookCondition.Op.PRESENT, List.of()), new WebhookCondition("/type", WebhookCondition.Op.EQUALS,
                         List.of("closed")), new WebhookCondition("/none", WebhookCondition.Op.PRESENT, List.of())),
-                body);
+                body, false);
         assertThat(closed).isNotNull();
         assertThat(closed.index()).isEqualTo(1);
         assertThat(closed.actual()).isEqualTo("created");
         WebhookMapping.Mismatch.Condition array = WebhookMapping.failed(List.of(new WebhookCondition("/items",
-                WebhookCondition.Op.IN, List.of("[1,2]"))), body);
+                WebhookCondition.Op.IN, List.of("[1,2]"))), body, false);
         assertThat(array).isNotNull();
         assertThat(array.actual()).isNull();
         assertThat(WebhookMapping.failed(List.of(new WebhookCondition("no-slash", WebhookCondition.Op.ABSENT,
-                List.of())), body)).isNotNull();
+                List.of())), body, false)).isNotNull();
         WebhookMapping.Mismatch.Condition named = WebhookMapping.failed(List.of(new WebhookCondition("/user/name",
-                WebhookCondition.Op.EQUALS, List.of("b"))), body);
+                WebhookCondition.Op.EQUALS, List.of("b"))), body, false);
         assertThat(named).isNotNull();
         assertThat(named.actual()).hasSize(300);
 
@@ -147,6 +147,33 @@ class WebhookVerifierTest {
         assertThat(WebhookInbox.parse(("{\"a\":[" + "1,".repeat(10_000) + "1]}").getBytes())).isNull();
         assertThat(WebhookInbox.parse(("{\"a\":" + "[".repeat(40) + "]".repeat(40) + "}").getBytes())).isNull();
         assertThat(WebhookInbox.parse("{\"a\":[1,2,3]}".getBytes())).isNotNull();
+    }
+
+    @Test
+    void aFeedsConditionLooksAtEveryCategoryOfTheItem() {
+        JsonNode item = JSON.readTree("{\"title\":\"A flaw\",\"category\":\"openssl\",\"categories\":[\"openssl\","
+                + "\"critical\",\"cve\"]}");
+        JsonNode none = JSON.readTree("{\"title\":\"A flaw\",\"category\":null,\"categories\":[]}");
+        for (String pointer : List.of("/category", "/categories")) {
+            WebhookCondition second = new WebhookCondition(pointer, WebhookCondition.Op.EQUALS, List.of("critical"));
+            WebhookCondition any = new WebhookCondition(pointer, WebhookCondition.Op.IN, List.of("high", "critical"));
+            WebhookCondition other = new WebhookCondition(pointer, WebhookCondition.Op.IN, List.of("high", "low"));
+            WebhookCondition present = new WebhookCondition(pointer, WebhookCondition.Op.PRESENT, List.of());
+            WebhookCondition absent = new WebhookCondition(pointer, WebhookCondition.Op.ABSENT, List.of());
+            assertThat(WebhookMapping.failed(List.of(second, any, present), item, true)).isNull();
+            assertThat(WebhookMapping.failed(List.of(absent), none, true)).isNull();
+            // What the item has is said whole, for the mapping's try.
+            assertThat(WebhookMapping.failed(List.of(other), item, true))
+                .isEqualTo(new WebhookMapping.Mismatch.Condition(0, other, "openssl, critical, cve", true));
+            assertThat(WebhookMapping.failed(List.of(absent), item, true)).isNotNull();
+            assertThat(WebhookMapping.failed(List.of(present), none, true))
+                .isEqualTo(new WebhookMapping.Mismatch.Condition(0, present, null, true));
+            assertThat(WebhookMapping.failed(List.of(any), none, true)).isNotNull();
+        }
+        // A webhook's body has no such fields: its pointers read what they name.
+        WebhookCondition second = new WebhookCondition("/category", WebhookCondition.Op.EQUALS, List.of("critical"));
+        assertThat(WebhookMapping.failed(List.of(second), item, false))
+            .isEqualTo(new WebhookMapping.Mismatch.Condition(0, second, "openssl", false));
     }
 
     /** Review of package 5b: {@code jsonb} refuses {@code U+0000}, in a name or a string at any depth: a bad body. */

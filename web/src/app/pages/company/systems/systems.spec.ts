@@ -24,6 +24,7 @@ import {
 import {
   createBody,
   hasSettings,
+  losesFeedToken,
   movesEndpoint,
   networkChoices,
   SENDERS,
@@ -204,6 +205,20 @@ describe('the register dialog’s bodies', () => {
     expect(movesEndpoint(model({ ...notes, network: '' }), routed)).toBe(true);
     const jira = aJiraSystem();
     expect(systemChanges(model({ name: jira.name, network: 'office' }), jira)).toEqual({});
+  });
+
+  it.each`
+    url                                    | loses
+    ${'https://cve.example.test/new.xml'}  | ${false}
+    ${'https://feeds.example.test/a.xml'}  | ${true}
+    ${'http://cve.example.test/feed.xml'}  | ${true}
+    ${'https://cve.example.test:8443/a'}   | ${true}
+    ${'https://cve.example.test/feed.xml'} | ${false}
+    ${'cve.example'}                       | ${false}
+  `('removes a feed’s token on a change to $url: $loses', ({ url, loses }) => {
+    const feed = aFeedSystem({ feedToken: { scheme: 'BEARER', setAt: '2026-12-31T08:00:00Z' } });
+    expect(losesFeedToken(model({ baseUrl: url }), feed)).toBe(loses);
+    expect(losesFeedToken(model({ baseUrl: url }), aFeedSystem())).toBe(false);
   });
 
   it('offers directly, the declared networks, and a network no longer declared as it is', () => {

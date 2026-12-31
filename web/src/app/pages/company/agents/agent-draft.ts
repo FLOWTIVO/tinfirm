@@ -144,6 +144,8 @@ export const AGENT_SYSTEM_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
   'LINEAR',
   'GIT',
   'MCP',
@@ -154,6 +156,8 @@ export const AGENT_SYSTEM_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
 export const CODE_HOST_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'GITHUB',
   'GITLAB',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
   'GIT',
 ]);
 
@@ -409,6 +413,7 @@ export function createRequest(draft: AgentDraft): AgentCreateRequest {
     systems: systemInputs(draft),
     repositories: repositoryInputs(draft),
     hosts: hostInputs(draft),
+    ...(draft.skills.length > 0 ? { skills: skillInputs(draft) } : {}),
     shareGroupIds: [...draft.shareGroupIds],
     sharePrincipalIds: [...draft.sharePrincipalIds],
   };

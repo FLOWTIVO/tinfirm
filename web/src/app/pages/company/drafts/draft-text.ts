@@ -81,6 +81,20 @@ export function eventsText(value: unknown): string | null {
     .join('\n');
 }
 
+/** The other triggers it also hears (ADR-0140), one a line, and after how many rounds a person is asked. */
+export function hearsText(value: unknown, names: DraftNames): string | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { triggerIds, maxRounds } = value as { triggerIds?: unknown; maxRounds?: unknown };
+  const ids = Array.isArray(triggerIds) ? triggerIds : [];
+  if (ids.length === 0) return null;
+  const heard = ids.map((id) => `The agent of ${named(id, names)}`);
+  if (typeof maxRounds !== 'number') return heard.join('\n');
+  return [
+    ...heard,
+    `Asks a person after ${maxRounds} ${maxRounds === 1 ? 'round' : 'rounds'}`,
+  ].join('\n');
+}
+
 const CONDITION_WORDS: readonly {
   key: Exclude<keyof TriggerConditionGroup, 'authors'>;
   text: string;

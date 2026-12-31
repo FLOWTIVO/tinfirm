@@ -327,6 +327,8 @@ public enum ProblemCode {
     SUBJECT_NOT_VISIBLE,
     /** 409: the subject is outside the trigger's scope, subject kind or conditions; the detail names the clauses. */
     TRIGGER_CONDITIONS_FAIL,
+    /** A trigger's rounds with the triggers it hears do not wait for a person any more (ADR-0140). */
+    ROUNDS_NOT_WAITING,
     /** 409: a conversation on a tracker issue takes answers only; its place is the issue (§5.8, open point 4). */
     PLACE_IS_EXTERNAL,
     /**
@@ -499,5 +501,13 @@ public enum ProblemCode {
     /** 400: a browser's push subscription names a service that is none of the browsers' known ones (ADR-0133). */
     PUSH_SERVICE_UNKNOWN,
     /** 409: the company, or the caller, does not have the notification channel on (ADR-0133). */
-    NOTIFICATION_CHANNEL_OFF
+    NOTIFICATION_CHANNEL_OFF,
+    /** 409: the agent has the most test cases it may have (ADR-0138). */
+    AGENT_TEST_CASE_LIMIT,
+    /** 409: the agent has a test case with this name, ignoring case, or of this conversation (ADR-0138). */
+    AGENT_TEST_CASE_EXISTS,
+    /** 409: a test is judged once it has its result (ADR-0138). */
+    AGENT_TEST_RUNNING,
+    /** 409: a test takes answers to its agent's questions only: it repeats one turn (ADR-0138). */
+    CONVERSATION_IS_TEST
 }

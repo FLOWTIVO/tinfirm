@@ -161,8 +161,8 @@ import { TriggerWideningCard } from './trigger-widening-card';
                   <a
                     class="underline-offset-2 hover:underline"
                     [routerLink]="['/c', companyId, 'agents', t.agentId]"
-                    >{{ t.agentName ?? 'its agent' }}</a
-                  >, version {{ t.acceptedVersion }} · by {{ t.authorName ?? 'a former member' }}
+                    >{{ t.agentName ?? 'its agent' }}</a>, version {{ t.acceptedVersion }} · by
+                  {{ t.authorName ?? 'a former member' }}
                   @if (t.teamName) {
                     · team {{ t.teamName }}
                   } @else {
@@ -452,6 +452,31 @@ import { TriggerWideningCard } from './trigger-widening-card';
                       · {{ t.repeat === 'ONCE' ? 'once per issue' : 'every time' }}
                     </dd>
                   </div>
+                  @if (t.hears?.triggers?.length) {
+                    <div class="flex flex-col gap-0.5" data-testid="trigger-hears">
+                      <dt class="text-muted-foreground text-xs font-semibold">Also hears</dt>
+                      <dd>
+                        @for (h of t.hears!.triggers; track h.triggerId) {
+                          <span class="block break-words">
+                            The agent of
+                            @if (h.name) {
+                              <a
+                                class="text-primary font-semibold underline-offset-2 hover:underline"
+                                [routerLink]="['/c', companyId, 'triggers', h.triggerId]"
+                                >{{ h.name }}</a
+                              >
+                            } @else {
+                              a trigger you do not see
+                            }
+                          </span>
+                        }
+                        <span class="text-muted-foreground block text-xs">
+                          Asks a person after {{ t.hears!.maxRounds }}
+                          {{ t.hears!.maxRounds === 1 ? 'round' : 'rounds' }}
+                        </span>
+                      </dd>
+                    </div>
+                  }
                 } @else if (t.source === 'CHANNEL') {
                   <div class="flex flex-col gap-0.5">
                     <dt class="text-muted-foreground text-xs font-semibold">When</dt>
@@ -594,7 +619,7 @@ import { TriggerWideningCard } from './trigger-widening-card';
             <app-memory-notes [companyId]="companyId" [owner]="memoryOwner()" [agent]="agent()" />
           }
 
-          <section class="flex flex-col gap-3" aria-labelledby="firings-title">
+          <section class="flex flex-col gap-3" id="firings" aria-labelledby="firings-title">
             <div class="flex flex-wrap items-baseline justify-between gap-2 px-1">
               <h2 class="text-base font-bold" id="firings-title">Firings</h2>
               @if (t.openConversations) {
@@ -613,6 +638,8 @@ import { TriggerWideningCard } from './trigger-widening-card';
                 [companyId]="companyId"
                 [triggerId]="t.id"
                 [revision]="firingsRevision()"
+                [canRun]="t.rights.runs"
+                (wentOn)="onFired($event)"
               />
             }
           </section>
@@ -823,7 +850,7 @@ export class TriggerPage {
       const t = this.triggerRes.hasValue() ? this.triggerRes.value() : undefined;
       if (t) untracked(() => this.trigger.set(t));
     });
-    // The inbox's notes to review land on the memory (`#memory`).
+    // The inbox's notes to review land on the memory (`#memory`), rounds that wait on `#firings`.
     focusFragmentWhenReady(() => !!this.trigger());
   }
 

@@ -205,8 +205,8 @@ class McpDraftTools implements McpToolSet {
             description = """
                     Drafts a new trigger for the person: what starts an agent by itself, and what the agent is told \
                     then. """ + NOTHING_CHANGES + """
-                    source is TRACKER (events of a Jira, GitHub or GitLab system), SCHEDULE (a cron), WEBHOOK, FEED \
-                    or CHANNEL (mentions of a chat system's bot). For an agent that exists the trigger is checked as \
+                    source is TRACKER (events of a Jira, GitHub, GitLab, Linear or Bitbucket system), SCHEDULE (a \
+                    cron), WEBHOOK, FEED or CHANNEL (mentions of a chat system's bot). For an agent that exists the trigger is checked as \
                     Tinfirm's editor checks it, and nothing is drafted when its save would be refused: the answer \
                     says why. Its runs act with the person's own accounts and budget; for a service account's, give \
                     runAs. get_trigger_choices lists both, with the accounts, budgets and models each has.""",
@@ -223,6 +223,7 @@ class McpDraftTools implements McpToolSet {
             @McpToolParam(required = false, description = "A TRACKER's subjects: ISSUE, CHANGE_REQUEST or ANY") @Nullable TriggerSubject subject,
             @McpToolParam(required = false, description = "Where a TRACKER trigger looks: a Jira project's key, or a repository as owner/name") @Nullable String scope,
             @McpToolParam(required = false, description = "A TRACKER's conditions: it fires when any group holds, and a group holds when all its parts do") @Nullable List<DraftInputs.ConditionGroup> conditions,
+            @McpToolParam(required = false, description = "Other TRACKER triggers it also hears: the comments their agents write and the commits they push, which fire nothing otherwise") DraftInputs.@Nullable Hears hears,
             @McpToolParam(required = false, description = "A WEBHOOK's or FEED's conditions on the body, all of which hold (try_webhook_delivery shows a body)") @Nullable List<DraftInputs.BodyCondition> webhookConditions,
             @McpToolParam(required = false, description = "A SCHEDULE's times") DraftInputs.@Nullable Schedule schedule,
             @McpToolParam(required = false, description = "A CHANNEL trigger's channels, 1 to 20") @Nullable List<DraftInputs.Channel> channels,
@@ -244,6 +245,7 @@ class McpDraftTools implements McpToolSet {
                 .put("subject", subject)
                 .put("scope", scope)
                 .put("conditions", conditions)
+                .put("hears", hears)
                 .put("webhookConditions", webhookConditions)
                 .put("schedule", schedule)
                 .put("channels", channels)
@@ -281,7 +283,7 @@ class McpDraftTools implements McpToolSet {
     @McpTool(name = "draft_trigger_change", title = "Draft a change of a trigger",
             description = """
                     Drafts a change of a trigger the person may edit: its name, instruction, events, scope, \
-                    conditions, schedule, channels, repeat, team, results or limit. """ + NOTHING_CHANGES + """
+                    conditions, other triggers it hears, schedule, channels, repeat, team, results or limit. """ + NOTHING_CHANGES + """
                     Read it first with get_trigger. Give only what changes, each as a whole: events replace the \
                     trigger's events. Its agent, accounts, payer and model, and pausing, resuming, running or \
                     deleting it, are the person's in Tinfirm.""",
@@ -296,6 +298,7 @@ class McpDraftTools implements McpToolSet {
             @McpToolParam(required = false, description = "A TRACKER's subjects: ISSUE, CHANGE_REQUEST or ANY") @Nullable TriggerSubject subject,
             @McpToolParam(required = false, description = "Where a TRACKER trigger looks; blank for everywhere") @Nullable String scope,
             @McpToolParam(required = false, description = "A TRACKER's conditions, any group of which holds") @Nullable List<DraftInputs.ConditionGroup> conditions,
+            @McpToolParam(required = false, description = "The other TRACKER triggers it also hears; with no trigger, it hears none any more") DraftInputs.@Nullable Hears hears,
             @McpToolParam(required = false, description = "A WEBHOOK's or FEED's conditions on the body, all of which hold") @Nullable List<DraftInputs.BodyCondition> webhookConditions,
             @McpToolParam(required = false, description = "A SCHEDULE's times") DraftInputs.@Nullable Schedule schedule,
             @McpToolParam(required = false, description = "A CHANNEL trigger's channels") @Nullable List<DraftInputs.Channel> channels,
@@ -312,6 +315,7 @@ class McpDraftTools implements McpToolSet {
                     .put("subject", subject)
                     .put("scope", scope)
                     .put("conditions", conditions)
+                    .put("hears", hears)
                     .put("webhookConditions", webhookConditions)
                     .put("schedule", schedule)
                     .put("channels", channels)

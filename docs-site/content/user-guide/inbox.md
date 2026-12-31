@@ -45,6 +45,8 @@ An approval asks permission for one action. **Approve** and **Deny** are in the 
 
 When the agent gave a reason, the card shows it under *Why: {agent} says*, in the agent's own words.
 
+A call can wait although its tool is **Allowed**. The card then says *Tinfirm held this call*, and why. Your company [checks tool calls](../admin-guide/findings.md#check-tool-calls) before they run (Pro and Enterprise): this one did not seem to fit what the agent was asked, or it carries a secret or what looks like a key or token. The check can be wrong. Look at **What** and at the arguments: approve the call if you want it, and deny it if you did not ask for it. The agent is not told that its call was suspected.
+
 ### For this conversation, or for the agent for good
 
 A repository or a network host can be allowed in two ways:
@@ -79,13 +81,13 @@ A team's approval reads *For the team {group}: whoever decides first decides for
 A tool set to **Two approvers** on its [agent](agents.md#two-approvers) asks two people for each call. Its card reads *Needs two approvers, neither of them the person who started the conversation*, and says how many approved so far.
 
 - **Who approves.** For a person's own conversation, two of the company's Owners and Admins, never the person. For a trigger's conversation, two members of its team, or two Owners or Admins when the trigger has no team.
-- **What you see.** As an approver who may not read the conversation, you see the call only: **What**, the **System**, the account it **Runs as** and the arguments. The row names no conversation, and nothing else of it opens to you. Read the arguments: they are what runs.
+- **What you see.** When you may not read the conversation, the row says only which tool of which system waits, and the conversation's key. **Show the call** opens the call and nothing else: what it does, the **System**, the account it **Runs as** and the arguments. Read the arguments: they are what runs. Each time you open it, the read is recorded, and the person who started the conversation sees that you read it. **Approve** and **Deny** are there once you have.
 - **Approve** records your approval. The call runs once a second person approved it too. You cannot approve twice, from another browser or device either. An approval takes no note.
 - **Deny** ends it at once, with a note for the agent if you write one.
-- **After you approved**, the call no longer needs you and leaves **Needs you**. While it waits for the second approver, the inbox keeps it in a group of its own, **You approved**, which is there only while you have such a call. Its row reads *1 of 2* and when you approved; **Open** shows the call. Its card, there and in the conversation when you can read it, says when you approved. **Take back my approval…** is there if you change your mind: it shows what it does and takes a note for the agent if you write one, and **Take it back and deny the call** denies the call for everyone. The call does not run, nobody else can approve it, and it does not go back to waiting for two approvers; the agent has to ask again. **Keep my approval** changes nothing. You can take your approval back only while it counts: not after the 24 hours, and not once you may no longer approve.
+- **After you approved**, the call no longer needs you and leaves **Needs you**. While it waits for the second approver, the inbox keeps it in a group of its own, **You approved**, which is there only while you have such a call. Its row reads *1 of 2* and when you approved; **Open** shows the call (**Show the call**, a recorded read, when you may not read the conversation). Its card, there and in the conversation when you can read it, says when you approved. **Take back my approval…** is there if you change your mind: it shows what it does and takes a note for the agent if you write one, and **Take it back and deny the call** denies the call for everyone. The call does not run, nobody else can approve it, and it does not go back to waiting for two approvers; the agent has to ask again. **Keep my approval** changes nothing. You can take your approval back only while it counts: not after the 3 days, and not once you may no longer approve.
 - When the call's conversation is a trigger's and the trigger goes into [shadow mode](triggers.md#shadow-mode-let-an-agent-work-without-acting), a call you approved cannot run any more. It is cancelled and kept as a proposal, it leaves **You approved**, and its card says so: there is nothing left to take back, and no second approver is waited for.
 - As an Owner you get such a call as an Admin does, without the conversation: the inbox never opens another person's conversation to you. To read it, open it from **Conversations**, where your read is recorded and shown to its person.
-- The first approval waits 24 hours for the second. After that it no longer counts, and you may approve again.
+- The first approval waits 3 days for the second. After that it no longer counts, and you may approve again.
 - An approval counts only while the person who gave it may still approve: when they are suspended, leave the company, lose the Owner or Admin role, or leave the trigger's team, their approval no longer counts.
 - It is decided here in Tinfirm only: not with a button in Slack or Teams, and not through an AI client.
 
@@ -135,7 +137,7 @@ Notices inform. The ones every member may get:
 | Notice | Says |
 |---|---|
 | **Budget** | *80 % of your budget used*, with what is spent, when it resets and how many turns wait. Admins set the thresholds, 80 % and 100 % at first. **Your budget** opens it |
-| **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), or has **Memory notes to review** (**Review notes**). **Open trigger** goes to it |
+| **Trigger** | A trigger you wrote, or whose team you are in, is paused or waits, could not write a result back, skipped firings, was changed by an admin, has a new version of its agent to accept (**Accept version N**), has **Memory notes to review** (**Review notes**), or worked with other agents as often as it may and waits for a person (**Open its firings**). **Open trigger** goes to it |
 | **Access review** | *Review what {agent} can reach*: an agent you own is due for its review, every 90 days unless your admins chose otherwise. **Review** opens the agent's page, where you see what it used, remove what it does not need and choose **Mark as reviewed**. It has no **Dismiss**: it leaves once the agent is marked. See [Review what an agent can reach](agents.md#review-what-an-agent-can-reach) |
 | A chat system's name, such as **Slack** | *A Slack account was linked to you*, and *Your account was linked to Slack user … Not you? Unlink it.* If you did not link it yourself, **Unlink** it at once. See [Talk to agents in Slack and Microsoft Teams](chats.md) |
 
@@ -147,7 +149,7 @@ A notice that only informs you ends with **Dismiss**. It leaves your inbox at on
 
 ## If you are an Owner or Admin
 
-Owners and Admins also get items about the company itself. Those that keep conversations waiting are in **Needs you**; the others are notices.
+Owners and Admins also get items about the company itself. Those that keep conversations waiting, a failed check of the audit log and serious security findings are in **Needs you**; the others are notices.
 
 | Item | What to do |
 |---|---|
@@ -160,6 +162,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *{system} stopped sending events* | Slack disabled the app's event subscriptions; re-enable them at Slack |
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
 | *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Model access** |
+| *A serious security finding waits for you* (marked **Security**; Pro and Enterprise) | The review of runs found a run that wrote, without an approval, to a system where its agent had not written for 90 days. **Review** opens the finding; look at what the run did and set its status. It leaves once each serious finding has one ([Findings](../admin-guide/findings.md)) |
 | *{name} left the company* | Their checklist is not closed: hand over their triggers and agents, and check their accounts, under **Members** |
 | *Review what {agent} can reach* | The agent's owner cannot review it: they left, are suspended, or are a Viewer. Review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
 | *{name} joined as a Viewer: every seat was taken* | Free a seat or add seats, then change their role under **Members** |

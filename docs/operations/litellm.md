@@ -68,7 +68,7 @@ How to add providers and models, the providers' settings, the model names runtim
 - The provider prefixes of `litellm_params.model` are those of LiteLLM v1.105.1.
 - Settings that pay with a budget and name no model do not run: a runtime's own default changes with its releases and need not be one the gateway serves. The agent's readiness and the conversation's start refuse with `MODEL_REQUIRED`, a turn that gets that far fails with it, and a trigger's settings are not saved without a model.
 - When the gateway answers that it does not serve a model a run asked for, the run fails with `MODEL_NOT_SERVED` and names the model, whatever the runtime made of LiteLLM's error.
-- LiteLLM serves a model it has no price for and counts no spend, so the relay refuses it on every budget and the run fails with `MODEL_PRICE_MISSING` ([ADR-0135](../adr/0135-no-budget-pays-for-a-model-without-a-price.md)). A price of 0 is a price. Every deployment of a name needs one. A new price counts within a minute. A company's admin can allow such models under **Model access** (`allowModelsWithoutPrice`); no budget limits them then.
+- LiteLLM serves a model it has no price for and counts no spend, so the relay refuses it on every budget and the run fails with `MODEL_PRICE_MISSING` ([ADR-0135](../adr/0135-no-budget-pays-for-a-model-without-a-price.md)). A price of 0 is a price. Every deployment of a name needs one. A new price counts within a minute. A company's admin can allow such a model by its name under **Model access**, **Models without a price**; no budget limits it then.
 
 ## 5. Model access in Tinfirm
 

@@ -434,17 +434,20 @@ class Proposals implements ShadowConversations {
         }
     }
 
-    private static ConversationProposal view(ProposalStore.Row row, Names names) {
-        Map<String, Object> arguments;
+    /** What would have been sent, as the API shows it. */
+    static Map<String, Object> arguments(ProposalStore.Row row) {
         try {
-            arguments = JSON.convertValue(JSON.readTree(row.arguments()), JSON.getTypeFactory()
+            return JSON.convertValue(JSON.readTree(row.arguments()), JSON.getTypeFactory()
                 .constructMapType(LinkedHashMap.class, String.class, Object.class));
         }
         catch (RuntimeException ex) {
-            arguments = Map.of();
+            return Map.of();
         }
+    }
+
+    private static ConversationProposal view(ProposalStore.Row row, Names names) {
         return new ConversationProposal(row.id(), ConversationProposal.OriginEnum.fromValue(row.origin().name()),
-                row.tool(), arguments, row.createdAt().atOffset(ZoneOffset.UTC))
+                row.tool(), arguments(row), row.createdAt().atOffset(ZoneOffset.UTC))
             .runId(row.runId())
             .systemId(row.systemId())
             .systemName(row.systemId() != null ? names.systemNames.get(row.systemId()) : null)

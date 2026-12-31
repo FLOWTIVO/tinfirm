@@ -4,6 +4,7 @@
  */
 import type { FinishOptions, Json, RunnerRun, RunnerStatus, RunState } from './scripted-runner.ts';
 import type { SlackPost } from './slack-stub.ts';
+import type { BitbucketPullInput, BitbucketPullState } from './bitbucket-stub.ts';
 import type { LinearIssueInput, LinearIssueState } from './linear-stub.ts';
 import type { JiraIssue, JiraIssueInput, StubCall, StubSystem } from './stubs.ts';
 
@@ -222,6 +223,17 @@ export class StubsControl {
   /** A Linear issue as it stands, with its comments (Tinfirm's write-back among them). */
   linearIssue(workspace: string, key: string): Promise<LinearIssueState> {
     return call(this.baseUrl, 'GET', `/stubs/linear/${workspace}/issues/${key}`);
+  }
+
+  /** Opens or changes a pull request on a Bitbucket site (`e2e-<tag>`, bitbucket-stub.ts), as someone did just now. */
+  putBitbucketPull(site: string, input: BitbucketPullInput): Promise<BitbucketPullState> {
+    return call(this.baseUrl, 'POST', `/stubs/bitbucket/${site}/pulls`, input);
+  }
+
+  /** A Bitbucket pull request as it stands, with its comments (Tinfirm's write-back among them). */
+  bitbucketPull(site: string, repository: string, number: number): Promise<BitbucketPullState> {
+    const query = new URLSearchParams({ repository, number: String(number) });
+    return call(this.baseUrl, 'GET', `/stubs/bitbucket/${site}/pulls?${query}`);
   }
 }
 

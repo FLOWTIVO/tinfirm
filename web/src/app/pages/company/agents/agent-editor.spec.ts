@@ -13,13 +13,16 @@ import {
   aModelAccess,
   anAgent,
   anAgentSkill,
+  anAgentTest,
   aSkillSummary,
   aSubscription,
   aSystem,
   aSystemRepository,
   aSystemTool,
+  aTestCase,
   IDS,
 } from '../../../testing/fixtures';
+import { type Answer, Refuse, serve } from '../../../testing/serve';
 import {
   fakeCurrentCompany,
   fakeNotify,
@@ -136,7 +139,8 @@ describe('AgentEditor', () => {
           models: access.models,
           hosting: [],
           withoutPrice: [],
-          withoutPriceAllowed: false,
+          withoutPriceAllowed: [],
+          decisionModels: [],
         });
       else models.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'No' });
       http
@@ -349,6 +353,48 @@ describe('AgentEditor', () => {
 
     expect(notify.success).toHaveBeenCalledWith('Business analyst saved', 'Version 6.');
     expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', IDS.agent]);
+  });
+
+  it('tries the change on test cases before it is saved, once its fields hold (ADR-0138)', async () => {
+    await open(editable());
+    typeInto(el.querySelector('#agent-instructions'), 'Answer in German.');
+    typeInto(el.querySelector('#agent-name'), '');
+    click('[data-testid=try-on-tests]');
+    await settle();
+    http
+      .expectOne(`${API}/agents/${IDS.agent}/test-cases`)
+      .flush({ items: [aTestCase()], limit: 50 });
+    await settle();
+    expect(el.querySelector('[data-testid=test-runs-on]')?.textContent).toContain(
+      'Runs on your unsaved change of the instructions, over version 4.',
+    );
+    click('#pick-case-1');
+    await settle();
+    click('[data-testid=run-tests]');
+    await settle();
+    // A name Save would refuse is refused here too, and nothing starts.
+    expect(el.querySelector('[data-error=name], #agent-name-error')?.textContent).toContain(
+      'Enter a name.',
+    );
+    http.expectNone(`${API}/agents/${IDS.agent}/tests`);
+
+    typeInto(el.querySelector('#agent-name'), 'Business analyst');
+    await settle();
+    click('[data-testid=run-tests]');
+    await settle();
+    const start = http.expectOne({ method: 'POST', url: `${API}/agents/${IDS.agent}/tests` });
+    expect(start.request.body).toEqual({
+      caseIds: ['case-1'],
+      change: { instructions: 'Answer in German.' },
+    });
+    start.flush({ id: 'batch-1', tests: [anAgentTest({ state: 'RUNNING' })] });
+    await settle();
+    // The change waits for its Save still.
+    expect(el.querySelector('[data-testid=save-status]')?.textContent).toContain('Changed:');
+    expect(navigate).not.toHaveBeenCalled();
+    click('[data-testid=try-on-tests]');
+    await settle();
+    expect(el.querySelector('[data-testid=agent-tests-panel]')).toBeNull();
   });
 
   it('shares it with a person in no group, listing neither its owner nor a non-member', async () => {
@@ -1162,7 +1208,7 @@ describe('AgentEditor', () => {
       expect(tab('skills').dataset['state']).toBe('error');
     });
 
-    it('gives a new agent its skills right after creating it', async () => {
+    it('makes a new agent with its skills, in one call', async () => {
       await open(null);
       typeInto(el.querySelector('#agent-name'), 'Release notes');
       click('#section-tab-skills');
@@ -1174,15 +1220,133 @@ describe('AgentEditor', () => {
       click('[data-testid=save-agent]');
       await settle();
 
-      http
-        .expectOne({ method: 'POST', url: `${API}/agents` })
-        .flush(anAgent({ id: 'a-new', name: 'Release notes', version: 1 }));
-      await settle();
-      const put = http.expectOne({ method: 'PUT', url: `${API}/agents/a-new/skills` });
-      expect(put.request.body).toEqual({ skills: [{ skillId: IDS.skill, version: 3 }] });
-      put.flush(anAgent({ id: 'a-new', name: 'Release notes', version: 2 }));
+      const post = http.expectOne({ method: 'POST', url: `${API}/agents` });
+      expect(post.request.body).toMatchObject({ skills: [{ skillId: IDS.skill, version: 3 }] });
+      post.flush(anAgent({ id: 'a-new', name: 'Release notes', version: 1 }));
       await settle();
       expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', 'a-new']);
+    });
+  });
+
+  describe('a new agent that starts from another or a template (ADR-0139)', () => {
+    const LIBRARY_AND_SYSTEMS = {
+      [`GET ${API}/systems`]: { items: [aSystem(), aJiraSystem()] },
+      [`GET ${API}/skills`]: { items: [aSkillSummary()] },
+      [`GET ${API}/systems/${IDS.github}/tools`]: { items: TOOLS[IDS.github] },
+      [`GET ${API}/systems/${IDS.jira}/tools`]: { items: [] },
+      [`GET ${API}/systems/${IDS.github}/repositories`]: { items: REPOSITORIES },
+      [`GET ${API}/groups`]: { items: [aGroupSummary()] },
+      [`GET ${API}/members`]: { items: MEMBERS },
+      [`GET ${API}/me/model-access`]: aModelAccess(),
+      [`GET ${API}/model-settings/models`]: { models: ['gpt-5.5'], hosting: [], withoutPrice: [] },
+    };
+
+    async function start(
+      input: 'from' | 'template',
+      value: string,
+      routes: Record<string, Answer>,
+    ): Promise<void> {
+      const notifier = fakeNotify();
+      TestBed.configureTestingModule({
+        imports: [AgentEditor],
+        providers: [
+          provideRouter([]),
+          ...provideTestHttp(),
+          fakeCurrentCompany('MEMBER').provider,
+          notifier.provider,
+        ],
+      });
+      http = TestBed.inject(HttpTestingController);
+      fixture = TestBed.createComponent(AgentEditor);
+      fixture.componentRef.setInput(input, value);
+      el = fixture.nativeElement;
+      await serve(http, { ...LIBRARY_AND_SYSTEMS, ...routes });
+    }
+    const notes = () =>
+      [...el.querySelectorAll('[data-testid=start-notes] li')].map((li) => li.textContent?.trim());
+
+    it('leaves the form alone when its address names no agent any more once that is read', async () => {
+      await start('from', IDS.agent, {
+        [`GET ${API}/agents/${IDS.agent}`]: () => {
+          fixture.componentRef.setInput('from', undefined);
+          return anAgent();
+        },
+      });
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('');
+    });
+
+    it('copies what the person sees of an agent into a new one of their own', async () => {
+      const agent = anAgent({
+        skills: [anAgentSkill(), anAgentSkill({ skillId: 'sk-gone', name: 'old', deleted: true })],
+      });
+      const hidden = { ...agent.systems[1]!, systemId: 'sys-hidden', name: 'Payroll' };
+      await start('from', IDS.agent, {
+        [`GET ${API}/agents/${IDS.agent}`]: { ...agent, systems: [agent.systems[0]!, hidden] },
+      });
+      expect(el.querySelector('h1')?.textContent?.trim()).toBe('New agent');
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe(
+        'Copy of Business analyst',
+      );
+      expect(el.querySelector('[data-testid=agent-start]')?.textContent).toContain(
+        'This copies Business analyst. Nothing is saved until you press Create agent',
+      );
+      expect(notes()).toEqual([
+        'You do not see Payroll, so the copy goes without it.',
+        'old is a skill deleted or not shared with you: left out.',
+      ]);
+      click('[data-testid=save-agent]');
+      await settle();
+      const sent = http.expectOne({ method: 'POST', url: `${API}/agents` }).request.body;
+      expect(sent).toMatchObject({
+        name: 'Copy of Business analyst',
+        handle: null,
+        instructions: agent.instructions,
+        runtimes: agent.runtimes,
+        repositories: [
+          { repositoryId: IDS.shopRepo, access: 'READ' },
+          { repositoryId: IDS.docsRepo, access: 'WRITE' },
+        ],
+        skills: [{ skillId: IDS.skill, version: 2 }],
+        shareGroupIds: [],
+        sharePrincipalIds: [],
+      });
+      expect(sent.systems.map((s: { systemId: string }) => s.systemId)).toEqual([IDS.github]);
+    });
+
+    it('fills the form from a template, on the runtime this company can pay for', async () => {
+      await start('template', 'issue-triager', {
+        [`GET ${API}/agent-templates/issue-triager`]: {
+          key: 'issue-triager',
+          agent: {
+            name: 'Issue triager',
+            instructions: 'You triage issues.',
+            runtimes: ['CLAUDE_CODE', 'CODEX'],
+            systems: [
+              { systemId: IDS.github, tools: [{ name: 'get_file_contents', mode: 'ALLOW' }] },
+            ],
+          },
+          notes: ['Add a trigger that starts it when an issue is created.'],
+        },
+      });
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('Issue triager');
+      expect(notes()).toEqual(['Add a trigger that starts it when an issue is created.']);
+      click('[data-testid=save-agent]');
+      await settle();
+      const sent = http.expectOne({ method: 'POST', url: `${API}/agents` }).request.body;
+      expect(sent.runtimes).toEqual(['CODEX', 'CLAUDE_CODE']);
+      expect(sent.systems).toEqual([
+        { systemId: IDS.github, tools: [{ name: 'get_file_contents', mode: 'ALLOW' }] },
+      ]);
+    });
+
+    it('starts empty, and says why, when there is nothing to copy', async () => {
+      await start('from', 'a-gone', {
+        [`GET ${API}/agents/a-gone`]: new Refuse(404, 'NOT_FOUND'),
+      });
+      expect(el.querySelector('[data-testid=agent-start-problem]')?.textContent).toContain(
+        'The agent to copy is gone, or not shared with you. The form below starts empty.',
+      );
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('');
     });
   });
 

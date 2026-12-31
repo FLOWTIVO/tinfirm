@@ -20,8 +20,8 @@ import com.flowtivo.tinfirm.shared.api.model.InboxItemKind;
 
 /**
  * The inbox's {@code DRAFTS} items (ADR-0132, CONVENTIONS §15.38), computed when the inbox is read: the drafts that
- * wait for the caller, one item for each AI client that proposed some and each conversation with the Setup assistant,
- * since its oldest. The caller is the one to act, so it is not dismissible: it leaves once each draft is applied or
+ * wait for the caller, one item for each AI client that proposed some, each conversation with the Setup assistant and
+ * the files they imported, since its oldest. The caller is the one to act, so it is not dismissible: it leaves once each draft is applied or
  * discarded, or was swept.
  */
 @Component
@@ -46,8 +46,9 @@ class DraftInbox implements InboxItems {
         }
         Map<Object, List<DraftStore.Row>> bySource = new LinkedHashMap<>();
         for (DraftStore.Row row : store.waitingFor(caller.companyId(), caller.principalId())) {
-            // A UUID never equals a name, so a conversation and a client never share a group.
-            Object source = row.conversationId() != null ? row.conversationId() : String.valueOf(row.clientName());
+            // A UUID, a source and a name never equal one another, so they never share a group.
+            Object source = row.conversationId() != null ? row.conversationId()
+                    : row.imported() ? DraftSource.IMPORT : String.valueOf(row.clientName());
             bySource.computeIfAbsent(source, key -> new ArrayList<>()).add(row);
         }
         return bySource.values().stream().limit(limit).map(rows -> item(caller.companyId(), rows)).toList();
@@ -55,8 +56,8 @@ class DraftInbox implements InboxItems {
 
     private Item item(UUID companyId, List<DraftStore.Row> rows) {
         DraftStore.Row oldest = rows.getFirst();
-        InboxDrafts drafts = new InboxDrafts(oldest.ofClient() ? DraftSource.CLIENT : DraftSource.ASSISTANT,
-                rows.size(), rows.stream().limit(TITLES).map(DraftStore.Row::title).toList(), oldest.id())
+        InboxDrafts drafts = new InboxDrafts(DraftService.source(oldest), rows.size(),
+                rows.stream().limit(TITLES).map(DraftStore.Row::title).toList(), oldest.id())
             .clientName(oldest.clientName())
             .conversationId(oldest.conversationId())
             .conversationTitle(oldest.conversationId() == null ? null

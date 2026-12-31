@@ -9,8 +9,8 @@ import com.flowtivo.tinfirm.system.ChangeRequests;
 
 /**
  * One tracker behind its base URL, called with one credential for one tool call: what the fixed tools of
- * {@link com.flowtivo.tinfirm.system.FixedTools} do on Jira Data Center, Jira Cloud, GitHub, GitLab and
- * Linear, over the outbound client and only at the system's origin. Every call returns a {@link CallResult}: failures
+ * {@link com.flowtivo.tinfirm.system.FixedTools} do on Jira Data Center, Jira Cloud, GitHub, GitLab,
+ * Linear and Bitbucket, over the outbound client and only at the system's origin. Every call returns a {@link CallResult}: failures
  * are returned, never thrown, and never contain the credential. A {@code 401} is {@code UNAUTHORIZED}, a {@code 403}
  * that is not a rate limit {@code FORBIDDEN}. What the kind does not do fails {@code INVALID}.
  */
@@ -51,7 +51,7 @@ public interface Tracker {
         return unsupported("labels");
     }
 
-    /** Closes the subject (GitHub, GitLab). */
+    /** Closes the subject (GitHub, GitLab), or declines it (Bitbucket). */
     default CallResult<Boolean> close(String key) {
         return unsupported("closing");
     }

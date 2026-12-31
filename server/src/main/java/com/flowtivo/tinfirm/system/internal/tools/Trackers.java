@@ -7,6 +7,8 @@ import org.jspecify.annotations.Nullable;
 import com.flowtivo.tinfirm.system.CallCredential;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemKind;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketPolls;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketTracker;
 import com.flowtivo.tinfirm.system.internal.github.GitHubTracker;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabTracker;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
@@ -47,6 +49,7 @@ public final class Trackers {
             case GITHUB -> CallResult.ok(new GitHubTracker(http, baseUrl, token));
             case GITLAB -> CallResult.ok(new GitLabTracker(http, baseUrl, token, credential.oauth()));
             case LINEAR -> CallResult.ok(new LinearTracker(http, baseUrl, token, credential.oauth()));
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> CallResult.ok(new BitbucketTracker(http, kind, baseUrl, token));
             default -> CallResult.failed(CallResult.Kind.INVALID, "A " + kind + " system has no tracker");
         };
     }
@@ -89,16 +92,17 @@ public final class Trackers {
             case GITLAB -> CallResult.ok(new com.flowtivo.tinfirm.system.internal.gitlab.GitLabPolls(http, baseUrl,
                     token, credential.oauth()));
             case LINEAR -> CallResult.ok(new LinearPolls(http, baseUrl, token, credential.oauth()));
+            case BITBUCKET_CLOUD, BITBUCKET_DC -> CallResult.ok(new BitbucketPolls(http, kind, baseUrl, token));
             default -> CallResult.failed(CallResult.Kind.INVALID, "A " + kind + " system is not polled");
         };
     }
 
-    /** The code host of a GitHub or GitLab system, or why it has none or the credential cannot call it. */
+    /** The code host of a GitHub, GitLab or Bitbucket system, or why it has none or the credential cannot call it. */
     public static CallResult<Tracker.CodeHost> codeHost(OutboundHttp http, SystemKind kind, @Nullable String baseUrl,
             CallCredential credential) {
-        if (kind != SystemKind.GITHUB && kind != SystemKind.GITLAB) {
+        if (!kind.codeHost()) {
             return CallResult.failed(CallResult.Kind.INVALID, "A repository of a " + kind + " system gets no change "
-                    + "request: only GitHub and GitLab have an API for them");
+                    + "request: only GitHub, GitLab and Bitbucket have an API for them");
         }
         return of(http, kind, baseUrl, credential).map(tracker -> (Tracker.CodeHost) tracker);
     }

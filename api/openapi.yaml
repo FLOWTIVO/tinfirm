@@ -109,7 +109,7 @@ tags:
   - name: Systems
     description: |
       Systems (the package 1 contract, §3.3 to §3.5; the package 5 contract for chat systems and webhooks): external
-      services registered once (Jira Data Center or Cloud, GitHub, GitLab, Linear, a git host, an MCP server, Slack,
+      services registered once (Jira Data Center or Cloud, GitHub, GitLab, Linear, Bitbucket Cloud or Data Center, a git host, an MCP server, Slack,
       Microsoft Teams, a webhook), each with one OAuth app, its Sign-in app, and the company's credentials on it (`Credentials`,
       ADR-0072), but no account of its own. Admins register company systems; any member may register personal MCP
       servers, which only they see and only their own conversations use, unless the company switches them off. Code
@@ -197,6 +197,12 @@ tags:
       person's notes are read and deleted here) and automatic retries (`autoRetry`, ADR-0073). Settings narrow the
       agent, never widen it, except for one's own MCP servers. Only the person sees their settings; they are made on
       first use. A trigger has settings of its own (`getTriggerSettings`).
+  - name: AgentTests
+    description: |
+      Test cases of an agent (ADR-0138; CONVENTIONS §15.44): how a past conversation began, or a request written by
+      hand, that whoever edits the agent runs again on the agent as it is or with a change not saved yet. A test acts
+      with the tester's own accounts and is paid as their conversations are; it writes nothing outside Tinfirm: each
+      write is a proposal, as in shadow mode (ADR-0126). A person judges its result beside the old one.
   - name: Skills
     description: |
       The company's library of skills (ADR-0064, the skills contract): folders in the Agent Skills format, a `SKILL.md`
@@ -290,6 +296,10 @@ tags:
       and the models a key may use. At a gateway Tinfirm manages, the company is a team; its provider keys and models
       live there. Runs paid by a budget may start only once the gateway answered the test (`relayEnabled`). OWNER and
       ADMIN read and change the settings (`MANAGE_MODEL_ACCESS`); every member lists the models the gateway serves.
+  - name: AiApps
+    description: |
+      People's own AI apps at the company's MCP endpoint (ADR-0045), as the admins see them: which of them are shown
+      conversations above `STANDARD` (ADR-0131, decision 8). OWNER and ADMIN (`MANAGE_MODEL_ACCESS`).
   - name: ModelAccess
     description: |
       Model access (the package 2 contract, §3.2, §8): every principal, member or service identity, has one LiteLLM key
@@ -1674,7 +1684,7 @@ paths:
         `pollIntervalSeconds` (300 unless set) while a `FEED` trigger on it is active: each new item is a delivery
         that fires its `FEED` triggers. Its URL is kept as given (a query, a trailing slash), without credentials or a
         fragment, and passes the outbound guard; it has no secret, no account, and nothing posted to Tinfirm reaches
-        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR) takes
+        it. Audited as `system.created`. A tracker (JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC) takes
         `pollIntervalSeconds`, how often its triggers' polls read it (package 4, §5.4). A company MCP server takes `network`, the key of a network the
         deployment declares for the company (`GET /networks`, ADR-0122): the server is then reached through that
         network's gateway only, which resolves and checks its host, so its base URL may name a host only that network
@@ -1835,6 +1845,49 @@ paths:
         when the system has no app.
       responses:
         '204': { description: Removed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/systems/{systemId}/feed/token:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/SystemId'
+    put:
+      tags: [Systems]
+      operationId: setFeedToken
+      summary: Store the token or password that reads of a feed send (OWNER, ADMIN)
+      description: |
+        For a FEED that is not public (ADR-0129): a managed company secret of the system, written and never returned
+        (`ExternalSystem.feedToken` says how it is sent and when it was stored), in place of the one it has. It is sent
+        to the origin (scheme, host and port) the feed's URL has now and to no other: a new `baseUrl` at another origin
+        removes it. Audited as `system.changed` with `changed` (`feedToken`), `scheme` and `header`, never with the token.
+        Problems: 400 VALIDATION_FAILED; 400 SYSTEM_KIND_INVALID (not a feed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedTokenRequest' }
+      responses:
+        '200':
+          description: The system
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExternalSystem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Systems]
+      operationId: removeFeedToken
+      summary: Remove a feed's token (OWNER, ADMIN)
+      description: |
+        Deletes it from the vault: the feed's next read sends none. Audited as `system.changed` with `feedTokenRemoved`.
+        Problems: 400 SYSTEM_KIND_INVALID (not a feed); 404 when the feed has no token.
+      responses:
+        '204': { description: Removed }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2402,7 +2455,7 @@ paths:
       description: |
         An https URL without credentials, a query or a fragment, on the system's host for GITHUB (`owner/repo`) and
         GITLAB (a project path). Audited as `repository.added`. Problems: 400 VALIDATION_FAILED; 400
-        SYSTEM_KIND_INVALID (not GITHUB, GITLAB or GIT); 409 DUPLICATE_REPOSITORY.
+        SYSTEM_KIND_INVALID (not a code host's); 409 DUPLICATE_REPOSITORY.
       requestBody:
         required: true
         content:
@@ -3869,6 +3922,131 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/agents/{agentId}/definition:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    put:
+      tags: [Agents]
+      operationId: replaceAgentDefinition
+      summary: Replace several parts of the agent in one request (who edits it)
+      description: |
+        What an imported file changes (ADR-0139), all or nothing: the fields of `updateAgent` but the name and the
+        handle, then the systems, the repositories, the hosts and the skills, each as its own `PUT` takes it and by
+        its rules. An absent part stays as it is. Each part that changes makes its version, its audit event and its
+        announcement, as its own operation does; a request that changes nothing makes none. Problems: those of
+        `updateAgent`, `replaceAgentSystems`, `replaceAgentRepositories`, `replaceAgentHosts` and
+        `replaceAgentSkills`, and then nothing is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentDefinitionRequest' }
+      responses:
+        '200':
+          description: The agent after it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/file:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [Agents]
+      operationId: exportAgent
+      summary: Download the agent as one file (who sees the agent)
+      description: |
+        Its definition as Markdown (ADR-0139): a YAML front matter with its settings, systems, tools, repositories,
+        hosts and skills, each by name, then its instructions. It holds no id, account, secret, share, owner, trigger
+        or test case. Named `{handle}.agent.md`.
+      responses:
+        '200':
+          description: The file
+          content:
+            text/markdown:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/import:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    post:
+      tags: [Drafts]
+      operationId: importAgent
+      summary: Draft an agent, or a change of one, from its file (every member but a VIEWER)
+      description: |
+        Reads a file that `exportAgent` wrote, or a person did (ADR-0139), and stores a draft of the caller's own
+        (`IMPORT`): an AGENT draft, or with `agentId` an AGENT_DEFINITION draft that changes that agent. It makes and
+        changes nothing: the caller reviews the draft and applies it, as any draft (ADR-0132). What the file names is
+        found in this company: a system by its handle, else its name, else as the only one of its kind (never an MCP
+        server or another git host); a repository and a skill by name. What is not found is left out, and the draft's
+        `note` says so, as it says that a taken name was changed. A change keeps the agent's name and handle. The same
+        file imported again while its draft waits answers that draft. Problems: 400 VALIDATION_FAILED (not an agent's
+        file, a key it does not know, a value a setting does not take, a credential in it); 403 AGENT_NOT_EDITABLE;
+        409 TOO_MANY_DRAFTS (100 wait already).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentImportRequest' }
+      responses:
+        '201':
+          description: The draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Draft' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agent-templates:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [Agents]
+      operationId: listAgentTemplates
+      summary: The templates of agents that ship with Tinfirm (every member)
+      responses:
+        '200':
+          description: In the order Tinfirm shows them
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTemplateList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agent-templates/{templateKey}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - name: templateKey
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64 }
+    get:
+      tags: [Agents]
+      operationId: getAgentTemplate
+      summary: A template as an agent of this company (every member)
+      description: |
+        The template's file (ADR-0139) with what it names found in this company, as an import finds it: the body of
+        `createAgent` that the editor of a new agent starts from, and what the person still does. Stores nothing.
+      responses:
+        '200':
+          description: The template
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTemplate' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/audit-events:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -4048,7 +4226,8 @@ paths:
       summary: Who read the conversation other than its person, and when (its person, OWNER)
       description: |
         Every read of a personal conversation by an OWNER who is not its person is recorded as `conversation.read`
-        (the package 6 contract, §5.6 and §11: no throttle), and shown here to its person (open point 10), one entry
+        (the package 6 contract, §5.6 and §11: no throttle), and so is every read of a call that needs two approvers by
+        an approver who may not read its conversation (`approval`; ADR-0124). They are shown here to its person (open point 10), one entry
         per reader: when first and last, how many reads, and what was read (each event's `what`). Readers first by their last read, newest first; at most 100. Reading this list is not
         itself a read of the conversation.
       responses:
@@ -4254,6 +4433,53 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RunReviewStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/run-review/settings:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [RunReview]
+      operationId: getRunReviewSettings
+      summary: How tool calls are checked (OWNER, ADMIN)
+      description: |
+        The checks of tool calls that nobody approves (ADR-0142). `before` the call runs: fixed rules and, if chosen, a
+        model; a suspicious call waits for an approval, with the reason as the decision's `warning`. `after` it: a model,
+        which no call waits for; a suspicious call is a finding of the run. The model of `after`, or else that of
+        `before`, also judges after a run whether its many requests for access were ordinary. The company's own key pays
+        (ADR-0065). `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      responses:
+        '200':
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [RunReview]
+      operationId: putRunReviewSettings
+      summary: Choose how tool calls are checked (OWNER, ADMIN)
+      description: |
+        Replaces the settings; no rule and no model is no check. A model must be one the company's own key allows (`400
+        MODEL_NOT_ALLOWED`), unless it was chosen already. A model `before` a call needs a rule or `everyCall` (`400
+        VALIDATION_FAILED`): else it would never be asked. Audited as `run_review.settings_changed`; a request that
+        changes nothing is not. `403 EDITION_REQUIRED` without `RUN_REVIEW`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunReviewSettingsRequest' }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunReviewSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -4531,8 +4757,9 @@ paths:
       description: |
         `MANAGE_RETENTION` (the package 6 contract, §5.9; open point 17): in every conversation, open ones included,
         the bodies and author names of that identity's messages (replaced by the removal marker), the events of the
-        runs whose prompts quoted them, who decided outside Tinfirm where the identity answered, its firings' actor
-        names and its chat user. The content modules of the chats and the triggers (packages 4 and 5) do the purge;
+        runs whose prompts quoted them, who decided outside Tinfirm where the identity answered, what the triggers'
+        firings it caused say of it (`other.firings`) and its chat user. The content modules of the chats and the
+        triggers (packages 4 and 5) do the purge;
         refused while an open hold covers a conversation it reaches (`409 ON_HOLD`). The answer counts what went and
         says what remains. Audited as `identity.erased` with the system, the identity's id and the counts.
       responses:
@@ -5145,6 +5372,54 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '502': { $ref: '#/components/responses/BadGateway' }
 
+  /api/companies/{companyId}/ai-apps/policy:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [AiApps]
+      operationId: getAiAppPolicy
+      summary: Which AI apps are shown conversations above Standard (OWNER, ADMIN)
+      description: |
+        ADR-0131. The rule, with every app that has a working connection to the company's MCP endpoint, every app the
+        rule names, and `personal-access-tokens`, which stands for every client that signs in with a personal access
+        token. A company that never set it shows such conversations to no app.
+      responses:
+        '200':
+          description: The policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAppPolicy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [AiApps]
+      operationId: putAiAppPolicy
+      summary: Say which AI apps are shown conversations above Standard (OWNER, ADMIN)
+      description: |
+        ADR-0131. Replaces the rule whole, from each app's next request on. An app that is shown them reads such a
+        conversation, its decisions, memory notes and webhook deliveries as any other, and its person may decide its
+        questions there. Audited as `ai_app_policy.changed`; a request that changes nothing is not.
+        `400 VALIDATION_FAILED` for `CHOSEN` without an app, `NONE` with one, more than 50, and a client id that is
+        neither the https address of a client metadata document nor an app Tinfirm knows. `409 SETTINGS_CHANGED` when
+        the policy changed since the `version` the caller read: nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiAppPolicyRequest' }
+      responses:
+        '200':
+          description: The policy now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAppPolicy' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/model-settings/hosting:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -5187,6 +5462,51 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ModelHostingOf' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/model-settings/models-without-price:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+    get:
+      tags: [ModelSettings]
+      operationId: listAllowedModelsWithoutPrice
+      summary: The models without a price that the company allows, with who allowed each (OWNER, ADMIN)
+      description: |
+        ADR-0135. `GET /model-settings/models` names the served models without a price (`withoutPrice`), and these
+        (`withoutPriceAllowed`) for every member.
+      responses:
+        '200':
+          description: The allowed models, by name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowedModelsWithoutPrice' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [ModelSettings]
+      operationId: putModelWithoutPrice
+      summary: Allow a model the gateway has no price for, or refuse it again (OWNER, ADMIN)
+      description: |
+        ADR-0135. The gateway counts no spend for such a model, so no budget limits an allowed one, and every budget
+        refuses another (`MODEL_PRICE_MISSING`). Counts from each run's next model request on. The model need not be
+        listed: a name that only a wildcard of the gateway serves is allowed by its whole name. Audited as
+        `model_without_price.changed` with `model` and `allowed`; a request that changes nothing is not.
+        `400 VALIDATION_FAILED` for a name with whitespace or `*`, and for more than 200 models.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModelWithoutPriceRequest' }
+      responses:
+        '200':
+          description: The allowed models now, by name
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AllowedModelsWithoutPrice' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -6756,6 +7076,203 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/agents/{agentId}/test-cases:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [AgentTests]
+      operationId: listAgentTestCases
+      summary: The agent's test cases (who edits the agent)
+      description: |
+        ADR-0138: by name, each with what starts it and its latest test. The words come from the conversation it was
+        saved from, which keeps them: a case goes with that conversation's content (retention, an erasure). 404 to
+        whoever does not see the agent, 403 AGENT_NOT_EDITABLE to whoever sees it and may not edit it.
+      responses:
+        '200':
+          description: The test cases
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCaseList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [AgentTests]
+      operationId: createAgentTestCase
+      summary: Save how a conversation began, or a request written here, as a test case (who edits the agent)
+      description: |
+        Name either `conversationId` or `request`. A conversation is one of the agent's whose content is kept: the
+        caller's own, or a trigger's that they see; anything else is 404, a test's own conversation 400, and one whose
+        first turn has not ended 409 TURN_ACTIVE. From then on, everyone who edits the agent reads what started it and what its first turn
+        answered. An agent has at most 50 cases (409 AGENT_TEST_CASE_LIMIT); a conversation is a case of its agent once
+        (409 AGENT_TEST_CASE_EXISTS), and so is a name. Audited as `agent.test_case_saved`, with the ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestCaseCreateRequest' }
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agents/{agentId}/test-cases/{testCaseId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestCaseId'
+    patch:
+      tags: [AgentTests]
+      operationId: updateAgentTestCase
+      summary: Rename a test case, or change the request of one written here (who edits the agent)
+      description: |
+        Absent fields stay. `request` on a case saved from a conversation is 400: its words are the conversation's. A
+        test that ran keeps its result. Audited as `agent.test_case_changed`, never with the words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestCaseUpdateRequest' }
+      responses:
+        '200':
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestCase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [AgentTests]
+      operationId: deleteAgentTestCase
+      summary: Delete a test case (who edits the agent)
+      description: |
+        Its tests leave the list with it; one that still runs is cancelled. The tests' conversations stay their tester's
+        until retention or an erasure takes them. Audited as `agent.test_case_deleted`.
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      tags: [AgentTests]
+      operationId: listAgentTests
+      summary: The agent's tests, the newest first (who edits the agent)
+      description: |
+        At most the 100 newest, or those of one start with `batchId`: who ran which case on what, how it ended and how
+        a person marked it. A test's result is its tester's (`getAgentTest`).
+      parameters:
+        - name: batchId
+          in: query
+          description: The tests of one start (`AgentTestBatch.id`)
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The tests
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [AgentTests]
+      operationId: startAgentTests
+      summary: Run test cases on the agent as it is, or with a change not saved yet (who edits the agent)
+      description: |
+        One conversation of the caller's for each case, with one turn: it acts with the caller's own accounts, runtime,
+        model and payment, and without what they set for themselves only (their own instructions, servers, tool choices,
+        memory). It writes nothing outside Tinfirm: each write is recorded as a proposal; what it reads, it reads. It
+        ends with its turn, or waits for the caller when the agent asks something.
+        `change` holds what the editor's Save would send, by the same rules, and changes nothing on the agent: an absent
+        part is the agent's as it is now. The problems of a conversation's start (`startConversation`) are this one's
+        too; a start that is refused for one case starts none. Audited as `agent.tested`, with the cases and what the
+        change touches, and each conversation as `conversation.started`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestStartRequest' }
+      responses:
+        '201':
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestBatch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests/{testId}:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestId'
+    get:
+      tags: [AgentTests]
+      operationId: getAgentTest
+      summary: A test's result beside the old one (its tester)
+      description: |
+        `before` is what the conversation's first turn answered and wrote when the case came from one, else the
+        tester's test of the case before this one; null when there is none. `after` is this test. Tinfirm compares
+        nothing: a person does. 404 to anyone but the tester, whose accounts it read with.
+      responses:
+        '200':
+          description: The two results
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTestComparison' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/companies/{companyId}/agents/{agentId}/tests/{testId}/mark:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/AgentId'
+      - $ref: '#/components/parameters/TestId'
+    put:
+      tags: [AgentTests]
+      operationId: markAgentTest
+      summary: Judge a test beside the old result (its tester)
+      description: |
+        `BETTER`, `SAME` or `WORSE` than before, or null to clear the mark; the last one counts. Every editor of the
+        agent sees it. Audited as `agent.test_marked`. 404 to anyone but the tester; 409 AGENT_TEST_RUNNING while the
+        test has no result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTestMarkRequest' }
+      responses:
+        '200':
+          description: The test
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTest' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/decisions:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -6797,6 +7314,11 @@ paths:
       tags: [Decisions]
       operationId: getDecision
       summary: One decision (its conversation's person, OWNER; an approver of a decision that needs two approvers)
+      description: |
+        An approver of a decision that needs two approvers who may not read its conversation gets what the call would
+        do, without the conversation's title and the call's result. That read, as an OWNER's of another person's
+        decision, is recorded as `conversation.read` and shown to the conversation's person
+        (`GET /conversations/{conversationId}/reads`).
       responses:
         '200':
           description: Decision
@@ -6828,10 +7350,12 @@ paths:
         DECISION_DECIDED. Audited as `decision.decided`.
         A decision that needs two approvers (`twoApprovers`, ADR-0124): the first `APPROVED` is recorded and answers
         200 with the decision still `OPEN` and the approval in `approvals` (audited as `decision.approval_given`); the
-        second, by another member within 24 hours, decides it and the call runs. The same member again is 409
+        second, by another member within 3 days, decides it and the call runs. The same member again is 409
         DECISION_ALREADY_APPROVED; the conversation's person is 409 CONVERSATION_BOUND; an approval takes no `note`
         (400); one `DENIED`, with a note or none, decides it, also from the member whose approval counts, who so takes
-        it back (`mayTakeBack`). Through a person's AI client it is 409 DECIDE_IN_APP.
+        it back (`mayTakeBack`). Through a person's AI client it is 409 DECIDE_IN_APP. The decision it answers to an
+        OWNER or to an approver who is not the conversation's person is a read of it, recorded as
+        `GET /decisions/{decisionId}`'s is.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -7966,6 +8490,30 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /api/companies/{companyId}/triggers/{triggerId}/firings/{firingId}/go-on:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/TriggerId'
+      - { name: firingId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Triggers]
+      operationId: continueTriggerRounds
+      summary: Let a trigger go on whose rounds with other agents are used up (its audience)
+      description: |
+        A `SKIPPED_ROUNDS` firing that waits for a person (`waitsForPerson`): the conversation that waits takes what came
+        last, as a firing of the caller, and the rounds on the subject are counted again (ADR-0140). 409
+        ROUNDS_NOT_WAITING when it went on since or the conversation ended; 409 TRIGGER_PAUSED when the
+        gate, the agent or the rate stops it. Audited as `trigger.run`. Answers the new firing.
+      responses:
+        '200':
+          description: The firing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TriggerFiring' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/companies/{companyId}/triggers/{triggerId}/subjects:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -8272,6 +8820,16 @@ components:
       schema: { type: string, format: uuid }
     DraftId:
       name: draftId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TestCaseId:
+      name: testCaseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TestId:
+      name: testId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -9159,9 +9717,9 @@ components:
 
     SystemKind:
       type: string
-      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR]
+      enum: [JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, GIT, MCP, SLACK, TEAMS, BUZZ, WEBHOOK, FEED, LINEAR, BITBUCKET_CLOUD, BITBUCKET_DC]
       description: |
-        Trackers (`JIRA_DC`, `JIRA_CLOUD`, and `LINEAR` since ADR-0137), code hosts (`GITHUB`, `GITLAB`, `GIT`), `MCP` servers; chats (`SLACK`,
+        Trackers (`JIRA_DC`, `JIRA_CLOUD`, and `LINEAR` since ADR-0137), code hosts (`GITHUB`, `GITLAB`, `GIT`, and `BITBUCKET_CLOUD` and `BITBUCKET_DC` since ADR-0141), `MCP` servers; chats (`SLACK`,
         `TEAMS`) and the generic `WEBHOOK` from package 5; `FEED`, an RSS, Atom or JSON feed Tinfirm reads (ADR-0129);
         `BUZZ` is parked
     SecurityLevel:
@@ -9258,7 +9816,7 @@ components:
             Read-only: whether agents may call tools on it, and so send it what they pass as the tools' arguments,
             which can include what they read elsewhere in the conversation, through a read tool too (the threat
             model's accepted risk for tools as data sinks). True for every kind with tools: `JIRA_DC`, `JIRA_CLOUD`,
-            `GITHUB`, `GITLAB`, `LINEAR`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and
+            `GITHUB`, `GITLAB`, `LINEAR`, `BITBUCKET_CLOUD`, `BITBUCKET_DC`, `MCP` and `SLACK` (its `history`); false for `GIT`, `TEAMS`, `WEBHOOK` and
             `FEED`. A tool call's arguments are at most 64 KiB as JSON in UTF-8 (`INVALID_REQUEST` beyond). Information only:
             nothing asks before a call because of it
         internalHost:
@@ -9286,6 +9844,10 @@ components:
           format: int32
           nullable: true
           description: "A tracker's or a FEED's poll interval in seconds (30 to 3600; 60 for a tracker and 300 for a feed unless set): how often its triggers' polls, or Tinfirm, read it; null for another kind"
+        feedToken:
+          allOf: [{ $ref: '#/components/schemas/FeedToken' }]
+          nullable: true
+          description: "A FEED's: how its reads send the token an admin stored, for whoever manages it; null for a public feed, and for another kind"
         chat:
           allOf: [{ $ref: '#/components/schemas/ChatSystemDetails' }]
           nullable: true
@@ -9367,7 +9929,7 @@ components:
           type: string
           nullable: true
           maxLength: 500
-          description: 'CONDITION: what the pointer reads in the body, as text, cut to 500 characters; null when it reads nothing (or an object, an array, null), or the pointer is invalid'
+          description: 'CONDITION: what the pointer reads in the body, as text, cut to 500 characters; null when it reads nothing (or an object, an array, null), or the pointer is invalid; the categories of a feed''s item, separated by commas'
     WebhookDeliveryPage:
       type: object
       required: [items]
@@ -9774,6 +10336,27 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/Network' }
+    FeedTokenScheme:
+      type: string
+      enum: [BEARER, BASIC, HEADER]
+      description: "BEARER: `Authorization: Bearer <token>`; BASIC: `Authorization: Basic`, the username and the token as its password; HEADER: a header of its own, whose value is the token"
+    FeedToken:
+      type: object
+      required: [scheme, setAt]
+      description: How a feed's reads send its token (ADR-0129); never the token
+      properties:
+        scheme: { $ref: '#/components/schemas/FeedTokenScheme' }
+        header: { type: string, nullable: true, description: 'HEADER only: the header''s name' }
+        username: { type: string, nullable: true, description: BASIC only }
+        setAt: { type: string, format: date-time, description: When an admin last stored it }
+    FeedTokenRequest:
+      type: object
+      required: [scheme, token]
+      properties:
+        scheme: { $ref: '#/components/schemas/FeedTokenScheme' }
+        token: { type: string, minLength: 1, maxLength: 4000, description: 'Write-only: the token, or the password of BASIC' }
+        header: { type: string, maxLength: 64, description: 'HEADER only, required: such as `PRIVATE-TOKEN`; not `Authorization`' }
+        username: { type: string, maxLength: 200, description: 'BASIC only, required: without a colon' }
     SystemCreateRequest:
       type: object
       required: [name, kind]
@@ -10577,6 +11160,237 @@ components:
           minimum: 1
           nullable: true
           description: 'The version to pin; absent: the pin it has, or the latest for a skill that joins'
+    AgentTestCaseSource:
+      type: string
+      enum: [CONVERSATION, WRITTEN]
+      description: How a conversation began, or a request written on the agent's page
+    AgentTestCase:
+      type: object
+      description: |
+        A test case of an agent (ADR-0138). Its words are those of the conversation it was saved from, read there each
+        time, or the ones written for it
+      required: [id, name, source, request, attachments, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+        source: { $ref: '#/components/schemas/AgentTestCaseSource' }
+        request:
+          type: string
+          description: |
+            What starts it: the person's first message, or for a trigger's conversation what its event asked; the
+            removal marker when those words were removed since
+        triggerName: { type: string, nullable: true, description: "The trigger whose conversation it was saved from" }
+        subject:
+          allOf: [{ $ref: '#/components/schemas/ConversationSubject' }]
+          nullable: true
+          description: What that conversation is about
+        attachments:
+          type: integer
+          format: int32
+          description: How many files came with the conversation's first message; a test does not get them
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The conversation it was saved from, to a caller who sees it
+        createdByName: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        latestTest:
+          allOf: [{ $ref: '#/components/schemas/AgentTest' }]
+          nullable: true
+    AgentTestCaseList:
+      type: object
+      required: [items, limit]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestCase' }
+        limit: { type: integer, format: int32, description: The most cases an agent has }
+    AgentTestCaseCreateRequest:
+      type: object
+      required: [name]
+      description: Exactly one of `conversationId` and `request`
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: "Unique among the agent's cases, ignoring case" }
+        conversationId: { type: string, format: uuid, nullable: true }
+        request: { type: string, minLength: 1, maxLength: 32000, nullable: true }
+    AgentTestCaseUpdateRequest:
+      type: object
+      description: Absent fields stay unchanged
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        request: { type: string, minLength: 1, maxLength: 32000 }
+    AgentTestChange:
+      type: object
+      description: A change of the agent that is not saved, in the parts the editor saves; an absent part is as it is
+      properties:
+        instructions: { type: string, maxLength: 100000, nullable: true }
+        systems:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentSystemInput' }
+        repositories:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentRepositoryInput' }
+        hosts:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentHostInput' }
+        skills:
+          type: array
+          nullable: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+    AgentTestChangedPart:
+      type: string
+      enum: [INSTRUCTIONS, SYSTEMS, REPOSITORIES, HOSTS, SKILLS]
+    AgentTestStartRequest:
+      type: object
+      required: [caseIds]
+      properties:
+        caseIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, format: uuid }
+        change:
+          allOf: [{ $ref: '#/components/schemas/AgentTestChange' }]
+          nullable: true
+          description: Null for the agent as it is
+    AgentTestState:
+      type: string
+      enum: [RUNNING, WAITING, DONE, FAILED, CANCELLED]
+      description: |
+        RUNNING from its start until its turn ends (it may wait for a runner host); WAITING for its tester (the agent
+        asked something, or an account is missing); then how the turn ended
+    AgentTestMark:
+      type: string
+      enum: [BETTER, SAME, WORSE]
+      description: "A person's judgement of a test beside the old result"
+    AgentTest:
+      type: object
+      description: One case run once (ADR-0138); its id is its conversation's
+      required: [id, caseId, caseName, batchId, version, changed, state, mine, createdAt]
+      properties:
+        id: { type: string, format: uuid, description: "Its conversation, which its tester opens" }
+        caseId: { type: string, format: uuid }
+        caseName: { type: string }
+        batchId: { type: string, format: uuid }
+        version: { type: integer, format: int32, description: "The agent's version it ran, or changed" }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
+          description: What the change that was not saved touched; empty for the agent as it was
+        state: { $ref: '#/components/schemas/AgentTestState' }
+        mine: { type: boolean, description: Whether the caller ran it }
+        testerName: { type: string, nullable: true }
+        mark:
+          allOf: [{ $ref: '#/components/schemas/AgentTestMark' }]
+          nullable: true
+        markedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+    AgentTestBatch:
+      type: object
+      description: The tests one start made
+      required: [id, tests]
+      properties:
+        id: { type: string, format: uuid }
+        tests:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTest' }
+    AgentTestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTest' }
+    AgentTestMarkRequest:
+      type: object
+      properties:
+        mark:
+          allOf: [{ $ref: '#/components/schemas/AgentTestMark' }]
+          nullable: true
+          description: Null clears the mark
+    AgentTestWrite:
+      type: object
+      description: A write of one of the two results
+      required: [tool, held]
+      properties:
+        systemName: { type: string, nullable: true }
+        tool: { type: string, description: "The tool, or `push` and `open_change_request`" }
+        target: { type: string, nullable: true }
+        summary: { type: string, nullable: true }
+        held: { type: boolean, description: "Recorded as a proposal and not carried out; false: it was made" }
+        arguments:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: "What would have been sent, as in `ConversationProposal`; null for a write that was made, whose arguments Tinfirm does not keep"
+    AgentTestResult:
+      type: object
+      description: What a turn answered and wrote
+      required: [state, writes, writesKnown, outputs, at]
+      properties:
+        state: { $ref: '#/components/schemas/AgentTestState' }
+        answer: { type: string, nullable: true, description: "The agent's last message of the turn, Markdown, or what it asked; the removal marker once purged" }
+        problem: { type: string, nullable: true, description: Why it failed }
+        version: { type: integer, format: int32, nullable: true, description: "The agent's version, for a test" }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
+        writes:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestWrite' }
+        writesKnown:
+          type: boolean
+          description: |
+            False for a past conversation whose record of tool calls is gone (it is kept 7 days unless the deployment
+            says otherwise): `writes` is empty then, whatever it wrote. A test's proposals are always known
+        outputs:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestOutput' }
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The conversation, to a caller who sees it
+        at: { type: string, format: date-time }
+        durationSeconds: { type: integer, format: int32, nullable: true }
+    AgentTestOutput:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: { type: string }
+        title: { type: string }
+        url: { type: string, nullable: true }
+    AgentTestComparison:
+      type: object
+      required: [test, request, after]
+      properties:
+        test: { $ref: '#/components/schemas/AgentTest' }
+        request: { type: string, description: "What started both, as the case has it now" }
+        before:
+          allOf: [{ $ref: '#/components/schemas/AgentTestResult' }]
+          nullable: true
+        after: { $ref: '#/components/schemas/AgentTestResult' }
+    ConversationTest:
+      type: object
+      description: "A test's conversation (ADR-0138): the case it runs and the change it tries"
+      required: [agentVersion, changed]
+      properties:
+        caseId: { type: string, format: uuid, nullable: true, description: Null once the case was deleted }
+        caseName: { type: string, nullable: true }
+        request: { type: string, nullable: true, description: "What started it, as the case has it now" }
+        agentVersion: { type: integer, format: int32 }
+        changed:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTestChangedPart' }
     AgentSkillsRequest:
       type: object
       required: [skills]
@@ -10974,6 +11788,99 @@ components:
           description: |
             The members who may use it on their own, by principal (`Member.principalId`): at most 100 entries, one
             named twice counting once
+        skills:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+          description: Its skills, as `replaceAgentSkills` takes them
+    AgentDefinitionRequest:
+      type: object
+      description: The parts of an agent that a file holds (ADR-0139); an absent part stays unchanged
+      properties:
+        description: { type: string, maxLength: 1000, nullable: true, description: 'Blank: none' }
+        instructions: { type: string, maxLength: 100000, nullable: true }
+        runtimes:
+          type: array
+          nullable: true
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentRuntime' }
+        turnTimeLimitMinutes:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 0
+          maximum: 1440
+          description: As `AgentUpdateRequest`'s; 0 for the deployment's default
+        memoryAllowed: { type: boolean, nullable: true }
+        notificationsAllowed: { type: boolean, nullable: true }
+        isolation:
+          allOf: [{ $ref: '#/components/schemas/AgentIsolationSetting' }]
+          nullable: true
+        systems:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentSystemInput' }
+        repositories:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentRepositoryInput' }
+        hosts:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: '#/components/schemas/AgentHostInput' }
+        skills:
+          type: array
+          nullable: true
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AgentSkillInput' }
+    AgentImportRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 200000, description: The file's text }
+        fileName:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: The file's name, which the draft shows; absent for a text that was pasted
+        agentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The agent to change; absent to make a new one
+    AgentTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AgentTemplateSummary' }
+    AgentTemplateSummary:
+      type: object
+      description: An agent that ships with Tinfirm to start one's own from (ADR-0139)
+      required: [key, name, description, systems]
+      properties:
+        key: { type: string, example: issue-triager }
+        name: { type: string }
+        description: { type: string }
+        systems:
+          type: array
+          items: { $ref: '#/components/schemas/SystemKind' }
+          description: The kinds of system it works with, any of them; empty for none
+    AgentTemplate:
+      type: object
+      required: [key, agent, notes]
+      properties:
+        key: { type: string }
+        agent: { $ref: '#/components/schemas/AgentCreateRequest' }
+        notes:
+          type: array
+          items: { type: string }
+          description: What was left out in this company and what the person still does, a sentence each
     AgentUpdateRequest:
       type: object
       description: Absent fields stay unchanged
@@ -11753,7 +12660,7 @@ components:
         reads: { type: integer, format: int64 }
         kinds:
           type: array
-          description: "What was read, each read's `what` (the conversation's detail, its runs, events, decisions, files)"
+          description: "What was read, each read's `what` (the conversation's detail, its runs, events, decisions, files); `approval` is one call that needs two approvers, read by an approver who may not read the conversation (ADR-0124)"
           items: { type: string }
 
     RetentionPeriods:
@@ -11904,6 +12811,96 @@ components:
           type: integer
           format: int64
           description: The runs that ended and were given up on after their evaluation failed three times
+    RunReviewCallRule:
+      type: string
+      enum: [NEW_TOOL, SECRET, HIDDEN_TEXT]
+      description: |
+        A fixed rule that flags a call before it runs. `NEW_TOOL`: it may change something, and the agent has not used its tool on that
+        system in the last 90 days. `SECRET`: its arguments hold the value of a vault secret or a known credential format;
+        no model is asked, and it always waits for a person. `HIDDEN_TEXT`: its arguments hold characters
+        that a person cannot see
+    RunReviewBeforeCall:
+      type: object
+      description: |
+        What looks at a tool call before it runs. The first model is `decisionModel`, or `model` without one. With both,
+        `model` looks again at a call that did not pass: one that `decisionModel` found suspicious or did not judge and,
+        with `everyCall`, each one that a rule flagged. The last model that answered decides: a call it finds suspicious
+        waits for a person. So does one that a rule flagged and no model judged. No rule and no model: no call is
+        checked before it runs
+      required: [rules, everyCall]
+      properties:
+        rules:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/RunReviewCallRule' }
+        decisionModel:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: |
+            A model of the company's own key, as the gateway names it, that answers quickly: one of the
+            `decisionModels` of the gateway's list. Null for none
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: A model of the company's own key that writes, another one than `decisionModel`; null for none
+        everyCall:
+          type: boolean
+          description: |
+            Whether the first model looks at every call, or only at one that a rule flagged; false without a model
+    RunReviewAfterCall:
+      type: object
+      description: What looks at a tool call that ran and that nobody approved; no call waits for it
+      properties:
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: As the model of `before`; null for none
+    RunReviewSettings:
+      type: object
+      description: How tool calls that nobody approves are checked (ADR-0142)
+      required: [before, after, modelsNotAllowed]
+      properties:
+        before: { $ref: '#/components/schemas/RunReviewBeforeCall' }
+        after: { $ref: '#/components/schemas/RunReviewAfterCall' }
+        modelsNotAllowed:
+          type: array
+          description: |
+            Those of the models that the company's own key does not allow now: without a key, or once an admin
+            narrowed its models. They are not asked
+          items: { type: string }
+        lastFailure:
+          allOf: [{ $ref: '#/components/schemas/RunReviewCheckFailure' }]
+          nullable: true
+          description: Why the latest check gave no answer; null once the same model answered again
+    RunReviewCheckFailure:
+      type: object
+      description: |
+        A model that gave no answer when it was asked about a call or a run's requests for access; the audit log says so
+        (`run_review.checked` with the verdict `NOT_JUDGED`)
+      required: [at, model, code, detail]
+      properties:
+        at: { type: string, format: date-time }
+        model: { type: string }
+        code:
+          type: string
+          description: |
+            `GATEWAY_NOT_CONFIGURED`, `KEY_ERROR`, `BUDGET_SPENT`, `MODEL_NOT_ALLOWED`, `MODEL_PRICE_MISSING`, `FAILED`
+            (the gateway refused or did not answer in time), `UNREADABLE` (the model's answer is not one of those it
+            may give), `TOO_LONG` (the call is longer than what the decision model reads) or `SECURITY_LEVEL` (the model
+            may not read a conversation of that level, ADR-0131)
+        detail: { type: string, description: The same in words }
+    RunReviewSettingsRequest:
+      type: object
+      required: [before, after]
+      properties:
+        before: { $ref: '#/components/schemas/RunReviewBeforeCall' }
+        after: { $ref: '#/components/schemas/RunReviewAfterCall' }
     RetentionSettings:
       allOf:
         - $ref: '#/components/schemas/RetentionPeriods'
@@ -12405,23 +13402,25 @@ components:
         problem: { type: string, nullable: true, description: Why not }
     DraftKind:
       type: string
-      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE]
+      enum: [AGENT, TRIGGER, PERSONAL_SERVER, CONNECT_ACCOUNT, AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS, TRIGGER_CHANGE,
+             AGENT_DEFINITION]
       description: |
         AGENT: `createAgent`'s body. TRIGGER: `createTrigger`'s body, whose `agentId` may name an AGENT draft of the
         same conversation, or of the person's AI clients, as `draft:<id>`. PERSONAL_SERVER: `createSystem`'s body for one's own MCP server. CONNECT_ACCOUNT:
         `{systemId}`, an account the person connects on the Accounts page. A change of what exists (ADR-0130), of the
         draft's `targetId`: AGENT_CHANGE, `updateAgent`'s body; AGENT_SYSTEMS, `replaceAgentSystems`' body, the
         agent's systems and tools as a whole; AGENT_HOSTS, `replaceAgentHosts`' body, its network hosts as a whole;
-        TRIGGER_CHANGE, `updateTrigger`'s body
+        TRIGGER_CHANGE, `updateTrigger`'s body; AGENT_DEFINITION, `replaceAgentDefinition`'s body, of an imported file
+        (ADR-0139)
     DraftState:
       type: string
       enum: [PROPOSED, APPLIED, DISCARDED]
     DraftSource:
       type: string
-      enum: [ASSISTANT, CLIENT]
+      enum: [ASSISTANT, CLIENT, IMPORT]
       description: |
         Who proposed the draft: ASSISTANT, the Setup assistant in the draft's conversation; CLIENT, an AI client of the
-        person's through the MCP endpoint (ADR-0132)
+        person's through the MCP endpoint (ADR-0132); IMPORT, a file the person imported (ADR-0139)
     Draft:
       type: object
       description: |
@@ -12446,20 +13445,26 @@ components:
           maxLength: 200
           description: |
             The AI client that proposed it, as the person knows it when it did: the connected app's name, or the
-            personal access token's; null for the Setup assistant's
+            personal access token's; null for any other
+        fileName:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: The file an IMPORT draft came from; null for any other
         kind: { $ref: '#/components/schemas/DraftKind' }
         operation:
           type: string
           description: |
             The operation that applies it (`createAgent`, `createTrigger`, `createSystem`, `connectAccount`,
-            `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts`, `updateTrigger`)
+            `updateAgent`, `replaceAgentSystems`, `replaceAgentHosts`, `updateTrigger`, `replaceAgentDefinition`)
         targetId:
           type: string
           format: uuid
           nullable: true
           description: |
-            What a change draft changes (ADR-0130): the agent of AGENT_CHANGE, AGENT_SYSTEMS and AGENT_HOSTS, the
-            trigger of TRIGGER_CHANGE, as the operation's path names it; null for a draft that creates
+            What a change draft changes (ADR-0130): the agent of AGENT_CHANGE, AGENT_SYSTEMS, AGENT_HOSTS and
+            AGENT_DEFINITION, the trigger of TRIGGER_CHANGE, as the operation's path names it; null for a draft that
+            creates
         targetVersion:
           type: integer
           format: int32
@@ -12475,7 +13480,9 @@ components:
           type: string
           nullable: true
           maxLength: 2000
-          description: "The assistant's or the AI client's words on why: its own, not a person's"
+          description: |
+            The assistant's or the AI client's words on why: its own, not a person's. For an IMPORT draft, Tinfirm's:
+            what the import left out or changed, and what the file asks the person to do, a line each
         body:
           type: object
           additionalProperties: true
@@ -12511,7 +13518,7 @@ components:
         reach LiteLLM: they reach the server's model relay, `relayBaseUrl`, which refuses `400` every request that asks
         the model's provider to run a tool itself (web search or fetch, code execution, an MCP server; ADR-0108):
         agents search the web and call MCP servers through Tinfirm.
-      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, allowModelsWithoutPrice, keyRotationInterval, keyRotationGrace]
+      required: [configured, gateway, vendor, memberKeys, bundledAvailable, adminKeySet, relayEnabled, relayBaseUrl, defaultBudgetUsd, budgetPeriod, defaultModels, keyRotationInterval, keyRotationGrace]
       properties:
         configured:
           type: boolean
@@ -12558,11 +13565,6 @@ components:
           type: array
           items: { type: string }
           description: The models a key may use without an override; empty allows every model the gateway serves
-        allowModelsWithoutPrice:
-          type: boolean
-          description: |
-            ADR-0135: whether the relay takes requests for a model the gateway has no price for. The gateway counts no
-            spend for them, so no budget limits them. False at first: they are refused (`MODEL_PRICE_MISSING`)
         budgetAlertThresholds:
           type: array
           items: { type: integer, format: int32 }
@@ -12620,9 +13622,6 @@ components:
           type: array
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 200 }
-        allowModelsWithoutPrice:
-          type: boolean
-          description: Takes requests for models without a price, which no budget limits (ADR-0135); absent keeps it
         budgetAlertThresholds:
           type: array
           minItems: 1
@@ -12642,7 +13641,7 @@ components:
           description: The model names the gateway serves
     GatewayModelList:
       type: object
-      required: [models, hosting, withoutPrice, withoutPriceAllowed]
+      required: [models, hosting, withoutPrice, withoutPriceAllowed, decisionModels]
       properties:
         models:
           type: array
@@ -12658,12 +13657,47 @@ components:
           type: array
           description: |
             ADR-0135: the models listed that the gateway has no price for, sorted. The gateway counts no spend for them,
-            so no budget limits them and the model relay refuses them (`MODEL_PRICE_MISSING`) unless the company allows
-            them; a price of 0 is a price. Empty while the gateway's prices cannot be read, and for a gateway whose keys its team provides (ADR-0094)
+            so no budget limits them and the model relay refuses them (`MODEL_PRICE_MISSING`) unless an admin allowed
+            them by name (`withoutPriceAllowed`); a price of 0 is a price. Empty while the gateway's prices cannot be read, and for a gateway whose keys its team provides (ADR-0094)
           items: { type: string }
         withoutPriceAllowed:
-          type: boolean
-          description: Whether the company allows models without a price (`ModelSettings.allowModelsWithoutPrice`)
+          type: array
+          description: |
+            The models the company allows although the gateway has no price for them, sorted: no budget limits them. One
+            may be a name the gateway does not list, or one that has a price by now
+          items: { type: string }
+        decisionModels:
+          type: array
+          description: |
+            ADR-0142: the models listed that answer questions about a text and write none, sorted. They serve the checks of
+            tool calls and no agent. Empty while the gateway's list cannot be read, and for a gateway whose keys its team
+            provides (ADR-0094)
+          items: { type: string }
+    AllowedModelsWithoutPrice:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AllowedModelWithoutPrice' }
+    AllowedModelWithoutPrice:
+      type: object
+      required: [model, allowedAt]
+      description: A model an admin allowed although the gateway has no price for it (ADR-0135)
+      properties:
+        model: { type: string }
+        allowedAt: { type: string, format: date-time }
+        allowedByName: { type: string, nullable: true }
+    ModelWithoutPriceRequest:
+      type: object
+      required: [model, allowed]
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'The model''s whole name, as agents ask the gateway for it: no `*`'
+        allowed: { type: boolean, description: 'False: refused again on every budget' }
     ModelHostingOf:
       type: object
       required: [model, hosting, confirmed]
@@ -12712,6 +13746,60 @@ components:
             `READ`: the gateway's deployments were read; `NONE`: the gateway shows none (a gateway whose keys its team
             provides, ADR-0094, or one not tested yet); `FAILED`: the gateway did not answer (`suggestionsError`)
         suggestionsError: { type: string, nullable: true }
+    AiAppsShown:
+      type: string
+      description: |
+        Which AI apps are shown conversations above `STANDARD` (ADR-0131): `NONE`; `CHOSEN`, the chosen apps only;
+        `ALL_BUT_CHOSEN`, every app but the chosen ones, one that connects later included.
+      enum: [NONE, CHOSEN, ALL_BUT_CHOSEN]
+    AiApp:
+      type: object
+      description: An AI app that can be chosen in the policy
+      required: [clientId, name, chosen]
+      properties:
+        clientId:
+          type: string
+          description: |
+            Its OAuth client id: the https address of the metadata document its maker publishes, or a built-in client's
+            id (`mcp-inspector`, `tinfirm-outlook`); `personal-access-tokens` for every client with such a token
+        name: { type: string, description: "The app's own name; its client id when it never connected" }
+        domain: { type: string, nullable: true, description: The host that publishes its metadata document }
+        members: { type: integer, nullable: true, description: 'Members with a working connection of it; null for personal access tokens' }
+        chosen: { type: boolean }
+    AiAppPolicy:
+      type: object
+      required: [shown, restrictedToo, apps, version]
+      properties:
+        shown: { $ref: '#/components/schemas/AiAppsShown' }
+        restrictedToo:
+          type: boolean
+          description: 'Whether those apps see `RESTRICTED` conversations too, not only `CONFIDENTIAL` ones'
+        apps:
+          type: array
+          items: { $ref: '#/components/schemas/AiApp' }
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 'The policy''s version, for optimistic locking: 0 until the company set it, then one more with every change'
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null while nobody changed it }
+        updatedByName: { type: string, nullable: true }
+    AiAppPolicyRequest:
+      type: object
+      required: [shown, version]
+      properties:
+        shown: { $ref: '#/components/schemas/AiAppsShown' }
+        restrictedToo: { type: boolean, default: false }
+        clientIds:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 500 }
+          description: The chosen apps; none for `NONE`, at least one for `CHOSEN`
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The version of the policy that the change read; another change meanwhile is 409 SETTINGS_CHANGED
     ModelHostingRequest:
       type: object
       required: [model]
@@ -13587,6 +14675,12 @@ components:
           allOf: [{ $ref: '#/components/schemas/DecisionSubject' }]
           nullable: true
         reason: { type: string, nullable: true, description: "The agent's reason, for a request" }
+        warning:
+          type: string
+          nullable: true
+          description: |
+            Why the checks of tool calls held one that needs no approval (ADR-0142): what a rule or the company's model
+            found, in one line of plain text of at most 500 characters, whole sentences. Null for every other decision
         approverPrincipalId:
           type: string
           format: uuid
@@ -13655,9 +14749,17 @@ components:
           format: date-time
           nullable: true
           description: |
-            While a decision of two approvers is open with one approval: when that approval lapses, 24 hours after it
-            was given. A lapsed approval no longer counts, and its member may approve again. An approval also lapses
+            While a decision of two approvers is open with one approval: when that approval lapses, 3 days (72 hours)
+            after it was given. A lapsed approval no longer counts, and its member may approve again. An approval also lapses
             when its giver stops being an approver of the decision (suspended, left, another role, out of the team)
+        contentWithheld:
+          type: boolean
+          description: |
+            In the inbox, for an approver of a call that needs two approvers who is not one of its conversation's
+            people: the decision says which tool of which system it is about, and not what the call would do
+            (`subject.what` and `subject.arguments`) nor the agent's `reason` or the `warning`, which are the
+            conversation's content.
+            `GET /decisions/{decisionId}` answers them and records the read. False when absent
         agentEditableByMe:
           type: boolean
           nullable: true
@@ -13703,8 +14805,11 @@ components:
       type: string
       enum: [DECISION, BINDING, FAILED, WAITING, ACCOUNT, AUDIT_CHECK, RETENTION_OPEN, BUDGET, COMPANY_SPEND, SPEND_SYNC,
              TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, SEAT_FALLBACK, LICENCE, SCIM_LAST_OWNER,
-             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION]
+             APPROVAL_GIVEN, ACCESS_REVIEW, DRAFTS, NOTIFICATION, SECURITY_FINDINGS]
       description: |
+        `SECURITY_FINDINGS` (OWNER and ADMIN; Pro and Enterprise, `RUN_REVIEW`; ADR-0125): the open findings of severity
+        `HIGH` of the security review of runs, one item however many they are, in `securityFindings`, since the oldest
+        was found. It goes once each has a status; not dismissible.
         `NOTIFICATION` (whom it was sent to; ADR-0133): what an agent told the caller with its tool `notify`, in
         `notification`, beside its `conversation`, for 30 days; dismissible.
         `DRAFTS` (the person they were proposed to; ADR-0132): the drafts of one AI client, or of one conversation with
@@ -13888,6 +14993,9 @@ components:
         accessReview:
           allOf: [{ $ref: '#/components/schemas/InboxAccessReview' }]
           nullable: true
+        securityFindings:
+          allOf: [{ $ref: '#/components/schemas/InboxSecurityFindings' }]
+          nullable: true
         drafts:
           allOf: [{ $ref: '#/components/schemas/InboxDrafts' }]
           nullable: true
@@ -13910,9 +15018,9 @@ components:
           default: false
           description: |
             Whether the caller may dismiss the notice for themselves: true for a notice that only informs them; false
-            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, a `TRIGGER` whose agent's
-            widening waits for acceptance, whose author left, or whose account is broken), for every kind but the
-            notices, and for a caller without a principal in the company
+            where the caller is the one to act (`DEPARTURE`, `CHAT_SUBSCRIPTION_SILENT`, `SECURITY_FINDINGS`, a
+            `TRIGGER` whose agent's widening waits for acceptance, whose author left, or whose account is broken), for
+            every kind but the notices, and for a caller without a principal in the company
     InboxCounts:
       type: object
       required: [decisions, bindings, failed, waiting, accounts]
@@ -13923,7 +15031,7 @@ components:
         waiting: { type: integer, format: int32 }
         accounts: { type: integer, format: int32 }
         drafts: { type: integer, format: int32, description: 'Drafts proposed to the caller that wait to be applied or discarded' }
-        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT and NOTIFICATION, but those the caller dismissed' }
+        notices: { type: integer, format: int32, description: 'Items of the kinds BUDGET, COMPANY_SPEND, SPEND_SYNC, TRIGGER, DEPARTURE, CHAT_LINKED, CHAT_SUBSCRIPTION_SILENT, NOTIFICATION and SECURITY_FINDINGS, but those the caller dismissed' }
     Inbox:
       type: object
       required: [items, counts]
@@ -14166,13 +15274,14 @@ components:
       description: '`ENDED` is final: the conversation takes nothing more'
     ConversationEndedReason:
       type: string
-      enum: [USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED]
+      enum: [USER, AGENT_DELETED, PERSON_LEFT, AUTHOR_LEFT, TRIGGER_DELETED, SUBJECT_CLOSED, SUPERSEDED, SYSTEM_REMOVED, TEST_DONE]
       description: |
         A person ended it (its person, OWNER, or for a trigger's conversation its author, team or an admin), its agent
         was deleted, or its person left the company. Package 4: its trigger's author left (AUTHOR_LEFT, no longer used
         since the review of the package 4 contract, §11), its trigger was deleted, its subject closed, or the next
         firing of its schedule started (SUPERSEDED). Package 5: a Teams direct message's next conversation started
-        (`SUPERSEDED`), or its chat system was removed (`SYSTEM_REMOVED`)
+        (`SUPERSEDED`), or its chat system was removed (`SYSTEM_REMOVED`). A test's one turn ended (`TEST_DONE`,
+        ADR-0138)
     ConversationTurnStatus:
       type: string
       enum: [QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED, CANCELLED]
@@ -14201,7 +15310,7 @@ components:
       type: object
       required: [systemId, key]
       properties:
-        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab, Linear)' }
+        systemId: { type: string, format: uuid, description: 'A company system with issues or change requests (Jira, GitHub, GitLab, Linear, Bitbucket)' }
         key: { type: string, minLength: 1, maxLength: 200 }
         url: { type: string, maxLength: 2000, description: 'http(s), without user info' }
         title: { type: string, maxLength: 500 }
@@ -14300,6 +15409,9 @@ components:
       properties:
         triggerId: { type: string, format: uuid }
         name: { type: string, description: "The trigger's name" }
+        source:
+          allOf: [{ $ref: '#/components/schemas/TriggerSource' }]
+          description: "What starts the trigger: a FEED's conversations have the place WEBHOOK too (ADR-0129); absent once the trigger is unknown"
         authorPrincipalId: { type: string, format: uuid, description: 'Whom its turns act for: the trigger''s author when it started' }
         authorName: { type: string, nullable: true }
         subjectKind: { type: string, nullable: true, enum: [ISSUE, CHANGE_REQUEST], description: "A tracker issue's kind" }
@@ -14647,6 +15759,10 @@ components:
           nullable: true
           description: "A trigger's conversation: its trigger and author (the package 4 contract, §3.4); null for a personal one"
         shadow: { type: boolean, default: false, description: "A shadow conversation (ADR-0126): nothing it would write outside Tinfirm is written; its writes are its proposals" }
+        test:
+          allOf: [{ $ref: '#/components/schemas/ConversationTest' }]
+          nullable: true
+          description: "A test of its agent (ADR-0138), always with `shadow`: its person's, left out of the lists of conversations; null for any other"
         place: { type: string, enum: [TINFIRM_THREAD, CHAT_THREAD, TRACKER_ISSUE, SCHEDULE, WEBHOOK] }
         chat:
           allOf: [{ $ref: '#/components/schemas/ConversationChat' }]
@@ -14769,7 +15885,7 @@ components:
     TriggerSource:
       type: string
       enum: [TRACKER, SCHEDULE, CHANNEL, WEBHOOK, FEED]
-      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB or LINEAR, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
+      description: "TRACKER: a company system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD or BITBUCKET_DC, polled with the source account; SCHEDULE: a cron, without a system; CHANNEL: mentions of a SLACK or TEAMS system's bot in the trigger's channels (package 5); WEBHOOK: a WEBHOOK system's deliveries (package 5); FEED: a FEED system's new items, each one delivery (ADR-0129)"
     TriggerEvent:
       type: string
       enum: [CREATED, UPDATED, STATUS_ENTERED, LABEL_ADDED, LABEL_REMOVED, ASSIGNED, MENTIONED, COMMENTED, CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED, CLOSED, SCHEDULE, DELIVERED]
@@ -14833,7 +15949,7 @@ components:
         kind:
           type: string
           enum: [TRANSITION, ATTACH_DOCUMENTS, LABEL_ADD, LABEL_REMOVE, CLOSE]
-          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; Linear: TRANSITION (the status it moves to), LABEL_ADD, LABEL_REMOVE; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE"
+          description: "Jira: TRANSITION, ATTACH_DOCUMENTS; Linear: TRANSITION (the status it moves to), LABEL_ADD, LABEL_REMOVE; GitHub and GitLab: LABEL_ADD, LABEL_REMOVE, CLOSE; Bitbucket: CLOSE"
         value: { type: string, nullable: true, maxLength: 255 }
     TriggerResults:
       type: object
@@ -14859,7 +15975,43 @@ components:
       description: "BOT_MISSING, BOT_RECONNECT, BOT_SUSPENDED: a channel trigger waits on its chat system's bot and goes on by itself once it can be used (package 5, open point 21); CHANNEL_UNAVAILABLE: every channel of the trigger is unavailable"
     TriggerFiringOutcome:
       type: string
-      enum: [STARTED, CONTINUED, SKIPPED_OPEN, SKIPPED_MISSED, SKIPPED_CHAIN, SKIPPED_RATE, SKIPPED_AGENT_PAUSED, FAILED]
+      enum: [STARTED, CONTINUED, SKIPPED_OPEN, SKIPPED_MISSED, SKIPPED_CHAIN, SKIPPED_RATE, SKIPPED_ROUNDS, SKIPPED_AGENT_PAUSED, FAILED]
+      description: "SKIPPED_ROUNDS: other triggers' agents woke it on the subject as often as it lets them (hears.maxRounds), so it waits for a person"
+    TriggerHeardRef:
+      type: object
+      required: [triggerId]
+      properties:
+        triggerId: { type: string, format: uuid }
+        name: { type: string, nullable: true, description: 'Null for a caller who does not see that trigger' }
+    TriggerHears:
+      type: object
+      required: [triggers, maxRounds]
+      description: |
+        The other triggers a TRACKER trigger also hears (ADR-0140): the comments of their agents and the commits they
+        push, which raise no event otherwise. They count as its own events (COMMENTED, MENTIONED, CHANGE_REQUEST_UPDATED)
+        where its event list has them; and a comment on a change request that a conversation of this trigger opened
+        continues that conversation whatever its events are.
+      properties:
+        triggers:
+          type: array
+          items: { $ref: '#/components/schemas/TriggerHeardRef' }
+        maxRounds: { type: integer, format: int32 }
+    TriggerHearsInput:
+      type: object
+      required: [triggerIds]
+      properties:
+        triggerIds:
+          type: array
+          maxItems: 5
+          items: { type: string, format: uuid }
+          description: "Live TRACKER triggers of the company that the caller sees, never the trigger itself; none: it hears no other"
+        maxRounds:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 1
+          maximum: 10
+          description: "How often they wake it on one subject until what a person does there fires it or one of them, or a person lets it go on (`continueTriggerRounds`); absent: it stays, 3 for a new trigger"
     TriggerAccountInput:
       type: object
       required: [systemId, accountId]
@@ -15034,6 +16186,10 @@ components:
           type: array
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which hold; none for another source"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHears' }]
+          nullable: true
+          description: "A TRACKER trigger's; null for another source"
         unavailableSystems:
           type: array
           items: { $ref: '#/components/schemas/TriggerSystemRef' }
@@ -15080,7 +16236,12 @@ components:
       required: [pointer, op]
       description: A condition on a webhook delivery's raw body (package 5, §5.12)
       properties:
-        pointer: { type: string, maxLength: 500, description: 'A JSON Pointer (RFC 6901), e.g. /issue/fields/priority' }
+        pointer:
+          type: string
+          maxLength: 500
+          description: |
+            A JSON Pointer (RFC 6901), e.g. /issue/fields/priority. A FEED trigger's /category and /categories read every
+            category of the item (ADR-0129): EQUALS and IN hold when any of them is a value
         op:
           type: string
           enum: [EQUALS, IN, PRESENT, ABSENT]
@@ -15118,6 +16279,10 @@ components:
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions on the raw body (a feed item's JSON), all of which must hold"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHearsInput' }]
+          nullable: true
+          description: "A TRACKER trigger's other triggers it also hears (ADR-0140)"
         events:
           type: array
           maxItems: 5
@@ -15190,6 +16355,10 @@ components:
           maxItems: 5
           items: { $ref: '#/components/schemas/WebhookCondition' }
           description: "A WEBHOOK or FEED trigger's conditions, replaced as a whole; absent: they stay"
+        hears:
+          allOf: [{ $ref: '#/components/schemas/TriggerHearsInput' }]
+          nullable: true
+          description: "A TRACKER trigger's other triggers it also hears, replaced as a whole; absent: they stay"
         results:
           allOf: [{ $ref: '#/components/schemas/TriggerResults' }]
           nullable: true
@@ -15366,6 +16535,9 @@ components:
         chainDepth: { type: integer, format: int32 }
         conversationId: { type: string, format: uuid, nullable: true }
         runId: { type: string, format: uuid, nullable: true }
+        heardTriggerId: { type: string, format: uuid, nullable: true, description: "The other trigger whose agent's comment or push it is about (ADR-0140); null for a person's change" }
+        heardTriggerName: { type: string, nullable: true, description: 'Null too for a caller who does not see that trigger' }
+        waitsForPerson: { type: boolean, default: false, description: 'A SKIPPED_ROUNDS firing that waits for a person now: continueTriggerRounds lets it go on' }
         createdAt: { type: string, format: date-time }
     TriggerFiringPage:
       type: object
@@ -15472,7 +16644,7 @@ components:
         reason:
           type: string
           enum: [PAUSED, WAITING, WIDENING, WRITE_BACK_DROPPED, FIRINGS_SKIPPED, CHANGED_BY_ADMIN, TO_REASSIGN, POLL_WAITING,
-                 MEMORY_REVIEW, TRIGGER_REASSIGNED_TO_YOU, CREDENTIAL_EXPOSED_TO_OPEN_SOURCE]
+                 MEMORY_REVIEW, TRIGGER_REASSIGNED_TO_YOU, CREDENTIAL_EXPOSED_TO_OPEN_SOURCE, ROUNDS_ENDED]
           description: |
             PAUSED and WAITING with `detail` the reason; WIDENING: the agent's widening to accept; WRITE_BACK_DROPPED: a
             write-back dropped in the last 7 days; FIRINGS_SKIPPED: firings skipped by the chain or the rate in the last
@@ -15487,6 +16659,8 @@ components:
             ADMIN): the first time the trigger, on a source anyone may write to, acts with a credential lent to a
             service account, for 30 days, `detail` naming the credential, the service account and the source;
             dismissible (D2)
+            ROUNDS_ENDED (its author and team): the agents of the triggers it hears woke it `count` times on the subject
+            `detail` and it waits for a person (`continueTriggerRounds`), for 30 days; dismissible (ADR-0140)
         detail: { type: string, nullable: true }
         count: { type: integer, format: int32, nullable: true }
     KillSwitchKind:
@@ -15895,6 +17069,18 @@ components:
         agentName: { type: string }
         dueAt: { type: string, format: date-time }
         lastReviewedAt: { type: string, format: date-time, nullable: true }
+    InboxSecurityFindings:
+      type: object
+      description: |
+        The open findings of severity `HIGH` (ADR-0125), with the one found last. It names no conversation, as the
+        finding does only for a caller who may open it
+      required: [count, newestId, newestRuleTitle, newestAgentId]
+      properties:
+        count: { type: integer, format: int32, description: How many }
+        newestId: { type: string, format: uuid, description: The finding found last }
+        newestRuleTitle: { type: string, description: The title of its rule }
+        newestAgentId: { type: string, format: uuid }
+        newestAgentName: { type: string, nullable: true, description: The agent's name; null for one that is gone }
     InboxDeparture:
       type: object
       required: [principalId, userId, name]

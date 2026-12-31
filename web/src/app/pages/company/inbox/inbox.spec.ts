@@ -59,6 +59,7 @@ const SHOWN_AS: Record<InboxItemKind, string> = {
   LICENCE: '[data-testid=inbox-notice][data-kind=LICENCE]',
   SCIM_LAST_OWNER: '[data-testid=inbox-notice][data-kind=SCIM_LAST_OWNER]',
   ACCESS_REVIEW: '[data-testid=inbox-notice][data-kind=ACCESS_REVIEW]',
+  SECURITY_FINDINGS: '[data-testid=inbox-need][data-kind=SECURITY_FINDINGS]',
   NOTIFICATION: '[data-testid=inbox-notice][data-kind=NOTIFICATION]',
 };
 
@@ -198,14 +199,14 @@ describe('Inbox (plan §5)', () => {
       'You approved',
       'Notices',
     ]);
-    expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(5);
+    expect(q('[data-testid=inbox-needs]')?.querySelectorAll('app-inbox-need')).toHaveLength(6);
     expect(q('[data-testid=inbox-turns]')?.querySelectorAll('app-inbox-row')).toHaveLength(2);
     // Twelve notices, and the trigger's own (W5).
     expect(q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-notice')).toHaveLength(13);
     expect(
       q('[data-testid=inbox-notices]')?.querySelectorAll('app-inbox-trigger-item'),
     ).toHaveLength(1);
-    expect(pillCount('needs')).toBe('5');
+    expect(pillCount('needs')).toBe('6');
     expect(pillCount('turns')).toBe('2');
     // An approval the reader gave is in a group of its own: not what needs them, and no notice.
     expect(q('[data-testid=inbox-given]')?.querySelectorAll('app-inbox-need')).toHaveLength(1);
@@ -426,6 +427,71 @@ describe('Inbox (plan §5)', () => {
     expect(text('[data-testid=inbox-done]')).toContain('Approval taken back');
     expect(text('[data-testid=inbox-done]')).toContain('The call is denied and does not run');
     await reread(anInbox({ items: [], counts: NO_COUNTS }));
+  });
+
+  /** A call of a conversation the reader may not read, as the inbox keeps it back (ADR-0124). */
+  const withheld = () => {
+    const call = anApproval({ id: 'd-pay', twoApprovers: true, approvals: [], reason: null });
+    return anInboxItem({
+      conversation: null,
+      decision: {
+        ...call,
+        conversationTitle: null,
+        contentWithheld: true,
+        subject: { ...call.subject!, what: null, arguments: null },
+      },
+    });
+  };
+
+  it('shows a call it keeps back only when asked, says that the read is recorded, then lets approve', async () => {
+    await render(anInbox({ items: [withheld()], counts: { ...NO_COUNTS, decisions: 1 } }));
+    const row = q('[data-testid=inbox-need]')!;
+    expect(text('[data-testid=inbox-need-ask]')).toContain(
+      'Business analyst wants to call add_comment on Jira',
+    );
+    expect(text('[data-testid=inbox-unread-hint]')).toContain('Showing it is recorded');
+    // Nobody approves what they have not seen.
+    expect(row.querySelector('[data-testid^=inbox-quick-]')).toBeNull();
+    http.expectNone('/api/companies/c1/decisions/d-pay');
+
+    button('Show the call', row)!.click();
+    await settle();
+    http
+      .expectOne({ method: 'GET', url: '/api/companies/c1/decisions/d-pay' })
+      .flush(anApproval({ id: 'd-pay', twoApprovers: true, approvals: [], reason: 'It asked.' }));
+    await settle();
+    await fixture.whenStable();
+    const open = q('[data-testid=inbox-need][data-open=true]')!;
+    expect(open.querySelector('[data-testid=decision-what]')?.textContent).toContain(
+      'Comment on SHOP-241',
+    );
+    expect(open.textContent).toContain('It asked.');
+    expect(open.querySelector('[data-testid=decide-APPROVED]')).not.toBeNull();
+
+    // Folded and opened again, it is not read a second time.
+    q('[data-testid=inbox-need-fold]')!.click();
+    await fixture.whenStable();
+    expect(q('[data-testid=inbox-unread-hint]')).toBeNull();
+    q('[data-testid=inbox-need-ask]')!.click();
+    await settle();
+    http.expectNone('/api/companies/c1/decisions/d-pay');
+    expect(q('[data-testid=inbox-need][data-open=true]')).not.toBeNull();
+  });
+
+  it('says why a call it keeps back cannot be shown, and reads the inbox again when it is gone', async () => {
+    await render(anInbox({ items: [withheld()], counts: { ...NO_COUNTS, decisions: 1 } }));
+    button('Show the call', q('[data-testid=inbox-need]')!)!.click();
+    await settle();
+    http
+      .expectOne({ method: 'GET', url: '/api/companies/c1/decisions/d-pay' })
+      .flush(problem(404, 'NOT_FOUND'), { status: 404, statusText: 'Not Found' });
+    await settle();
+    expect(q('[data-testid=inbox-need][data-open=true]')).toBeNull();
+    expect(text('[data-testid=inbox-row-error]')).toContain(
+      'You are no longer asked to approve this call.',
+    );
+    await reread(anInbox({ items: [], counts: NO_COUNTS }));
+    expect(q('[data-testid=inbox-need]')).toBeNull();
   });
 
   it('has no pill for the reader’s own approvals while there is none', async () => {

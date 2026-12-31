@@ -39,6 +39,8 @@ export interface SystemKindInfo {
   readonly app: boolean;
   /** Where the app is registered, after "Register an OAuth app at …". */
   readonly appWhere: string;
+  /** What the app needs there, said after how to register it. */
+  readonly appNote?: string;
   /** MCP only: the token may go in a header of the server's own name. */
   readonly authHeader: boolean;
   /** What an account's token is, where it is pasted. */
@@ -181,6 +183,54 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     accounts: true,
   },
   {
+    value: 'BITBUCKET_CLOUD',
+    label: SYSTEM_KIND_LABELS.BITBUCKET_CLOUD,
+    description: 'Pull requests and repositories on bitbucket.org.',
+    group: 'code',
+    baseUrl: {
+      label: 'API URL',
+      placeholder: 'https://api.bitbucket.org/2.0',
+      hint: 'https://api.bitbucket.org/2.0, the same for every workspace.',
+    },
+    repositories: {
+      placeholder: 'https://bitbucket.org/acme/shop',
+      hint: 'On bitbucket.org, as https://bitbucket.org/workspace/repository.',
+    },
+    tools: 'fixed',
+    app: true,
+    appWhere: 'Bitbucket (Workspace settings › OAuth consumers)',
+    appNote:
+      'Give the consumer the permissions Account: Read, Repositories: Write and Pull requests: Write.',
+    authHeader: false,
+    tokenHint: 'An API token with scopes of the Atlassian account, for the app Bitbucket.',
+    registrable: true,
+    accounts: true,
+  },
+  {
+    value: 'BITBUCKET_DC',
+    label: SYSTEM_KIND_LABELS.BITBUCKET_DC,
+    description: 'Pull requests and repositories on a Bitbucket you host yourself.',
+    group: 'code',
+    baseUrl: {
+      label: 'Base URL',
+      placeholder: 'https://bitbucket.example.com',
+      hint: 'The instance’s address, with its context path if it has one; Tinfirm adds /rest/api/latest.',
+    },
+    repositories: {
+      placeholder: 'https://bitbucket.example.com/scm/shop/web.git',
+      hint: 'The HTTP clone address, as https://host/scm/project/repository.git.',
+    },
+    tools: 'fixed',
+    app: true,
+    appWhere: 'Bitbucket (Administration › Application links)',
+    appNote:
+      'Create the link as an external application, incoming, with the permission Repositories: Write.',
+    authHeader: false,
+    tokenHint: 'A personal HTTP access token of the Bitbucket user, with repository write.',
+    registrable: true,
+    accounts: true,
+  },
+  {
     value: 'GIT',
     label: SYSTEM_KIND_LABELS.GIT,
     description: 'Repositories on any https git host, cloned and pushed with a token.',
@@ -260,7 +310,7 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     baseUrl: {
       label: 'Feed URL',
       placeholder: 'https://example.com/feed.xml',
-      hint: 'A public RSS, Atom or JSON Feed document, as you would give a feed reader. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
+      hint: 'An RSS, Atom or JSON Feed document, as you would give a feed reader. If it is not public, add its token on the system’s page once it is here. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
     },
     registrable: true,
   },
@@ -320,6 +370,8 @@ export function systemKindIcon(kind: SystemKind): string {
       return 'lucideTicket';
     case 'GITHUB':
     case 'GITLAB':
+    case 'BITBUCKET_CLOUD':
+    case 'BITBUCKET_DC':
     case 'GIT':
       return 'lucideFolderGit2';
     case 'MCP':
@@ -400,6 +452,8 @@ const POLLED_KINDS: ReadonlySet<SystemKind> = new Set([
   'GITHUB',
   'GITLAB',
   'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ]);
 
 export function pollsIssues(kind: SystemKind | ''): boolean {

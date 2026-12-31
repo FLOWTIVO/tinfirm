@@ -213,7 +213,7 @@ public enum AuditAction {
      */
     DECISION_APPROVAL_GIVEN("decision.approval_given"),
     /**
-     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 24 hours for the second one
+     * An approval of a decision that needs two approvers lapsed, by SYSTEM: it waited 3 days for the second one
      * (ADR-0124, decision 8). {@code conversationId}, {@code approverPrincipalId}.
      */
     DECISION_APPROVAL_LAPSED("decision.approval_lapsed"),
@@ -230,6 +230,16 @@ public enum AuditAction {
      * {@code *}), {@code hosting} (null: forgotten, so it counts as {@code CLOUD}), {@code previousHosting}.
      */
     MODEL_HOSTING_CHANGED("model_hosting.changed"),
+    /**
+     * An admin allowed a model the gateway has no price for, so that no budget limits it, or refused it again
+     * (ADR-0135, decision 8): {@code model} and {@code allowed}.
+     */
+    MODEL_WITHOUT_PRICE_CHANGED("model_without_price.changed"),
+    /**
+     * An admin said which of people's AI apps are shown conversations above Standard (ADR-0131, decision 8):
+     * {@code shown}, {@code restrictedToo}, {@code apps} (client ids), and each as it was before.
+     */
+    AI_APP_POLICY_CHANGED("ai_app_policy.changed"),
     /** A principal's LiteLLM key was created in LiteLLM: {@code principalId}, {@code blocked}; never the key. */
     MODEL_KEY_CREATED("model_key.created"),
     /**
@@ -342,6 +352,16 @@ public enum AuditAction {
      * system change), {@code changed} ({@code instructions}, {@code skills}). Never the text.
      */
     AGENT_INSTRUCTIONS_CHANGED("agent.instructions_changed"),
+    /** How a conversation began, or a written request, was saved as a test case of the agent (ADR-0138). */
+    AGENT_TEST_CASE_SAVED("agent.test_case_saved"),
+    /** A test case was renamed, or its written request changed: {@code changed} names which, never the words. */
+    AGENT_TEST_CASE_CHANGED("agent.test_case_changed"),
+    /** A test case was deleted. */
+    AGENT_TEST_CASE_DELETED("agent.test_case_deleted"),
+    /** Test cases were run on the agent, with the parts of it that an unsaved change touched ({@code changed}). */
+    AGENT_TESTED("agent.tested"),
+    /** A person judged a test beside the old result, or cleared the mark. */
+    AGENT_TEST_MARKED("agent.test_marked"),
     /**
      * A skill was created (the skills contract, §10): {@code name}, {@code version}, {@code sha256}, {@code sizeBytes},
      * {@code fileCount}, {@code ownerPrincipalId}; never its content.
@@ -453,8 +473,10 @@ public enum AuditAction {
      * OWNER, or an instance admin acting in the company, who is not its person, read a personal conversation or what
      * belongs to it (the security review of the redesign, row 18): {@code conversationId} (absent for a list),
      * {@code personPrincipalId}, {@code what} ({@code conversation}, {@code conversations}, {@code runs},
-     * {@code run-events}, {@code run-stream}, {@code attachments}, {@code attachment}, {@code decisions}). Every read
-     * request is recorded, with no throttle (package 6's open point 9); a stream once, when it opens.
+     * {@code run-events}, {@code run-stream}, {@code attachments}, {@code attachment}, {@code decisions}). Or an
+     * approver of a call that needs two approvers, who may not read its conversation, read that call (ADR-0124,
+     * decision 4): {@code what} {@code approval}, with {@code decisionId}. Every read request is recorded, with no
+     * throttle (package 6's open point 9); a stream once, when it opens.
      */
     CONVERSATION_READ("conversation.read"),
     /**
@@ -755,7 +777,18 @@ public enum AuditAction {
      */
     RUN_REVIEW_JOB_STARTED("run_review.job_started"),
     /** A job over past runs was cancelled before it ended, target the job: {@code ruleId}, {@code runsChecked}. */
-    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled");
+    RUN_REVIEW_JOB_CANCELLED("run_review.job_cancelled"),
+    /**
+     * A tool call that nobody approves was flagged by the checks, or could not be checked, or a model judged a run's
+     * requests for access (ADR-0142), by SYSTEM, target the run: {@code conversationId}, {@code agentId}, {@code kind}
+     * ({@code TOOL_CALL}, {@code ACCESS_REQUESTS}), {@code systemId} and {@code tool} of a call, {@code requests} of
+     * requests, {@code flags} (what flagged a call: a rule, or the risks a model saw), {@code verdict} ({@code FITS},
+     * {@code SUSPICIOUS}, {@code NOT_JUDGED}), {@code model} (whose verdict it is; null for a rule's), {@code code} (why
+     * a model gave none) and {@code held} (whether the call waits for a person); never a model's reason.
+     */
+    RUN_REVIEW_CHECKED("run_review.checked"),
+    /** The settings of the checks changed (ADR-0142): all of them, {@code from} and {@code to}. */
+    RUN_REVIEW_SETTINGS_CHANGED("run_review.settings_changed");
 
     private final String value;
 

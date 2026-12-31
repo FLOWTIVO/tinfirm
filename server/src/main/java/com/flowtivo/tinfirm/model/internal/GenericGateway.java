@@ -81,6 +81,12 @@ class GenericGateway implements GatewayAdapter {
         return GatewayAnswers.chat(http, gateway, key, tagHeaders(gateway, tags), body, chatTimeout, WHO);
     }
 
+    /** No model of it is known to be a decision model ({@link #listed}), so nothing asks. */
+    @Override
+    public JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout) {
+        throw LiteLlmException.refused("Tinfirm does not know which models of this gateway are decision models");
+    }
+
     // ---- what only a gateway Tinfirm manages answers ----------------------------------------------------------
 
     private static LiteLlmException notManaged() {
@@ -156,7 +162,7 @@ class GenericGateway implements GatewayAdapter {
 
     /** None known: its team keeps the budgets, and the prices they count by (ADR-0135). */
     @Override
-    public Map<String, Boolean> priced(Gateway gateway) {
+    public Map<String, Listing> listed(Gateway gateway) {
         return Map.of();
     }
 

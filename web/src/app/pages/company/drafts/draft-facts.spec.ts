@@ -1,6 +1,7 @@
 import {
   aJiraSystem,
   aSystem,
+  aSkillSummary,
   aSystemRepository,
   aSystemTool,
   aTriggerDraft,
@@ -22,6 +23,7 @@ const FACTS: DraftFacts = {
     [IDS.jira, null],
   ]),
   repositories: new Map([[IDS.shopRepo, aSystemRepository()]]),
+  skills: new Map([[IDS.skill, aSkillSummary()]]),
   names: new Map([
     [IDS.shopRepo, 'acme/shop'],
     [IDS.jira, 'Jira'],
@@ -79,9 +81,24 @@ describe('what a draft says of what it makes', () => {
 
   it('says whom an agent is shared with, by name', () => {
     const shared = (body: Record<string, unknown>) =>
-      agentRows(body, FACTS.names).find((r) => r.label === 'Who can use it')?.text;
+      agentRows(body, FACTS).find((r) => r.label === 'Who can use it')?.text;
     expect(shared({ shareGroupIds: [IDS.analysts] })).toBe('You and Analysts');
     expect(shared({})).toMatch(/^Only you/);
+  });
+
+  it('names the skills it brings, and a level its turns are held to', () => {
+    const rows = (body: Record<string, unknown>) =>
+      Object.fromEntries(agentRows(body, FACTS).map((r) => [r.label, r.text]));
+    expect(
+      rows({
+        skills: [{ skillId: IDS.skill, version: 2 }, { skillId: 'hidden' }],
+        isolation: 'MACHINE',
+      }),
+    ).toMatchObject({
+      Skills: 'write-jira-ticket, version 2\nA skill you do not see (hidden)',
+      'Where its turns run': 'Machine',
+    });
+    expect(rows({ isolation: 'AUTOMATIC' })).not.toHaveProperty('Where its turns run');
   });
 
   it('says when a trigger fires, in words, and what it does then', () => {

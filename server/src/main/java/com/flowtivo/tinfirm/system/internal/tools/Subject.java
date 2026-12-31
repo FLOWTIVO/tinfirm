@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
  * @param key           what people call it: {@code PROJ-123} (Jira, Linear), {@code owner/repo#57}, {@code
  *                      group/project!12}
  * @param url           its page, when the system reports one
- * @param status        the workflow status, or null where subjects have none (GitHub, GitLab)
+ * @param status        the workflow status, or null where subjects have none (the code hosts)
  * @param type          the issue type, or null when it has none
  * @param closed        whether the system reports it closed or merged; for Jira, whether it is resolved
  * @param created       when it was created; {@code updated} when the system reports no usable creation time
@@ -61,7 +61,8 @@ public record Subject(boolean changeRequest, String key, @Nullable String url, S
     /**
      * An account of a system.
      *
-     * @param name        a Jira username or Atlassian account id, a GitHub or GitLab login, a Linear display name
+     * @param name        a Jira username or Atlassian account id, a GitHub, GitLab or Bitbucket Data Center login, a
+     *                    Linear display name
      * @param displayName the full name, where the system sends one
      */
     public record User(String name, @Nullable String displayName) {

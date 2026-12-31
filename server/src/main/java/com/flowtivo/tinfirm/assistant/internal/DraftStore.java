@@ -16,18 +16,20 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** SQL access to {@code setup_draft} (V102, V103, V105), under row-level security. */
+/** SQL access to {@code setup_draft} (V102, V103, V105, V114), under row-level security. */
 @Repository
 class DraftStore {
 
     /**
-     * The kinds of a draft, each with the operation the app applies it by: four that create (ADR-0127), and four that
-     * change the agent or trigger the draft's target names (ADR-0130).
+     * The kinds of a draft, each with the operation the app applies it by: four that create (ADR-0127), four that
+     * change the agent or trigger the draft's target names (ADR-0130), and a change of an agent from its file
+     * (ADR-0139), which only an import drafts.
      */
     enum Kind {
         AGENT("createAgent"), TRIGGER("createTrigger"), PERSONAL_SERVER("createSystem"),
         CONNECT_ACCOUNT("connectAccount"), AGENT_CHANGE("updateAgent"), AGENT_SYSTEMS("replaceAgentSystems"),
-        AGENT_HOSTS("replaceAgentHosts"), TRIGGER_CHANGE("updateTrigger");
+        AGENT_HOSTS("replaceAgentHosts"), TRIGGER_CHANGE("updateTrigger"),
+        AGENT_DEFINITION("replaceAgentDefinition");
 
         private final String operation;
 
@@ -41,7 +43,7 @@ class DraftStore {
 
         /** Whether it changes an agent that exists, its target. */
         boolean changesAgent() {
-            return this == AGENT_CHANGE || this == AGENT_SYSTEMS || this == AGENT_HOSTS;
+            return this == AGENT_CHANGE || this == AGENT_SYSTEMS || this == AGENT_HOSTS || this == AGENT_DEFINITION;
         }
 
         /** Whether it changes what exists, named by its target, rather than creating. */
@@ -57,13 +59,14 @@ class DraftStore {
     /**
      * A draft as stored; {@code body} is JSON text. {@code targetId} is what a change changes, {@code targetVersion} the
      * agent's version it was drafted against; both null for a draft that creates. The Setup assistant's has its
-     * conversation, run and request; an AI client's (ADR-0132) has {@code clientName} in their place.
+     * conversation, run and request; an AI client's (ADR-0132) has {@code clientName} in their place, and an import's
+     * (ADR-0139) {@code fileName}.
      */
     record Row(UUID id, UUID companyId, @Nullable UUID conversationId, UUID principalId, @Nullable UUID runId,
             @Nullable UUID requestId, Kind kind, String title, @Nullable String note, String body,
             List<UUID> dependsOn, State state, @Nullable UUID objectId, Instant createdAt,
             @Nullable Instant decidedAt, @Nullable UUID decidedBy, @Nullable UUID targetId,
-            @Nullable Integer targetVersion, @Nullable String clientName) {
+            @Nullable Integer targetVersion, @Nullable String clientName, @Nullable String fileName) {
 
         Row {
             dependsOn = List.copyOf(dependsOn);
@@ -73,16 +76,21 @@ class DraftStore {
         boolean ofClient() {
             return clientName != null;
         }
+
+        /** Whether the person imported it from a file. */
+        boolean imported() {
+            return fileName != null;
+        }
     }
 
     private static final String COLUMNS = "id, company_id, conversation_id, principal_id, run_id, request_id, kind, "
             + "title, note, body::text AS body, depends_on, state, object_id, created_at, decided_at, decided_by, "
-            + "target_id, target_version, client_name";
+            + "target_id, target_version, client_name, file_name";
 
     /** At most this many drafts a conversation holds while proposed, and lists of those decided. */
     static final int MAX_PER_CONVERSATION = 100;
 
-    /** At most this many drafts of a person's AI clients wait at a time, and a person's list holds of those decided. */
+    /** At most this many drafts of a person's AI clients and imports wait at a time, and a person's list holds of those decided. */
     static final int MAX_PER_PERSON = 100;
 
     private final JdbcClient jdbc;
@@ -96,13 +104,13 @@ class DraftStore {
         return jdbc.sql("""
                 INSERT INTO setup_draft (id, company_id, conversation_id, principal_id, run_id, request_id, kind,
                                          operation, title, note, body, depends_on, state, created_at, target_id,
-                                         target_version, client_name)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?, ?, ?, ?)
+                                         target_version, client_name, file_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS uuid[]), 'PROPOSED', ?, ?, ?, ?, ?)
                 ON CONFLICT (run_id, request_id) DO NOTHING""")
             .params(row.id(), row.companyId(), row.conversationId(), row.principalId(), row.runId(), row.requestId(),
                     row.kind().name(), row.kind().operation(), row.title(), row.note(), row.body(),
                     row.dependsOn().stream().map(UUID::toString).toArray(String[]::new), ts(row.createdAt()),
-                    row.targetId(), row.targetVersion(), row.clientName())
+                    row.targetId(), row.targetVersion(), row.clientName(), row.fileName())
             .update() == 1;
     }
 
@@ -180,16 +188,19 @@ class DraftStore {
             .list();
     }
 
-    /** The person's AI clients' waiting draft of the same change, if any: a client that asks again gets it. */
-    Optional<Row> sameOfClient(UUID companyId, UUID principalId, Kind kind, @Nullable UUID targetId, String body,
-            List<UUID> dependsOn) {
+    /**
+     * The waiting draft of the same change among those of the person's AI clients, or among their imports: a client that
+     * asks again, or a file imported again, gets it.
+     */
+    Optional<Row> same(UUID companyId, UUID principalId, boolean imported, Kind kind, @Nullable UUID targetId,
+            String body, List<UUID> dependsOn) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM setup_draft " + """
                  WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL AND state = 'PROPOSED'
-                   AND kind = ? AND target_id IS NOT DISTINCT FROM CAST(? AS uuid) AND body = CAST(? AS jsonb)
+                   AND (file_name IS NOT NULL) = ? AND kind = ? AND target_id IS NOT DISTINCT FROM CAST(? AS uuid) AND body = CAST(? AS jsonb)
                    AND depends_on = CAST(? AS uuid[])
                  ORDER BY created_at, id
                  LIMIT 1""")
-            .params(companyId, principalId, kind.name(), targetId != null ? targetId.toString() : null, body,
+            .params(companyId, principalId, imported, kind.name(), targetId != null ? targetId.toString() : null, body,
                     dependsOn.stream().map(UUID::toString).toArray(String[]::new))
             .query(DraftStore::row)
             .optional();
@@ -221,8 +232,8 @@ class DraftStore {
             .single();
     }
 
-    /** How many drafts of the person's AI clients are proposed. */
-    int proposedByClients(UUID companyId, UUID principalId) {
+    /** How many drafts of the person's AI clients, and of files they imported, are proposed. */
+    int proposedByClientsAndImports(UUID companyId, UUID principalId) {
         return jdbc.sql("""
                 SELECT count(*) FROM setup_draft
                  WHERE company_id = ? AND principal_id = ? AND conversation_id IS NULL AND state = 'PROPOSED'""")
@@ -241,7 +252,7 @@ class DraftStore {
     }
 
     /**
-     * How many drafts the person's AI clients proposed, in any state. The Setup assistant's belong to their
+     * How many drafts the person's AI clients proposed and the person imported, in any state. The Setup assistant's belong to their
      * conversations, whose purge and erasure take them (V102's cascade, {@link #sweep}).
      */
     long countOfClients(UUID companyId, UUID principalId) {
@@ -253,7 +264,7 @@ class DraftStore {
             .single();
     }
 
-    /** Deletes every draft the person's AI clients proposed; answers how many. */
+    /** Deletes every draft the person's AI clients proposed and the person imported; answers how many. */
     long deleteOfClients(UUID companyId, UUID principalId) {
         return jdbc.sql("""
                 DELETE FROM setup_draft
@@ -311,7 +322,8 @@ class DraftStore {
                 uuids(rs.getArray("depends_on")), State.valueOf(rs.getString("state")),
                 rs.getObject("object_id", UUID.class), instant(rs, "created_at"), instant(rs, "decided_at"),
                 rs.getObject("decided_by", UUID.class), rs.getObject("target_id", UUID.class),
-                rs.getObject("target_version", Integer.class), rs.getString("client_name"));
+                rs.getObject("target_version", Integer.class), rs.getString("client_name"),
+                rs.getString("file_name"));
     }
 
     private static List<UUID> uuids(@Nullable Array array) throws SQLException {

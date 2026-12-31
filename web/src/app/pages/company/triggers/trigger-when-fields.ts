@@ -40,11 +40,12 @@ import {
   type TriggerDraft,
 } from './trigger-draft';
 import {
-  EVENT_LABELS,
+  eventLabel,
   EVENT_VALUE_LABELS,
   EVENTS_WITH_VALUE,
   eventsFor,
   hasWorkflow,
+  isBitbucket,
   isJira,
   REPEAT_CHOICES,
   scopeHint,
@@ -55,6 +56,7 @@ import {
   WEBHOOK_OP_LABELS,
   subjectsFor,
 } from './trigger-labels';
+import { TriggerHearsField } from './trigger-hears-field';
 
 /** One way a trigger starts, as the select offers it. */
 export interface SourceOption {
@@ -86,7 +88,7 @@ const MENU_SCREEN = '(min-width: 40rem)';
 
 const NO_SYSTEM: Record<string, string> = {
   TRACKER:
-    'No Jira, Linear, GitHub or GitLab system is set up in this company yet. An admin adds one under Systems.',
+    'No Jira, Linear, GitHub, GitLab or Bitbucket system is set up in this company yet. An admin adds one under Systems.',
   CHANNEL:
     'No Slack or Teams system is set up in this company yet. An admin adds one under Systems.',
   WEBHOOK: 'No webhook is set up in this company yet. An admin registers one under Systems.',
@@ -124,12 +126,12 @@ type ConditionField = keyof Omit<DraftConditionGroup, 'authors'>;
 const CONDITION_ROWS: readonly {
   field: ConditionField;
   label: string;
-  only?: 'workflow' | 'jira';
+  only?: 'workflow' | 'jira' | 'labels';
 }[] = [
   { field: 'statuses', label: 'Status is one of', only: 'workflow' },
   { field: 'notStatuses', label: 'Status is none of', only: 'workflow' },
-  { field: 'labels', label: 'Has a label of' },
-  { field: 'notLabels', label: 'Has no label of' },
+  { field: 'labels', label: 'Has a label of', only: 'labels' },
+  { field: 'notLabels', label: 'Has no label of', only: 'labels' },
   { field: 'types', label: 'Type is one of', only: 'jira' },
   { field: 'notTypes', label: 'Type is none of', only: 'jira' },
 ];
@@ -162,6 +164,7 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
     HlmNativeSelectImports,
     HlmSheetImports,
     TriggerChannelsField,
+    TriggerHearsField,
   ],
   providers: [
     provideIcons({
@@ -362,8 +365,8 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
       @if (d.source === 'FEED') {
         <p class="text-muted-foreground text-xs" data-testid="trigger-feed-items">
           Each new item of the feed starts a conversation: an item listed before the trigger was
-          active never does. An item’s fields are /title, /link, /summary, /author, /category (its
-          first), /categories and /published.
+          active never does. An item’s fields are /title, /link, /summary, /author, /category and
+          /published. A condition on /category looks at every category of the item.
         </p>
       } @else {
         <div class="flex min-w-0 flex-col gap-1.5">
@@ -480,7 +483,9 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
                 (valueChange)="setEvent(i, $any($event))"
               >
                 @for (option of events(); track option) {
-                  <option hlmNativeSelectOption [value]="option">{{ eventLabels[option] }}</option>
+                  <option hlmNativeSelectOption [value]="option">
+                    {{ eventLabel(option, system()?.kind) }}
+                  </option>
                 }
               </hlm-native-select>
               @if (withValue.has(e.event)) {
@@ -666,6 +671,13 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
             }
           </div>
         </fieldset>
+
+        <app-trigger-hears-field
+          [draft]="d.hears"
+          (draftChange)="patch({ hears: $event })"
+          [triggerId]="triggerId()"
+          [firesOnce]="d.repeat === 'ONCE'"
+        />
       }
     } @else if (d.source === 'SCHEDULE') {
       <div class="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -770,6 +782,8 @@ export class TriggerWhenFields {
   readonly systems = input<readonly ExternalSystem[]>([]);
   /** A change: the source and its system are fixed. */
   readonly fixed = input(false);
+  /** The trigger being changed; null for a new one. */
+  readonly triggerId = input<string | null>(null);
   /** The trigger's author when someone else (an admin) edits it: the channels they see. */
   readonly author = input<string | null>(null);
 
@@ -781,7 +795,7 @@ export class TriggerWhenFields {
   protected readonly fieldClass =
     'border-input bg-card hover:bg-accent/40 focus-visible:border-ring focus-visible:ring-ring/50 aria-expanded:border-ring flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border ps-3 pe-2.5 text-start text-base outline-none focus-visible:ring-3 sm:h-9 sm:max-w-sm sm:text-sm';
   protected readonly kindLabels = SYSTEM_KIND_LABELS;
-  protected readonly eventLabels = EVENT_LABELS;
+  protected readonly eventLabel = eventLabel;
   protected readonly valueLabels = EVENT_VALUE_LABELS;
   protected readonly withValue = EVENTS_WITH_VALUE;
   protected readonly subjectLabels = SUBJECT_LABELS;
@@ -811,6 +825,7 @@ export class TriggerWhenFields {
   protected readonly conditionRows = computed(() =>
     CONDITION_ROWS.filter((r) => {
       const kind = this.system()?.kind;
+      if (r.only === 'labels') return !isBitbucket(kind);
       return !r.only || (r.only === 'jira' ? isJira(kind) : hasWorkflow(kind));
     }),
   );

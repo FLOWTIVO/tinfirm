@@ -20,6 +20,7 @@ import { CompanyLock, type LockMode } from './company-lock.ts';
 import type { FakeLiteLlm } from './fake-litellm.ts';
 import { closeServer, match, type Request, sendJson, sendText, startServer } from './http-util.ts';
 import type { FinishOptions, Json, RunState, ScriptedRunner } from './scripted-runner.ts';
+import type { BitbucketPullInput } from './bitbucket-stub.ts';
 import type { LinearIssueInput } from './linear-stub.ts';
 import type { JiraIssueInput, StubSystem, SystemStubs } from './stubs.ts';
 
@@ -176,6 +177,15 @@ export class ControlServer {
           200,
           stubs.linear.workspace(params['workspace']).read(params['key']),
         );
+      }
+      if ((params = match('/stubs/bitbucket/:site/pulls', path))) {
+        const site = stubs.bitbucket.site(params['site']);
+        if (method === 'POST') {
+          return sendJson(response, 200, site.put(body as unknown as BitbucketPullInput));
+        }
+        const { query } = request;
+        const pull = site.read(query.get('repository') ?? '', Number(query.get('number')));
+        return sendJson(response, 200, pull);
       }
       if (method === 'DELETE' && path === '/stubs/identities') {
         const input = request.json<Json>();

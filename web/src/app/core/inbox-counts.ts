@@ -7,9 +7,9 @@ import { CurrentCompany } from './current-company';
 /**
  * What waits on the caller, from `getInbox`'s `counts`, for the sidebar's badge (plan §3). The
  * badge counts what a person must act on: open decisions and cards (a Connect card or a choice of
- * grant, and for admins a system's credential to sign in again), and each AI client or conversation
- * whose drafts wait for them, once however many it proposed. Failed and waiting turns
- * stay out of it: they are neutral (DESIGN.md, the scarce orange rule). The shell polls
+ * grant, and for admins a system's credential to sign in again), each AI client or conversation
+ * whose drafts wait for them, once however many it proposed, and once the serious security
+ * findings (ADR-0125), which are one row too. Failed and waiting turns stay out of it: they are neutral (DESIGN.md, the scarce orange rule). The shell polls
  * {@link refresh}; the inbox page calls it after it acted.
  */
 @Injectable({ providedIn: 'root' })
@@ -27,12 +27,16 @@ export class InboxCounts {
     this.inbox.hasValue() ? this.inbox.value()?.counts : undefined,
   );
 
-  /** Open decisions, cards and rows of drafts: what the badge shows; 0 while unknown. */
+  /** Open decisions, cards, rows of drafts and of findings: what the badge shows; 0 while unknown. */
   readonly needsYou = computed(() => {
     const counts = this.counts();
     if (!counts) return 0;
-    const drafts = this.inbox.value()?.items.filter((item) => item.kind === 'DRAFTS').length ?? 0;
-    return counts.decisions + counts.bindings + counts.accounts + drafts;
+    const rows =
+      this.inbox
+        .value()
+        ?.items.filter((item) => item.kind === 'DRAFTS' || item.kind === 'SECURITY_FINDINGS')
+        .length ?? 0;
+    return counts.decisions + counts.bindings + counts.accounts + rows;
   });
 
   refresh(): void {

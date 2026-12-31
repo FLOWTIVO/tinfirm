@@ -18,19 +18,21 @@ import {
 
 describe('system kinds', () => {
   it.each`
-    kind            | baseUrl            | repositories | tools          | app      | authHeader | registrable | accounts
-    ${'JIRA_DC'}    | ${'Base URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'JIRA_CLOUD'} | ${'Site URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'LINEAR'}     | ${'Workspace URL'} | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITHUB'}     | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITLAB'}     | ${'Instance URL'}  | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GIT'}        | ${null}            | ${true}      | ${null}        | ${false} | ${false}   | ${true}     | ${true}
-    ${'MCP'}        | ${'MCP endpoint'}  | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}     | ${true}
-    ${'SLACK'}      | ${null}            | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
-    ${'TEAMS'}      | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'WEBHOOK'}    | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'FEED'}       | ${'Feed URL'}      | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'BUZZ'}       | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
+    kind                 | baseUrl            | repositories | tools          | app      | authHeader | registrable | accounts
+    ${'JIRA_DC'}         | ${'Base URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'JIRA_CLOUD'}      | ${'Site URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'LINEAR'}          | ${'Workspace URL'} | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GITHUB'}          | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GITLAB'}          | ${'Instance URL'}  | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'BITBUCKET_CLOUD'} | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'BITBUCKET_DC'}    | ${'Base URL'}      | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GIT'}             | ${null}            | ${true}      | ${null}        | ${false} | ${false}   | ${true}     | ${true}
+    ${'MCP'}             | ${'MCP endpoint'}  | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}     | ${true}
+    ${'SLACK'}           | ${null}            | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
+    ${'TEAMS'}           | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'WEBHOOK'}         | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'FEED'}            | ${'Feed URL'}      | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'BUZZ'}            | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
   `(
     '$kind takes base URL $baseUrl, repositories $repositories, tools $tools, an app $app, accounts $accounts',
     ({ kind, baseUrl, repositories, tools, app, authHeader, registrable, accounts }) => {
@@ -60,6 +62,8 @@ describe('system kinds', () => {
       'WEBHOOK',
       'FEED',
       'LINEAR',
+      'BITBUCKET_CLOUD',
+      'BITBUCKET_DC',
     ];
     expect(SYSTEM_KINDS.map((k) => k.value).sort()).toEqual([...kinds].sort());
   });
@@ -67,7 +71,7 @@ describe('system kinds', () => {
   it('offers the registrable kinds by group: trackers, code hosts, MCP servers, chats, webhooks and feeds', () => {
     expect(registrableKinds().map((g) => [g.label, g.kinds.map((k) => k.value)])).toEqual([
       ['Trackers', ['JIRA_DC', 'JIRA_CLOUD', 'LINEAR']],
-      ['Code hosts', ['GITHUB', 'GITLAB', 'GIT']],
+      ['Code hosts', ['GITHUB', 'GITLAB', 'BITBUCKET_CLOUD', 'BITBUCKET_DC', 'GIT']],
       ['MCP servers', ['MCP']],
       ['Chats', ['SLACK', 'TEAMS']],
       ['Webhooks and feeds', ['WEBHOOK', 'FEED']],
@@ -124,6 +128,8 @@ describe('a tracker’s poll interval', () => {
     ['GITHUB', true],
     ['GITLAB', true],
     ['LINEAR', true],
+    ['BITBUCKET_CLOUD', true],
+    ['BITBUCKET_DC', true],
     ['GIT', false],
     ['MCP', false],
     ['SLACK', false],

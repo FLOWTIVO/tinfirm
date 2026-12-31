@@ -12,6 +12,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.sql.SQLException;
 import java.time.Instant;
@@ -32,7 +33,9 @@ import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.FakeRunner;
 import com.flowtivo.tinfirm.support.JiraStub;
+import com.flowtivo.tinfirm.support.ModelGateways;
 import com.flowtivo.tinfirm.support.TenantSql;
+import com.flowtivo.tinfirm.support.TestSettings;
 
 import tools.jackson.databind.JsonNode;
 
@@ -504,6 +507,103 @@ class ShadowModeIntegrationTest extends OutboxTestSupport {
             runner.assertFramesValid();
         }
         JiraStub.server().verify(0, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+    }
+
+    @Test
+    void aTestOfATriggersEventReadsTheSameEventAndHoldsTheWrites() throws Exception {
+        // ADR-0138: how a trigger's conversation began, run again by who edits the agent, with their own account.
+        Jira jira = jira("Tested");
+        Bench bench = jira.bench();
+        JiraStub.server().stubFor(post(urlEqualTo(jira.issue("/comment")))
+            .willReturn(JiraStub.json(201, Map.of("id", "903"))));
+        JsonNode agent = bench.owner().put(bench.path("/agents/" + bench.agentId() + "/systems"), Map.of("systems",
+                List.of(Map.of("systemId", jira.system().toString(), "tools", List.of(
+                        Map.of("name", "comment", "mode", "ALLOW")))))).json();
+        UUID triggerId = trackerTrigger(bench, jira, agent.get("version").asInt(), false, results(false, false,
+                List.of(), List.of()));
+        String cases = bench.path("/agents/" + bench.agentId() + "/test-cases");
+        String tests = bench.path("/agents/" + bench.agentId() + "/tests");
+        connectToken(bench.owner(), bench.path("/me/accounts/" + jira.system()), jira.stub(), "test-jira-owner",
+                "olga");
+        UUID tester = memberPrincipal(bench.company(), bench.company().userId("OWNER"));
+        ModelGateways.awaitKey(litellm, bench.company(), tester);
+        ModelGateways.awaitStatus(bench.owner(), bench.company(), tester, "OK");
+        TestSettings.nameModel(bench.id(), bench.agentId(), tester);
+        try (FakeRunner runner = runner(bench)) {
+            TriggerConversations.Started fired = start(bench, triggerId, jira.system(), "10001", KEY,
+                    jira.stub().baseUrl() + "/browse/" + KEY);
+            UUID conversationId = fired.conversation().id();
+            told(bench.id(), triggerId, conversationId, fired.runId().orElseThrow(), "alice assigned SHOP-1.",
+                    "SHOP-1: the checkout fails in EUR.");
+            JsonNode live = runner.expect("run.assign");
+            Turn first = new Turn(UUID.fromString(live.get("runId").asString()), live.get("epoch").asLong());
+            runner.accepted(first.runId(), first.epoch());
+            assertThat(runner.requestAndAck(first.runId(), first.epoch(), "TOOL", Map.of("tool",
+                    toolName(live, "_comment"), "arguments", Map.of("key", KEY, "body", "Live.")))
+                .get("status").asString()).isEqualTo("DONE");
+            runner.send(completed(first, "Prepared.", List.of()));
+            await().atMost(WAIT).until(() -> "SUCCEEDED".equals(bench.owner().get(bench.path("/conversations/"
+                    + conversationId)).json().path("turnStatus").asString("")));
+
+            ApiResponse saved = bench.owner().post(cases, Map.of("name", "EUR", "conversationId",
+                    conversationId.toString()));
+            assertThat(saved.status()).as("%s", saved).isEqualTo(201);
+            assertThat(saved.json().get("request").asString()).contains("alice assigned SHOP-1.",
+                    "the checkout fails in EUR");
+            assertThat(saved.json().get("triggerName").asString()).startsWith("Shadow");
+            assertThat(saved.json().get("subject").get("key").asString()).isEqualTo(KEY);
+
+            ApiResponse started = bench.owner().post(tests, Map.of("caseIds", List.of(saved.json().get("id")
+                .asString()), "change", Map.of("instructions", "You ask first.")));
+            assertThat(started.status()).as("%s", started).isEqualTo(201);
+            UUID testId = UUID.fromString(started.json().get("tests").get(0).get("id").asString());
+            JsonNode assign = runner.expect("run.assign");
+            assertThat(assign.get("prompt").asString()).startsWith("You ask first.")
+                .contains("alice assigned SHOP-1.", "the checkout fails in EUR", "Prepare the issue for the team.",
+                        KEY);
+            Turn turn = new Turn(UUID.fromString(assign.get("runId").asString()), assign.get("epoch").asLong());
+            runner.accepted(turn.runId(), turn.epoch());
+            JsonNode held = runner.requestAndAck(turn.runId(), turn.epoch(), "TOOL", Map.of("tool",
+                    toolName(assign, "_comment"), "arguments", Map.of("key", KEY, "body", "Tested.")));
+            assertThat(held.get("payload").get("content").get(0).get("text").asString())
+                .contains("was NOT carried out");
+            runner.send(completed(turn, "Asked.", List.of()));
+            await().atMost(WAIT).until(() -> "ENDED".equals(bench.owner().get(bench.path("/conversations/" + testId))
+                .json().path("state").asString("")));
+
+            JsonNode compared = bench.owner().get(tests + "/" + testId).json();
+            assertThat(compared.get("before").get("answer").asString()).isEqualTo("Prepared.");
+            assertThat(compared.get("before").get("writes")).singleElement().satisfies(write -> {
+                assertThat(write.get("tool").asString()).isEqualTo("comment");
+                assertThat(write.get("held").asBoolean()).isFalse();
+            });
+            assertThat(compared.get("after").get("answer").asString()).isEqualTo("Asked.");
+            assertThat(compared.get("after").get("writes")).singleElement().satisfies(write -> {
+                assertThat(write.get("held").asBoolean()).isTrue();
+                assertThat(write.get("arguments").get("body").asString()).isEqualTo("Tested.");
+            });
+            // A test is a person's: it owes the issue nothing, and its result goes nowhere.
+            assertThat(outbox(bench.id(), testId)).isEmpty();
+            JiraStub.server().verify(1, postRequestedFor(urlEqualTo(jira.issue("/comment"))));
+            runner.assertFramesValid();
+        }
+    }
+
+    /** A firing that the turn took, with what a poll records of it: its request and its subject's summary. */
+    private static void told(UUID companyId, UUID triggerId, UUID conversationId, UUID runId, String request,
+            String summary) {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            sql.accepted("""
+                    INSERT INTO trigger_firing (id, company_id, trigger_id, subject_id, subject_key, event, outcome,
+                                                request, subject_summary, conversation_id, run_id, changed_at,
+                                                created_at)
+                    VALUES (?, ?, ?, '10001', 'SHOP-1', 'ASSIGNED', 'CONTINUED', ?, ?, ?, ?, now(), now())""",
+                    UUID.randomUUID(), companyId, triggerId, request, summary, conversationId, runId);
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** The agent reads Jira without asking, and each comment needs two approvers (ADR-0124): the agent. */

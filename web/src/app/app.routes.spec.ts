@@ -97,6 +97,7 @@ describe('the routes of the plan (§3 to §5)', () => {
       ['memory', 'Memory settings'],
       ['assistant', 'Setup assistant settings'],
       ['notifications', 'Notification settings'],
+      ['ai-apps', 'AI apps'],
       ['secrets', 'Secrets'],
       ['sign-in', 'Sign-in'],
       ['licence', 'Licence'],

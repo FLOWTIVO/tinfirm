@@ -265,73 +265,35 @@
                 }
               </section>
 
-              <!-- Models no budget pays for (ADR-0135): the gateway would count no spend for them -->
-              @if (st.state === 'READY' && withoutPrice().length > 0) {
+              <!-- Models the relay refuses (ADR-0135): the gateway would count no spend for them -->
+              @if (st.state === 'READY' && refusedWithoutPrice() > 0) {
                 <section
                   hlmAlert
                   class="border-warning/50"
-                  aria-labelledby="without-price-title"
-                  data-testid="without-price"
+                  aria-labelledby="refused-without-price-title"
+                  data-testid="refused-without-price"
                 >
                   <ng-icon name="lucideCircleAlert" class="text-warning" aria-hidden="true" />
-                  <h2 hlmAlertTitle id="without-price-title">
+                  <h2 hlmAlertTitle id="refused-without-price-title">
                     {{
-                      withoutPrice().length === 1
-                        ? 'One model has no price'
-                        : withoutPrice().length + ' models have no price'
+                      refusedWithoutPrice() === 1
+                        ? 'One model has no price, so agents can’t use it'
+                        : refusedWithoutPrice() + ' models have no price, so agents can’t use them'
                     }}
                   </h2>
-                  <div hlmAlertDescription class="flex flex-col gap-2.5">
+                  <div hlmAlertDescription class="flex flex-col gap-2">
                     <p class="m-0 text-pretty">
                       The gateway counts no spend for a model without a price, so no budget can
-                      limit it:
-                      {{
-                        s.allowModelsWithoutPrice
-                          ? 'this company allows it, and what agents spend on it has no limit.'
-                          : 'Tinfirm refuses it on every budget.'
-                      }}
-                      Give it a price in LiteLLM, or a price of 0 if you host it yourself. Tinfirm
-                      takes a new price up within two minutes.
+                      limit it and Tinfirm refuses it.
                     </p>
-                    <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
-                      @for (model of withoutPriceShown(); track model) {
-                        <li
-                          class="bg-code text-foreground inline-flex min-h-6.5 items-center rounded-lg border px-2 font-mono text-xs break-all"
-                        >
-                          {{ model }}
-                        </li>
-                      }
-                    </ul>
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      @if (withoutPriceMore() > 0) {
-                        <button
-                          hlmBtn
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          class="text-foreground max-md:h-11"
-                          data-testid="without-price-more"
-                          (click)="showAllWithoutPrice()"
-                        >
-                          Show {{ withoutPriceMore() }} more
-                        </button>
-                      }
-                      <a
-                        class="text-primary font-semibold underline underline-offset-4"
-                        href="https://docs.tinfirm.com/operator-guide/model-gateway/#prices-and-provider-keys"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        >How to add a price</a
-                      >
-                      <a
-                        class="text-primary font-semibold underline underline-offset-4"
-                        [routerLink]="[]"
-                        [queryParams]="{ tab: 'defaults' }"
-                        queryParamsHandling="merge"
-                        data-testid="without-price-switch-link"
-                        >Change this under Default budget</a
-                      >
-                    </div>
+                    <a
+                      class="text-primary w-fit font-semibold underline underline-offset-4"
+                      [routerLink]="[]"
+                      [queryParams]="{ tab: 'prices' }"
+                      queryParamsHandling="merge"
+                      data-testid="without-price-link"
+                      >See them, and choose which to allow</a
+                    >
                   </div>
                 </section>
               }
@@ -713,41 +675,6 @@
                   }
                 </app-setting-row>
 
-                <!-- A gateway whose team makes the keys counts its budgets itself -->
-                @if (f.gateway !== 'PROVIDED') {
-                  <app-setting-row
-                    rowId="allow-without-price"
-                    label="Models without a price"
-                    kind="switch"
-                  >
-                    <span help>
-                      The gateway counts no spend for them, so no budget can limit them. Off,
-                      Tinfirm refuses them on every budget.
-                      @if (f.allowWithoutPrice) {
-                        <span
-                          class="text-warning mt-1 block font-medium"
-                          data-testid="allow-without-price-note"
-                          >Allowed: no budget limits what agents spend on them.</span
-                        >
-                      }
-                    </span>
-                    <div class="flex items-center gap-2.5">
-                      <hlm-switch
-                        inputId="allow-without-price-switch"
-                        aria-label="Allow models without a price"
-                        aria-describedby="allow-without-price-help"
-                        [checked]="f.allowWithoutPrice"
-                        (checkedChange)="patch({ allowWithoutPrice: $event })"
-                      />
-                      @if (was().allowWithoutPrice; as w) {
-                        <span class="text-muted-foreground text-xs" data-testid="was"
-                          >was {{ w }}</span
-                        >
-                      }
-                    </div>
-                  </app-setting-row>
-                }
-
                 <!-- How many keys a change reaches, from the principals as read -->
                 <div
                   class="px-4 pb-4 empty:hidden sm:ps-[calc(15rem+3.25rem)] sm:pe-5"
@@ -882,7 +809,7 @@
           (retryMembers)="members.reload()"
           (retryIdentities)="identities.reload()"
         />
-      } @else if (section() !== 'spend' && section() !== 'hosting') {
+      } @else if (!standsAlone()) {
         @if (settings.error()) {
           <app-error-state
             [error]="settings.error()"
@@ -897,6 +824,18 @@
             <hlm-skeleton class="h-56 w-full rounded-xl" />
           </div>
         }
+      }
+
+      <!-- Models without a price (ADR-0135): read once the section is first opened -->
+      @if (pricesOpened()) {
+        <app-models-without-price
+          data-panel="prices"
+          [hidden]="section() !== 'prices'"
+          [served]="servedModels()"
+          [withoutPrice]="withoutPrice()"
+          [note]="servedNote()"
+          (changed)="served.reload()"
+        />
       }
 
       <!-- Where models run (ADR-0131): read once the section is first opened -->

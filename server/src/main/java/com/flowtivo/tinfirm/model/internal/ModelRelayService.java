@@ -218,14 +218,18 @@ class ModelRelayService {
 
     private final ModelPricing pricing;
 
+    private final ModelsWithoutPriceStore allowedWithoutPrice;
+
     ModelRelayService(SystemTransactions transactions, RelayTokenStore tokens, ObjectProvider<RunModelTokens> runTokens,
             ModelSettingsStore settingsStore, ModelKeyStore keys, Gateways gateways, GatewayAdapter adapter,
             GatewayHttp http,
             RunnerDirectory runners, RunnerAuthentication hostAuthentication, Principals principals, VaultService vault,
             KeyWork work, AuditLog auditLog, ApplicationEventPublisher events, ModelProperties properties,
-            TimeSource time, CompanySwitches companySwitches, ModelHostings hostings, ModelPricing pricing) {
+            TimeSource time, CompanySwitches companySwitches, ModelHostings hostings, ModelPricing pricing,
+            ModelsWithoutPriceStore allowedWithoutPrice) {
         this.hostings = hostings;
         this.pricing = pricing;
+        this.allowedWithoutPrice = allowedWithoutPrice;
         this.companySwitches = companySwitches;
         this.transactions = transactions;
         this.tokens = tokens;
@@ -327,12 +331,11 @@ class ModelRelayService {
     }
 
     /**
-     * What a request may use: its token, the gateway (when the settings that name it last changed, and whether they
-     * allow models without a price), the key (and the secret it was revealed from), the models it allows, and its
-     * host's limit.
+     * What a request may use: its token, the gateway (and when the settings that name it last changed), the key (and
+     * the secret it was revealed from), the models it allows, and its host's limit.
      */
-    record Plan(RelayTokenStore.TokenRow token, Gateway gateway, Instant settingsAt, boolean allowWithoutPrice,
-            String key, UUID secretId, List<String> models, int hostLimit) {
+    record Plan(RelayTokenStore.TokenRow token, Gateway gateway, Instant settingsAt, String key, UUID secretId,
+            List<String> models, int hostLimit) {
 
         /** Never the paying principal's key, nor the token's hash. */
         @Override
@@ -485,7 +488,7 @@ class ModelRelayService {
                 .orElseThrow(() -> new Refusal(503, "The company's model gateway is not available"));
             List<String> models = key.models() != null ? key.models() : settings.defaultModels();
             int hostLimit = Math.max(1, host.maxConcurrentRunsCeiling()) * properties.relayHostConcurrencyPerSlot();
-            return new Plan(row, gateway, settings.updatedAt(), settings.allowWithoutPrice(), key(companyId, row, key),
+            return new Plan(row, gateway, settings.updatedAt(), key(companyId, row, key),
                     Objects.requireNonNull(key.secretId()), models, hostLimit);
         });
     }
@@ -630,10 +633,12 @@ class ModelRelayService {
         }
         UUID companyId = plan.token().companyId();
         String model = result.model();
-        // ADR-0135: the relay's requests are all paid by a budget, which counts nothing for a model without a price. A
-        // company may allow them, and take that no budget limits them.
-        if (endpoint.costs() && !plan.allowWithoutPrice() && pricing.of(companyId, plan.settingsAt(), plan.gateway(),
-                model) == ModelPricing.Priced.NO) {
+        // ADR-0135: the relay's requests are all paid by a budget, which counts nothing for a model without a price. An
+        // admin may allow one by its name, and take that no budget limits it: read when it is asked for, so that it
+        // counts from the next request on.
+        if (endpoint.costs()
+                && pricing.of(companyId, plan.settingsAt(), plan.gateway(), model) == ModelPricing.Priced.NO
+                && !transactions.lookupInCompany(companyId, () -> allowedWithoutPrice.contains(companyId, model))) {
             withoutPrice(plan.token(), model);
             // A 400, not a 403: runtimes take a 403 of the model's for a login to renew.
             throw new Refusal(400, ModelPricing.refusal("`" + shortText(model) + "`"));

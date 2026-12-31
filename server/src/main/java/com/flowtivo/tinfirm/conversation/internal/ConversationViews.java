@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import com.flowtivo.tinfirm.account.AccountInfo;
 import com.flowtivo.tinfirm.account.Accounts;
+import com.flowtivo.tinfirm.agent.AgentCandidates;
 import com.flowtivo.tinfirm.agent.AgentInfo;
 import com.flowtivo.tinfirm.agent.Agents;
 import com.flowtivo.tinfirm.agent.EffectiveSettings;
@@ -37,6 +38,7 @@ import com.flowtivo.tinfirm.run.RunInfo;
 import com.flowtivo.tinfirm.run.RunReads;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryAccess;
 import com.flowtivo.tinfirm.shared.api.model.AgentRuntime;
+import com.flowtivo.tinfirm.shared.api.model.AgentTestChangedPart;
 import com.flowtivo.tinfirm.shared.api.model.Conversation;
 import com.flowtivo.tinfirm.shared.api.model.ConversationBinding;
 import com.flowtivo.tinfirm.shared.api.model.ConversationChat;
@@ -48,6 +50,7 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationRepository;
 import com.flowtivo.tinfirm.shared.api.model.ConversationState;
 import com.flowtivo.tinfirm.shared.api.model.ConversationSubject;
 import com.flowtivo.tinfirm.shared.api.model.ConversationSummary;
+import com.flowtivo.tinfirm.shared.api.model.ConversationTest;
 import com.flowtivo.tinfirm.shared.api.model.ConversationTokens;
 import com.flowtivo.tinfirm.shared.api.model.ConversationTrigger;
 import com.flowtivo.tinfirm.shared.api.model.ConversationTurnStatus;
@@ -55,6 +58,7 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationWaitingOn;
 import com.flowtivo.tinfirm.shared.api.model.RunModelAccess;
 import com.flowtivo.tinfirm.shared.api.model.RunResult;
 import com.flowtivo.tinfirm.shared.api.model.Subject;
+import com.flowtivo.tinfirm.shared.api.model.TriggerSource;
 import com.flowtivo.tinfirm.shared.security.AuthenticatedUser;
 import com.flowtivo.tinfirm.shared.security.CurrentActor;
 import com.flowtivo.tinfirm.system.ChatSystemInfo;
@@ -106,11 +110,20 @@ class ConversationViews {
 
     private final Accounts accounts;
 
+    private final AgentTestStore tests;
+
+    private final TestRequests testRequests;
+
+    private final AgentCandidates candidates;
+
     ConversationViews(ConversationStore store, BindingStore bindings, BindingTexts texts, WorkspaceService workspace,
             Agents agents, Settings settings, Principals principals, Systems systems, RunReads runs,
             ConversationOutputs outputs, DecisionPresenter decisions, TriggerPorts triggers, ChatSystems chatSystems,
             DecisionReads decisionReads, GroupMembership groups, ObjectProvider<ConversationCosts> costs,
-            Accounts accounts) {
+            Accounts accounts, AgentTestStore tests, TestRequests testRequests, AgentCandidates candidates) {
+        this.tests = tests;
+        this.testRequests = testRequests;
+        this.candidates = candidates;
         this.costs = costs;
         this.accounts = accounts;
         this.chatSystems = chatSystems;
@@ -263,10 +276,28 @@ class ConversationViews {
             .decisions(new ArrayList<>(decisions.ofConversation(companyId, info.id())))
             .outputs(new ArrayList<>(outputs.outputViews(companyId, info.id())))
             .attachments(new ArrayList<>(outputs.attachments(companyId, info.id())))
+            .test(test(info))
             .createdAt(ts(info.createdAt()))
             .updatedAt(ts(info.updatedAt()));
         waitingGroup(view, info);
         return mayPost(view, info);
+    }
+
+    /** What a test runs, and on what (ADR-0138); null for a conversation that is none. */
+    private @Nullable ConversationTest test(ConversationInfo info) {
+        if (!info.test()) {
+            return null;
+        }
+        AgentCandidates.Candidate candidate = candidates.find(info.companyId(), info.candidateId()).orElseThrow();
+        AgentTestStore.TestRow test = tests.find(info.companyId(), info.id()).orElseThrow();
+        return new ConversationTest(candidate.baseVersion(), changed(candidate)).caseId(test.caseId())
+            .caseName(test.caseName())
+            .request(testRequests.of(info.companyId(), test.start()).text());
+    }
+
+    /** The parts of the agent an unsaved change touched. */
+    static List<AgentTestChangedPart> changed(AgentCandidates.Candidate candidate) {
+        return candidate.changed().stream().map(part -> AgentTestChangedPart.fromValue(part.name())).toList();
     }
 
     /** A conversation's settled cost and tokens from the port's answer: nothing when it has none the caller sees. */
@@ -317,8 +348,9 @@ class ConversationViews {
                             : TriggerAudience.Seen.NONE);
             person = principalId != null && caller.isPerson(info);
         }
+        // A test takes answers only, as a place outside Tinfirm does: it repeats one turn (ADR-0138).
         boolean external = info.place() == ConversationInfo.Place.TRACKER_ISSUE
-                || info.place() == ConversationInfo.Place.CHAT_THREAD;
+                || info.place() == ConversationInfo.Place.CHAT_THREAD || info.test();
         boolean questions = person && decisionReads.open(info.companyId(), info.id()).stream()
             .anyMatch(open -> "QUESTION".equals(open.kind()));
         return view.mayPost(person && !external).mayAnswer(person && (external ? questions : true));
@@ -337,7 +369,7 @@ class ConversationViews {
      * What the conversation is about: its subject, or a webhook conversation's from its place, the mapped subject's
      * key, and its link and title where the mapping gave them (the package 5 contract, §5.12).
      */
-    private static @Nullable ConversationSubject subject(ConversationStore.ConversationRow row,
+    static @Nullable ConversationSubject subject(ConversationStore.ConversationRow row,
             Map<UUID, SystemInfo> systems) {
         ConversationSubject subject = subject(row.info().subject(), systems);
         if (subject != null || row.info().place() != ConversationInfo.Place.WEBHOOK || row.placeRef() == null) {
@@ -573,6 +605,8 @@ class ConversationViews {
         ConversationTrigger view = new ConversationTrigger(info.triggerId(),
                 triggers.name(info.companyId(), info.triggerId()), info.authorPrincipalId(), info.chainDepth())
             .authorName(names.get(info.authorPrincipalId()));
+        triggers.trigger(info.companyId(), info.triggerId())
+            .ifPresent(trigger -> view.source(TriggerSource.fromValue(trigger.source())));
         if (row.placeRef() != null) {
             JsonNode ref = JSON.readTree(row.placeRef());
             if (ref.hasNonNull("kind")) {

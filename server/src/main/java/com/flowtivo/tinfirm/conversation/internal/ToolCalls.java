@@ -47,12 +47,13 @@ import tools.jackson.databind.json.JsonMapper;
  * ({@code ConversationBindings.resolve}) and checked: gone is {@code ACCOUNT_GONE}, waiting parks the call
  * ({@link ParkedCalls}) and answers {@code PENDING} with the binding's id, a read-only grant refuses a write
  * ({@code TOOL_DENIED} naming the grant); {@code ASK} raises the approval and answers {@code PENDING} with it.</li>
- * <li>{@code ALLOW}: the call is claimed in the journal ({@link ToolJournal}, package R; {@code RUN_NOT_ACTIVE} for a
- * run that ended meanwhile), runs ({@link ToolRunner}, purpose {@code run-tool:{runId}}) until shortly before the tool
- * timeout, and its answer is the system's ({@code DONE}), or the
- * system module's refusal ({@code REJECTED}); a credential the system refused (a {@code 401}) turns the account
- * {@code RECONNECT}, the binding waits, and the call is parked. A token that cannot be got right now while the
- * binding holds (its endpoint down or busy) answers {@code TOOL_FAILED}: try again shortly. The answer is the
+ * <li>{@code ALLOW}: the call is shown to the checks of tool calls ({@link CheckedCalls}, ADR-0142), which may hold it for
+ * a person's approval. Else it is claimed in the journal
+ * ({@link ToolJournal}, package R; {@code RUN_NOT_ACTIVE} for a run that ended meanwhile), runs ({@link ToolRunner},
+ * purpose {@code run-tool:{runId}}) until shortly before the tool timeout, and its answer is the system's
+ * ({@code DONE}), or the system module's refusal ({@code REJECTED}); a credential the system refused (a {@code 401})
+ * turns the account {@code RECONNECT}, the binding waits, and the call is parked. A token that cannot be got right now
+ * while the binding holds (its endpoint down or busy) answers {@code TOOL_FAILED}: try again shortly. The answer is the
  * journal row's, written in the record's transaction after the account and the binding, before {@code tool.called}
  * (CONVENTIONS §10). A system paused after the check gives no token: {@code TOOL_DENIED}, never called. A row
  * settled while the call ran keeps its answer; a record that fails settles the call ({@code TOOL_INTERRUPTED} for an
@@ -80,6 +81,9 @@ class ToolCalls {
 
     /** How often a request reads the row of a call that runs elsewhere. */
     static final Duration POLL = Duration.ofMillis(500);
+
+    /** A call whose checks (ADR-0142) took longer is looked at anew before it runs: something may have changed. */
+    private static final Duration SHORT = Duration.ofSeconds(1);
 
     static final String INVALID_REQUEST = "INVALID_REQUEST";
 
@@ -120,10 +124,13 @@ class ToolCalls {
 
     private final ConversationWorkers workers;
 
+    private final CheckedCalls checks;
+
     ToolCalls(ConversationCore core, ConversationTools tools, DecisionStore decisionStore, DecisionOps decisions,
             ParkedCalls parked, ParkedCallStore parkedStore, ToolRunner runner, ToolAudit audit, Settings settings,
             SystemTools systemTools, SystemTransactions transactions, ToolJournal journal,
-            ConversationWorkers workers) {
+            ConversationWorkers workers, CheckedCalls checks) {
+        this.checks = checks;
         this.core = core;
         this.tools = tools;
         this.decisionStore = decisionStore;
@@ -139,12 +146,20 @@ class ToolCalls {
         this.workers = workers;
     }
 
-    /** The checks' outcome: the answer at once, or a call to run with its tool's replay class. */
+    /**
+     * The checks' outcome: the answer at once, or a call to run with its tool's replay class; {@code proposed} for a
+     * write of a shadow conversation, which the gate holds anyway (ADR-0126); {@code afterwards} for what the checks of
+     * tool calls do once it ran (ADR-0142).
+     */
     private record Checked(RunnerMessages.@Nullable RunRequestAck answer, ToolRunner.@Nullable Prepared call,
-            @Nullable String what, @Nullable ToolReplay replay) {
+            @Nullable String what, @Nullable ToolReplay replay, boolean proposed, Runnable afterwards) {
 
         static Checked answer(RunnerMessages.RunRequestAck answer) {
-            return new Checked(answer, null, null, null);
+            return new Checked(answer, null, null, null, false, CheckedCalls.RUNS.afterwards());
+        }
+
+        Checked with(Runnable afterwards) {
+            return new Checked(answer, call, what, replay, proposed, afterwards);
         }
     }
 
@@ -179,7 +194,10 @@ class ToolCalls {
         if (known.isPresent()) {
             return again(run, requestId, name, given, argumentsSha256, known.get(), deadline);
         }
-        Checked checked = transactions.inCompany(run.companyId(), () -> check(run, requestId, name, given));
+        Checked checked = transactions.inCompany(run.companyId(), () -> check(run, requestId, name, given, null));
+        if (checked.answer() == null && !checked.proposed()) {
+            checked = judged(run, requestId, name, given, checked, deadline);
+        }
         if (checked.answer() != null) {
             return checked.answer();
         }
@@ -193,7 +211,24 @@ class ToolCalls {
             return rejected(run, requestId, RUN_NOT_ACTIVE, "The run is not active.");
         }
         return execute(run, requestId, call, checked.what(), checked.replay(),
-                ((ToolJournal.Claim.Claimed) claim).attempt(), deadline);
+                ((ToolJournal.Claim.Claimed) claim).attempt(), deadline, checked.afterwards());
+    }
+
+    /**
+     * A call that nobody approves, shown to the checks of tool calls (ADR-0142), outside any transaction. One they hold
+     * waits for a person's approval instead of running, once everything was checked again; so is one they took long
+     * over. A request sent again meanwhile finds that approval, or the journal's row.
+     */
+    private Checked judged(ActiveRun run, UUID requestId, String name, JsonNode arguments, Checked checked,
+            long deadline) {
+        long asked = System.nanoTime();
+        CheckedCalls.Shown shown = checks.show(Objects.requireNonNull(checked.call()), checked.what(),
+                CheckedCalls.within(Duration.ofNanos(Math.max(0, deadline - asked))));
+        if (shown.hold() == null && System.nanoTime() - asked < SHORT.toNanos()) {
+            return checked.with(shown.afterwards());
+        }
+        return transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, shown.hold()))
+            .with(shown.afterwards());
     }
 
     /**
@@ -269,7 +304,7 @@ class ToolCalls {
             JsonNode arguments, int attempt, long deadline) {
         Checked checked;
         try {
-            checked = transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments));
+            checked = transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, null));
         }
         catch (RuntimeException ex) {
             log.warn("Tool call {} of run {} could not be checked again", requestId, run.runId(), ex);
@@ -282,7 +317,7 @@ class ToolCalls {
             return answer;
         }
         return execute(run, requestId, Objects.requireNonNull(checked.call()), checked.what(), ToolReplay.SAFE,
-                attempt, deadline);
+                attempt, deadline, checked.afterwards());
     }
 
     /**
@@ -293,14 +328,15 @@ class ToolCalls {
      * journal does not hold.
      */
     private RunnerMessages.RunRequestAck execute(ActiveRun run, UUID requestId, ToolRunner.Prepared call,
-            @Nullable String what, @Nullable ToolReplay replay, int attempt, long deadline) {
+            @Nullable String what, @Nullable ToolReplay replay, int attempt, long deadline, Runnable afterwards) {
         long callDeadline = deadline - journal.recordReserve().toNanos();
         CompletableFuture<ToolRunner.Ran> result = new CompletableFuture<>();
         Future<?> work;
         try {
             work = workers.submit(run.companyId(), () -> {
                 try {
-                    result.complete(runner.run(call, "run-tool:" + run.runId()));
+                    result.complete(CheckedCalls.running(() -> runner.run(call, "run-tool:" + run.runId()),
+                            afterwards));
                 }
                 catch (RuntimeException ex) {
                     result.completeExceptionally(ex);
@@ -392,7 +428,14 @@ class ToolCalls {
         }
     }
 
-    private Checked check(ActiveRun run, UUID requestId, String name, JsonNode arguments) {
+    /**
+     * The checks of a call, in the caller's transaction.
+     *
+     * @param holdReason why the checks of tool calls hold it (ADR-0142): it waits for an approval, whatever its tool's
+     *                   mode; null for a call they let run, or that was not shown to them
+     */
+    private Checked check(ActiveRun run, UUID requestId, String name, JsonNode arguments,
+            @Nullable String holdReason) {
         // The conversation's row first, then read: an end that commits meanwhile is seen, and nothing is raised or
         // parked in an ended conversation.
         decisionStore.lockConversation(run.conversationId());
@@ -480,7 +523,9 @@ class ToolCalls {
         // record stores the proposal.
         boolean proposedOnly = tools.shadow(conversation) && mode instanceof ToolRules.Decision.Ask writing
                 && writing.effect() == ToolEffect.WRITE;
-        if (mode instanceof ToolRules.Decision.Ask ask && !proposedOnly) {
+        boolean asks = mode instanceof ToolRules.Decision.Ask && !proposedOnly;
+        if (asks || holdReason != null) {
+            boolean twoApprovers = asks && mode instanceof ToolRules.Decision.Ask ask && ask.twoApprovers();
             if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                 return Checked.answer(rejected(run, requestId, TOO_MANY_REQUESTS, "This conversation has "
                         + DecisionOps.MAX_OPEN + " approvals open already, the most it may have. End your turn now: "
@@ -489,8 +534,9 @@ class ToolCalls {
             DecisionOps.Raised approval = decisions.approval(conversation, run.runId(), requestId,
                     DecisionSubject.toolCall(target.system().id(), name, target.tool(), valid.arguments(),
                             valid.what()),
-                    null, true, approvalCard(name, valid.what(), texts.names(target.system()), ask.twoApprovers()),
-                    ask.twoApprovers());
+                    // Shown to who decides, on the decision: its card is one of the agent's messages.
+                    holdReason, true, approvalCard(name, valid.what(), texts.names(target.system()), twoApprovers),
+                    twoApprovers);
             return Checked.answer(RunnerMessages.RunRequestAck.pending(run.runId(), requestId,
                     approval.decision().id(), approvalPending(name, texts, approval.decision().twoApprovers())));
         }
@@ -500,7 +546,9 @@ class ToolCalls {
                 ? ApprovedCalls.withTwoApprovers(valid.what()) : valid.what();
         return new Checked(null, new ToolRunner.Prepared(run.companyId(), conversation.id(), run.runId(),
                 conversation.agentId(), binding.id(), target.system().id(), name, target.tool(), valid.arguments(),
-                served.effect().effective(), texts.agent(), texts.person()), what, served.replay());
+                served.effect().effective(), texts.agent(), texts.person()), what, served.replay(),
+                served.effect().effective() == ToolEffect.WRITE && tools.shadow(conversation),
+                CheckedCalls.RUNS.afterwards());
     }
 
     /**

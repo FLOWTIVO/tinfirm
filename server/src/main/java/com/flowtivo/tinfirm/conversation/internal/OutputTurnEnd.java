@@ -112,7 +112,7 @@ class OutputTurnEnd implements TurnEndHook {
             proposals.heldPush(conversation, end.runId(), repositoryId, systemId, repository.name(),
                     repository.branch(), repository.commits(), repository.headSha());
             SystemInfo system = systems.find(end.companyId(), systemId).orElse(null);
-            if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB
+            if (system == null || !system.kind().codeHost()
                     || end.status() != RunStatus.SUCCEEDED && end.status() != RunStatus.CANCELLED) {
                 continue;
             }
@@ -180,13 +180,13 @@ class OutputTurnEnd implements TurnEndHook {
     }
 
     /**
-     * The push of a repository of a GitHub or GitLab system, fresh when the conversation's previous push there had
+     * The push of a repository of a code host's system, fresh when the conversation's previous push there had
      * another head commit; empty for another code host.
      */
     private Optional<ChangeRequestPolicy.Push> push(TurnEnded.TurnEnd end,
             TurnEnded.RepositoryResult repository) {
         SystemInfo system = systems.find(end.companyId(), repository.systemId()).orElse(null);
-        if (system == null || system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+        if (system == null || !system.kind().codeHost()) {
             return Optional.empty();
         }
         UUID repositoryId = Objects.requireNonNull(repository.repositoryId());

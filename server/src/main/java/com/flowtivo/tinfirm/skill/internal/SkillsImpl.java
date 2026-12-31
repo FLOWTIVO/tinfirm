@@ -43,6 +43,14 @@ class SkillsImpl implements Skills {
 
     @Override
     @Transactional(readOnly = true)
+    public Map<String, SkillInfo> live(UUID companyId, Collection<String> names) {
+        Map<String, SkillInfo> found = new HashMap<>();
+        store.liveNamed(companyId, names).forEach(row -> found.put(row.name(), row.info()));
+        return found;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<SkillVersionInfo> version(UUID companyId, UUID skillId, int version) {
         return store.version(companyId, skillId, version).map(SkillStore.VersionRow::info);
     }

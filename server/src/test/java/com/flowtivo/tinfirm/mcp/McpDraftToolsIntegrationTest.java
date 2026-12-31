@@ -360,6 +360,8 @@ class McpDraftToolsIntegrationTest extends ChatTestBench {
             assertThat(event.get("properties").get("value").get("description").asString()).contains("STATUS_ENTERED");
             assertThat(trigger.get("properties").get("results").get("required").valueStream().map(JsonNode::asString))
                 .containsExactly("comment");
+            assertThat(trigger.get("properties").get("hears").get("required").valueStream().map(JsonNode::asString))
+                .containsExactly("triggerIds");
         }
     }
 

@@ -13,6 +13,7 @@ import com.flowtivo.tinfirm.shared.api.model.AgentHostInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentPage;
 import com.flowtivo.tinfirm.shared.api.model.AgentReadiness;
 import com.flowtivo.tinfirm.shared.api.model.AgentRepositoryInput;
+import com.flowtivo.tinfirm.shared.api.model.AgentSkillInput;
 import com.flowtivo.tinfirm.shared.api.model.AgentSystemInput;
 
 /** {@link AgentReads} over the services the REST controller calls. */
@@ -53,5 +54,10 @@ class AgentReadsImpl implements AgentReads {
             @Nullable List<AgentSystemInput> systems, @Nullable List<AgentRepositoryInput> repositories,
             @Nullable List<AgentHostInput> hosts) {
         agents.checkDefinition(companyId, agentId, name, systems, repositories, hosts);
+    }
+
+    @Override
+    public void checkSkills(UUID companyId, @Nullable UUID agentId, List<AgentSkillInput> skills) {
+        agents.checkSkills(companyId, agentId, skills);
     }
 }

@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -854,6 +855,123 @@ class McpConversationToolsIntegrationTest extends IntegrationTest {
                     "get_conversation");
             assertThat(conversation.get("title").asString()).startsWith("Test conversation");
             assertThat(conversation.has("withheld")).isFalse();
+        }
+    }
+
+    /**
+     * ADR-0131, decision 8: an admin says which apps are shown conversations above Standard: none until then; the
+     * chosen ones only; or every app but the chosen ones. An OAuth app is its client id, every personal access token
+     * is one entry. An app that is shown them reads the conversation and decides its question; Restricted ones need
+     * {@code restrictedToo}. Each change is audited, and holds from the next request on.
+     */
+    @Test
+    void theCompanySaysWhichAppsAreShownConversationsAboveStandard() {
+        Bench bench = bench();
+        String policy = bench.path("/ai-apps/policy");
+        UUID agentId = UUID.fromString(agent(bench.member(), bench, "Vault").get("id").asString());
+        UUID conversationId = UUID.randomUUID();
+        String key = unique("vault").toLowerCase();
+        TestConversations.bare(bench.id(), conversationId, key, agentId, bench.memberPrincipal(), "CLAUDE_CODE",
+                "CLIENT");
+        UUID question = TestConversations.question(bench.id(), conversationId, bench.memberPrincipal(), "Which band?");
+        TestConversations.securityLevel(bench.id(), conversationId, "CONFIDENTIAL");
+        String oauth = oauthToken(bench.member(), bench.id(), "tinfirm:read tinfirm:write tinfirm:decide");
+        String token = personalToken(bench.member(), "DECIDE").secret();
+
+        JsonNode none = bench.owner().get(policy).json();
+        assertThat(none.get("shown").asString()).isEqualTo("NONE");
+        assertThat(none.get("restrictedToo").asBoolean()).isFalse();
+        assertThat(none.get("apps")).satisfiesExactly(app -> {
+            assertThat(app.get("clientId").asString()).isEqualTo(INSPECTOR);
+            assertThat(app.get("name").asString()).isEqualTo("MCP Inspector");
+            assertThat(app.get("members").asInt()).isEqualTo(1);
+            assertThat(app.get("chosen").asBoolean()).isFalse();
+        }, app -> assertThat(app.get("clientId").asString()).isEqualTo("personal-access-tokens"));
+        // A member has no say, and a company's people see only their own company's.
+        assertThat(bench.member().get(policy).status()).isEqualTo(403);
+        assertThat(bench.member().put(policy, Map.of("shown", "ALL_BUT_CHOSEN", "version", 0)).status()).isEqualTo(403);
+
+        assertThat(titleSeenWith(bench, oauth, key)).isEqualTo("(withheld)");
+        assertThat(titleSeenWith(bench, token, key)).isEqualTo("(withheld)");
+
+        // Only the inspector: a personal access token still gets nothing of it.
+        JsonNode chosen = allow(bench, Map.of("shown", "CHOSEN", "clientIds", List.of(INSPECTOR)));
+        assertThat(chosen.get("apps").get(0).get("chosen").asBoolean()).isTrue();
+        assertThat(chosen.get("updatedByName").asString()).isNotBlank();
+        assertThat(titleSeenWith(bench, oauth, key)).startsWith("Test conversation");
+        assertThat(titleSeenWith(bench, token, key)).isEqualTo("(withheld)");
+        try (McpSyncClient client = connect(bench.id(), token)) {
+            assertThat(error(call(client, "decide", Map.of("decisionId", question.toString(), "answer", "B3"))))
+                .startsWith("DECIDE_IN_APP");
+        }
+
+        // Every app but the inspector: the other way round, and the token's person decides in the client.
+        String unknown = "https://claude.example/oauth/client.json";
+        JsonNode but = allow(bench, Map.of("shown", "ALL_BUT_CHOSEN", "clientIds",
+                List.of(INSPECTOR, unknown, INSPECTOR)));
+        assertThat(but.get("apps")).satisfiesExactly(
+                app -> assertThat(app.get("clientId").asString()).isEqualTo(INSPECTOR), app -> {
+                    assertThat(app.get("clientId").asString()).isEqualTo(unknown);
+                    assertThat(app.get("domain").asString()).isEqualTo("claude.example");
+                    assertThat(app.get("members").asInt()).isZero();
+                    assertThat(app.get("chosen").asBoolean()).isTrue();
+                }, app -> assertThat(app.get("chosen").asBoolean()).isFalse());
+        assertThat(titleSeenWith(bench, oauth, key)).isEqualTo("(withheld)");
+        try (McpSyncClient client = connect(bench.id(), token)) {
+            assertThat(text(call(client, "get_decision", Map.of("decisionId", question.toString()))))
+                .contains("Which band?");
+            assertThat(ok(call(client, "decide", Map.of("decisionId", question.toString(), "answer", "B3")), "decide")
+                .get("status").asString()).isEqualTo("DECIDED");
+        }
+
+        // A Restricted conversation is shown only when the admin says so too.
+        TestConversations.securityLevel(bench.id(), conversationId, "RESTRICTED");
+        assertThat(titleSeenWith(bench, token, key)).isEqualTo("(withheld)");
+        Map<String, Object> restricted = Map.of("shown", "ALL_BUT_CHOSEN", "restrictedToo", true);
+        allow(bench, restricted);
+        assertThat(titleSeenWith(bench, token, key)).startsWith("Test conversation");
+        assertThat(titleSeenWith(bench, oauth, key)).startsWith("Test conversation");
+        // The same again changes nothing and is not audited.
+        allow(bench, restricted);
+        assertThat(auditEvents(bench.owner(), bench.company(), "ai_app_policy.changed")).hasSize(3)
+            .anySatisfy(event -> assertThat(event.get("details").toString()).contains("\"previousShown\":\"CHOSEN\"")
+                .contains(unknown));
+
+        for (Map<String, Object> refused : List.<Map<String, Object>>of(Map.of("shown", "CHOSEN"),
+                Map.of("shown", "NONE", "clientIds", List.of(INSPECTOR)),
+                Map.of("shown", "NONE", "restrictedToo", true),
+                Map.of("shown", "CHOSEN", "clientIds", Collections.singletonList(null)),
+                Map.of("shown", "CHOSEN", "clientIds", List.of("no-such-app")),
+                Map.of("shown", "CHOSEN", "clientIds", List.of("https://claude.example")),
+                Map.of("shown", "CHOSEN", "clientIds", List.of("https://Claude.example/client.json")))) {
+            Map<String, Object> change = new HashMap<>(refused);
+            change.put("version", 3);
+            ApiResponse answer = bench.owner().put(policy, change);
+            assertThat(answer.status()).as("%s", refused).isEqualTo(400);
+            assertThat(answer.json().get("code").asString()).isEqualTo("VALIDATION_FAILED");
+        }
+        // A change made on an older version is refused: it would write over another admin's.
+        ApiResponse stale = bench.owner().put(policy, Map.of("shown", "NONE", "version", 2));
+        assertThat(stale.status()).isEqualTo(409);
+        assertThat(stale.json().get("code").asString()).isEqualTo("SETTINGS_CHANGED");
+        allow(bench, Map.of("shown", "NONE"));
+        assertThat(titleSeenWith(bench, token, key)).isEqualTo("(withheld)");
+    }
+
+    /** Sets the policy, on the version it has now. */
+    private static JsonNode allow(Bench bench, Map<String, Object> policy) {
+        Map<String, Object> change = new HashMap<>(policy);
+        change.put("version", bench.owner().get(bench.path("/ai-apps/policy")).json().get("version").asInt());
+        ApiResponse answer = bench.owner().put(bench.path("/ai-apps/policy"), change);
+        assertThat(answer.status()).as("%s", answer).isEqualTo(200);
+        assertThat(answer.json()).isEqualTo(bench.owner().get(bench.path("/ai-apps/policy")).json());
+        return answer.json();
+    }
+
+    private String titleSeenWith(Bench bench, String token, String key) {
+        try (McpSyncClient client = connect(bench.id(), token)) {
+            return ok(call(client, "get_conversation", Map.of("conversation", key)), "get_conversation").get("title")
+                .asString();
         }
     }
 

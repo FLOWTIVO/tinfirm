@@ -1,16 +1,16 @@
 # Review drafts
 
-A draft is a change to your setup that something proposed to you and that waits for your word: a new agent, a trigger, a change of one, an MCP server of your own, or an account to connect. The [Setup assistant](setup-assistant.md) drafts, and so does your own [AI client](ai-clients.md), such as Claude Code, when you ask it to. **Nothing changes until you apply a draft**, and it is applied as you, with your rights. This page is for every member: where your drafts are, how to read one, and what each button does.
+A draft is a change to your setup that something proposed to you and that waits for your word: a new agent, a trigger, a change of one, an MCP server of your own, or an account to connect. The [Setup assistant](setup-assistant.md) drafts, and so does your own [AI client](ai-clients.md), such as Claude Code, when you ask it to. [An agent you import from a file](agents.md#import) is a draft too. **Nothing changes until you apply a draft**, and it is applied as you, with your rights. This page is for every member: where your drafts are, how to read one, and what each button does.
 
 ## Where your drafts are
 
-- **Your inbox** has a row under **Needs you** for each AI client, and for each conversation with the Setup assistant, whose drafts wait, such as *Claude Code drafted 2 changes*. **Review** opens the first.
+- **Your inbox** has a row under **Needs you** for each AI client, and for each conversation with the Setup assistant, whose drafts wait, such as *Claude Code drafted 2 changes*. Agents you imported and have not decided yet have a row too. **Review** opens the first.
 - **The Drafts page** has all of them. **All drafts** at the top of your inbox goes there, and so does the link your AI client gives you.
 - **A conversation with the Setup assistant** lists its own drafts under the thread. Choose one to review it beside the conversation.
 
 ![The Drafts page: at the left the drafts of Claude Code, a new agent and a new trigger; beside them the review of the agent, with why it was drafted, what it may do and its instructions, and the buttons Create agent, Edit first and Discard](../assets/images/user-guide/drafts.png){ width="960" }
 
-The page groups the drafts by who proposed them. Those that wait come first, and the ones you decided are folded under **Decided**. Only you see your drafts: no Owner or Admin can read, apply or discard them. Tinfirm deletes a draft 30 days after it was proposed; what you applied stays.
+The page groups the drafts by who proposed them, with what you imported from files under **Your imports**. Those that wait come first, and the ones you decided are folded under **Decided**. Only you see your drafts: no Owner or Admin can read, apply or discard them. Tinfirm deletes a draft 30 days after it was proposed; what you applied stays.
 
 ## What a draft can be
 
@@ -23,13 +23,14 @@ The page groups the drafts by who proposed them. Those that wait come first, and
 | **Change an agent** | Changes its name, handle, description, instructions, runtimes, where its turns run, its time limit or whether it may keep memory |
 | **Change an agent’s systems and tools** | Changes its systems and each tool's mode: **Allowed**, **Needs your approval**, two approvers |
 | **Change an agent’s network hosts** | Changes the hosts its runs may reach |
+| **Change an agent, from a file** | Changes everything the file says otherwise than the agent is now, at once: its settings, instructions, systems and tools, repositories, network hosts and skills. The name and the handle stay |
 | **Change a trigger** | Changes its name, instruction, schedule, events, conditions, scope, team, results or how often it may fire |
 
 ## Read a draft
 
 A review says what matters first:
 
-- **Why**, in the words of whoever proposed it. These are an AI's words: read what follows before you believe them.
+- **Why**, in the words of whoever proposed it. These are an AI's words: read what follows before you believe them. An import has **What to know first** in its place: what Tinfirm left out because your company does not have it, and what the file asks you to do.
 - **What it may do**, for an agent: each system with its tools, sorted into **Reads freely**, **Asks you first**, **Asks two approvers** and, in orange, **Writes without asking**; its repositories, and the network hosts it may reach.
 - **When it fires, and what then**, for a trigger: its events or its schedule in words; what the agent is told each time; and, as the trigger editor shows it, whose accounts its runs act with, who pays, and the next times it fires.
 - **What changes**, for a change: each field as it is now, struck through, and as it would be, and the instructions line by line, the added lines with **+** and the removed ones with **−**. What the change lets the agent do that it cannot do now is listed under *It lets … do more than it does now*. The people who use a shared agent keep the version they accepted until they accept the new one: [Change an agent](agents.md#change-an-agent-versions-widening-and-narrowing).
@@ -65,4 +66,4 @@ No draft holds a password, a token or a key, and neither the assistant nor your 
 
 ## What is recorded
 
-What you apply is recorded in your company's audit log as your own change, as if you had saved the form. The log also records that a draft was proposed, by which AI client or in which conversation, and that you applied, discarded or restored it, never what the draft says.
+What you apply is recorded in your company's audit log as your own change, as if you had saved the form. The log also records that a draft was proposed, by which AI client, in which conversation or from which file, and that you applied, discarded or restored it, never what the draft says.

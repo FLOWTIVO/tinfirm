@@ -407,7 +407,8 @@ class TriggerPolls {
             pages:
             while (true) {
                 int limit = Math.min(SystemPolls.PAGE_SIZE, budget - readHere);
-                String etag = position.offset() == 0 ? etags.get(ETAG_KEY + listing.id()) : null;
+                String etag = position.offset() == 0 || listing.remembers() ? etags.get(ETAG_KEY + listing.id())
+                        : null;
                 Instant readAt = time.now();
                 CallResult<SystemPolls.Page> page = session.list(listing, window.since(), position, limit, etag);
                 if (page.value() == null) {
@@ -455,7 +456,7 @@ class TriggerPolls {
                     break;
                 }
                 pagesRead++;
-                if (position.offset() == 0) {
+                if (position.offset() == 0 || listing.remembers()) {
                     readEtag = got.etag();
                 }
                 Map<String, SubjectSnapshot> known = transactions.inCompany(companyId, () -> store.snapshots(poll.id(),
@@ -531,11 +532,13 @@ class TriggerPolls {
                 // A 304 to a first page says nothing of the pages after it: only a listing read whole in one page
                 // keeps its validator; one cut at the pass's budget, one that failed and one of several pages do not.
                 // A page answered without an ETag drops the one kept: it named what the listing was before.
-                boolean onePage = whole && !listed.cut && !listed.failed && pagesRead == 1;
-                if (onePage && readEtag != null) {
+                // What a listing remembers is of all its pages, and stays until a whole read replaces it.
+                boolean complete = whole && !listed.cut && !listed.failed
+                        && (pagesRead == 1 || listing.remembers() && pagesRead > 1);
+                if (complete && readEtag != null) {
                     etags.put(ETAG_KEY + listing.id(), readEtag);
                 }
-                else if (pagesRead > 0 || !whole || listed.cut || listed.failed) {
+                else if (!listing.remembers() && (pagesRead > 0 || !whole || listed.cut || listed.failed)) {
                     etags.remove(ETAG_KEY + listing.id());
                 }
             }

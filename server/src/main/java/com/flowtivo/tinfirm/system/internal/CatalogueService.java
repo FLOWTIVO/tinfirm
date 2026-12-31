@@ -50,6 +50,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.ToolEffect;
 import com.flowtivo.tinfirm.system.ToolInfo;
 import com.flowtivo.tinfirm.system.internal.CatalogueReadStore.With;
+import com.flowtivo.tinfirm.system.internal.bitbucket.BitbucketRepository;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.mcp.McpClient;
 
@@ -155,7 +156,7 @@ class CatalogueService {
         if (catalogue.repositoryExists(companyId, systemId, url)) {
             throw duplicateRepository();
         }
-        RepositoryInfo repository = new RepositoryInfo(Ids.newId(), companyId, systemId, url, repositoryName(url),
+        RepositoryInfo repository = new RepositoryInfo(Ids.newId(), companyId, systemId, url, repositoryName(system.kind(), url),
                 branch);
         try {
             catalogue.insertRepository(repository, time.now(), caller.userId());
@@ -217,7 +218,7 @@ class CatalogueService {
         if (segments.length == 0) {
             throw ApiException.validation("url must name a repository on its host");
         }
-        if (system.kind() == SystemKind.GITHUB || system.kind() == SystemKind.GITLAB) {
+        if (system.kind().codeHost()) {
             String host = repositoryHost(system);
             if (!host.equals(uri.getHost().toLowerCase(Locale.ROOT))) {
                 throw ApiException.validation("url must be on the system's host " + host);
@@ -229,18 +230,36 @@ class CatalogueService {
         if (system.kind() == SystemKind.GITLAB && segments.length < 2) {
             throw ApiException.validation("url must name a GitLab project, https://<host>/<group>/<project>(.git)");
         }
+        if (system.kind() == SystemKind.BITBUCKET_CLOUD
+                && (segments.length != 2 || BitbucketRepository.fromUrl(url).isEmpty())) {
+            throw ApiException.validation("url must name a Bitbucket repository, "
+                    + "https://<host>/<workspace>/<repository>(.git)");
+        }
+        if (system.kind() == SystemKind.BITBUCKET_DC && (segments.length < 3
+                || !segments[segments.length - 3].equals("scm") || BitbucketRepository.fromUrl(url).isEmpty())) {
+            throw ApiException.validation("url must be a repository's clone address, "
+                    + "https://<host>/scm/<project>/<repository>.git");
+        }
         return url;
     }
 
-    /** The host repositories of the system live on: {@code github.com} for {@code api.github.com}. */
+    /**
+     * The host repositories of the system live on: {@code github.com} for {@code api.github.com}, {@code bitbucket.org}
+     * for {@code api.bitbucket.org}.
+     */
     private static String repositoryHost(SystemStore.SystemRow system) {
         String host = URI.create(Objects.requireNonNull(system.baseUrl())).getHost().toLowerCase(Locale.ROOT);
-        return system.kind() == SystemKind.GITHUB && host.equals("api.github.com") ? "github.com" : host;
+        return system.kind() == SystemKind.GITHUB && host.equals("api.github.com") ? "github.com"
+                : system.kind() == SystemKind.BITBUCKET_CLOUD && host.equals("api.bitbucket.org") ? "bitbucket.org"
+                : host;
     }
 
-    /** The repository's path without {@code .git}, e.g. {@code acme/shop}. */
-    private static String repositoryName(String url) {
+    /** The repository's path without {@code .git}, and without Bitbucket Data Center's {@code scm/}: {@code acme/shop}. */
+    private static String repositoryName(SystemKind kind, String url) {
         String path = URI.create(url).getPath().replaceAll("^/+", "").replaceAll("\\.git$", "");
+        if (kind == SystemKind.BITBUCKET_DC) {
+            path = BitbucketRepository.path(path);
+        }
         return path.length() <= 200 ? path : path.substring(path.length() - 200);
     }
 

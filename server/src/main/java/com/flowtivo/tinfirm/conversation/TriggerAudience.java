@@ -54,10 +54,12 @@ public interface TriggerAudience {
      * @param deleted           whether it was deleted
      * @param shadow            whether it is in shadow mode now (ADR-0126): no conversation of it writes outside
      *                          Tinfirm, whatever the conversation's own mark says
+     * @param source            what starts it, as the API names it ({@code TRACKER}, {@code WEBHOOK}, {@code FEED}, …):
+     *                          a feed's conversations have a webhook's place (ADR-0129)
      */
     record TriggerView(UUID id, UUID companyId, String name, UUID agentId, UUID authorPrincipalId,
             @Nullable UUID teamGroupId, String instruction, @Nullable String pausedReason, boolean deleted,
-            boolean shadow) {
+            boolean shadow, String source) {
 
         public boolean paused() {
             return pausedReason != null;

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.flowtivo.tinfirm.model.PlatformModel.Traits;
 import com.flowtivo.tinfirm.model.internal.ModelPricing.Priced;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 
@@ -34,7 +36,8 @@ import com.flowtivo.tinfirm.shared.time.TimeSource;
  * Whether a model has a price at the gateway (ADR-0135), and how long an answer counts: a listed price an hour, a
  * missing one a minute, so that a price an operator adds is found soon; a name the gateway does not list asked about
  * once per read; nothing known, and so nothing refused, while the gateway's list cannot be read or Tinfirm does not
- * manage the gateway; the last list read kept when a later read fails; and never a list read under other settings.
+ * manage the gateway; the last list read kept when a later read fails; and never a list read under other settings. And
+ * which models are decision models (ADR-0142), from the same list.
  */
 class ModelPricingTest {
 
@@ -57,8 +60,18 @@ class ModelPricingTest {
     @BeforeEach
     void clock() {
         when(time.now()).thenAnswer(call -> now);
-        when(litellm.priced(GATEWAY)).thenReturn(Map.of("claude-x", true, "llama-3", false));
+        when(litellm.listed(GATEWAY)).thenReturn(prices("claude-x", true, "llama-3", false));
         when(litellm.priced(any(), anyString())).thenReturn(Optional.empty());
+    }
+
+    /** The gateway's list of chat models by whether each has a price. */
+    private static Map<String, GatewayAdapter.Listing> prices(String model, boolean priced, Object... more) {
+        Map<String, GatewayAdapter.Listing> listed = new HashMap<>();
+        listed.put(model, new GatewayAdapter.Listing(priced, false, null));
+        for (int i = 0; i < more.length; i += 2) {
+            listed.put((String) more[i], new GatewayAdapter.Listing((boolean) more[i + 1], false, null));
+        }
+        return listed;
     }
 
     private Priced of(String model) {
@@ -75,19 +88,19 @@ class ModelPricingTest {
         assertThat(of("llama-3")).isEqualTo(Priced.NO);
         later(Duration.ofSeconds(59));
         assertThat(of("llama-3")).isEqualTo(Priced.NO);
-        verify(litellm, times(1)).priced(GATEWAY);
+        verify(litellm, times(1)).listed(GATEWAY);
 
         // The operator gave it a price: found within a minute.
-        when(litellm.priced(GATEWAY)).thenReturn(Map.of("claude-x", true, "llama-3", true));
+        when(litellm.listed(GATEWAY)).thenReturn(prices("claude-x", true, "llama-3", true));
         later(Duration.ofSeconds(1));
         assertThat(of("llama-3")).isEqualTo(Priced.YES);
         later(Duration.ofMinutes(59));
         assertThat(of("claude-x")).isEqualTo(Priced.YES);
         assertThat(of("llama-3")).isEqualTo(Priced.YES);
-        verify(litellm, times(2)).priced(GATEWAY);
+        verify(litellm, times(2)).listed(GATEWAY);
         later(Duration.ofMinutes(1));
         assertThat(of("claude-x")).isEqualTo(Priced.YES);
-        verify(litellm, times(3)).priced(GATEWAY);
+        verify(litellm, times(3)).listed(GATEWAY);
     }
 
     @Test
@@ -102,7 +115,7 @@ class ModelPricingTest {
         assertThat(of("not-served")).isEqualTo(Priced.UNKNOWN);
         verify(litellm, times(1)).priced(GATEWAY, "anthropic/claude-new");
         verify(litellm, times(1)).priced(GATEWAY, "not-served");
-        verify(litellm, times(1)).priced(GATEWAY);
+        verify(litellm, times(1)).listed(GATEWAY);
         verify(litellm, never()).priced(GATEWAY, "claude-x");
     }
 
@@ -168,20 +181,20 @@ class ModelPricingTest {
 
     @Test
     void aListThatCannotBeReadRefusesNothingAndIsNotAskedForAtEveryRequest() {
-        when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        when(litellm.listed(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
         assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
         assertThat(of("claude-x")).isEqualTo(Priced.UNKNOWN);
         assertThat(pricing.withoutPrice(COMPANY, SETTINGS, GATEWAY)).isEmpty();
-        verify(litellm, times(1)).priced(GATEWAY);
+        verify(litellm, times(1)).listed(GATEWAY);
         later(Duration.ofMinutes(1));
         of("claude-x");
-        verify(litellm, times(2)).priced(GATEWAY);
+        verify(litellm, times(2)).listed(GATEWAY);
     }
 
     @Test
     void theLastListIsKeptWhenALaterReadFailsAndForItsSettingsOnly() {
         assertThat(of("llama-3")).isEqualTo(Priced.NO);
-        when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        when(litellm.listed(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
         later(Duration.ofHours(2));
         assertThat(of("llama-3")).isEqualTo(Priced.NO);
         assertThat(of("claude-x")).isEqualTo(Priced.YES);
@@ -192,8 +205,8 @@ class ModelPricingTest {
     @Test
     void aFailedReadDoesNotPutOffTheFirstReadOfAnotherGateway() {
         Gateway next = new Gateway("http://next.test", "sk-TEST-ONLY-next", false);
-        when(litellm.priced(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
-        when(litellm.priced(next)).thenReturn(Map.of("llama-3", false));
+        when(litellm.listed(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        when(litellm.listed(next)).thenReturn(prices("llama-3", false));
         assertThat(of("llama-3")).isEqualTo(Priced.UNKNOWN);
         later(Duration.ofSeconds(1));
         assertThat(pricing.of(COMPANY, SETTINGS.plusSeconds(1), next, "llama-3")).isEqualTo(Priced.NO);
@@ -201,8 +214,43 @@ class ModelPricingTest {
 
     @Test
     void theModelsWithoutAPriceAreListedSorted() {
-        when(litellm.priced(GATEWAY)).thenReturn(Map.of("z", false, "claude-x", true, "a", false));
+        when(litellm.listed(GATEWAY)).thenReturn(prices("z", false, "claude-x", true, "a", false));
         assertThat(pricing.withoutPrice(COMPANY, SETTINGS, GATEWAY)).containsExactly("a", "z");
+    }
+
+    @Test
+    void aDecisionModelIsKnownFromTheSameListForAnHourAndAnyOtherIsLookedAtAgainSooner() {
+        Traits decides = new Traits(true, 65_536L);
+        when(litellm.listed(GATEWAY)).thenReturn(Map.of("jev", new GatewayAdapter.Listing(true, true, 65_536L), "own",
+                new GatewayAdapter.Listing(false, false, null)));
+        assertThat(of("jev")).isEqualTo(Priced.YES);
+        assertThat(traits("jev")).isEqualTo(decides);
+        assertThat(traits("own")).isEqualTo(new Traits(false, null));
+        assertThat(traits("typesafe/of-a-wildcard")).isEqualTo(new Traits(false, null));
+        verify(litellm, times(1)).listed(GATEWAY);
+
+        // The operator says in LiteLLM that their own model is one.
+        when(litellm.listed(GATEWAY)).thenReturn(Map.of("jev", new GatewayAdapter.Listing(true, true, 65_536L), "own",
+                new GatewayAdapter.Listing(false, true, null)));
+        later(ModelPricing.KEEP_TRAITS.minusSeconds(1));
+        assertThat(traits("own").decides()).isFalse();
+        later(Duration.ofSeconds(1));
+        assertThat(traits("jev")).isEqualTo(decides);
+        verify(litellm, times(1)).listed(GATEWAY);
+        assertThat(traits("own").decides()).isTrue();
+        verify(litellm, times(2)).listed(GATEWAY);
+
+        // A gateway that cannot be read later changes nothing; one never read says nothing.
+        when(litellm.listed(GATEWAY)).thenThrow(LiteLlmException.unreachable("LiteLLM cannot be reached"));
+        later(Duration.ofHours(2));
+        assertThat(traits("jev")).isEqualTo(decides);
+        assertThat(pricing.traits(UUID.randomUUID(), SETTINGS, GATEWAY, "jev")).isEqualTo(new Traits(false, null));
+        assertThat(pricing.traits(COMPANY, SETTINGS, Gateway.provided("http://bifrost.test", GatewayVendor.GENERIC),
+                "jev")).isEqualTo(new Traits(false, null));
+    }
+
+    private Traits traits(String model) {
+        return pricing.traits(COMPANY, SETTINGS, GATEWAY, model);
     }
 
     @Test

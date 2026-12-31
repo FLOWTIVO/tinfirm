@@ -38,6 +38,9 @@ import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.api.model.ChatSystemDetails;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystem;
 import com.flowtivo.tinfirm.shared.api.model.ExternalSystemPage;
+import com.flowtivo.tinfirm.shared.api.model.FeedToken;
+import com.flowtivo.tinfirm.shared.api.model.FeedTokenRequest;
+import com.flowtivo.tinfirm.shared.api.model.FeedTokenScheme;
 import com.flowtivo.tinfirm.shared.api.model.NetworkList;
 import com.flowtivo.tinfirm.shared.api.model.SystemAppRequest;
 import com.flowtivo.tinfirm.shared.api.model.SystemCreateRequest;
@@ -201,6 +204,10 @@ class SystemService {
 
     private final CatalogueStore catalogue;
 
+    private final FeedTokens feedTokens;
+
+    private final FeedsImpl feeds;
+
     SystemService(SystemStore store, SystemAccess access, SystemClients clients, CompanyAccessGuard guard,
             Principals principals, SecretWriter secrets, SystemAccounts accounts, AuditLog auditLog,
             ApplicationEventPublisher events, SystemMapper mapper, PlatformTransactionManager transactionManager,
@@ -208,7 +215,9 @@ class SystemService {
             ObjectProvider<ChatSystemTests> chatTests, WebhookSystemsImpl webhookSystems,
             ObjectProvider<WebhookLimits> webhookLimits, OutboundProperties outbound,
             ObjectProvider<GitHubAppService> gitHubApps, Networks networks, CatalogueWriter catalogues,
-            CatalogueReadStore catalogueReads, CatalogueStore catalogue) {
+            CatalogueReadStore catalogueReads, CatalogueStore catalogue, FeedTokens feedTokens, FeedsImpl feeds) {
+        this.feedTokens = feedTokens;
+        this.feeds = feeds;
         this.catalogue = catalogue;
         this.catalogues = catalogues;
         this.catalogueReads = catalogueReads;
@@ -517,7 +526,7 @@ class SystemService {
             return system.baseUrl();
         }
         if (system.kind() == SystemKind.FEED && requested != null) {
-            // ADR-0129: another URL is another feed, whose first read only records its items; no account or token.
+            // ADR-0129: another URL is another feed, whose first read only records its items; no account.
             return requireBaseUrl(SystemKind.FEED, false, null, requested);
         }
         if (system.kind() != SystemKind.MCP) {
@@ -674,6 +683,10 @@ class SystemService {
         if (changed.contains("securityLevel")) {
             store.updateSecurityLevel(companyId, systemId, securityLevel, now);
         }
+        // A feed's token goes to the origin it was given for only (ADR-0129): a feed elsewhere has none.
+        boolean tokenRemoved = moved && current.kind() == SystemKind.FEED
+                && !feedTokens.follows(companyId, systemId, Objects.requireNonNull(baseUrl))
+                && feedTokens.remove(current);
         int accountsRemoved = 0;
         if (moved) {
             // No token reaches the new address: the accounts and credentials go first, each audited, then the app.
@@ -700,6 +713,9 @@ class SystemService {
                 .detail("previousBaseUrl", Objects.requireNonNull(current.baseUrl()))
                 .detail("accountsRemoved", accountsRemoved)
                 .detail("appRemoved", current.oauthClientId() != null);
+            if (tokenRemoved) {
+                changedAudit.detail(FEED_TOKEN_REMOVED, true);
+            }
         }
         if (rerouted) {
             changedAudit.detail(NETWORK, network).detail("previousNetwork", current.network());
@@ -776,6 +792,9 @@ class SystemService {
         }
         if (system.kind() == SystemKind.WEBHOOK) {
             webhookSystems.deleteSecrets(companyId, system.id());
+        }
+        if (system.kind() == SystemKind.FEED) {
+            feedTokens.remove(system);
         }
         store.delete(companyId, system.id());
         AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.SYSTEM_DELETED, CurrentActor.actor())
@@ -1125,6 +1144,109 @@ class SystemService {
             .orElseThrow(() -> new IllegalStateException("A personal system without its owner's principal"));
     }
 
+    // ---- A feed's token (ADR-0129, decision 11) ---------------------------------------------------------------------
+
+    /** The audit's name of a feed's token, among what changed. */
+    private static final String FEED_TOKEN = "feedToken";
+
+    private static final String FEED_TOKEN_REMOVED = "feedTokenRemoved";
+
+    /** The longest token or password of a feed. */
+    private static final int MAX_FEED_TOKEN = 4000;
+
+    /**
+     * Stores the token or password the feed's reads send, in place of the one it has: for the origin its URL has now,
+     * and no other. Never answered, and never in the audit.
+     */
+    @Transactional
+    public ExternalSystem setFeedToken(UUID companyId, UUID systemId, FeedTokenRequest input) {
+        SystemAccess.Caller caller = access.caller(companyId);
+        SystemStore.SystemRow system = feed(access.managed(caller, systemId));
+        FeedTokens.Scheme scheme = FeedTokens.Scheme.valueOf(input.getScheme().getValue());
+        // A password is kept as it was typed: it may begin or end with a space.
+        String token = scheme == FeedTokens.Scheme.BASIC ? input.getToken() : input.getToken().strip();
+        if (token.isBlank() || token.length() > MAX_FEED_TOKEN || token.chars().anyMatch(Character::isISOControl)
+                || (scheme != FeedTokens.Scheme.BASIC && !token.chars().allMatch(c -> c >= 0x20 && c <= 0x7e))) {
+            throw ApiException.invalid("token is 1 to " + MAX_FEED_TOKEN + " characters on one line"
+                    + (scheme != FeedTokens.Scheme.BASIC ? ", without accents" : ""), "token");
+        }
+        FeedTokens.Way way = new FeedTokens.Way(scheme, scheme == FeedTokens.Scheme.HEADER
+                ? feedHeader(input.getHeader()) : null, scheme == FeedTokens.Scheme.BASIC
+                        ? feedUsername(input.getUsername()) : null);
+        if ((input.getHeader() != null && way.header() == null)
+                || (input.getUsername() != null && way.username() == null)) {
+            throw ApiException.invalid("header is for the scheme HEADER only, username for BASIC only", "scheme");
+        }
+        feedTokens.store(system, way, token);
+        AuditRecord.Builder audit = AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED, CurrentActor.actor())
+            .target(TARGET, systemId)
+            .detail("changed", List.of(FEED_TOKEN))
+            .detail("name", system.name())
+            .detail("handle", system.handle())
+            .detail("scheme", scheme.name());
+        if (way.header() != null) {
+            audit.detail("header", way.header());
+        }
+        auditLog.record(audit.build());
+        return view(caller, store.find(companyId, systemId).orElseThrow(SystemAccess::notFound));
+    }
+
+    /** Removes the feed's token: its next read is a public feed's. */
+    @Transactional
+    public void removeFeedToken(UUID companyId, UUID systemId) {
+        SystemAccess.Caller caller = access.caller(companyId);
+        SystemStore.SystemRow system = feed(access.managed(caller, systemId));
+        if (!feedTokens.remove(system)) {
+            throw ApiException.notFound("The feed has no token");
+        }
+        auditLog.record(AuditRecord.company(companyId, AuditAction.SYSTEM_CHANGED, CurrentActor.actor())
+            .target(TARGET, systemId)
+            .detail("changed", List.of(FEED_TOKEN))
+            .detail("name", system.name())
+            .detail("handle", system.handle())
+            .detail(FEED_TOKEN_REMOVED, true)
+            .build());
+    }
+
+    private static SystemStore.SystemRow feed(SystemStore.SystemRow system) {
+        if (system.kind() != SystemKind.FEED) {
+            throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, system.name() + " is a "
+                    + system.kind().label() + " system, not a feed");
+        }
+        return system;
+    }
+
+    /** The header a feed's token goes in: not {@code Authorization}, which the other two schemes send. */
+    private static String feedHeader(@Nullable String requested) {
+        String header = requested != null ? senderHeader(requested) : null;
+        if (header == null || FEED_READ_HEADERS.contains(header.toLowerCase(Locale.ROOT))) {
+            throw ApiException.invalid("header must be a header name such as PRIVATE-TOKEN; for Authorization choose "
+                    + "BEARER or BASIC", "header");
+        }
+        return header;
+    }
+
+    /** What a read of a feed sends itself. */
+    private static final Set<String> FEED_READ_HEADERS = Set.of("if-none-match", "if-modified-since");
+
+    private static String feedUsername(@Nullable String requested) {
+        String username = Texts.stripToNull(requested);
+        if (username == null || username.length() > 200 || username.contains(":")
+                || username.chars().anyMatch(Character::isISOControl)) {
+            throw ApiException.invalid("username is 1 to 200 characters without a colon", "username");
+        }
+        return username;
+    }
+
+    private @Nullable FeedToken feedToken(SystemStore.SystemRow system) {
+        return feedTokens.kept(system.companyId(), system.id())
+            .map(kept -> new FeedToken(FeedTokenScheme.fromValue(kept.way().scheme().name()),
+                    kept.setAt().atOffset(java.time.ZoneOffset.UTC))
+                .header(kept.way().header())
+                .username(kept.way().username()))
+            .orElse(null);
+    }
+
     // ---- Test ------------------------------------------------------------------------------------------------------
 
     /**
@@ -1145,7 +1267,7 @@ class SystemService {
         String feedUrl = FeedsImpl.feedUrl(system);
         if (feedUrl != null) {
             if (credentialId != null) {
-                // A feed holds no credential (ADR-0129): none named is of the system.
+                // A feed holds no credential, but a token of its own (ADR-0129): none named is of the system.
                 throw ApiException.notFound("Credential not found");
             }
             return testFeed(caller, system, feedUrl);
@@ -1197,7 +1319,9 @@ class SystemService {
      * transaction; what it found, or why it could not, becomes the system's status and last test.
      */
     private SystemTestResult testFeed(SystemAccess.Caller caller, SystemStore.SystemRow system, String feedUrl) {
-        CallResult<Feeds.Read> read = FeedsImpl.read(clients.http(system), feedUrl, null, null);
+        FeedTokens.Authorization authorization = authorisations.execute(status -> feeds.authorization(system,
+                "system-test:" + system.id()));
+        CallResult<Feeds.Read> read = FeedsImpl.read(clients.http(system), feedUrl, authorization, null, null);
         SystemTestResult result = !read.succeeded()
                 ? new SystemTestResult(false, false, false, Objects.requireNonNullElse(read.failureMessage(),
                         "The feed could not be read"))
@@ -1341,6 +1465,8 @@ class SystemService {
             case JIRA_CLOUD -> "/rest/api/3/serverInfo";
             case GITHUB -> "/meta";
             case GITLAB -> base.endsWith("/api/v4") ? "/version" : "/api/v4/version";
+            case BITBUCKET_CLOUD -> base.endsWith("/2.0") ? "/user" : "/2.0/user";
+            case BITBUCKET_DC -> "/rest/api/latest/application-properties";
             default -> "";
         };
         OutboundHttp http = clients.http(system);
@@ -1753,6 +1879,7 @@ class SystemService {
             .githubApp(manages && system.kind() == SystemKind.GITHUB && !system.personal()
                     ? gitHubApps.getObject().has(system.companyId(), system.id()) : null)
             .pollIntervalSeconds(pollIntervalSeconds(system))
+            .feedToken(manages && system.kind() == SystemKind.FEED ? feedToken(system) : null)
             .toolsToConfirm(manages && system.kind().hasCatalogue()
                     ? managing.toConfirm().getOrDefault(system.id(), 0) : null)
             .lastTest(lastTest(system, manages, managing.testers()));
@@ -1793,8 +1920,8 @@ class SystemService {
             return null;
         }
         if (!kind.tracker() && kind != SystemKind.FEED) {
-            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab or a "
-                    + "FEED", POLL_INTERVAL);
+            throw ApiException.invalid("pollIntervalSeconds is a tracker's or a feed's only: Jira, GitHub, GitLab, "
+                    + "Linear, Bitbucket or a FEED", POLL_INTERVAL);
         }
         if (seconds < SystemPollsImpl.MIN_INTERVAL.toSeconds() || seconds > SystemPollsImpl.MAX_INTERVAL.toSeconds()) {
             throw ApiException.invalid("pollIntervalSeconds is " + SystemPollsImpl.MIN_INTERVAL.toSeconds() + " to "

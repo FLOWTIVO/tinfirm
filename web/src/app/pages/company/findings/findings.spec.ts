@@ -149,6 +149,16 @@ describe('Findings', () => {
     }
     for (const req of http.match(JOBS)) req.flush(options.jobs ?? []);
     for (const req of http.match(STATUS)) req.flush({ runsSkipped: options.skipped ?? 0 });
+    // The checks of tool calls have their own spec.
+    for (const url of [
+      'run-review/settings',
+      'model-access/company-key',
+      'model-settings/models',
+    ]) {
+      for (const req of http.match(`/api/companies/c1/${url}`)) {
+        req.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
+      }
+    }
     await settle();
     await fixture.whenStable();
     return list[0];

@@ -104,9 +104,18 @@ class ParkedCallStore {
 
     /** The binding's calls, its row locked. */
     Optional<Parked> lock(UUID bindingId) {
+        return read(bindingId, " FOR UPDATE");
+    }
+
+    /** The binding's calls as they are now, not locked. */
+    Optional<Parked> find(UUID bindingId) {
+        return read(bindingId, "");
+    }
+
+    private Optional<Parked> read(UUID bindingId, String locked) {
         return jdbc.sql("""
                 SELECT id, company_id, conversation_id, system_id, waiting_calls::text AS calls
-                  FROM conversation_binding WHERE id = ? FOR UPDATE""")
+                  FROM conversation_binding WHERE id = ?""" + locked)
             .param(bindingId)
             .query((rs, row) -> new Parked(rs.getObject("id", UUID.class), rs.getObject("company_id", UUID.class),
                     rs.getObject("conversation_id", UUID.class), rs.getObject("system_id", UUID.class),

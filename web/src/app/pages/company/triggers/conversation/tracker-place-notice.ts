@@ -66,6 +66,11 @@ export class TrackerPlaceNotice {
     if (c.place === 'SCHEDULE') {
       return `Started by the schedule ${trigger}. Its results stay in Tinfirm, with its team.`;
     }
+    if (c.place === 'WEBHOOK' && c.trigger?.source === 'FEED') {
+      const of = c.subject?.systemName ? ` of ${c.subject.systemName}` : ' of a feed';
+      const item = c.subject?.title ?? c.subject?.key;
+      return `Started by ${trigger} on a new item${of}${item ? `: ${item}` : ''}. Its results stay in Tinfirm, with its team.`;
+    }
     if (c.place === 'WEBHOOK') {
       const from = c.subject?.systemName ? ` from ${c.subject.systemName}` : '';
       const about = c.subject?.key ? ` about ${c.subject.key}` : '';

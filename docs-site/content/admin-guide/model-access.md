@@ -10,7 +10,7 @@ The operator installs the gateway, adds its providers and models, and connects t
 |---|---|
 | A conversation | The person who started it: their budget, or a Claude or ChatGPT subscription on their own personal runner host, as **Who pays** in their **My settings** of the agent says |
 | A trigger's conversation | The trigger's payer, which its editor names: its author or a service account, from their budget. The author's subscription only where the company allows it, under **Settings**, **General**, **Triggers**, **Its author's subscription**. |
-| Tinfirm's own requests, such as tidying agents' memories | The [company key](#the-company-key) |
+| Tinfirm's own requests: tidying agents' memories, checking tool calls | The [company key](#the-company-key) |
 
 Each member and each service account has one key at the gateway, with a **budget**: an amount in USD per period, and the models it may call. Tinfirm makes the keys, or, at a [gateway whose team makes the keys](#a-gateway-whose-team-makes-the-keys), you enter them; Tinfirm keeps them in its vault, and never switches a conversation's payer. A subscription is not metered: it shows on **Spend** with its tokens and no cost. Members see their own budget under **Accounts**, **Budget**: [Your budget and spend](../user-guide/spend.md).
 
@@ -32,9 +32,14 @@ Once the gateway is **Ready**, the card lists under **Serves** the models people
 
 A budget is an amount in USD, and the gateway counts what each answer costs. For a model it has no price for, it counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**.
 
-When the gateway serves such models, the **Gateway** section lists them under **models have no price**, and wherever people choose a model it is marked **no price, so no budget pays for it**. Ask the operator to [give them a price](../operator-guide/model-gateway.md#prices-and-provider-keys): 0 is a price, for a model you host yourself. The notice goes away within two minutes. A subscription may use any model.
+When the gateway serves such models, the **Gateway** section says how many, the section **Models without a price** lists them, and wherever people choose a model it is marked **no price, so no budget pays for it**. Ask the operator to [give them a price](../operator-guide/model-gateway.md#prices-and-provider-keys): 0 is a price, for a model you host yourself. The model leaves the list within two minutes. A subscription may use any model.
 
-If you cannot wait for the prices, switch on **Models without a price** under **Default budget**. Agents can then use such models, and **no budget limits them**: the provider bills what they use, and **Spend** shows no cost for it. The model pickers then say **no price, so no budget limits it**. The switch is for the whole company, so a new model without a price works too, without a notice to anyone but the list on this page.
+If you cannot wait for a price, allow the model by its name:
+
+1. Open **Model access**, **Models without a price**.
+2. Turn on the switch of the model. A model that the gateway serves only through a wildcard, such as `openrouter/*`, is not in the list: type its whole name under **Allow a model that is not listed**, then choose **Allow**.
+
+Agents can then use that model, and **no budget limits it**: the provider bills what they use, and **Spend** shows no cost for it. The model pickers then say **no price, so no budget limits it**, and the list shows who allowed it and when. Every other model without a price stays refused, a new one too. Once an allowed model has a price, budgets limit it again. Each change counts from the next request and is in the [audit log](audit-log.md) as `model_without_price.changed`.
 
 At a [gateway whose team makes the keys](#a-gateway-whose-team-makes-the-keys), Tinfirm does not see the prices, and the gateway's own budgets decide.
 
@@ -109,7 +114,7 @@ A member's own subscription pays for their own work and shows no budget here.
 
 ## The company key
 
-The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: today, the tidying of agents' memories, whose model is chosen in **Settings**, **Memory**: [Company settings](settings.md). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Members' budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
+The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: the tidying of agents' memories, whose model is chosen in **Settings**, **Memory** ([Company settings](settings.md)), and the [checks of tool calls](findings.md#check-tool-calls), whose models are chosen under **Findings** (Pro and Enterprise). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Members' budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
 
 ## When a budget is spent
 

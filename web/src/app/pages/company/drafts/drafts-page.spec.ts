@@ -549,4 +549,40 @@ describe('DraftsPage', () => {
       window.matchMedia = original;
     }
   });
+
+  describe('an agent’s file the person imported (ADR-0139)', () => {
+    const anImport = (overrides: Partial<Draft> = {}): Draft =>
+      aDraft({
+        id: 'i1',
+        source: 'IMPORT',
+        conversationId: null,
+        conversationTitle: null,
+        fileName: 'analyst.agent.md',
+        kind: 'AGENT_DEFINITION',
+        operation: 'replaceAgentDefinition',
+        targetId: IDS.agent,
+        targetVersion: 4,
+        note: 'GitHub does not serve fly: it is left out.\nThe file says: Tell the team.',
+        body: { description: 'Prepares tickets.' },
+        ...overrides,
+      });
+
+    it('says which file it is and what of it was left out, then changes the agent as one', async () => {
+      await open([anImport()], {
+        draftId: 'i1',
+        routes: { [`PUT ${API}/agents/${IDS.agent}/definition`]: EDITABLE },
+      });
+      expect(say('draft-from')).toContain('Your import · analyst.agent.md');
+      expect(say('draft-note')).toBe(
+        'What to know first GitHub does not serve fly: it is left out. The file says: Tell the team.',
+      );
+      expect(el.querySelectorAll('[data-testid=draft-note] li')).toHaveLength(2);
+      const served = await click('draft-apply');
+      expect(sent(served, 'PUT')).toEqual([`agents/${IDS.agent}/definition`]);
+      expect(body(served, `agents/${IDS.agent}/definition`)).toEqual({
+        description: 'Prepares tickets.',
+      });
+      expect(say('draft-outcome')).toContain('Applied: the agent is changed.');
+    });
+  });
 });

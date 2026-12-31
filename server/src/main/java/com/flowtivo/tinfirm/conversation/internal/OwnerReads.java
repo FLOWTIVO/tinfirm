@@ -28,7 +28,8 @@ import com.flowtivo.tinfirm.shared.tx.AfterTransaction;
  * (§5.10, I17); every read of one, or of what belongs to it, by such a caller who is not its person is on record, on
  * every read path of the API ({@link What}). Its person's own reads, and every read of OWNER's own conversations, are
  * not. Nor is any read of a trigger's conversation: it has no person, and its trigger's audience, OWNER and ADMIN among
- * them, reads it by right (the package 4 contract, §5.13).
+ * them, reads it by right (the package 4 contract, §5.13). The read of a call by an approver who may not read its
+ * conversation is on record as OWNER's reads are ({@link #approval}; ADR-0124, decision 4).
  * <p>
  * <b>Every read.</b> Each request records, with no throttle: two reads in a row are two records, and a page that polls
  * writes one per poll (the owner's decision of 2026-10-12, package 6's open point 9). An event stream is one read,
@@ -71,8 +72,17 @@ class OwnerReads {
         /** {@code GET /conversations/{id}/attachments/{attachmentId}}: a file's content, an output's document too. */
         ATTACHMENT("attachment"),
 
-        /** {@code GET /decisions} (one record per conversation listed) and {@code GET /decisions/{decisionId}}. */
-        DECISIONS("decisions");
+        /**
+         * {@code GET /decisions} (one record per conversation listed), {@code GET /decisions/{decisionId}} and the
+         * decision {@code POST /decisions/{decisionId}/decide} answers.
+         */
+        DECISIONS("decisions"),
+
+        /**
+         * One call that needs two approvers, read by an approver who may not read its conversation (ADR-0124,
+         * decision 4): {@code GET /decisions/{decisionId}} and the decision {@code …/decide} answers.
+         */
+        APPROVAL("approval");
 
         private final String value;
 
@@ -138,6 +148,25 @@ class OwnerReads {
             return;
         }
         read(access.companyId(), ConversationsImpl.caller(access, userId, principals), conversation, what);
+    }
+
+    /**
+     * A read of one call of the conversation by an approver of it who may not read the conversation (ADR-0124, decision
+     * 4): what the agent would do, with its arguments, is content of the person's conversation, so the person learns
+     * who read it, as for OWNER. Nothing is recorded for a conversation without a person (a trigger's).
+     */
+    void approval(UUID userId, ConversationInfo conversation, UUID decisionId) {
+        UUID person = conversation.personPrincipalId();
+        if (person == null) {
+            return;
+        }
+        record(List.of(AuditRecord.company(conversation.companyId(), AuditAction.CONVERSATION_READ, Actor.user(userId))
+            .target(ConversationService.TARGET, conversation.id())
+            .detail("conversationId", conversation.id().toString())
+            .detail("personPrincipalId", person.toString())
+            .detail("what", What.APPROVAL.value())
+            .detail("decisionId", decisionId.toString())
+            .build()));
     }
 
     /**

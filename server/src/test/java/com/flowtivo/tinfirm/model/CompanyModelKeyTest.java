@@ -165,10 +165,9 @@ class CompanyModelKeyTest extends IntegrationTest {
                     () -> platformModel.complete(company.id(), "memory", "tidy-free", "Tidy.", "Notes", 100));
             assertThat(litellm.requests("/v1/chat/completions")).hasSize(before + 1);
 
-            // Allowed by the company, it is called like any other.
-            assertThat(owner.put(company.path("/model-settings"), Map.of("gateway", "BUNDLED", "defaultBudgetUsd",
-                    owner.get(company.path("/model-settings")).json().get("defaultBudgetUsd").asDouble(),
-                    "allowModelsWithoutPrice", true)).status()).isEqualTo(200);
+            // Allowed by an admin, it is called like any other.
+            assertThat(owner.put(company.path("/model-settings/models-without-price"),
+                    Map.of("model", "tidy-unpriced", "allowed", true)).status()).isEqualTo(200);
             SystemContext.callInCompany(company.id(),
                     () -> platformModel.complete(company.id(), "memory", "tidy-unpriced", "Tidy.", "Notes", 100));
             assertThat(litellm.requests("/v1/chat/completions")).hasSize(before + 2);

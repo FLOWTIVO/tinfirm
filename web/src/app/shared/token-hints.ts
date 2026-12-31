@@ -38,6 +38,16 @@ const TOKEN_HINTS: Partial<Record<SystemKind, TokenHint>> = {
     hint: 'A personal access token of your own GitLab account with the api scope.',
     placeholder: 'glpat-…',
   },
+  BITBUCKET_CLOUD: {
+    label: 'Bitbucket API token',
+    hint: 'An API token of your own Atlassian account with scopes, for the app Bitbucket: read and write on repositories and pull requests, and read on your account. Create it at id.atlassian.com under Security, API tokens. An access token of a repository, project or workspace does not work: it is no account’s.',
+    placeholder: 'ATATT…',
+  },
+  BITBUCKET_DC: {
+    label: 'HTTP access token',
+    hint: 'A personal HTTP access token of your own Bitbucket account that may write to its repositories: in Bitbucket, open Manage account, HTTP access tokens.',
+    placeholder: 'Your HTTP access token',
+  },
   LINEAR: {
     label: 'API key',
     hint: 'A personal API key of your own Linear account: in Linear, open Settings, Account, Security & Access, and create one that may read and write.',

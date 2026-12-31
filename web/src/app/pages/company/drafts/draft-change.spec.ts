@@ -1,5 +1,14 @@
 import type { Draft } from '../../../api/generated/models';
-import { anAgent, aSystem, aSystemTool, aTrigger, IDS } from '../../../testing/fixtures';
+import {
+  anAgent,
+  anAgentSkill,
+  aSkillSummary,
+  aSystem,
+  aSystemRepository,
+  aSystemTool,
+  aTrigger,
+  IDS,
+} from '../../../testing/fixtures';
 import { changeView, targetKey, targetStamp } from './draft-change';
 import { type DraftFacts, NO_FACTS } from './draft-reads';
 
@@ -293,6 +302,123 @@ describe('changeView', () => {
       },
     ]);
     expect(removed.widens).toEqual([]);
+  });
+
+  describe('a file’s change of a whole agent (ADR-0139)', () => {
+    const agent = anAgent({
+      editableByMe: true,
+      skills: [anAgentSkill(), anAgentSkill({ skillId: 'sk-old', name: 'ask-the-wiki' })],
+    });
+    const facts: DraftFacts = {
+      ...FACTS,
+      repositories: new Map([
+        ['repo-web', aSystemRepository({ id: 'repo-web', name: 'acme/web' })],
+      ]),
+      skills: new Map([
+        [IDS.otherSkill, aSkillSummary({ id: IDS.otherSkill, name: 'release-notes' })],
+      ]),
+    };
+    const ofFile = (body: Record<string, unknown>) =>
+      changeView(
+        aChange({
+          source: 'IMPORT',
+          kind: 'AGENT_DEFINITION',
+          operation: 'replaceAgentDefinition',
+          body,
+        }),
+        { agent },
+        facts,
+      )!;
+    const kept = agent.systems.map((s) => ({ systemId: s.systemId }));
+
+    it('lists every part it changes, each as its own kind of draft lists it', () => {
+      const view = ofFile({
+        description: 'Prepares tickets.',
+        instructions: 'Read the issue first.',
+        systems: [...kept, { systemId: IDS.slack }],
+        repositories: [
+          { repositoryId: IDS.shopRepo, access: 'WRITE' },
+          { repositoryId: IDS.docsRepo, access: 'READ' },
+          { repositoryId: 'repo-web', access: 'READ' },
+        ],
+        hosts: [],
+        skills: [{ skillId: IDS.skill, version: 3 }, { skillId: IDS.otherSkill }],
+      });
+      expect(view.rows.map((r) => [r.label, r.before, r.after])).toEqual([
+        [
+          'Description',
+          'Prepares tickets: reads the code and writes the brief.',
+          'Prepares tickets.',
+        ],
+        ['Slack', null, 'Allowed: Read a channel\nNeeds your approval: Post a message'],
+        ['acme/shop', 'read-only', 'read and write'],
+        ['acme/docs', 'read and write', 'read-only'],
+        ['Repository', null, 'acme/web: read-only'],
+        ['Network host', 'registry.npmjs.org', null],
+        ['Skill write-jira-ticket', 'Version 2', 'Version 3'],
+        ['Skill', null, 'release-notes, version 3'],
+        ['Skill', 'ask-the-wiki', null],
+      ]);
+      expect(view.text?.after).toBe('Read the issue first.');
+      expect(view.widens).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^Slack \(new\)/),
+          'acme/shop: read and write, was read-only',
+          'acme/web: read-only (new)',
+          'Its instructions, changed',
+          'Skill write-jira-ticket: version 3, was version 2',
+        ]),
+      );
+    });
+
+    it('leaves a part the file does not name as it is, and takes a host’s repositories along', () => {
+      expect(ofFile({ systems: kept }).blocked).toMatch(/^It would change nothing/);
+      const without = ofFile({
+        systems: kept.filter((s) => s.systemId !== IDS.github),
+        repositories: [],
+      });
+      expect(without.rows.map((r) => [r.label, r.before])).toEqual([
+        ['GitHub', 'With 2 tools and acme/shop, acme/docs'],
+      ]);
+      expect(ofFile({ repositories: [] }).rows.map((r) => [r.label, r.before])).toEqual([
+        ['Repository', 'acme/shop'],
+        ['Repository', 'acme/docs'],
+      ]);
+    });
+  });
+
+  it('names the triggers that a change makes a trigger hear, and those it would no longer hear', () => {
+    const change = (hears: Record<string, unknown>) =>
+      aChange({
+        kind: 'TRIGGER_CHANGE',
+        operation: 'updateTrigger',
+        targetId: 't1',
+        targetVersion: null,
+        body: { hears },
+      });
+    const facts = { ...FACTS, names: new Map([['t-review', 'Review changes']]) };
+    const deaf = { trigger: aTrigger({ hears: { triggers: [], maxRounds: 3 } }) };
+    expect(
+      changeView(change({ triggerIds: ['t-review', 't-hidden'], maxRounds: 1 }), deaf, facts)!.rows,
+    ).toEqual([
+      {
+        key: 'hears',
+        label: 'Also hears',
+        before: null,
+        after: 'The agent of Review changes\nThe agent of t-hidden\nAsks a person after 1 round',
+      },
+    ]);
+    const hearing = {
+      trigger: aTrigger({ hears: { triggers: [{ triggerId: 't-review' }], maxRounds: 3 } }),
+    };
+    expect(changeView(change({ triggerIds: [] }), hearing, facts)!.rows).toEqual([
+      {
+        key: 'hears',
+        label: 'Also hears',
+        before: 'The agent of Review changes\nAsks a person after 3 rounds',
+        after: null,
+      },
+    ]);
   });
 
   it('compares a change of a trigger with it as it is now', () => {

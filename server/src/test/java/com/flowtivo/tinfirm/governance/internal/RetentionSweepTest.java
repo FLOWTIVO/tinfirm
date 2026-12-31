@@ -2,8 +2,10 @@ package com.flowtivo.tinfirm.governance.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -133,6 +135,61 @@ class RetentionSweepTest extends IntegrationTest {
         assertThat(auditEvents(owner, company, "content.purged")).hasSize(3);
         assertThat(owner.get(company.path("/audit-events/verification")).json().get("valid").asBoolean()).isTrue();
         assertThat(owner.get(company.path("/retention")).json().get("lastSweptAt").isNull()).isFalse();
+    }
+
+    @Test
+    void aTestKeepsItsSourcesWordsNoLongerThanTheSource() {
+        // ADR-0138: it ran later than the conversation it repeats, and quotes it.
+        TestCompany company = companyWithRoles();
+        UUID agent = TestRuns.agent(company.id());
+        UUID person = memberPrincipal(company, company.userId("MEMBER"));
+        UUID user = company.userId("MEMBER");
+        TestContent.Content chat = TestContent.conversation(company.id(), agent, person, user,
+                unique("chat").toLowerCase(), "CHAT_THREAD", true);
+        TestContent.Content past = TestContent.conversation(company.id(), agent, person, user,
+                unique("past").toLowerCase(), "TINFIRM_THREAD", true);
+        TestContent.Content running = TestContent.conversation(company.id(), agent, person, user,
+                unique("running").toLowerCase(), "TINFIRM_THREAD", false);
+        TestContent.Content ofChat = TestContent.test(company.id(), agent, person, user,
+                unique("of-chat").toLowerCase(), chat, true);
+        TestContent.Content ofPast = TestContent.test(company.id(), agent, person, user,
+                unique("of-past").toLowerCase(), past, true);
+        TestContent.Content ofRunning = TestContent.test(company.id(), agent, person, user,
+                unique("of-running").toLowerCase(), running, true);
+        UUID chatCase = TestContent.testCase(company.id(), agent, chat);
+        UUID pastCase = TestContent.testCase(company.id(), agent, past);
+        Instant now = Instant.now();
+        ended(company.id(), now.plus(Duration.ofDays(20)), ofChat, ofPast, ofRunning);
+
+        // The chat's texts go after 30 days, and with them the case and the test's texts, ten days old.
+        sweep.sweep(company.id(), now.plus(Duration.ofDays(31)));
+        String messages = "SELECT count(*) FROM message WHERE conversation_id = ? AND purged_at IS NULL";
+        assertThat(TestContent.column(company.id(), messages, ofChat.conversationId())).isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), messages, ofPast.conversationId())).isEqualTo(2L);
+        String cases = "SELECT count(*) FROM agent_test_case WHERE id = ?";
+        assertThat(TestContent.column(company.id(), cases, chatCase)).isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), cases, pastCase)).isEqualTo(1L);
+
+        // The content period of what they repeat, not their own.
+        sweep.sweep(company.id(), now.plus(Duration.ofDays(366)));
+        assertThat(TestContent.column(company.id(), cases, pastCase)).isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), messages, ofPast.conversationId())).isEqualTo(0L);
+        assertThat(TestContent.column(company.id(), messages, ofRunning.conversationId())).isEqualTo(2L);
+        sweep.sweep(company.id(), now.plus(Duration.ofDays(386)));
+        assertThat(TestContent.column(company.id(), messages, ofRunning.conversationId())).isEqualTo(0L);
+    }
+
+    private static void ended(UUID companyId, Instant at, TestContent.Content... tests) {
+        try (TenantSql sql = TenantSql.in(companyId)) {
+            for (TestContent.Content test : tests) {
+                sql.accepted("UPDATE conversation SET ended_at = ? WHERE id = ?", at.atOffset(ZoneOffset.UTC),
+                        test.conversationId());
+            }
+            sql.commit();
+        }
+        catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     @Test

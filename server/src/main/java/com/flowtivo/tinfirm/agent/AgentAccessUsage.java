@@ -1,5 +1,6 @@
 package com.flowtivo.tinfirm.agent;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 /**
@@ -13,6 +14,13 @@ public interface AgentAccessUsage {
 
     /** A tool call of the agent that reached its system: beside {@code tool.called}. */
     void toolCalled(UUID companyId, UUID agentId, UUID systemId, String tool);
+
+    /**
+     * Whether a call of the tool on the system by the agent was counted on {@code since} or later: read by the table's
+     * key, in the caller's transaction and tenant context. A tool whose name no agent's list can hold (longer than 64
+     * characters) is never counted.
+     */
+    boolean calledSince(UUID companyId, UUID agentId, UUID systemId, String tool, LocalDate since);
 
     /** A run of the agent that pushed to the repository: beside {@code run.finished}. */
     void pushed(UUID companyId, UUID agentId, UUID systemId, UUID repositoryId);

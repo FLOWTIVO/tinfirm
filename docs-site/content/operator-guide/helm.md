@@ -122,7 +122,7 @@ Sessions live in the database, so any replica serves any request. Durations are 
 
 ### Connections to systems
 
-The server calls the company's systems, such as Jira, GitHub, GitLab and MCP servers, over `https` only, never to a loopback, link-local, private or other non-public address (the ranges no internet host is in, RFC 6890), and never follows a redirect. Relax this only for systems that really live inside your network.
+The server calls the company's systems, such as Jira, GitHub, GitLab, Bitbucket and MCP servers, over `https` only, never to a loopback, link-local, private or other non-public address (the ranges no internet host is in, RFC 6890), and never follows a redirect. Relax this only for systems that really live inside your network.
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -630,7 +630,7 @@ On OpenShift the DNS rule also admits OpenShift's DNS ([OpenShift and Pod Securi
 
 Besides its database and LiteLLM, the server calls:
 
-- the company's systems at their addresses: Jira Data Center, Jira Cloud (`<site>.atlassian.net`, and `auth.atlassian.com` and `api.atlassian.com` for sign-in to Jira Cloud), GitHub (`api.github.com`, and `github.com` for sign-in), GitLab, and MCP servers;
+- the company's systems at their addresses: Jira Data Center, Jira Cloud (`<site>.atlassian.net`, and `auth.atlassian.com` and `api.atlassian.com` for sign-in to Jira Cloud), Linear (`api.linear.app`), GitHub (`api.github.com`, and `github.com` for sign-in), GitLab, Bitbucket Cloud (`api.bitbucket.org`, and `bitbucket.org` for sign-in) or your Bitbucket Data Center, and MCP servers;
 - Slack (`slack.com`, `files.slack.com` and Socket Mode's hosts under `slack.com`) and Microsoft Teams (`login.microsoftonline.com`, `login.botframework.com` and `smba.trafficmanager.net`);
 - the metadata documents of people's AI clients, such as `claude.ai`;
 - Google (`www.googleapis.com` and `gmail.googleapis.com`), when you run the Gmail add-on;

@@ -73,6 +73,10 @@ class ToolArgumentsTest {
         // Linear's identifiers are upper case; people write them in either.
         assertThat(json(valid(check(SystemKind.LINEAR, "get", "{\"key\":\"eng-123\"}")).arguments()))
             .isEqualTo("{\"key\":\"ENG-123\"}");
+        assertThat(valid(check(SystemKind.BITBUCKET_DC, "get", "{\"key\":\"SHOP/web#7\"}")).what())
+            .isEqualTo("read SHOP/web#7");
+        assertThat(invalid(check(SystemKind.BITBUCKET_CLOUD, "close", "{\"key\":\"shop#7\"}")).message())
+            .isEqualTo("`close` takes the subject's `key`: the pull request's workspace/repository#number, e.g. acme/shop#57.");
         for (String key : new String[] { "ENG", "123", "ENG-", "https://linear.app/acme/issue/ENG-123" }) {
             assertThat(invalid(check(SystemKind.LINEAR, "get", "{\"key\":\"" + key + "\"}")).message())
                 .as(key)

@@ -62,7 +62,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The agent's id (a UUID) or its handle (dev or @dev)") String agent) {
         return invoker.read(context, "list_memory_notes",
                 companyId -> personal.notes(companyId, references.agent(companyId, agent)),
-                (companyId, json) -> withholding.memoryNotes(json), Renderings::memory);
+                withholding::memoryNotes, Renderings::memory);
     }
 
     @McpTool(name = "delete_memory_note", title = "Delete one of the person's memory notes",
@@ -79,7 +79,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The note's number: 3 for m3") int number) {
         return invoker.write(context, "delete_memory_note",
                 companyId -> personal.delete(companyId, references.agent(companyId, agent), number),
-                (companyId, json) -> withholding.memoryNotes(json), Renderings::memory);
+                withholding::memoryNotes, Renderings::memory);
     }
 
     @McpTool(name = "list_trigger_memory_notes", title = "List a trigger's memory notes and proposals",
@@ -96,7 +96,7 @@ class McpMemoryTools implements McpToolSet {
             @McpToolParam(description = "The trigger's id (a UUID)") UUID triggerId) {
         return invoker.call(context, "list_trigger_memory_notes", companyId -> {
             ObjectNode structured = (ObjectNode) withholding
-                .memoryNotes(invoker.structured(triggers.notes(companyId, triggerId)));
+                .memoryNotes(companyId, invoker.structured(triggers.notes(companyId, triggerId)));
             String link = properties.publicBaseUrl() + "/c/" + companyId + "/triggers/" + triggerId + "#memory";
             structured.put("link", link);
             JsonNode result = structured;

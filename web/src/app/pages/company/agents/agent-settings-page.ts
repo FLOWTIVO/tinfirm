@@ -53,6 +53,7 @@ import {
   settingsFailure,
   settingsRequest,
   withoutPriceOf,
+  writingModelsOf,
 } from '../../../shared/agent-settings-model';
 import { ErrorState } from '../../../shared/error-state';
 import { initials } from '../../../shared/forms';
@@ -437,7 +438,7 @@ export class AgentSettingsPage {
     loader: ({ params: companyId }) => this.api.invoke(listGatewayModels, { companyId }),
   });
   protected readonly gatewayModels = computed(() =>
-    this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
+    writingModelsOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
   );
   /** Where each model runs (ADR-0131), for the model picker's marks. */
   protected readonly modelHosting = computed(() =>

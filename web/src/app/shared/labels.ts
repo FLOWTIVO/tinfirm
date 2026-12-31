@@ -4,6 +4,7 @@ import type {
   AgentRepositoryAccess,
   AgentRuntime,
   AgentToolMode,
+  Draft,
   ModelSubscription,
   RunnerHostScope,
   SystemKind,
@@ -19,6 +20,13 @@ import type {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** The icon of who proposed a draft: an AI client, the Setup assistant, a file (ADR-0132, ADR-0139). */
+export const DRAFT_SOURCE_ICONS: Record<Draft['source'], string> = {
+  CLIENT: 'lucideMonitorSmartphone',
+  ASSISTANT: 'lucideWandSparkles',
+  IMPORT: 'lucideFileInput',
+};
 
 /** The agent runtimes (ADR-0041). */
 export const RUNTIME_LABELS: Record<AgentRuntime, string> = {
@@ -45,6 +53,8 @@ export const SYSTEM_KIND_LABELS: Record<SystemKind, string> = {
   GITHUB: 'GitHub',
   GITLAB: 'GitLab',
   LINEAR: 'Linear',
+  BITBUCKET_CLOUD: 'Bitbucket Cloud',
+  BITBUCKET_DC: 'Bitbucket Data Center',
   GIT: 'Git',
   MCP: 'MCP server',
   SLACK: 'Slack',
