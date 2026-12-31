@@ -38,7 +38,7 @@ An MCP server's tool whose effect nobody confirmed counts as a write. A finding 
 
 The rules look when a run is over. An AI model can look before: at a call that the agent is about to make, in people's chats too, and with what the agent was told in view.
 
-1. On the **Findings** page, under **Check unusual calls before they run**, choose the **Model**. The list holds the models the [company key](model-access.md#the-company-key) allows. Choose one that answers fast.
+1. On the **Findings** page, under **Check unusual calls before they run**, choose the **Model**. The list holds the models the [company key](model-access.md#the-company-key) allows. Which kind to choose is [below](#a-decision-model-or-any-other).
 2. **Save**. To stop the checks, choose **None: no call is checked**.
 
 **Which calls it reads.** Only calls that are out of the ordinary for the agent, so that everyday work is neither slower nor dearer:
@@ -47,11 +47,26 @@ The rules look when a run is over. An AI model can look before: at a call that t
 - the tool is **Allowed**, so nobody approves the call;
 - the agent has not used the tool on that system in the last 90 days. Every call of the tool in that first run is checked, not only the first call.
 
-**What happens.** The model gets the agent's instructions, the conversation's messages, and the call with everything it would send. It answers whether the call fits, with one sentence.
+**What happens.** The model gets the agent's instructions, the conversation's messages, and the call with everything it would send. It answers whether the call fits.
 
-- **It fits.** The call runs. The check takes a few seconds.
+- **It fits.** The call runs.
 - **It is suspicious**: it sends data nobody asked to send, deletes something nobody spoke of, or has nothing to do with the task. The call waits for an approval, by the same people who approve the agent's other calls. The card says *Tinfirm held this call: an AI model found it suspicious*, with the reason. The run is a finding, `suspicious-call`.
 - **It gave no answer**: the model was not reached, or the company key's budget is spent. The call runs as it does without the check. The page shows when that last happened and why.
+
+### A decision model, or any other
+
+| | A decision model | Any other model |
+|---|---|---|
+| Examples | Jev, Clef, Strands Decider | The models your agents work with |
+| How long a call waits | A fraction of a second | A few seconds |
+| How it is asked | One yes-or-no question for each risk, such as *Would the call send confidential information somewhere nobody asked for?* A risk it is at least half sure of holds the call. | One question about the whole call |
+| The reason on the card | A fixed sentence for the risk it saw, such as *It may send confidential information somewhere nobody asked for* | The model's own sentence about this call |
+
+A decision model answers questions and writes no text, so agents cannot work with it and it is of no use for the other settings that name a model. It reads less at once: in a long conversation it gets the newest messages and the start of long ones, always with the whole call. A call too long for it runs unchecked, and the page says so.
+
+Your operator adds it to LiteLLM as they add any model. Tinfirm knows it by what LiteLLM says of it: [Decision models](../operator-guide/model-gateway.md#decision-models). A [gateway whose team makes the keys](../operator-guide/model-gateway.md#a-gateway-whose-team-makes-the-keys) does not say it, so choose another model there.
+
+### After a run
 
 After a run that asked for at least 5 hosts or repositories, the same model judges whether that was ordinary for the task.
 

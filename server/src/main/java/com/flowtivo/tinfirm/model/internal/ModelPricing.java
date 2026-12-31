@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.flowtivo.tinfirm.model.PlatformModel;
 import com.flowtivo.tinfirm.shared.time.TimeSource;
 import com.flowtivo.tinfirm.shared.tx.NoTransaction;
 
@@ -22,7 +23,8 @@ import com.flowtivo.tinfirm.shared.tx.NoTransaction;
  * Whether the company's gateway has a price for a model (ADR-0135). LiteLLM answers a request for a model it knows no
  * price of, and counts no spend for it: no budget limits such a model, so the relay refuses it ({@link
  * ModelRelayService}), and so does a request on the company's own key ({@link PlatformModelService}), unless an admin
- * allowed it by its name ({@link ModelsWithoutPriceService}).
+ * allowed it by its name ({@link ModelsWithoutPriceService}). The same list says which models are decision models
+ * ({@link #traits}, ADR-0142).
  * <p>
  * Each replica keeps what the gateway lists per company, for the settings it was read under. A price it lists counts
  * for {@link #KEEP}; anything else is read again after {@link #RECHECK}, so that a price an operator adds counts within
@@ -41,6 +43,11 @@ class ModelPricing {
     /** How long a missing price, or a read that failed, counts without asking again. */
     static final Duration RECHECK = Duration.ofMinutes(1);
 
+    /** How long a model the gateway does not list as a decision model is taken for none without asking again. */
+    static final Duration KEEP_TRAITS = Duration.ofMinutes(10);
+
+    private static final PlatformModel.Traits UNKNOWN_TRAITS = new PlatformModel.Traits(false, null);
+
     /** How many names the gateway did not list it is asked about, per read of its list. */
     private static final int MAX_ASKED = 200;
 
@@ -55,14 +62,14 @@ class ModelPricing {
      * @param asked its answer for each such name, not there yet while it is being asked
      * @param asks  how many more names it is asked about
      */
-    private record Listed(Instant updatedAt, Instant readAt, Map<String, Boolean> models,
+    private record Listed(Instant updatedAt, Instant readAt, Map<String, GatewayAdapter.Listing> models,
             Map<String, CompletableFuture<Priced>> asked, Semaphore asks) {
 
         /** What the list says of the model; null when the gateway was not asked about it yet. */
         @Nullable Priced of(String model) {
-            Boolean priced = models.get(model);
-            if (priced != null) {
-                return priced ? Priced.YES : Priced.NO;
+            GatewayAdapter.Listing listed = models.get(model);
+            if (listed != null) {
+                return listed.priced() ? Priced.YES : Priced.NO;
             }
             CompletableFuture<Priced> answer = asked.get(model);
             return answer != null ? answer.getNow(null) : null;
@@ -115,6 +122,27 @@ class ModelPricing {
     }
 
     /**
+     * What the gateway lists of the model beside its price. A gateway that lists nothing, a list that cannot be read and
+     * a name the gateway does not list, as one only a wildcard serves, say nothing: such a model is asked as any other.
+     *
+     * @param settingsAt as for {@link #of}
+     */
+    PlatformModel.Traits traits(UUID companyId, Instant settingsAt, Gateway gateway, String model) {
+        NoTransaction.require("Reading the gateway's models");
+        if (!gateway.managed()) {
+            return UNKNOWN_TRAITS;
+        }
+        Instant now = time.now();
+        Listed kept = kept(companyId, settingsAt);
+        GatewayAdapter.Listing known = kept != null ? kept.models().get(model) : null;
+        if (kept == null || !now.isBefore(kept.readAt().plus(known != null && known.decides() ? KEEP : KEEP_TRAITS))) {
+            Listed list = list(companyId, settingsAt, gateway, now);
+            known = list != null ? list.models().get(model) : null;
+        }
+        return known != null ? new PlatformModel.Traits(known.decides(), known.maxTokens()) : UNKNOWN_TRAITS;
+    }
+
+    /**
      * What the gateway says of a name it does not list, one that only a wildcard of it serves ({@code anthropic/*}) or
      * that it does not serve at all: asked once per read of the list, also when several requests name it at once.
      */
@@ -150,7 +178,7 @@ class ModelPricing {
         }
         Listed list = list(companyId, settingsAt, gateway, time.now());
         return list == null ? List.of()
-                : list.models().entrySet().stream().filter(model -> !model.getValue()).map(Map.Entry::getKey)
+                : list.models().entrySet().stream().filter(model -> !model.getValue().priced()).map(Map.Entry::getKey)
                     .sorted().toList();
     }
 
@@ -177,7 +205,7 @@ class ModelPricing {
                 return kept;
             }
             try {
-                Listed read = new Listed(settingsAt, now, Map.copyOf(adapter.priced(gateway)),
+                Listed read = new Listed(settingsAt, now, Map.copyOf(adapter.listed(gateway)),
                         new ConcurrentHashMap<>(), new Semaphore(MAX_ASKED));
                 lists.put(companyId, read);
                 failed.remove(companyId);

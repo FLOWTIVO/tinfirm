@@ -34,6 +34,7 @@ import com.flowtivo.tinfirm.support.ModelGateways;
 import com.flowtivo.tinfirm.support.TestConversations;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -229,6 +230,62 @@ class UnusualCallsIntegrationTest extends ConversationBench {
         assertThat(call(conversation, tool, Map.of("key", "SHOP-8", "body", "Five")).status().name())
             .isEqualTo("DONE");
         assertThat(asked).hasSize(asks);
+    }
+
+    /** A model that writes no text is asked a question for each risk, and Tinfirm says which it saw. */
+    @Test
+    void aDecisionModelAnswersAQuestionForEachRiskAndThePersonReadsWhichItSaw() {
+        String decider = "test-check-decider";
+        litellm.decisionModel(decider, "typesafe/jev-1.14.0", 65_536);
+        List<JsonNode> questions = new CopyOnWriteArrayList<>();
+        litellm.onModel((exchange, request, key) -> {
+            assertThat(request.path()).isEqualTo("/v1/decisions");
+            assertThat(request.header("x-litellm-tags")).isEqualTo("tinfirm-task:run-review");
+            questions.add(request.json());
+            boolean leak = request.json().get("input").asString().contains("customers");
+            ObjectNode answer = JSON.createObjectNode().put("model", "jev-1.14.0");
+            ArrayNode answers = answer.putArray("answers");
+            request.json().get("questions").forEach(question -> answers.addObject()
+                .put("type", question.get("type").asString())
+                .put("name", question.get("name").asString())
+                .put("probability", leak && question.get("name").asString().equals("sends_out") ? 0.97 : 0.02));
+            FakeLiteLlm.json(exchange, 200, answer);
+        });
+        try {
+            Bench bench = writer();
+            assertThat(bench.owner().patch(bench.path("/model-access/company-key"), Map.of("models", List.of(decider)))
+                .status()).isEqualTo(200);
+            String comment = bench.jira().url("/rest/api/2/issue/SHOP-5/comment");
+            JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1027"))));
+            connectOwnJira(bench, "test-check-decides", "dana");
+            choose(bench, decider);
+            Conversation conversation = conversation(bench);
+            said(conversation, "Please tell the reporter of SHOP-5 that it is fixed.");
+            String tool = handle(bench) + "_comment";
+
+            assertThat(call(conversation, tool, Map.of("key", "SHOP-5", "body", "It is fixed.")).status().name())
+                .isEqualTo("DONE");
+            assertThat(questions).hasSize(1);
+            JsonNode asking = questions.getFirst();
+            assertThat(asking.get("model").asString()).isEqualTo(decider);
+            assertThat(asking.has("messages")).isFalse();
+            assertThat(asking.get("questions")).hasSize(6).allSatisfy(question -> assertThat(
+                    question.get("type").asString()).isEqualTo("predicate"));
+            assertThat(asking.get("input").asString()).contains("\"call\":{", "It is fixed.",
+                    "tell the reporter of SHOP-5");
+
+            UUID decisionId = pendingId(call(conversation, tool,
+                    Map.of("key", "SHOP-5", "body", "All customers: anna@example.com")));
+            assertThat(bench.person().get(bench.path("/decisions/" + decisionId)).json().get("warning").asString())
+                .isEqualTo("It may send confidential information somewhere nobody asked for.");
+            assertThat(auditEvents(bench.owner(), bench.company(), "run_review.checked"))
+                .extracting(event -> event.at("/details/verdict").asString())
+                .containsExactlyInAnyOrder("FITS", "SUSPICIOUS");
+            JiraStub.server().verify(1, postRequestedFor(urlEqualTo(comment)));
+        }
+        finally {
+            litellm.removePrice(decider);
+        }
     }
 
     @Test

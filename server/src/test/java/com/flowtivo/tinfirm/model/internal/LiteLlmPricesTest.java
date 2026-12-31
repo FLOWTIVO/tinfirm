@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
@@ -52,7 +53,12 @@ class LiteLlmPricesTest {
     }
 
     private static Map<String, Boolean> priced(String... models) {
-        return LiteLlm.priced(JSON.readTree("{\"data\": [" + String.join(",", models) + "]}"));
+        return listed(models).entrySet().stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, model -> model.getValue().priced()));
+    }
+
+    private static Map<String, GatewayAdapter.Listing> listed(String... models) {
+        return LiteLlm.listed(JSON.readTree("{\"data\": [" + String.join(",", models) + "]}"));
     }
 
     private static String model(String name, String info) {
@@ -90,7 +96,25 @@ class LiteLlmPricesTest {
         // Prices only in the deployment's own parameters count too.
         assertThat(priced("{\"model_name\": \"own\", \"litellm_params\": {\"model\": \"openai/acme-7b\", "
                 + "\"input_cost_per_token\": 1e-06}, \"model_info\": {}}")).containsEntry("own", true);
-        assertThat(LiteLlm.priced(JSON.readTree("{}"))).isEmpty();
+        assertThat(LiteLlm.listed(JSON.readTree("{}"))).isEmpty();
+    }
+
+    /** ADR-0142: which names are asked questions instead of a chat, and how much they read. */
+    @Test
+    void aDecisionModelIsOneThatEveryDeploymentOfItsNameIs() {
+        String price = "\"input_cost_per_token\": 4.2e-08, \"output_cost_per_token\": 0.0";
+        String jev = model("jev", "{\"mode\": \"evaluation\", \"max_input_tokens\": 65536, " + price + "}");
+        String own = model("own", "{\"mode\": \"decisions\"}");
+        String chat = model("jev", "{\"mode\": \"chat\", \"max_input_tokens\": 32768, " + price + "}");
+
+        assertThat(listed(jev, own, HAIKU)).isEqualTo(Map.of(
+                "jev", new GatewayAdapter.Listing(true, true, 65_536L),
+                "own", new GatewayAdapter.Listing(false, true, null),
+                "claude-haiku-5-5", new GatewayAdapter.Listing(true, false, 1_000_000L)));
+        // LiteLLM would send some requests of either kind to the deployment that does not answer it.
+        assertThat(listed(jev, chat)).containsEntry("jev", new GatewayAdapter.Listing(true, false, 32_768L));
+        assertThat(listed(own, own, model("own", "{\"mode\": \"decisions\", \"max_input_tokens\": 8192}")))
+            .containsEntry("own", new GatewayAdapter.Listing(false, true, 8_192L));
     }
 
     @Test

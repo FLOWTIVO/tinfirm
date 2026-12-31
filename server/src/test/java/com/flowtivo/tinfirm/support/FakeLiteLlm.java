@@ -388,6 +388,18 @@ public final class FakeLiteLlm implements AutoCloseable {
         prices.put(model, entry);
     }
 
+    /** A decision model as {@code /model/info} lists it from now on: a price, and LiteLLM's mode of such a model. */
+    public void decisionModel(String model, String upstream, long maxInputTokens) {
+        ObjectNode entry = JSON.createObjectNode().put("model_name", model);
+        entry.putObject("litellm_params").put("model", upstream);
+        entry.putObject("model_info")
+            .put("mode", "evaluation")
+            .put("max_input_tokens", maxInputTokens)
+            .put("input_cost_per_token", 4.2e-8)
+            .put("output_cost_per_token", 0.0);
+        prices.put(model, entry);
+    }
+
     /** {@code /model/info} names the model no more. */
     public void removePrice(String model) {
         prices.remove(model);
@@ -495,7 +507,8 @@ public final class FakeLiteLlm implements AutoCloseable {
 
     private static boolean isModelRoute(String path) {
         return path.equals("/v1/messages") || path.equals("/v1/messages/count_tokens") || path.equals("/v1/responses")
-                || path.equals("/v1/chat/completions") || path.equals("/v1/models");
+                || path.equals("/v1/chat/completions") || path.equals("/v1/decisions")
+                || path.equals("/v1/models");
     }
 
     private void admin(HttpExchange exchange, Request request, String path) throws IOException {

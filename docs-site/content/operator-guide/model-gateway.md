@@ -132,6 +132,35 @@ With the bundled gateway, add the same two fields to the `litellm_params` of the
 
 To rotate a provider key without a gap, add the model again with the new key and the same `model_name` (LiteLLM spreads requests over both), check that requests succeed, then delete the old entry and revoke the old key at the provider.
 
+### Decision models
+
+A decision model answers yes-or-no questions about a text in a fraction of a second and writes no text. Admins can choose one to [check agents' unusual calls](../admin-guide/findings.md#a-decision-model-or-any-other) (Pro and Enterprise). LiteLLM serves them at `/v1/decisions` from v1.105, so the bundled gateway does.
+
+Tinfirm asks a model this way when LiteLLM's `/model/info` gives its `mode` as `evaluation` or `decisions`. LiteLLM knows that of the vendors' models. Of one you host yourself you say it, with its price:
+
+```yaml
+model_list:
+  - model_name: jev
+    litellm_params:
+      model: typesafe/jev-latest
+      api_key: os.environ/TYPESAFE_API_KEY
+  - model_name: own-decider
+    litellm_params:
+      model: hosted_vllm/clef-flash
+      api_base: http://decider.internal:8000/v1
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+    model_info:
+      mode: decisions
+      max_input_tokens: 65536
+```
+
+- With the bundled gateway, send the same `litellm_params` and `model_info` to `/model/new`.
+- Give each its own name. Tinfirm does not see the kind of a model that only a wildcard such as `typesafe/*` serves.
+- `max_input_tokens` is how much it reads. Without it, Tinfirm counts with 32,000 tokens, which is also the most it sends.
+- A change counts within ten minutes.
+- Do not let agents use it: a turn on it fails.
+
 ## Prompt caching
 
 A run reports four token counts, shown on the run as `in · cache read · cache write · out`: input neither read from nor written to the provider's prompt cache, cache reads (about a tenth of the input price at Anthropic), cache writes (1.25 times the input price with a 5-minute lifetime, 2 times with a 1-hour one) and output.

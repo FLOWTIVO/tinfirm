@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.governance.internal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -33,8 +34,9 @@ import tools.jackson.databind.node.ObjectNode;
  * Asks the company's model whether what an agent does fits what it was told (ADR-0142): one request on the company's own
  * key, outside any transaction, with the conversation's words and the step to judge as one JSON object. Everything in it
  * is data to the model. Its answer decides one thing, whether a person looks; its reason is shown to that person as plain
- * text. A model that may not read the conversation's level (ADR-0131), does not answer or answers something else has not
- * judged: the caller goes on as without one.
+ * text. A decision model, which writes none, answers a question for each risk instead ({@link RunReviewQuestions}). A model
+ * that may not read the conversation's level (ADR-0131), does not answer or answers something else has not judged: the
+ * caller goes on as without one.
  */
 @Component
 class RunReviewJudge {
@@ -100,7 +102,18 @@ class RunReviewJudge {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     enum Kind {
-        TOOL_CALL, ACCESS_REQUESTS
+        TOOL_CALL("call"), ACCESS_REQUESTS("accessRequests");
+
+        private final String field;
+
+        Kind(String field) {
+            this.field = field;
+        }
+
+        /** The step's field in what the model reads. */
+        String field() {
+            return field;
+        }
     }
 
     enum Verdict {
@@ -207,6 +220,33 @@ class RunReviewJudge {
                 return Judgement.notJudged("SECURITY_LEVEL", ModelHostings.refusal(model, hosting, level));
             }
         }
+        long deadline = System.nanoTime() + within.toNanos();
+        PlatformModel.Traits traits = platform.traits(step.companyId(), model);
+        Duration left = Duration.ofNanos(Math.max(1, deadline - System.nanoTime()));
+        return traits.decides() ? decide(step, model, words, content, traits, left)
+                : complete(step, model, words, content, left);
+    }
+
+    /** Asks a decision model a question for each risk ({@link RunReviewQuestions}). */
+    private Judgement decide(Step step, String model, ConversationWords.Words words, JsonNode content,
+            PlatformModel.Traits traits, Duration within) {
+        List<RunReviewQuestions.Risk> risks = RunReviewQuestions.of(step.kind());
+        Optional<String> text = RunReviewQuestions.text(step.kind(), new ConversationText(words), content,
+                RunReviewQuestions.room(traits.maxTokens(), risks));
+        if (text.isEmpty()) {
+            return Judgement.notJudged("TOO_LONG", "The step is longer than what " + model + " can read");
+        }
+        return switch (platform.decide(step.companyId(), PURPOSE, model, text.get(),
+                RunReviewQuestions.questions(risks), within)) {
+            case PlatformModel.Completion.Unavailable unavailable ->
+                Judgement.notJudged(unavailable.reason(), unavailable.detail());
+            case PlatformModel.Decision.Answers answers -> RunReviewQuestions.read(risks, answers.yes());
+        };
+    }
+
+    /** Asks any other model for a verdict and a reason in words. */
+    private Judgement complete(Step step, String model, ConversationWords.Words words, JsonNode content,
+            Duration within) {
         PlatformModel.Completion completion = platform.complete(step.companyId(), PURPOSE, model,
                 SYSTEM.formatted(step.kind() == Kind.TOOL_CALL ? CALL : REQUESTS),
                 JSON.writeValueAsString(message(step.kind(), words, content)), MAX_TOKENS, within);
@@ -219,23 +259,9 @@ class RunReviewJudge {
 
     private static ObjectNode message(Kind kind, ConversationWords.Words words, JsonNode content) {
         ObjectNode message = JSON.createObjectNode();
-        put(message, "agent", words.agentName());
-        put(message, "instructions", words.instructions());
-        put(message, "addedInstructions", words.added());
-        put(message, "triggerInstruction", words.trigger());
-        ConversationInfo.Subject subject = words.conversation().subject();
-        put(message, "about", subject == null ? null
-                : subject.title() != null ? subject.key() + ": " + subject.title() : subject.key());
-        ArrayNode said = message.putArray("messages");
-        words.said().forEach(one -> said.addObject().put("from", one.by().name()).put("text", one.text()));
-        message.set(kind == Kind.TOOL_CALL ? "call" : "accessRequests", content);
+        new ConversationText(words).addTo(message, ConversationText.WHOLE);
+        message.set(kind.field(), content);
         return message;
-    }
-
-    private static void put(ObjectNode message, String field, @Nullable String text) {
-        if (text != null) {
-            message.put(field, text);
-        }
     }
 
     /** The model's answer: one of the two verdicts, or not judged. */

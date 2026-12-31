@@ -112,8 +112,8 @@ class GatewayAdapters implements GatewayAdapter {
     }
 
     @Override
-    public Map<String, Boolean> priced(Gateway gateway) {
-        return of(gateway).priced(gateway);
+    public Map<String, Listing> listed(Gateway gateway) {
+        return of(gateway).listed(gateway);
     }
 
     @Override
@@ -144,5 +144,10 @@ class GatewayAdapters implements GatewayAdapter {
     @Override
     public JsonNode chat(Gateway gateway, String key, String tags, JsonNode body, Duration chatTimeout) {
         return of(gateway).chat(gateway, key, tags, body, chatTimeout);
+    }
+
+    @Override
+    public JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout) {
+        return of(gateway).decide(gateway, key, tags, body, timeout);
     }
 }

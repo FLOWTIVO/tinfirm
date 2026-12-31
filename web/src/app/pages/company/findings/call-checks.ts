@@ -114,9 +114,10 @@ import { formatAbsolute } from '../../../shared/time';
             }
           </div>
           <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-            It reads the conversation’s messages, the agent’s instructions and the whole call, and a
-            first write waits a few seconds for it. Choose one that answers fast. The company key
-            pays; its budget and models are under
+            It reads the conversation’s messages, the agent’s instructions and the whole call, and
+            the call waits for its answer. A decision model, such as Jev or Clef, answers in a
+            fraction of a second and names the risk it saw. Any other model takes a few seconds and
+            writes a sentence. The company key pays; its budget and models are under
             <a
               class="text-primary font-semibold underline underline-offset-4"
               [routerLink]="['/c', companyId(), 'model-access']"

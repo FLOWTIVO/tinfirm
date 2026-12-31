@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -105,6 +106,9 @@ class LiteLlm implements GatewayAdapter {
     private static final List<String> PRICES = List.of("input_cost_per_token", "output_cost_per_token",
             "input_cost_per_second", "output_cost_per_second", "input_cost_per_character",
             "output_cost_per_character");
+
+    /** LiteLLM's modes of a model that answers questions at {@code /v1/decisions}, and no chat. */
+    private static final Set<String> DECISIONS = Set.of("evaluation", "decisions");
 
     /** LiteLLM's words for a model its price list lacks ({@code POST /cost/estimate}, a 404). */
     private static final String NOT_MAPPED = "isn't mapped";
@@ -451,34 +455,41 @@ class LiteLlm implements GatewayAdapter {
         return prices;
     }
 
-    /** Which model names have a price, from {@code GET /model/info} ({@link #priced(JsonNode)}). */
+    /** What {@code GET /model/info} lists of each model name ({@link #listed(JsonNode)}). */
     @Override
-    public Map<String, Boolean> priced(Gateway gateway) {
-        return priced(call(gateway, "GET", "/model/info", null));
+    public Map<String, Listing> listed(Gateway gateway) {
+        return listed(call(gateway, "GET", "/model/info", null));
     }
 
     /**
-     * The model names of an answer of {@code GET /model/info} (ADR-0135), each with whether every one of its
-     * deployments has a price: any of {@link #PRICES}, or one in a tier of {@code tiered_pricing}, in the deployment's
-     * {@code model_info}, where LiteLLM v1.110.4 shows the prices it charges by (its price list's, a
-     * {@code base_model}'s or the operator's), or in its {@code litellm_params}. LiteLLM shows a model it knows no price
-     * of with {@code null}, never 0, answers its requests, and adds nothing to the key's spend. The names a wildcard
-     * serves are listed as far as LiteLLM's price list has them.
+     * The model names of an answer of {@code GET /model/info}, each with what its deployments have in common: whether
+     * each has a price (ADR-0135), whether each is a decision model, and the fewest tokens one of them reads ({@code
+     * max_input_tokens}). A price is any of {@link #PRICES}, or one in a tier of {@code tiered_pricing}, in the
+     * deployment's {@code model_info}, where LiteLLM v1.110.4 shows the prices it charges by (its price list's, a
+     * {@code base_model}'s or the operator's), or in its {@code litellm_params}. LiteLLM shows a model it knows no
+     * price of with {@code null}, never 0, answers its requests, and adds nothing to the key's spend. The names a
+     * wildcard serves are listed as far as LiteLLM's price list has them. A decision model is one whose {@code mode} is
+     * {@code evaluation} or {@code decisions}: LiteLLM's price list says so of those it knows, and an operator of their
+     * own.
      */
-    static Map<String, Boolean> priced(JsonNode answer) {
+    static Map<String, Listing> listed(JsonNode answer) {
         JsonNode data = answer.get("data");
-        Map<String, Boolean> priced = new HashMap<>();
+        Map<String, Listing> listed = new HashMap<>();
         if (data == null || !data.isArray()) {
-            return priced;
+            return listed;
         }
         for (JsonNode model : data) {
             String name = text(model, "model_name");
             if (name != null && !name.isBlank()) {
-                priced.merge(name, hasPrice(model.path("model_info")) || hasPrice(model.path("litellm_params")),
-                        Boolean::logicalAnd);
+                JsonNode info = model.path("model_info");
+                JsonNode window = info.get("max_input_tokens");
+                listed.merge(name, new Listing(hasPrice(info) || hasPrice(model.path("litellm_params")),
+                        DECISIONS.contains(String.valueOf(text(info, "mode"))),
+                        window != null && window.isNumber() && window.asLong() > 0 ? window.asLong() : null),
+                        Listing::and);
             }
         }
-        return priced;
+        return listed;
     }
 
     private static boolean hasPrice(JsonNode fields) {
@@ -689,6 +700,12 @@ class LiteLlm implements GatewayAdapter {
     @Override
     public JsonNode chat(Gateway gateway, String key, String tags, JsonNode body, Duration chatTimeout) {
         return GatewayAnswers.chat(http, gateway, key, tagHeaders(gateway, tags), body, chatTimeout, "LiteLLM");
+    }
+
+    /** {@link #chat} at {@code /v1/decisions}, which LiteLLM serves since v1.105. */
+    @Override
+    public JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout) {
+        return GatewayAnswers.decide(http, gateway, key, tagHeaders(gateway, tags), body, timeout, "LiteLLM");
     }
 
     /** LiteLLM's tags of a request, for its spend logs: {@code x-litellm-tags}. */

@@ -12840,8 +12840,8 @@ components:
           type: string
           description: |
             `GATEWAY_NOT_CONFIGURED`, `KEY_ERROR`, `BUDGET_SPENT`, `MODEL_NOT_ALLOWED`, `MODEL_PRICE_MISSING`, `FAILED`
-            (the gateway refused or did not answer in time), `UNREADABLE` (the model's answer is not one of the two it
-            may give) or `SECURITY_LEVEL` (the model may not read a conversation of that level, ADR-0131)
+            (the gateway refused or did not answer in time), `UNREADABLE` (the model's answer is not one of those it
+            may give), `TOO_LONG` (the call is longer than what the decision model reads) or `SECURITY_LEVEL` (the model may not read a conversation of that level, ADR-0131)
         detail: { type: string, description: The same in words }
     RunReviewSettingsRequest:
       type: object
