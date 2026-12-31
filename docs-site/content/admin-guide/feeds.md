@@ -38,10 +38,10 @@ Each item's delivery has these fields, for the triggers' conditions:
 | `/published`, `/updated` | Its dates, as the feed gives them |
 | `/author` | Its author, as the feed names them |
 | `/summary` | Its description or summary, else its content, HTML taken out, at most 20 000 characters |
-| `/category`, `/categories` | Its first category, and all of them (at most 20) |
+| `/category`, `/categories` | Its first category, and all of them (at most 20). A condition on either looks at every category |
 | `/feed/title`, `/feed/link`, `/feed/url` | The feed itself |
 
-A feed's mapping is fixed: the item's `/id` is the subject's key, `/title` its title and `/link` its URL, `/author` the sender's name and `/summary` the text. So each item is a conversation of its own. A condition such as `/category` **is one of** `critical`, `high` keeps a trigger to the items that matter.
+A feed's mapping is fixed: the item's `/id` is the subject's key, `/title` its title and `/link` its URL, `/author` the sender's name and `/summary` the text. So each item is a conversation of its own. A condition such as `/category` **is one of** `critical`, `high` keeps a trigger to the items that matter: it holds when any of the item's categories is one of them.
 
 ## What to expect
 

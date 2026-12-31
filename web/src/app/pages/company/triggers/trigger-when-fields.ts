@@ -365,8 +365,8 @@ export function schedulePreview(cron: string, zone: string, now = new Date()): s
       @if (d.source === 'FEED') {
         <p class="text-muted-foreground text-xs" data-testid="trigger-feed-items">
           Each new item of the feed starts a conversation: an item listed before the trigger was
-          active never does. An item’s fields are /title, /link, /summary, /author, /category (its
-          first), /categories and /published.
+          active never does. An item’s fields are /title, /link, /summary, /author, /category and
+          /published. A condition on /category looks at every category of the item.
         </p>
       } @else {
         <div class="flex min-w-0 flex-col gap-1.5">

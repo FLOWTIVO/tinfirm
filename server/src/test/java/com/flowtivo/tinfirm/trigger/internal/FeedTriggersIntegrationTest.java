@@ -106,7 +106,7 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(read(bench, systemId).status()).isEqualTo("IDLE");
             assertThat(FEEDS.countRequestsMatching(getRequestedFor(urlPathEqualTo(path)).build()).getCount()).isOne();
 
-            // The trigger: a feed trigger, with a condition on the item's (first) category; one event, DELIVERED.
+            // The trigger: a feed trigger, with a condition on the item's categories; one event, DELIVERED.
             String[] agent = agent(bench.member(), bench, "CVE agent", List.of());
             ApiResponse trigger = trigger(bench.member(), bench, "FEED", systemId, agent[0],
                     List.of(Map.of("pointer", "/category", "op", "IN", "values", List.of("critical", "high"))));
@@ -121,10 +121,10 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(seeded).isEqualTo(new FeedPolls.Outcome("SEEDED", 1, 0, 0, null));
             runner.expectNone("run.assign", NONE_WITHIN);
 
-            // Two new items: each is a delivery; the critical one fires the trigger.
+            // Two new items: each is a delivery; the critical one, by its second category, fires the trigger.
             serve(path, "\"v2\"", rss(item("CVE-2026-0003", "libxml2: an overflow", "Wed, 16 Dec 2026 10:00:00 GMT",
                     "low"), item("CVE-2026-0002", "OpenSSH: a <b>bypass</b> &amp; more", "Tue, 15 Dec 2026"
-                            + " 10:00:00 GMT", "critical"), item("CVE-2026-0001", "OpenSSL: a flaw in the handshake",
+                            + " 10:00:00 GMT", "openssh", "critical"), item("CVE-2026-0001", "OpenSSL: a flaw in the handshake",
                                     "Mon, 14 Dec 2026 10:00:00 GMT")));
             FeedPolls.Outcome read = read(bench, systemId);
             assertThat(read).isEqualTo(new FeedPolls.Outcome("READ", 3, 2, 1, null));
@@ -145,7 +145,8 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(deliveries.get("items").get(1).get("status").asString()).isEqualTo("FIRED");
             JsonNode body = deliveries.get("items").get(1).get("body");
             assertThat(body.get("link").asString()).isEqualTo("https://cve.example/CVE-2026-0002");
-            assertThat(body.get("category").asString()).isEqualTo("critical");
+            assertThat(body.get("category").asString()).isEqualTo("openssh");
+            assertThat(body.get("categories")).hasSize(2);
             assertThat(body.get("feed").get("url").asString()).isEqualTo(url);
             JsonNode feed = deliveries.get("feed");
             assertThat(feed.get("reading").asBoolean()).isTrue();

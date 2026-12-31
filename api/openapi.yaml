@@ -9738,7 +9738,7 @@ components:
           type: string
           nullable: true
           maxLength: 500
-          description: 'CONDITION: what the pointer reads in the body, as text, cut to 500 characters; null when it reads nothing (or an object, an array, null), or the pointer is invalid'
+          description: 'CONDITION: what the pointer reads in the body, as text, cut to 500 characters; null when it reads nothing (or an object, an array, null), or the pointer is invalid; the categories of a feed''s item, separated by commas'
     WebhookDeliveryPage:
       type: object
       required: [items]
@@ -15843,7 +15843,12 @@ components:
       required: [pointer, op]
       description: A condition on a webhook delivery's raw body (package 5, §5.12)
       properties:
-        pointer: { type: string, maxLength: 500, description: 'A JSON Pointer (RFC 6901), e.g. /issue/fields/priority' }
+        pointer:
+          type: string
+          maxLength: 500
+          description: |
+            A JSON Pointer (RFC 6901), e.g. /issue/fields/priority. A FEED trigger's /category and /categories read every
+            category of the item (ADR-0129): EQUALS and IN hold when any of them is a value
         op:
           type: string
           enum: [EQUALS, IN, PRESENT, ABSENT]
