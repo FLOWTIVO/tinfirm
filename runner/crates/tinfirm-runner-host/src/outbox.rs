@@ -148,22 +148,14 @@ impl Outbox {
     pub fn open_run(&self, accepted: RunAccepted) {
         let mut inner = self.lock();
         inner.replace(accepted.run_id, accepted.epoch);
-        inner.runs.push(RunQueue {
-            run_id: accepted.run_id,
-            epoch: accepted.epoch,
-            items: VecDeque::from([Item::Accepted {
-                msg: accepted,
-                sent_once: false,
-            }]),
-            next_unsent: 0,
-            last_seq: 0,
-            dropped: 0,
-            event_items: 0,
-            finished_pushed: false,
-            finished_sent_at: None,
-            held_until: None,
-            retries_ahead: 0,
-        });
+        let (run_id, epoch) = (accepted.run_id, accepted.epoch);
+        let first = Item::Accepted {
+            msg: accepted,
+            sent_once: false,
+        };
+        inner
+            .runs
+            .push(RunQueue::new(run_id, epoch, VecDeque::from([first]), 0));
         drop(inner);
         self.notify.notify_one();
     }
@@ -174,19 +166,9 @@ impl Outbox {
     pub fn resume_run(&self, run_id: Uuid, epoch: i64, last_seq: u64) {
         let mut inner = self.lock();
         inner.replace(run_id, epoch);
-        inner.runs.push(RunQueue {
-            run_id,
-            epoch,
-            items: VecDeque::new(),
-            next_unsent: 0,
-            last_seq,
-            dropped: 0,
-            event_items: 0,
-            finished_pushed: false,
-            finished_sent_at: None,
-            held_until: None,
-            retries_ahead: 0,
-        });
+        inner
+            .runs
+            .push(RunQueue::new(run_id, epoch, VecDeque::new(), last_seq));
         drop(inner);
         self.notify.notify_one();
     }
@@ -511,6 +493,23 @@ impl Inner {
 }
 
 impl RunQueue {
+    /// A queue that has sent none of its items; `last_seq` is the run's last event so far.
+    fn new(run_id: Uuid, epoch: i64, items: VecDeque<Item>, last_seq: u64) -> RunQueue {
+        RunQueue {
+            run_id,
+            epoch,
+            items,
+            next_unsent: 0,
+            last_seq,
+            dropped: 0,
+            event_items: 0,
+            finished_pushed: false,
+            finished_sent_at: None,
+            held_until: None,
+            retries_ahead: 0,
+        }
+    }
+
     /// `true` when `run.accepted` is the next item and has never been written.
     fn accepted_unsent(&self) -> bool {
         self.next_unsent == 0

@@ -834,6 +834,44 @@ pub struct SandboxFiles {
 }
 
 impl SandboxFiles {
+    /// Asks for a transfer over a stream of its own: the stream, the request's id and its answer
+    /// to come. `ask` makes the request of the two ids.
+    async fn begin(
+        &self,
+        ask: impl FnOnce(u64, u32) -> Control,
+    ) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let opened = self.state.stream()?;
+        let (id, answer) = self.state.pending();
+        if let Err(e) = self.state.send(id, &ask(id, opened.id())).await {
+            self.state.streams.abort(opened.id());
+            return Err(e);
+        }
+        Ok((opened, id, answer))
+    }
+
+    async fn begin_put(&self, dir: &str) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let dir = dir.to_string();
+        self.begin(|id, stream| Control::Put { id, stream, dir })
+            .await
+    }
+
+    async fn begin_get(
+        &self,
+        dir: &str,
+        paths: Vec<String>,
+        exclude: Vec<String>,
+    ) -> Result<(Opened, u64, oneshot::Receiver<Control>)> {
+        let dir = dir.to_string();
+        self.begin(|id, stream| Control::Get {
+            id,
+            stream,
+            dir,
+            paths,
+            exclude,
+        })
+        .await
+    }
+
     /// Packs `host_dir`, without `exclude`, into the sandbox's directory `dir`.
     pub async fn put_dir(
         &self,
@@ -842,18 +880,8 @@ impl SandboxFiles {
         exclude: Vec<String>,
         timeout: Duration,
     ) -> Result<()> {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_put(dir).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let put = Control::Put {
-            id,
-            stream,
-            dir: dir.to_string(),
-        };
-        if let Err(e) = self.state.send(id, &put).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let host_dir = host_dir.to_path_buf();
         let sent = tokio::time::timeout(
             timeout,
@@ -890,18 +918,8 @@ impl SandboxFiles {
     where
         R: tokio::io::AsyncRead + Unpin + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_put(dir).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let put = Control::Put {
-            id,
-            stream,
-            dir: dir.to_string(),
-        };
-        if let Err(e) = self.state.send(id, &put).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         self.state
             .streams
             .run_io(opened, archive, tokio::io::sink());
@@ -929,20 +947,8 @@ impl SandboxFiles {
     where
         W: tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_get(dir, paths, exclude).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let get = Control::Get {
-            id,
-            stream,
-            dir: dir.to_string(),
-            paths,
-            exclude,
-        };
-        if let Err(e) = self.state.send(id, &get).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let (whole_tx, whole) = oneshot::channel();
         self.state.streams.run_io(
             opened,
@@ -1055,20 +1061,8 @@ impl SandboxFiles {
         T: Send + 'static,
         F: FnOnce(&mut dyn std::io::Read) -> Result<T> + Send + 'static,
     {
-        let opened = self.state.stream()?;
+        let (opened, id, answer) = self.begin_get(dir, paths, exclude).await?;
         let stream = opened.id();
-        let (id, answer) = self.state.pending();
-        let get = Control::Get {
-            id,
-            stream,
-            dir: dir.to_string(),
-            paths,
-            exclude,
-        };
-        if let Err(e) = self.state.send(id, &get).await {
-            self.state.streams.abort(stream);
-            return Err(e);
-        }
         let received = tokio::time::timeout(
             timeout,
             files::receive(&self.state.streams, opened, consume),

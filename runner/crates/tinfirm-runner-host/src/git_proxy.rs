@@ -561,20 +561,7 @@ impl GitProxy {
             )
         })?;
         let addr = listener.local_addr()?;
-        let inner = Arc::new(Inner {
-            routes: Mutex::new(HashMap::new()),
-            mcp_routes: Mutex::new(HashMap::new()),
-            next_route: AtomicU64::new(1),
-            addr,
-            endpoint,
-            allow_http,
-            tls: OnceLock::new(),
-            shutdown: CancellationToken::new(),
-            limits,
-            peers: Mutex::new(HashMap::new()),
-            front: None,
-            published: tokio::sync::Mutex::new(None),
-        });
+        let inner = Arc::new(Inner::new(addr, endpoint, allow_http, limits, None));
         tokio::spawn(accept_loop(listener, inner.clone()));
         Ok(GitProxy { inner })
     }
@@ -607,20 +594,13 @@ impl GitProxy {
                 (Some(listener), addr)
             }
         };
-        let inner = Arc::new(Inner {
-            routes: Mutex::new(HashMap::new()),
-            mcp_routes: Mutex::new(HashMap::new()),
-            next_route: AtomicU64::new(1),
+        let inner = Arc::new(Inner::new(
             addr,
             endpoint,
             allow_http,
-            tls: OnceLock::new(),
-            shutdown: CancellationToken::new(),
             limits,
-            peers: Mutex::new(HashMap::new()),
-            front: Some(Arc::downgrade(front)),
-            published: tokio::sync::Mutex::new(None),
-        });
+            Some(Arc::downgrade(front)),
+        ));
         let front_limits = FrontLimits {
             max_connections: u32::try_from(limits.max_connections).unwrap_or(u32::MAX),
             header_read_ms: u64::try_from(limits.header_read_timeout.as_millis())
@@ -787,6 +767,29 @@ pub(crate) fn host_port(host: &str, port: u16) -> String {
 }
 
 impl Inner {
+    fn new(
+        addr: SocketAddr,
+        endpoint: Endpoint,
+        allow_http: bool,
+        limits: ListenerLimits,
+        front: Option<std::sync::Weak<SandboxFront>>,
+    ) -> Inner {
+        Inner {
+            routes: Mutex::new(HashMap::new()),
+            mcp_routes: Mutex::new(HashMap::new()),
+            next_route: AtomicU64::new(1),
+            addr,
+            endpoint,
+            allow_http,
+            tls: OnceLock::new(),
+            shutdown: CancellationToken::new(),
+            limits,
+            peers: Mutex::new(HashMap::new()),
+            front,
+            published: tokio::sync::Mutex::new(None),
+        }
+    }
+
     fn tls(&self) -> Arc<rustls::ClientConfig> {
         self.tls.get_or_init(tls_config).clone()
     }

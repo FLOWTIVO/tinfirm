@@ -285,6 +285,17 @@ impl BridgeRecord {
 }
 
 impl RunRecord {
+    /// The work came back from the sandbox: `repos` is how each repository (by `dir`) did.
+    fn set_collected(&mut self, repos: &[(String, CollectedRecord)]) {
+        self.collected = true;
+        for kept in &mut self.repos {
+            kept.collected = repos
+                .iter()
+                .find(|(dir, _)| *dir == kept.dir)
+                .map(|(_, collected)| collected.clone());
+        }
+    }
+
     pub fn run_id(&self) -> Uuid {
         self.assign.run_id
     }
@@ -872,13 +883,7 @@ impl RecordHandle {
     /// from this host's own disk. `true` once that is on disk: only then may the sandbox go.
     pub fn collected(&self, repos: &[(String, CollectedRecord)]) -> bool {
         self.update(|record| {
-            record.collected = true;
-            for kept in &mut record.repos {
-                kept.collected = repos
-                    .iter()
-                    .find(|(dir, _)| *dir == kept.dir)
-                    .map(|(_, collected)| collected.clone());
-            }
+            record.set_collected(repos);
             true
         })
     }
@@ -895,19 +900,13 @@ impl RecordHandle {
         cancelled: bool,
     ) -> bool {
         self.update(|record| {
-            record.collected = true;
+            record.set_collected(repos);
             record.version = RECORD_VERSION_END;
             record.end = Some(EndRecord {
                 leak,
                 cancelled,
                 ..EndRecord::default()
             });
-            for kept in &mut record.repos {
-                kept.collected = repos
-                    .iter()
-                    .find(|(dir, _)| *dir == kept.dir)
-                    .map(|(_, collected)| collected.clone());
-            }
             true
         })
     }

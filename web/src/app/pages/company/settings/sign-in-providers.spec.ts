@@ -122,9 +122,7 @@ describe('SignInProviders', () => {
     expect(text('[data-testid=sign-in-through-groupsso]')).toContain('Through its claim');
     expect(text('[data-testid=sign-in-provider-groupsso]')).toContain('its claim “groups” names');
     expect(text('[data-testid=sign-in-roles-groupsso]')).toContain('Admin · acme-admins');
-    expect(text('[data-testid=sign-in-roles-groupsso]')).toContain(
-      'Member · acme-users, acme-engineers',
-    );
+    expect(text('[data-testid=sign-in-roles-groupsso]')).toContain('Member · acme-users, acme-engineers');
     expect(text('[data-testid=sign-in-roles-groupsso]')).not.toContain('Viewer');
     expect(el().querySelector('[data-testid=sign-in-through-acmesso]')).toBeNull();
   });

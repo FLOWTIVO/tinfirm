@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+#[cfg(test)]
+use ring::digest;
+#[cfg(test)]
+use tinfirm_bridge::to_hex as hex;
 use tinfirm_protocol::{PSL_CONTENT_MAX_LEN, PSL_MAX_BYTES, PslUpdate};
 
 use crate::egress_proxy::Rule;
@@ -382,6 +386,10 @@ pub(crate) mod tests {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(bytes).unwrap();
         STANDARD.encode(encoder.finish().unwrap())
+    }
+
+    pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+        hex(digest::digest(&digest::SHA256, bytes).as_ref())
     }
 
     pub(crate) fn update_of(bytes: &[u8]) -> PslUpdate {
