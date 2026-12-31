@@ -211,7 +211,7 @@ class GitHubToolsTest extends ToolsTestSupport {
                         "Title", "agent/x-1", null, "Body")));
         assertThat(none.failure().kind()).isEqualTo(CallResult.Kind.INVALID);
         assertThat(none.failureMessage()).isEqualTo("A repository of a GIT system gets no change request: only "
-                + "GitHub and GitLab have an API for them");
+                + "GitHub, GitLab and Bitbucket have an API for them");
 
         GitHubStub.Issues github = GitHubStub.newIssues();
         Setup setup = setup("GITHUB", github.baseUrl());

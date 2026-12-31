@@ -56,6 +56,8 @@ import com.flowtivo.tinfirm.trigger.WaitingReason;
  * on their behalf in the last 7 days (a credential lent to its service account in place of the one its row named
  * included, {@link TriggerLendings}).</li>
  * <li>Its team: firings skipped in the last hour, and a pause for a broken account ({@code ACCOUNT_BROKEN}).</li>
+ * <li>Its author and its team: the rounds with the triggers it hears are used up on a subject, and the open conversation
+ * waits for a person ({@code ROUNDS_ENDED}, ADR-0140), for 30 days.</li>
  * <li>Its author and its team: notes its conversations proposed for its memory, to review ({@code MEMORY_REVIEW},
  * ADR-0063).</li>
  * <li>Admins: triggers paused {@code AUTHOR_LEFT}, to reassign; triggers paused for a service identity's broken
@@ -114,7 +116,7 @@ class TriggerInboxImpl implements InboxItems {
      *
      * @param reason    {@code PAUSED} and {@code WAITING} (with the reason as {@code detail}), {@code WIDENING},
      *                  {@code WRITE_BACK_DROPPED}, {@code FIRINGS_SKIPPED}, {@code CHANGED_BY_ADMIN} (the author's);
-     *                  {@code MEMORY_REVIEW} (the author's and the team's);
+     *                  {@code MEMORY_REVIEW} and {@code ROUNDS_ENDED} (the author's and the team's);
      *                  {@code TO_REASSIGN} and {@code POLL_WAITING} (admins'); {@code TRIGGER_REASSIGNED_TO_YOU} (the new
      *                  author's); {@code CREDENTIAL_EXPOSED_TO_OPEN_SOURCE} (the lender's, or the admins')
      * @param count     how many, where it counts: write-backs dropped, firings skipped, notes to review
@@ -195,6 +197,7 @@ class TriggerInboxImpl implements InboxItems {
             memory.proposalsOf(companyId, audience.keySet()).forEach((triggerId, waiting) -> items.add(new Need(
                     waiting.since(), triggerId, audience.get(triggerId).name(), "MEMORY_REVIEW", null,
                     waiting.count(), List.of(waiting.since()))));
+            audience.values().forEach(trigger -> roundsEnded(trigger, now, items));
             for (TriggerStore.AdminChange change : changes) {
                 if (toAccept.contains(change.triggerId())) {
                     continue;
@@ -305,6 +308,22 @@ class TriggerInboxImpl implements InboxItems {
             // A firing skipped after the dismissal is another key.
             items.add(new Need(now.minus(HOUR), trigger.id(), trigger.name(), "FIRINGS_SKIPPED", null,
                     skipped.count(), latest(skipped)));
+        }
+    }
+
+    /** The subjects on which other agents woke it as often as it lets them: one item each, until a person acts. */
+    private void roundsEnded(TriggerInfo trigger, Instant now, List<Need> items) {
+        List<FiringView> held = store.roundsWaiting(trigger, now.minus(Firings.ROUNDS_WAIT));
+        if (held.isEmpty()) {
+            return;
+        }
+        Set<UUID> open = new HashSet<>();
+        conversations.openOf(trigger.companyId(), trigger.id()).forEach(conversation -> open.add(conversation.id()));
+        for (FiringView firing : held) {
+            if (firing.conversationId() != null && open.contains(firing.conversationId())) {
+                items.add(new Need(firing.createdAt(), trigger.id(), trigger.name(), "ROUNDS_ENDED",
+                        firing.subjectKey(), trigger.hears().maxRounds(), List.of(firing.id())));
+            }
         }
     }
 

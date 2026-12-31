@@ -36,6 +36,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { managesCompany } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
+import { saveFile } from '../../../shared/files/save-file';
 import {
   costPhrase,
   formatTokens,
@@ -134,16 +135,6 @@ function browserZone(): string {
   } catch {
     return 'UTC';
   }
-}
-
-/** A text the browser saves as a file. */
-function saveText(text: string, name: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /**
@@ -612,7 +603,7 @@ export class SpendView {
     this.exporting.set(true);
     try {
       const csv = await this.api.invoke(getSpend$Csv, params);
-      saveText(csv, `spend-${params.from}-${params.to}.csv`, 'text/csv');
+      saveFile(new Blob([csv], { type: 'text/csv' }), `spend-${params.from}-${params.to}.csv`);
     } catch (error) {
       this.notify.error('Couldn’t export the spend', error);
     } finally {

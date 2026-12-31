@@ -29,6 +29,13 @@ class FixedToolsTest {
             assertThat(catalogue(host)).containsExactly("close:WRITE", "comment:WRITE", "get:READ", "label:WRITE",
                     "open_change_request:WRITE", "search:READ");
         }
+        assertThat(catalogue(SystemKind.LINEAR)).containsExactly("comment:WRITE", "get:READ", "label:WRITE",
+                "search:READ", "transition:WRITE");
+        // Bitbucket's pull requests have no labels.
+        for (SystemKind host : List.of(SystemKind.BITBUCKET_CLOUD, SystemKind.BITBUCKET_DC)) {
+            assertThat(catalogue(host)).containsExactly("close:WRITE", "comment:WRITE", "get:READ",
+                    "open_change_request:WRITE", "search:READ");
+        }
         // Slack's one tool, a read (the package 5 contract, open point 13); Teams and the webhook have none.
         assertThat(catalogue(SystemKind.SLACK)).containsExactly("history:READ");
         assertThat(FixedTools.tool(SystemKind.SLACK, "history").orElseThrow().replay()).isEqualTo(ToolReplay.SAFE);
@@ -70,6 +77,16 @@ class FixedToolsTest {
             .contains("wiki markup");
         assertThat(FixedTools.tool(SystemKind.JIRA_CLOUD, "comment").orElseThrow().description())
             .contains("document format");
+        assertThat(FixedTools.tool(SystemKind.LINEAR, "transition").orElseThrow().description())
+            .contains("another status of its team");
+        assertThat(FixedTools.tool(SystemKind.LINEAR, "search").orElseThrow().description()).contains("`team:ENG`");
+        assertThat(FixedTools.tool(SystemKind.LINEAR, "label").orElseThrow().description()).contains("is refused");
+        assertThat(FixedTools.tool(SystemKind.BITBUCKET_CLOUD, "search").orElseThrow().description())
+            .contains("`repo:acme/shop`");
+        assertThat(FixedTools.tool(SystemKind.BITBUCKET_DC, "get").orElseThrow().description())
+            .contains("one pull request", "PROJECT/repository#number");
+        assertThat(FixedTools.tool(SystemKind.BITBUCKET_DC, "close").orElseThrow().description())
+            .startsWith("Declines");
         assertThat(required(SystemKind.SLACK, "history")).containsExactly("channel");
         JsonNode history = FixedTools.tool(SystemKind.SLACK, "history").orElseThrow().inputSchema();
         assertThat(history.get("properties").get("limit").get("maximum").asInt()).isEqualTo(100);

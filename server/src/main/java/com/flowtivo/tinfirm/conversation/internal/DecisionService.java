@@ -20,6 +20,7 @@ import com.flowtivo.tinfirm.agent.EffectiveSettings;
 import com.flowtivo.tinfirm.agent.RepositoryAccess;
 import com.flowtivo.tinfirm.agent.Settings;
 import com.flowtivo.tinfirm.company.CompanySwitches;
+import com.flowtivo.tinfirm.conversation.ClientLevels;
 import com.flowtivo.tinfirm.conversation.ConversationCommands.Submitted;
 import com.flowtivo.tinfirm.conversation.ConversationEvents;
 import com.flowtivo.tinfirm.conversation.ConversationInfo;
@@ -42,7 +43,8 @@ import com.flowtivo.tinfirm.shared.web.ProblemCode;
 /**
  * The Decisions API (the package 3 contract, §5.8, §6): list, get and decide. A caller sees the decisions of the
  * conversations they see ({@code Conversations.maySee}: their person, OWNER in full); what they may not see is
- * {@code 404}; OWNER's reads of another person's decisions are audited ({@link OwnerReads}). Only the approver decides
+ * {@code 404}; OWNER's reads of another person's decisions, and an approver's of a call whose conversation they may
+ * not read (ADR-0124), are audited ({@link OwnerReads}). Only the approver decides
  * ({@link DecisionPresenter.Decider}, I15): anyone else who sees it gets {@code 409 CONVERSATION_BOUND}. A decision is
  * decided once (I16, {@code 409 DECISION_DECIDED}). What an approval does is done in the deciding transaction, but a
  * tool call and a change request, which call a system: they follow right after the commit ({@link ApprovedCalls}). The
@@ -80,10 +82,14 @@ class DecisionService {
 
     private final SubmissionKeys keys;
 
+    private final ClientLevels clientLevels;
+
     DecisionService(DecisionStore store, DecisionOps decisions, DecisionPresenter presenter, ApprovedCalls approved,
             ConversationCore core, Agents agents, Settings settings, Principals principals,
             CompanyAccessGuard companyAccess, OwnerReads ownerReads, ConversationsImpl conversations,
-            ApplicationEventPublisher events, CompanySwitches companySwitches, SubmissionKeys keys) {
+            ApplicationEventPublisher events, CompanySwitches companySwitches, SubmissionKeys keys,
+            ClientLevels clientLevels) {
+        this.clientLevels = clientLevels;
         this.conversations = conversations;
         this.events = events;
         this.companySwitches = companySwitches;
@@ -139,13 +145,23 @@ class DecisionService {
     @Transactional(readOnly = true)
     public Decision get(UUID companyId, ConversationView view, UUID decisionId) {
         CompanyAccess access = companyAccess.require(companyId, CompanyPermission.VIEW_COMPANY);
+        UUID userId = CurrentActor.requireUser().id();
         Visible visible = visible(access, decisionId, view);
+        recordRead(access, userId, visible);
+        return present(visible.decision(), presenter.decider(access, userId), visible.reads());
+    }
+
+    /**
+     * The decision is answered with its content: the read of another person's is on record, OWNER's and that of an
+     * approver who may not read the conversation (ADR-0124, decision 4), also when it answers a {@code decide}.
+     */
+    private void recordRead(CompanyAccess access, UUID userId, Visible visible) {
         if (visible.reads()) {
-            ownerReads.read(access, CurrentActor.requireUser().id(), visible.conversation(),
-                    OwnerReads.What.DECISIONS);
+            ownerReads.read(access, userId, visible.conversation(), OwnerReads.What.DECISIONS);
         }
-        return present(visible.decision(), presenter.decider(access, CurrentActor.requireUser().id()),
-                visible.reads());
+        else {
+            ownerReads.approval(userId, visible.conversation(), visible.decision().id());
+        }
     }
 
     /** The decision as the caller sees it: an approver who may not read its conversation, without its content. */
@@ -191,12 +207,13 @@ class DecisionService {
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
         }
-        if (view == ConversationView.CLIENT && visible.conversation().securityLevel().above(SecurityLevel.STANDARD)) {
-            // ADR-0131, decision 6: an AI client is answered as a cloud model, which is not shown the question or the
-            // call of a conversation above Standard, so the person decides it where they can read it.
+        if (view == ConversationView.CLIENT && visible.conversation().securityLevel().above(SecurityLevel.STANDARD)
+                && visible.conversation().securityLevel().above(clientLevels.shownIn(companyId))) {
+            // ADR-0131, decisions 6 and 8: an AI client that the company does not show such a conversation has seen
+            // neither the question nor the call, so the person decides it where they can read it.
             throw ApiException.conflict(ProblemCode.DECIDE_IN_APP, "This conversation is "
                     + visible.conversation().securityLevel().label() + ": its questions and approvals are shown and "
-                    + "decided in Tinfirm, not through an AI client",
+                    + "decided in Tinfirm, not through this AI client",
                     Map.of("conversationId", visible.conversation().id().toString(), "decisionId",
                             visible.decision().id().toString()));
         }
@@ -220,11 +237,13 @@ class DecisionService {
                 SubmissionKeys.Operation.decideDecision, SubmissionKeys.requestSha256("POST", "/api/companies/"
                         + companyId + "/decisions/" + decisionId + "/decide", request));
         if (claim instanceof SubmissionKeys.Claim.Replay) {
+            recordRead(access, userId, visible);
             return new Submitted<>(present(store.find(decisionId).orElseThrow(DecisionService::notFound),
                     decider, visible.reads()), true);
         }
         decideAs(companyId, userId, visible.conversation(), decisionId, request, Objects.requireNonNull(caller), via);
         keys.made(claim, SubmissionKeys.DECISION, decisionId);
+        recordRead(access, userId, visible);
         return new Submitted<>(present(store.find(decisionId).orElseThrow(), decider, visible.reads()), false);
     }
 

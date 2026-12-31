@@ -53,6 +53,7 @@ import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.TriggerAccount;
 import com.flowtivo.tinfirm.trigger.TriggerEvent;
 import com.flowtivo.tinfirm.trigger.TriggerEventSpec;
+import com.flowtivo.tinfirm.trigger.TriggerHears;
 import com.flowtivo.tinfirm.trigger.TriggerInfo;
 import com.flowtivo.tinfirm.trigger.TriggerRepeat;
 import com.flowtivo.tinfirm.trigger.TriggerResults;
@@ -181,7 +182,7 @@ class TriggerEditor {
             String instruction, List<RowInput> rows, UUID payerPrincipalId, @Nullable AgentSettingsRequest settings,
             @Nullable UUID teamGroupId, @Nullable TriggerResults results, @Nullable Integer maxFiringsPerHour,
             boolean acknowledgeOpenEvents, List<ChannelInput> channels, ChannelSources.@Nullable Joined joined,
-            List<WebhookCondition> webhookConditions) {
+            List<WebhookCondition> webhookConditions, TriggerHears hears) {
 
         Draft {
             events = List.copyOf(events);
@@ -200,7 +201,7 @@ class TriggerEditor {
                 @Nullable Integer maxFiringsPerHour, boolean acknowledgeOpenEvents) {
             this(name, source, systemId, events, subject, scope, conditions, repeat, schedule, agentId, agentVersion,
                     instruction, rows, payerPrincipalId, settings, teamGroupId, results, maxFiringsPerHour,
-                    acknowledgeOpenEvents, List.of(), null, List.of());
+                    acknowledgeOpenEvents, List.of(), null, List.of(), TriggerHears.NONE);
         }
     }
 
@@ -245,16 +246,27 @@ class TriggerEditor {
      * @param audience a channel trigger's askers in words: "any member of Acme in #support"; a webhook trigger's:
      *                 "anyone who can make Acme Desk call its webhook"
      * @param webhookConditions a webhook trigger's conditions on the raw body; none for another source
+     * @param hears    the triggers a tracker trigger also hears, all of them live; none for another source
      */
     record Definition(String name, TriggerSource source, @Nullable SystemInfo system, List<TriggerEventSpec> events,
             TriggerSubject subject, @Nullable String scope, List<ConditionGroup> conditions, TriggerRepeat repeat,
             @Nullable Schedule schedule, @Nullable ScheduleInput scheduleInput, String instruction,
             TriggerResults results, List<ChannelInput> channels, @Nullable String audience,
-            List<WebhookCondition> webhookConditions) {
+            List<WebhookCondition> webhookConditions, TriggerHears hears) {
 
         Definition {
             channels = List.copyOf(channels);
             webhookConditions = List.copyOf(webhookConditions);
+        }
+
+        /** A definition that hears no other trigger. */
+        Definition(String name, TriggerSource source, @Nullable SystemInfo system, List<TriggerEventSpec> events,
+                TriggerSubject subject, @Nullable String scope, List<ConditionGroup> conditions, TriggerRepeat repeat,
+                @Nullable Schedule schedule, @Nullable ScheduleInput scheduleInput, String instruction,
+                TriggerResults results, List<ChannelInput> channels, @Nullable String audience,
+                List<WebhookCondition> webhookConditions) {
+            this(name, source, system, events, subject, scope, conditions, repeat, schedule, scheduleInput,
+                    instruction, results, channels, audience, webhookConditions, TriggerHears.NONE);
         }
 
         /** A definition without webhook conditions. */
@@ -329,7 +341,7 @@ class TriggerEditor {
             .orElseThrow(() -> ApiException.notFound("Agent not found"));
 
         // 2. The source and the definition; a channel trigger's channels, for the author (package 5, §5.7).
-        Definition definition = definition(companyId, draft, now);
+        Definition definition = definition(companyId, draft, existing, now);
         if (definition.source() == TriggerSource.CHANNEL) {
             definition = channels(companyId, author, definition, draft, agent, existing);
         }
@@ -448,10 +460,13 @@ class TriggerEditor {
     }
 
     /** The source and the rules of ADR-0043, or a schedule's cron and zone (§5.2 step 2). */
-    Definition definition(UUID companyId, Draft draft, Instant now) {
+    Definition definition(UUID companyId, Draft draft, @Nullable TriggerInfo existing, Instant now) {
         String name = TriggerRules.name(draft.name());
         String instruction = TriggerRules.instruction(draft.instruction());
         TriggerResults results = draft.results() != null ? draft.results() : TriggerResults.DEFAULT;
+        if (draft.source() != TriggerSource.TRACKER && draft.hears().any()) {
+            throw TriggerRules.invalid("only a TRACKER trigger hears other triggers");
+        }
         if (draft.source() == TriggerSource.SCHEDULE) {
             if (draft.systemId() != null || !draft.events().isEmpty() || draft.scope() != null
                     || !draft.conditions().isEmpty()) {
@@ -491,19 +506,40 @@ class TriggerEditor {
             .orElseThrow(() -> ApiException.validation("systemId is not a company system"));
         if (!TriggerRules.TRACKERS.contains(system.kind())) {
             throw ApiException.badRequest(ProblemCode.SYSTEM_KIND_INVALID, "A trigger belongs to a tracker: a "
-                    + "system of kind JIRA_DC, JIRA_CLOUD, GITHUB or GITLAB, not " + system.kind());
+                    + "system of kind JIRA_DC, JIRA_CLOUD, GITHUB, GITLAB, LINEAR, BITBUCKET_CLOUD or "
+                    + "BITBUCKET_DC, not " + system.kind());
         }
         List<TriggerEventSpec> events = TriggerRules.events(system.kind(), draft.events());
         TriggerSubject subject = TriggerRules.subject(system.kind(), draft.subject(), events);
         String scope = TriggerRules.scope(system.kind(), draft.scope());
         List<ConditionGroup> conditions = TriggerRules.conditions(system.kind(), draft.conditions());
-        TriggerRules.requireSatisfiable(events, conditions);
+        TriggerHears hears = hears(companyId, draft.hears(), existing);
+        TriggerRules.requireSatisfiable(events, conditions, hears.any());
         TriggerResults checkedResults = new TriggerResults(results.comment(), results.review(),
                 TriggerRules.actions(system.kind(), "onSuccess", results.onSuccess()),
                 TriggerRules.actions(system.kind(), "onFailure", results.onFailure()));
         return new Definition(name, TriggerSource.TRACKER, system, events, subject, scope, conditions,
                 draft.repeat() != null ? draft.repeat() : TriggerRepeat.EVERY_TIME, null, null, instruction,
-                checkedResults, List.of(), null);
+                checkedResults, List.of(), null, List.of(), hears);
+    }
+
+    /**
+     * The triggers it hears (ADR-0140): live triggers on a tracker. One that the trigger heard before and that was
+     * deleted since is dropped; a new one that is none of these is refused.
+     */
+    private TriggerHears hears(UUID companyId, TriggerHears requested, @Nullable TriggerInfo existing) {
+        TriggerHears checked = TriggerRules.hears(existing != null ? existing.id() : null, requested);
+        List<UUID> live = new ArrayList<>();
+        for (UUID id : checked.triggerIds()) {
+            if (store.find(companyId, id).filter(TriggerInfo::live)
+                .filter(heard -> heard.source() == TriggerSource.TRACKER).isPresent()) {
+                live.add(id);
+            }
+            else if (existing == null || !existing.hears().triggerIds().contains(id)) {
+                throw TriggerRules.invalid("it hears live triggers on a tracker only, not " + id);
+            }
+        }
+        return new TriggerHears(live, checked.maxRounds());
     }
 
     /** Each row through {@code Accounts.bind(Trigger)}, for the author (§5.2 step 3, T1). */
@@ -775,8 +811,10 @@ class TriggerEditor {
             case ISSUE -> "issues";
             case CHANGE_REQUEST -> definition.system() != null && definition.system().kind() == SystemKind.GITLAB
                     ? "merge requests" : "pull requests";
-            case ANY -> definition.system() != null && TriggerRules.jira(definition.system().kind()) ? "issues"
-                    : "issues and change requests";
+            case ANY -> definition.system() == null || definition.system().kind().codeHost()
+                    ? definition.system() != null && definition.system().kind().bitbucket() ? "pull requests"
+                            : "issues and change requests"
+                    : "issues";
         };
         return subjects + " in " + place;
     }

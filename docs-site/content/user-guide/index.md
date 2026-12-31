@@ -47,7 +47,7 @@ The conversation keeps the accounts it started with until it ends. [Concepts](..
 
 ### Automate
 
-- [Write a trigger](triggers.md): start an agent when something happens in Jira, GitHub, GitLab, a chat channel or a webhook, or on a schedule.
+- [Write a trigger](triggers.md): start an agent when something happens in Jira, Linear, GitHub, GitLab, Bitbucket, a chat channel or a webhook, or on a schedule.
 
 ### Your accounts
 

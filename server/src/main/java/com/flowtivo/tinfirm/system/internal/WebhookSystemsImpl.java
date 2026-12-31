@@ -41,9 +41,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * {@link WebhookSystems} (the package 5 contract, §3.1, §5.12): the webhook columns of {@code external_system} (V019)
- * and its kind's settings ({@code scheme}, {@code secretHeader}, {@code mapping}, {@code maxPerMinute}), under
- * row-level security. Its secrets are managed company secrets ({@code WEBHOOK_SECRET_{HANDLE}}, {@link #secretName})
- * that Tinfirm generates: the Secrets API neither replaces nor deletes them while the system keeps them
+ * and its kind's settings ({@code scheme}, {@code secretHeader}, {@code signature}, {@code mapping},
+ * {@code maxPerMinute}), under row-level security. Its secrets are managed company secrets ({@code WEBHOOK_SECRET_{HANDLE}}, {@link #secretName})
+ * that Tinfirm generates or an admin enters: the Secrets API neither replaces nor deletes them while the system keeps them
  * ({@link SystemSecretKeeper}), and they go with the system.
  */
 @Component
@@ -155,7 +155,7 @@ class WebhookSystemsImpl implements WebhookSystems {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public String rotate(UUID companyId, UUID systemId, boolean revokePrevious) {
+    public String rotate(UUID companyId, UUID systemId, boolean revokePrevious, @Nullable String entered) {
         Row row = row(companyId, systemId, true).orElseThrow(() -> new IllegalArgumentException(
                 "No webhook system " + systemId));
         Instant now = time.now();
@@ -165,7 +165,7 @@ class WebhookSystemsImpl implements WebhookSystems {
         if (revokePrevious && row.secretId() != null) {
             secrets.delete(companyId, row.secretId());
         }
-        String value = newSecret();
+        String value = entered != null ? entered : newSecret();
         UUID id = secrets.create(companyId, secretName(row.system().handle()), "The signing secret of the webhook "
                 + "system " + row.system().handle(), value);
         boolean keepPrevious = !revokePrevious && row.secretId() != null;
@@ -184,6 +184,9 @@ class WebhookSystemsImpl implements WebhookSystems {
             .detail("previousUntil", previousUntil != null ? previousUntil.toString() : null);
         if (revokePrevious) {
             audit.detail("revokedPrevious", true);
+        }
+        if (entered != null) {
+            audit.detail("entered", true);
         }
         auditLog.record(audit.build());
         return value;
@@ -245,13 +248,19 @@ class WebhookSystemsImpl implements WebhookSystems {
 
     /** The settings of a webhook system as stored, from the checked request. */
     static ObjectNode settings(ObjectNode settings, Scheme scheme, @Nullable String secretHeader,
-            Map<String, String> mapping, @Nullable Integer maxPerMinute) {
+            @Nullable Signature signature, Map<String, String> mapping, @Nullable Integer maxPerMinute) {
         settings.put("scheme", scheme.name());
         if (scheme == Scheme.SECRET_HEADER) {
             settings.put("secretHeader", secretHeader != null ? secretHeader : DEFAULT_SECRET_HEADER);
         }
         else {
             settings.remove("secretHeader");
+        }
+        if (scheme == Scheme.BODY_SIGNATURE) {
+            settings.set("signature", signature(Objects.requireNonNull(signature)));
+        }
+        else {
+            settings.remove("signature");
         }
         settings.set("mapping", Json.tree(new LinkedHashMap<>(mapping)));
         if (maxPerMinute != null) {
@@ -261,6 +270,32 @@ class WebhookSystemsImpl implements WebhookSystems {
             settings.remove("maxPerMinute");
         }
         return settings;
+    }
+
+    private static JsonNode signature(Signature signature) {
+        Map<String, String> stored = new LinkedHashMap<>();
+        stored.put("header", signature.header());
+        stored.put("encoding", signature.encoding().name());
+        if (signature.prefix() != null) {
+            stored.put("prefix", signature.prefix());
+        }
+        if (signature.deliveryIdHeader() != null) {
+            stored.put("deliveryIdHeader", signature.deliveryIdHeader());
+        }
+        if (signature.timestamp() != null) {
+            stored.put("timestamp", signature.timestamp());
+        }
+        return Json.tree(stored);
+    }
+
+    private static @Nullable Signature signature(@Nullable JsonNode node) {
+        String header = node != null ? Json.text(node, "header") : null;
+        if (node == null || header == null) {
+            return null;
+        }
+        return new Signature(header, Encoding.valueOf(Objects.requireNonNullElse(Json.text(node, "encoding"),
+                Encoding.HEX.name())), Json.text(node, "prefix"), Json.text(node, "deliveryIdHeader"),
+                Json.text(node, "timestamp"));
     }
 
     static WebhookSystem system(UUID id, UUID companyId, String name, String handle, boolean paused,
@@ -280,7 +315,9 @@ class WebhookSystemsImpl implements WebhookSystems {
         String header = Json.text(settings, "secretHeader");
         return new WebhookSystem(id, companyId, name, handle, paused,
                 scheme != null ? Scheme.valueOf(scheme) : Scheme.STANDARD,
-                header != null ? header : DEFAULT_SECRET_HEADER, mapping, max, secretSetAt, previousUntil);
+                header != null ? header : DEFAULT_SECRET_HEADER,
+                settings != null ? signature(settings.get("signature")) : null, mapping, max, secretSetAt,
+                previousUntil, null, null);
     }
 
     /**
@@ -289,8 +326,8 @@ class WebhookSystemsImpl implements WebhookSystems {
      */
     static WebhookSystem feed(UUID id, UUID companyId, String name, String handle, boolean paused, String url,
             @Nullable JsonNode settings) {
-        return new WebhookSystem(id, companyId, name, handle, paused, Scheme.FEED, DEFAULT_SECRET_HEADER, FEED_MAPPING,
-                null, null, null, url, feedInterval(settings));
+        return new WebhookSystem(id, companyId, name, handle, paused, Scheme.FEED, DEFAULT_SECRET_HEADER, null,
+                FEED_MAPPING, null, null, null, url, feedInterval(settings));
     }
 
     /** A feed's interval: its {@code pollIntervalSeconds}, held to 30 to 3600 seconds, else the default (ADR-0129). */

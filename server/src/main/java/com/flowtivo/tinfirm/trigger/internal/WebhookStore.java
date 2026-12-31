@@ -37,17 +37,20 @@ class WebhookStore {
 
     /**
      * A new delivery, {@code NO_TRIGGER} until its firings say otherwise; empty when its id is known already for the
-     * system (C3): {@code ON CONFLICT DO NOTHING}.
+     * system (C3), or its signed body is (ADR-0136): {@code ON CONFLICT DO NOTHING}.
+     *
+     * @param signedBody the SHA-256 of a {@code BODY_SIGNATURE} delivery's body, which each system takes once; null for
+     *                   every other scheme
      */
     Optional<UUID> insert(UUID id, UUID companyId, UUID systemId, String deliveryId, @Nullable Instant signedAt,
-            Instant receivedAt, String body, int bodyBytes) {
+            Instant receivedAt, String body, int bodyBytes, byte @Nullable [] signedBody) {
         return jdbc.sql("""
                 INSERT INTO webhook_delivery (id, company_id, system_id, delivery_id, signed_at, received_at, status,
-                                              body, body_bytes)
-                VALUES (?, ?, ?, ?, ?, ?, 'NO_TRIGGER', CAST(? AS jsonb), ?)
-                ON CONFLICT (system_id, delivery_id) DO NOTHING
+                                              body, body_bytes, body_sha256)
+                VALUES (?, ?, ?, ?, ?, ?, 'NO_TRIGGER', CAST(? AS jsonb), ?, ?)
+                ON CONFLICT DO NOTHING
                 RETURNING id""")
-            .params(id, companyId, systemId, deliveryId, ts(signedAt), ts(receivedAt), body, bodyBytes)
+            .params(id, companyId, systemId, deliveryId, ts(signedAt), ts(receivedAt), body, bodyBytes, signedBody)
             .query(UUID.class)
             .optional();
     }

@@ -1,7 +1,8 @@
 /**
  * A webhook's sender for the e2e runs (W6): posts a delivery to `/api/hooks/{systemId}` signed as Standard Webhooks
  * sign (`v1,` and the base64 HMAC-SHA256 of `{id}.{timestamp}.{body}`, keyed with the secret decoded after
- * `whsec_`), or with the secret in a header. TEST FIXTURE ONLY.
+ * `whsec_`), with the secret in a header, or as Linear signs (ADR-0136): the hexadecimal HMAC-SHA256 of the body in
+ * `Linear-Signature`, keyed with the secret's text. TEST FIXTURE ONLY.
  */
 import { createHmac, randomUUID } from 'node:crypto';
 
@@ -15,12 +16,15 @@ export async function deliverWebhook(
   systemId: string,
   secret: string,
   payload: Record<string, unknown>,
-  options: { header?: string } = {},
+  options: { header?: string; linear?: { delivery: string } } = {},
 ): Promise<WebhookAnswer> {
   const body = JSON.stringify(payload);
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (options.header) {
     headers[options.header] = secret;
+  } else if (options.linear) {
+    headers['linear-signature'] = createHmac('sha256', secret).update(body).digest('hex');
+    headers['linear-delivery'] = options.linear.delivery;
   } else {
     const id = `msg_${randomUUID()}`;
     const timestamp = String(Math.floor(Date.now() / 1000));

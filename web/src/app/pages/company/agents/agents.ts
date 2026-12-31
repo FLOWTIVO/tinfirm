@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBot,
   lucideCircleArrowUp,
+  lucideFileInput,
+  lucideLayoutTemplate,
   lucideMessageSquare,
   lucidePause,
   lucidePencil,
@@ -27,6 +29,7 @@ import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
+import { AgentImportDialog } from './agent-import-dialog';
 import { runtimesText } from './agent-labels';
 
 const PAGE_SIZE = 100;
@@ -45,6 +48,7 @@ const SHOWN: readonly SegmentedOption[] = [
  * new version for the reader to review, and to its editors how many of its skills have a newer
  * version in the library (`skillUpdates`); it offers Talk to and My settings to whoever may use it
  * and Edit to whoever may edit it. Rights are the server's answers (`usableByMe`, `editableByMe`).
+ * A new agent starts empty, from a template, or from a file (ADR-0139).
  */
 @Component({
   selector: 'app-agents',
@@ -54,6 +58,7 @@ const SHOWN: readonly SegmentedOption[] = [
     HlmButton,
     HlmEmptyImports,
     HlmSpinner,
+    AgentImportDialog,
     ErrorState,
     ListSkeleton,
     PageHeader,
@@ -64,6 +69,8 @@ const SHOWN: readonly SegmentedOption[] = [
     provideIcons({
       lucideBot,
       lucideCircleArrowUp,
+      lucideFileInput,
+      lucideLayoutTemplate,
       lucideMessageSquare,
       lucidePause,
       lucidePencil,
@@ -82,6 +89,25 @@ const SHOWN: readonly SegmentedOption[] = [
         description="The AI agents you talk to. An agent holds no credentials: it acts as whoever uses it."
       >
         @if (member()) {
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            data-testid="import-agent"
+            (click)="importing.set(true)"
+          >
+            <ng-icon name="lucideFileInput" aria-hidden="true" />
+            Import
+          </button>
+          <a
+            hlmBtn
+            variant="outline"
+            data-testid="agent-templates"
+            [routerLink]="['/c', companyId, 'agents', 'templates']"
+          >
+            <ng-icon name="lucideLayoutTemplate" aria-hidden="true" />
+            Templates
+          </a>
           <a hlmBtn data-testid="new-agent" [routerLink]="['/c', companyId, 'agents', 'new']">
             <ng-icon name="lucidePlus" aria-hidden="true" />
             New agent
@@ -129,15 +155,26 @@ const SHOWN: readonly SegmentedOption[] = [
           </div>
           @if (member()) {
             <div hlmEmptyContent>
-              <a
-                hlmBtn
-                variant="outline"
-                size="sm"
-                [routerLink]="['/c', companyId, 'agents', 'new']"
-              >
-                <ng-icon name="lucidePlus" aria-hidden="true" />
-                Create an agent
-              </a>
+              <div class="flex flex-wrap justify-center gap-2">
+                <a
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  [routerLink]="['/c', companyId, 'agents', 'templates']"
+                >
+                  <ng-icon name="lucideLayoutTemplate" aria-hidden="true" />
+                  Start from a template
+                </a>
+                <a
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  [routerLink]="['/c', companyId, 'agents', 'new']"
+                >
+                  <ng-icon name="lucidePlus" aria-hidden="true" />
+                  Create an agent
+                </a>
+              </div>
             </div>
           }
         </div>
@@ -290,6 +327,13 @@ const SHOWN: readonly SegmentedOption[] = [
         }
       }
     </div>
+    @if (companyId) {
+      <app-agent-import-dialog
+        [companyId]="companyId"
+        [open]="importing()"
+        (closed)="importing.set(false)"
+      />
+    }
   `,
 })
 export class Agents {
@@ -307,6 +351,8 @@ export class Agents {
   /** A member who may work: a Viewer starts and edits nothing (ADR-0077). */
   protected readonly member = computed(() => mayWork(this.current.access()));
   protected readonly viewer = computed(() => isViewer(this.current.access()));
+
+  protected readonly importing = signal(false);
 
   protected readonly agents = pagedResource<AgentSummary, { companyId: string; usable: boolean }>({
     params: () => {

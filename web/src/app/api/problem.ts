@@ -84,6 +84,10 @@ export type ProblemCode =
   | 'SETTINGS_WIDEN'
   | 'AGENT_NOT_USABLE'
   | 'AGENT_NOT_EDITABLE'
+  | 'AGENT_TEST_CASE_LIMIT'
+  | 'AGENT_TEST_CASE_EXISTS'
+  | 'AGENT_TEST_RUNNING'
+  | 'CONVERSATION_IS_TEST'
   | 'AGENT_HAS_ACTIVE_RUNS'
   | 'NETWORK_HOST_LIMIT'
   // Conversations (package 3c, §15.7)
@@ -165,6 +169,7 @@ export type ProblemCode =
   | 'TRIGGER_PAUSED'
   | 'SUBJECT_NOT_VISIBLE'
   | 'TRIGGER_CONDITIONS_FAIL'
+  | 'ROUNDS_NOT_WAITING'
   // Agent memory (ADR-0063, §15.18)
   | 'MEMORY_FULL'
   // The skills library (ADR-0064, the skills contract §9)
@@ -292,6 +297,13 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   AGENT_NOT_USABLE:
     'This agent is not shared with you. Ask its owner to share it with you or your group.',
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can change this agent.',
+  AGENT_TEST_CASE_LIMIT:
+    'The agent has the most test cases it may have. Delete one you no longer need first.',
+  AGENT_TEST_CASE_EXISTS:
+    'The agent has a test case with this name, or one of this conversation, already.',
+  AGENT_TEST_RUNNING: 'The test still runs. Judge it once it has its result.',
+  CONVERSATION_IS_TEST:
+    'This is a test: it takes answers to the agent’s questions, and no other message.',
   AGENT_HAS_ACTIVE_RUNS:
     'A run of this agent is queued or running. Wait for it to finish or cancel it, then try again.',
   NETWORK_HOST_LIMIT: 'An agent may reach at most 100 network hosts.',
@@ -399,6 +411,8 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   TRIGGER_PAUSED: 'The trigger is paused, so it does not run.',
   SUBJECT_NOT_VISIBLE: 'The trigger’s account cannot read this issue, so it cannot run on it.',
   TRIGGER_CONDITIONS_FAIL: 'The issue does not meet the trigger’s scope or conditions.',
+  ROUNDS_NOT_WAITING:
+    'It does not wait for a person any more: it went on meanwhile, or its conversation ended.',
   MEMORY_FULL: 'The memory is full. Delete a note first, then accept this one.',
   SKILL_INVALID: 'The skill is not in the Agent Skills format.',
   SKILL_TOO_LARGE: 'The skill is too large.',

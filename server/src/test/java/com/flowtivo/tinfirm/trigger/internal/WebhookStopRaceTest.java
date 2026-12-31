@@ -105,7 +105,7 @@ class WebhookStopRaceTest extends ChatTestBench {
         JsonNode body = WebhookInbox.parse(bytes);
         assertThat(body).isNotNull();
         WebhookMapping.Result mapping = WebhookMapping.map(system, body);
-        String deliveryId = WebhookInbox.deliveryId(system, null, null, mapping, bytes);
+        String deliveryId = WebhookInbox.deliveryId(null, null, mapping, bytes);
         return receiver.receive(system, mapping, deliveryId, null, Instant.now(), raw, bytes.length, body);
     }
 

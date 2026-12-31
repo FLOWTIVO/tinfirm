@@ -42,7 +42,7 @@ class ConversationStore {
             + " result_next_steps::text AS result_next_steps, result_open_questions::text AS result_open_questions,"
             + " failure_class, failure_cause, created_at, updated_at, created_by, content_purged_at, erased_at,"
             + " trigger_id, author_principal_id, chain_depth, place_ref::text AS place_ref, branch, shadow,"
-            + " security_level";
+            + " security_level, agent_candidate_id";
 
     private static final String MESSAGE_COLUMNS = "id, company_id, conversation_id, kind, author_principal_id, body,"
             + " answers_open_questions, run_id, decision_id, unanswered, created_at, purged_at, external_id,"
@@ -205,9 +205,10 @@ class ConversationStore {
                                           payer_principal_id, model_access, subscription_host_id, subscription_label,
                                           workspace, granted_hosts, state, waiting_on, turn_count, created_at,
                                           updated_at, created_by, trigger_id, author_principal_id, chain_depth,
-                                          place_ref, branch, shadow, security_level)
+                                          place_ref, branch, shadow, security_level,
+                                          agent_candidate_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS varchar(260)[]),
-                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?)""")
+                        'OPEN', 'NONE', 0, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)""")
             .params(conversation.id(), conversation.companyId(), conversation.agentId(), conversation.key(),
                     conversation.title(), conversation.place().name(), conversation.origin().name(),
                     conversation.personPrincipalId(), subject != null ? subject.systemId() : null,
@@ -220,7 +221,7 @@ class ConversationStore {
                     conversation.grantedHosts().toArray(String[]::new), ts(conversation.createdAt()),
                     ts(conversation.updatedAt()), createdBy, conversation.triggerId(), conversation.authorPrincipalId(),
                     conversation.chainDepth(), placeRef, conversation.branch(), conversation.shadow(),
-                    conversation.securityLevel().name())
+                    conversation.securityLevel().name(), conversation.candidateId())
             .update();
     }
 
@@ -324,6 +325,8 @@ class ConversationStore {
             int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM conversation WHERE company_id = ?");
         List<Object> params = new ArrayList<>(List.of(companyId));
+        // A test is found on its agent's page (ADR-0138).
+        sql.append(" AND agent_candidate_id IS NULL");
         where(sql, params, filter);
         if (afterUpdatedAt != null && afterId != null) {
             sql.append(" AND (updated_at, id) < (?, ?)");
@@ -343,7 +346,7 @@ class ConversationStore {
                        count(*) AS conversations, count(*) FILTER (WHERE state = 'OPEN') AS open,
                        max(updated_at) AS last_activity
                   FROM conversation
-                 WHERE company_id = ? AND subject_key IS NOT NULL""");
+                 WHERE company_id = ? AND subject_key IS NOT NULL AND agent_candidate_id IS NULL""");
         List<Object> params = new ArrayList<>(List.of(companyId));
         if (systemId != null) {
             sql.append(" AND subject_system_id = ?");
@@ -593,6 +596,15 @@ class ConversationStore {
         return oldestFirst;
     }
 
+    /** The first message a person wrote in the conversation. */
+    Optional<MessageRow> firstOfPerson(UUID companyId, UUID conversationId) {
+        return jdbc.sql("SELECT " + MESSAGE_COLUMNS + " FROM message WHERE company_id = ? AND conversation_id = ?"
+                + " AND kind = 'PERSON' ORDER BY created_at, id LIMIT 1")
+            .params(companyId, conversationId)
+            .query(ConversationStore::message)
+            .optional();
+    }
+
     long countMessages(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT count(*) FROM message WHERE company_id = ? AND conversation_id = ?")
             .params(companyId, conversationId)
@@ -616,6 +628,15 @@ class ConversationStore {
             .params(companyId, runId)
             .query(ConversationStore::message)
             .list();
+    }
+
+    /** The run that has the person's first message as its request: the first turn's, or its latest retry's. */
+    Optional<UUID> runOfFirstMessage(UUID companyId, UUID conversationId) {
+        return jdbc.sql("SELECT run_id FROM message WHERE company_id = ? AND conversation_id = ? AND kind = 'PERSON'"
+                + " AND run_id IS NOT NULL ORDER BY created_at, id LIMIT 1")
+            .params(companyId, conversationId)
+            .query(UUID.class)
+            .optional();
     }
 
     /** The turn's run takes the waiting messages, also those on their way to the turn before it (steering). */
@@ -792,7 +813,7 @@ class ConversationStore {
                 nullableInstant(rs, "last_turn_at"), instant(rs, "created_at"), instant(rs, "updated_at"),
                 rs.getObject("trigger_id", UUID.class), rs.getObject("author_principal_id", UUID.class),
                 rs.getInt("chain_depth"), rs.getString("branch"), rs.getBoolean("shadow"),
-                SecurityLevel.valueOf(rs.getString("security_level")));
+                SecurityLevel.valueOf(rs.getString("security_level")), rs.getObject("agent_candidate_id", UUID.class));
         return new ConversationRow(info, rs.getString("result_outcome"), rs.getString("result_summary"),
                 ConversationJson.strings(rs.getString("result_next_steps")),
                 ConversationJson.strings(rs.getString("result_open_questions")), rs.getString("failure_class"),

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Page, TestInfo } from '@playwright/test';
 import type { Api } from '../harness/api';
 import { urls } from '../harness/config';
@@ -17,7 +19,8 @@ import {
  * its signing secret, sets its bot (which only the bot's own workspace may replace) and sees its channels; a member
  * links their Slack user through the sign-in link the bot sends, sees the link on Accounts and picks the agent of
  * their direct messages, and an admin removes the link on Members; an admin registers a webhook, maps it against a
- * sample, sees a delivery and rotates its secret. Slack is the harness's stub (slack-stub.ts): a bot token
+ * sample, sees a delivery and rotates its secret; an admin registers a feed that is not public and stores its token.
+ * Slack is the harness's stub (slack-stub.ts): a bot token
  * `xoxb-e2e-<TAG>-…` is the bot of the workspace `T<TAG>`. Every test makes its own systems, workspace and service
  * identity, and removes them.
  */
@@ -290,6 +293,138 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await admin.delete(apiPath(`/service-identities/${identity.id}`)).catch(() => undefined);
     }
   });
+  test('an admin registers a sender that signs its own way, and enters the secret it made', async ({
+    adminPage: page,
+    api,
+    apiPath,
+    appPath,
+  }, testInfo) => {
+    const name = `Linear ${unique(testInfo)}`;
+    const admin = await api('admin');
+    // The secret the sender made. TEST FIXTURE ONLY.
+    const secret = 'senders-own-test-secret';
+    let systemId: string | undefined;
+    try {
+      await page.goto(appPath('/systems'));
+      await page.getByTestId('register-system').click();
+      const dialog = page.getByRole('dialog', { name: 'Register a system' });
+      await dialog.getByRole('radio', { name: /^Webhook/ }).check();
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByRole('radio', { name: /^Signed the sender’s own way/ }).check();
+      await dialog.getByRole('button', { name: 'Linear', exact: true }).click();
+      await expect(dialog.getByLabel('Signature header')).toHaveValue('Linear-Signature');
+      await expect(dialog.getByLabel('Time it was sent, in the body')).toHaveValue(
+        '/webhookTimestamp',
+      );
+      await check(page, testInfo, 'register-webhook-own-signature', true);
+      await dialog.getByRole('button', { name: 'Register' }).click();
+      const shown = page.getByRole('dialog', { name: `${name} is registered` });
+      await expect(shown.getByTestId('webhook-own-secret-hint')).toBeVisible();
+      await shown.getByRole('button', { name: 'I have copied the secret' }).click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      systemId = page.url().split('/').pop()!;
+
+      // The sender's own secret, in place of Tinfirm's.
+      await page.getByTestId('rotate-secret').click();
+      const rotate = page.getByRole('alertdialog', { name: `Rotate the secret of ${name}?` });
+      await rotate.getByLabel(/^Enter the secret the sender made/).check();
+      await rotate.getByLabel('The sender’s secret').fill(secret);
+      await check(page, testInfo, 'webhook-own-secret', true);
+      await rotate.getByRole('button', { name: 'Use this secret' }).click();
+      await expect(rotate).toBeHidden();
+      await expect(page.getByTestId('webhook-scheme-shown')).toContainText('Linear-Signature');
+      await page.getByTestId('webhook-setup').scrollIntoViewIfNeeded();
+      await check(page, testInfo, 'webhook-own-signature');
+
+      const body = { type: 'Issue', action: 'create', webhookTimestamp: Date.now() };
+      const deliver = (payload: Record<string, unknown>, delivery: string, key = secret) =>
+        deliverWebhook(urls.server, systemId!, key, payload, { linear: { delivery } });
+      expect((await deliver(body, 'd-1')).status).toBe(202);
+      // The same body under another id, one sent ten minutes ago, and one signed with another secret.
+      expect(await deliver(body, 'd-2')).toEqual({ status: 200, body: { duplicate: true } });
+      expect(
+        (await deliver({ ...body, webhookTimestamp: Date.now() - 600_000 }, 'd-3')).status,
+      ).toBe(401);
+      expect((await deliver({ ...body, n: 2 }, 'd-4', 'another-test-secret')).status).toBe(401);
+    } finally {
+      if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
+    }
+  });
+
+  test('an admin registers a feed that is not public, and Tinfirm reads it with its token', async ({
+    adminPage: page,
+    api,
+    apiPath,
+    appPath,
+  }, testInfo) => {
+    const name = `Private feed ${unique(testInfo)}`;
+    const admin = await api('admin');
+    // The token the feed's host gave. TEST FIXTURE ONLY.
+    const token = 'feed-reader-test-token';
+    const feed = createServer((request, response) => {
+      if (request.headers['private-token'] !== token) {
+        response.writeHead(401).end();
+        return;
+      }
+      response
+        .writeHead(200, { 'content-type': 'application/rss+xml' })
+        .end(
+          '<rss version="2.0"><channel><title>Releases</title><link>https://git.example.test</link>' +
+            '<item><guid>v1</guid><title>Version 1</title></item></channel></rss>',
+        );
+    });
+    await new Promise<void>((listening) => feed.listen(0, '127.0.0.1', listening));
+    const host = `127.0.0.1:${(feed.address() as AddressInfo).port}`;
+    let systemId: string | undefined;
+    try {
+      await page.goto(appPath('/systems'));
+      await page.getByTestId('register-system').click();
+      const dialog = page.getByRole('dialog', { name: 'Register a system' });
+      await dialog.getByRole('radio', { name: /^Feed/ }).check();
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByLabel('Name').fill(name);
+      await dialog.getByLabel('Feed URL').fill(`http://${host}/releases.atom`);
+      await dialog.getByTestId('system-next').click();
+      await dialog.getByRole('button', { name: 'Register' }).click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      systemId = page.url().split('/').pop()!;
+
+      await page.getByTestId('health-test-feed').click();
+      await expect(page.getByTestId('test-result')).toContainText('it is not public');
+
+      await page.getByTestId('set-feed-token').click();
+      const add = page.getByRole('dialog', { name: 'Add the feed’s token' });
+      await expect(add).toContainText(`sends it to ${host} only`);
+      await add.getByLabel('How the feed takes it').selectOption('HEADER');
+      await add.getByLabel('Header').fill('PRIVATE-TOKEN');
+      await add.getByLabel('Token').fill(token);
+      await check(page, testInfo, 'feed-token', true);
+      await add.getByRole('button', { name: 'Store and test' }).click();
+      await expect(add).toBeHidden();
+      await expect(page.getByTestId('test-result')).toContainText('Read 1 item');
+      await expect(page.getByTestId('feed-token')).toContainText('In the header PRIVATE-TOKEN');
+      await check(page, testInfo, 'feed-with-token');
+
+      // Another host never gets it.
+      await page.getByTestId('change-feed').click();
+      const change = page.getByRole('dialog', { name: `Change ${name}` });
+      await change.getByLabel('Feed URL').fill('https://feeds.example.test/releases.atom');
+      await expect(change.getByTestId('system-feed-token-warning')).toBeVisible();
+      await check(page, testInfo, 'feed-token-lost', true);
+      await change.getByRole('button', { name: 'Cancel' }).click();
+      await expect(change).toBeHidden();
+
+      await page.getByTestId('remove-feed-token').click();
+      await page.getByTestId('confirm-remove-feed-token').click();
+      await expect(page.getByTestId('feed-token')).toContainText('None: read as a public feed');
+    } finally {
+      if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
+      feed.close();
+    }
+  });
+
   test('an admin registers a webhook, maps it against a sample, sees a delivery and rotates its secret', async ({
     adminPage: page,
     api,
@@ -308,7 +443,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await dialog.getByTestId('system-next').click();
       await dialog.getByLabel('Name').fill(name);
       await dialog.getByTestId('system-next').click();
-      await expect(dialog.getByRole('radio', { name: /^Signed/ })).toBeChecked();
+      await expect(dialog.getByRole('radio', { name: 'Signed (Standard Webhooks)' })).toBeChecked();
       await check(page, testInfo, 'register-webhook', true);
       await dialog.getByRole('button', { name: 'Register' }).click();
 

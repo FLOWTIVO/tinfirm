@@ -43,6 +43,7 @@ describe('ModelAccess', () => {
     options: {
       tab?: string;
       served?: string[] | 'unconfigured';
+      withoutPrice?: string[];
       members?: Member[];
       identities?: ServiceIdentity[];
       access?: (id: string) => ModelAccessView;
@@ -72,7 +73,7 @@ describe('ModelAccess', () => {
     answerCompanyKey(options.companyKey);
     await answerBudgets(options.members ?? [], options.identities ?? [], options.access);
     await settle();
-    answerServed(options.served ?? SERVED);
+    answerServed(options.served ?? SERVED, options.withoutPrice);
     await settle();
     await fixture.whenStable();
   }
@@ -113,12 +114,22 @@ describe('ModelAccess', () => {
     await settle();
   }
 
-  function answerServed(served: string[] | 'unconfigured') {
+  function answerServed(
+    served: string[] | 'unconfigured',
+    withoutPrice: string[] = [],
+    withoutPriceAllowed: string[] = [],
+  ) {
     const req: TestRequest = http.expectOne(`${BASE}/model-settings/models`);
     if (served === 'unconfigured') {
       req.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'Conflict' });
     } else {
-      req.flush({ models: served });
+      req.flush({
+        models: served,
+        hosting: [],
+        withoutPrice,
+        withoutPriceAllowed,
+        decisionModels: [],
+      });
     }
   }
 
@@ -202,6 +213,45 @@ describe('ModelAccess', () => {
         Array.from(q('gateway-steps')!.querySelectorAll('li')).map((li) => li.dataset['step']),
       ).toHaveLength(3);
     }
+  });
+
+  it('says that models without a price are refused, and leads to where they are allowed', async () => {
+    await open(aModelSettings(), { withoutPrice: ['gpt-5.4', 'llama'] });
+    const notice = q('refused-without-price')!;
+    expect(notice.querySelector('h2')!.textContent!.trim()).toBe(
+      '2 models have no price, so agents can’t use them',
+    );
+    expect(text(notice)).toContain('no budget can limit it and Tinfirm refuses it');
+    expect(q('without-price-link')!.getAttribute('href')).toContain('tab=prices');
+    expect(text(el.querySelector('[data-section="prices"]'))).toBe(
+      'Models without a price 2 refused on every budget',
+    );
+  });
+
+  it('says nothing of prices while every model has one', async () => {
+    await open(aModelSettings());
+    expect(q('refused-without-price')).toBeNull();
+  });
+
+  it('drops the notice once an admin allowed each model, and reads the list again', async () => {
+    await open(aModelSettings(), { withoutPrice: ['gpt-5.4'] });
+    fixture.componentRef.setInput('tab', 'prices');
+    await settle();
+    const url = `${BASE}/model-settings/models-without-price`;
+    http.expectOne(url).flush({ items: [] });
+    await render();
+    el.querySelector<HTMLButtonElement>('[data-model="gpt-5.4"] button')!.click();
+    await settle();
+    const put = http.expectOne({ method: 'PUT', url });
+    expect(put.request.body).toEqual({ model: 'gpt-5.4', allowed: true });
+    put.flush({ items: [{ model: 'gpt-5.4', allowedAt: AT.earlier, allowedByName: 'Ada' }] });
+    await settle();
+    answerServed(SERVED, ['gpt-5.4'], ['gpt-5.4']);
+    await render();
+    expect(q('refused-without-price')).toBeNull();
+    expect(text(el.querySelector('[data-section="prices"]'))).toBe(
+      'Models without a price 1 allowed by name',
+    );
   });
 
   it('names no models at a gateway whose team provides the keys: each key has its own', async () => {
@@ -660,6 +710,7 @@ describe('ModelAccess', () => {
       ['Gateway Bundled · ready', '/', 'page'],
       ['Default budget $50 per 30 days · alerts at 80%, 100%', '/?tab=defaults', null],
       ['Members’ budgets 0 of their own', '/?tab=budgets', null],
+      ['Models without a price', '/?tab=prices', null],
       ['Where models run For Confidential and Restricted systems', '/?tab=hosting', null],
       ['Spend Nothing spent this month', '/?tab=spend', null],
     ]);

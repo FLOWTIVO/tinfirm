@@ -44,7 +44,7 @@ public final class ToolCalls {
                 CallResult<Subject.Posted> posted = tracker.comment(key, text(arguments, "body"), label);
                 yield answer(tool, system, posted, value -> ToolResults.commented(key, value),
                         posted.value() != null ? new ToolOutcome.Written(ToolOutcome.WriteKind.COMMENT, key,
-                                Long.toString(posted.value().id())) : null);
+                                posted.value().id()) : null);
             }
             case FixedTools.TRANSITION -> transition(tracker, system, tool, key, text(arguments, "transition"));
             case FixedTools.LABEL -> LabelCall.parse(tool, key, arguments).run(tool, system, tracker);

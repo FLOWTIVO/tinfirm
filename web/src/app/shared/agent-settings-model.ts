@@ -12,6 +12,7 @@ import type {
   AgentToolMode,
   AgentWidening,
   ExternalSystem,
+  GatewayModelList,
   ModelHosting,
   ModelSubscription,
   SecurityLevel,
@@ -612,6 +613,25 @@ export function modelAllowed(model: string, allowed: readonly string[]): boolean
   );
 }
 
+/** The gateway's models without a price, and those the company allows all the same (ADR-0135). */
+export interface WithoutPrice {
+  models: readonly string[];
+  allowed: readonly string[];
+}
+
+/** Every model has a price, or nobody knows of one that has none. */
+export const ALL_PRICED: WithoutPrice = { models: [], allowed: [] };
+
+/** The models without a price of a gateway's list, once it was read. */
+export function withoutPriceOf(list: GatewayModelList | null | undefined): WithoutPrice {
+  return list ? { models: list.withoutPrice, allowed: list.withoutPriceAllowed } : ALL_PRICED;
+}
+
+/** The gateway's models an agent can run with: a decision model writes no text (ADR-0142). */
+export function writingModelsOf(list: GatewayModelList | null | undefined): string[] {
+  return list?.models.filter((model) => !list.decisionModels.includes(model)) ?? [];
+}
+
 /** The models to pick from: the gateway's that the key allows, and the current one if it is not. */
 export function modelChoices(
   gateway: readonly string[],
@@ -619,19 +639,21 @@ export function modelChoices(
   current: string,
   hosting: Readonly<Record<string, ModelHosting>> = {},
   level: SecurityLevel = 'STANDARD',
+  withoutPrice: WithoutPrice = ALL_PRICED,
 ): { value: string; label: string }[] {
   const models = gateway.filter((m) => modelAllowed(m, allowed));
   // ADR-0131: where a model runs, when an admin confirmed it; one that does not meet the agent's
-  // systems' level is marked, and the server refuses it.
+  // systems' level is marked, and the server refuses it. So is one without a price (ADR-0135):
+  // no budget could limit it, so the model relay refuses it, unless an admin allowed it by name.
   const choices = models.map((m) => {
     const where = hosting[m] ?? 'CLOUD';
     const label = where === 'CLOUD' ? m : `${m} · ${MODEL_HOSTING_LABELS[where]}`;
-    return {
-      value: m,
-      label: hostingMeets(where, level)
-        ? label
-        : `${label} (not for ${SECURITY_LEVEL_LABELS[level]} systems)`,
-    };
+    const why = !hostingMeets(where, level)
+      ? ` (not for ${SECURITY_LEVEL_LABELS[level]} systems)`
+      : withoutPrice.models.includes(m)
+        ? ` (no price, so no budget ${withoutPrice.allowed.includes(m) ? 'limits' : 'pays for'} it)`
+        : '';
+    return { value: m, label: label + why };
   });
   if (current && !models.includes(current)) {
     choices.unshift({ value: current, label: `${current} (not offered now)` });

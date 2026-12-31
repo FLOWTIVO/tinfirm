@@ -7,7 +7,7 @@ import { CurrentCompany } from './current-company';
 import { InboxCounts } from './inbox-counts';
 
 describe('InboxCounts', () => {
-  it('counts each source of drafts once, beside the decisions and the cards', async () => {
+  it('counts each source of drafts and the serious findings once, beside the decisions and the cards', async () => {
     TestBed.configureTestingModule({
       providers: [
         ...provideTestHttp(),
@@ -21,8 +21,8 @@ describe('InboxCounts', () => {
       .expectOne((r) => r.url === '/api/companies/c1/inbox')
       .flush(aFullInbox());
     await settle();
-    // One decision, one card, one credential and Claude Code's four drafts, which are one row.
-    expect(badge.needsYou()).toBe(4);
+    // One decision, one card, one credential, Claude Code's four drafts, which are one row, and the findings' row.
+    expect(badge.needsYou()).toBe(5);
     expect(aFullInbox().items.filter((i) => i.kind === INBOX_ITEMS.DRAFTS().kind)).toHaveLength(1);
   });
 });

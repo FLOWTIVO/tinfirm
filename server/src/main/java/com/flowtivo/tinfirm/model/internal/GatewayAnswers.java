@@ -129,8 +129,19 @@ final class GatewayAnswers {
      */
     static JsonNode chat(GatewayHttp http, Gateway gateway, String key, Map<String, String> headers, JsonNode body,
             Duration timeout, String who) {
+        return ask(http, gateway, "/v1/chat/completions", key, headers, body, timeout, who);
+    }
+
+    /** {@link #chat} in the format of OpenAI's Decisions API, which LiteLLM serves for every decision model. */
+    static JsonNode decide(GatewayHttp http, Gateway gateway, String key, Map<String, String> headers, JsonNode body,
+            Duration timeout, String who) {
+        return ask(http, gateway, "/v1/decisions", key, headers, body, timeout, who);
+    }
+
+    private static JsonNode ask(GatewayHttp http, Gateway gateway, String path, String key,
+            Map<String, String> headers, JsonNode body, Duration timeout, String who) {
         NoTransaction.require("A model request to the gateway");
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(gateway.modelUrl() + "/v1/chat/completions"))
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(gateway.modelUrl() + path))
             .timeout(timeout)
             .header("Authorization", "Bearer " + key)
             .header("Accept", "application/json")

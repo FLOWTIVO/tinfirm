@@ -78,6 +78,18 @@ class OAuthClients implements SmartInitializingSingleton {
         return client != null ? describe(client) : null;
     }
 
+    /** The client of a client id from the stored copy, without reading its document; null when it never connected. */
+    @Nullable ClientInfo describeStored(String clientId) {
+        RegisteredClient client = stored.findByClientId(clientId);
+        return client != null ? describe(client) : null;
+    }
+
+    /** Whether a client can have this id: a metadata document's address, or a built-in client's id. */
+    boolean valid(String clientId) {
+        return documents.isDocumentUrl(clientId) ? documents.isDocumentAddress(clientId)
+                : stored.findByClientId(clientId) != null;
+    }
+
     ClientInfo describe(RegisteredClient client) {
         String domain = documents.isDocumentUrl(client.getClientId()) ? URI.create(client.getClientId()).getHost()
                 : null;

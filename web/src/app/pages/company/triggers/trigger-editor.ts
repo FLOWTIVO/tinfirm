@@ -70,6 +70,8 @@ import {
   settingsRequest,
   settingsSystemRows,
   toolChoice,
+  withoutPriceOf,
+  writingModelsOf,
 } from '../../../shared/agent-settings-model';
 import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
@@ -588,6 +590,7 @@ function capitalised(text: string): string {
                             (draftChange)="setDraft($event)"
                             [systems]="systems()"
                             [fixed]="!!triggerId()"
+                            [triggerId]="triggerId() ?? null"
                             [author]="
                               saved() && saved()!.authorPrincipalId !== caller.id()
                                 ? author()
@@ -748,6 +751,7 @@ function capitalised(text: string): string {
                               [allowedModels]="payerModels()"
                               [gatewayModels]="gatewayModels()"
                               [modelHosting]="modelHosting()"
+                              [modelsWithoutPrice]="modelsWithoutPrice()"
                               [modelsUnavailable]="modelsUnavailable()"
                               [ownServers]="ownServers()"
                               [ownServersAllowed]="ownAllowed()"
@@ -1157,11 +1161,15 @@ export class TriggerEditor {
     loader: ({ params: companyId }) => this.api.invoke(listGatewayModels, { companyId }),
   });
   protected readonly gatewayModels = computed(() =>
-    this.modelsRes.hasValue() ? (this.modelsRes.value()?.models ?? []) : [],
+    writingModelsOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
   );
   /** Where each model runs (ADR-0131), for the model picker's marks. */
   protected readonly modelHosting = computed(() =>
     modelHostingOf(this.modelsRes.hasValue() ? this.modelsRes.value() : undefined),
+  );
+  /** The models without a price (ADR-0135), for the same picker. */
+  protected readonly modelsWithoutPrice = computed(() =>
+    withoutPriceOf(this.modelsRes.hasValue() ? this.modelsRes.value() : null),
   );
   protected readonly modelsUnavailable = computed(() =>
     this.modelsRes.error()
@@ -1261,7 +1269,7 @@ export class TriggerEditor {
 
   protected readonly previewProblem = computed(() => this.previewError()?.message ?? null);
   protected readonly previewHint = computed(() => {
-    const errors = draftErrors(this.draft());
+    const errors = draftErrors(this.draft(), this.sourceKind());
     return errors.name ?? errors.when ?? errors.agent ?? errors.payer ?? null;
   });
   protected readonly whoActs = computed(() => {
@@ -1288,7 +1296,7 @@ export class TriggerEditor {
     return f && (f.at === null || f.at === 'panel') ? f.message : null;
   });
 
-  private readonly errors = computed(() => draftErrors(this.draft()));
+  private readonly errors = computed(() => draftErrors(this.draft(), this.sourceKind()));
   protected readonly nameError = computed(
     () =>
       (this.failure()?.at === 'name' ? this.failure()!.message : null) ?? this.shownError('name'),
@@ -1773,7 +1781,7 @@ export class TriggerEditor {
   private schedulePreview(companyId: string | undefined, draft: TriggerDraft): void {
     clearTimeout(this.previewTimer);
     const seq = ++this.previewSeq;
-    if (!companyId || !previewable(draft) || !draft.settings) {
+    if (!companyId || !previewable(draft, this.sourceKind()) || !draft.settings) {
       this.previewing.set(false);
       this.preview.set(null);
       this.previewError.set(null);

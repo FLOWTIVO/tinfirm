@@ -237,6 +237,20 @@ export const INBOX_ITEMS: Record<InboxItemKind, () => InboxItem> = {
         tools: ['search_notes'],
       },
     }),
+  SECURITY_FINDINGS: () =>
+    anInboxItem({
+      kind: 'SECURITY_FINDINGS',
+      ...NO_CARD,
+      noticeKey: 'SECURITY_FINDINGS:f-write',
+      dismissible: false,
+      securityFindings: {
+        count: 1,
+        newestId: 'f-write',
+        newestRuleTitle: 'Unapproved write on a system the agent never wrote to',
+        newestAgentId: IDS.agent,
+        newestAgentName: 'Business analyst',
+      },
+    }),
   SCIM_LAST_OWNER: () =>
     anInboxItem({
       kind: 'SCIM_LAST_OWNER',

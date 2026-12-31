@@ -22,9 +22,9 @@ The Owner sees three sections: **Periods**, **Legal holds** and **Erase on reque
 
 | Period | What it removes | Counted from | Range | Starts at |
 |---|---|---|---|---|
-| **Conversations' content** | Messages, titles, questions and answers, results and outputs' titles | The end of the conversation | 30 to 3650 days | 365 days |
+| **Conversations' content** | Messages, titles, questions and answers, results and outputs' titles; what triggers kept of the event that started or continued them, and what was written back to an issue or a chat | The end of the conversation | 30 to 3650 days | 365 days |
 | **Files** | Files people added and documents the agents made | The end of the conversation | 7 to 3650 days | 365 days |
-| **Chats' and webhooks' words** | Messages and answers of conversations in a chat or from a webhook | The end of the conversation | 1 to 3650 days | 30 days |
+| **Chats' and webhooks' words** | Messages and answers of conversations in a chat, or from a webhook or a feed, and what was posted back | The end of the conversation | 1 to 3650 days | 30 days |
 | **Transcripts** | What the agent did in each turn: its steps, tool calls and their results | The end of the turn, in an ended conversation | 7 to 3650 days | 90 days |
 | **Agents' memory notes** | Notes an agent keeps for a person or a trigger | Their last use: being shown to an agent counts, tidying does not | 30 to 3650 days | 730 days |
 
@@ -43,9 +43,14 @@ Once a day, Tinfirm sweeps the company. For a conversation that ended longer ago
 What stays, whatever the periods:
 
 - what each conversation was: its key, agent, place and dates, without its words;
+- what a trigger did: which event on which issue fired it, when and with what outcome, and what was written where, without its text;
 - its spend: the tokens and cost of every turn;
 - the audit log;
 - what an open legal hold covers.
+
+### Test cases of the agents
+
+A [test case](../user-guide/agents.md#try-a-change-on-test-cases) saved from a conversation keeps no copy of it. When the conversation's content goes, the case is deleted, and the content of its tests goes too, whoever ran them. A legal hold on the conversation keeps both. A request that someone wrote as a test case stays until it, or its agent, is deleted.
 
 ### Open conversations
 
@@ -86,9 +91,9 @@ Erasure removes someone's content now, as retention would, and says what remains
 
 | Whose | What goes |
 |---|---|
-| A member who left | Their personal conversations, with their transcripts; what they said in triggers' conversations; the files they added; their answers to questions and approvals |
+| A member who left | Their personal conversations, with their transcripts, the agents' test cases saved from them and the tests of those; what they said in triggers' conversations; the files they added; their answers to questions and approvals; what a trigger they started kept of their request |
 | A member still in the company | Their ended personal conversations, with their transcripts, and the files in them. Their open ones stay: end them, then erase again |
-| Someone outside Tinfirm | Their words in every conversation, open ones included, replaced by a removal marker; the transcripts of turns that quoted them; their name where it was kept |
+| Someone outside Tinfirm | Their words in every conversation, open ones included, replaced by a removal marker; what triggers kept of the events they caused, such as their comment or the issue; the transcripts of turns that quoted them; their name where it was kept |
 
 Not Tinfirm's to erase here: the agent's own words, which may quote theirs until conversations' content goes under retention; the sessions on the runner hosts the turns ran on; what they wrote at the source system, such as an issue or a chat; and, for a member who left, their Tinfirm user, which an instance admin manages.
 

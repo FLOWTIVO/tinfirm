@@ -1,8 +1,12 @@
 package com.flowtivo.tinfirm.model.internal;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -18,6 +22,7 @@ import com.flowtivo.tinfirm.vault.VaultService;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -53,8 +58,15 @@ class PlatformModelService implements PlatformModel {
 
     private final SystemTransactions transactions;
 
+    private final ModelPricing pricing;
+
+    private final ModelsWithoutPriceStore allowedWithoutPrice;
+
     PlatformModelService(ModelSettingsStore settings, ModelKeyStore keys, Gateways gateways, GatewayAdapter adapter,
-            VaultService vault, KeyWork work, SystemTransactions transactions) {
+            VaultService vault, KeyWork work, SystemTransactions transactions, ModelPricing pricing,
+            ModelsWithoutPriceStore allowedWithoutPrice) {
+        this.pricing = pricing;
+        this.allowedWithoutPrice = allowedWithoutPrice;
         this.settings = settings;
         this.keys = keys;
         this.gateways = gateways;
@@ -77,21 +89,18 @@ class PlatformModelService implements PlatformModel {
     }
 
     /** What a request needs, read in one short transaction. */
-    private record Plan(Gateway gateway, UUID secretId) {
+    private record Plan(Gateway gateway, Instant settingsAt, boolean allowedWithoutPrice, UUID secretId) {
     }
 
     @Override
     public Completion complete(UUID companyId, String purpose, String model, String system, String user,
             int maxTokens) {
-        NoTransaction.require("A request on the company's own key");
-        if (!PURPOSE.matcher(purpose).matches()) {
-            throw new IllegalArgumentException("Not a purpose: " + purpose);
-        }
-        Object planned = transactions.inCompany(companyId, () -> plan(companyId, model));
-        if (planned instanceof Completion.Unavailable unavailable) {
-            return unavailable;
-        }
-        Plan plan = (Plan) planned;
+        return complete(companyId, purpose, model, system, user, maxTokens, REQUEST_TIMEOUT);
+    }
+
+    @Override
+    public Completion complete(UUID companyId, String purpose, String model, String system, String user,
+            int maxTokens, Duration within) {
         ObjectNode body = JSON.createObjectNode()
             .put("model", model)
             .put("max_tokens", maxTokens)
@@ -99,20 +108,99 @@ class PlatformModelService implements PlatformModel {
         body.putArray("messages")
             .add(JSON.createObjectNode().put("role", "system").put("content", system))
             .add(JSON.createObjectNode().put("role", "user").put("content", user));
-        JsonNode answer;
+        return switch (ask(companyId, purpose, model, adapter::chat, body, within)) {
+            case Asked.Refused refused -> refused.why();
+            case Asked.Answered answered -> {
+                JsonNode answer = answered.answer();
+                String text = answer.path("choices").path(0).path("message").path("content").asString("");
+                JsonNode usage = answer.path("usage");
+                yield new Completion.Answer(text, answer.path("model").asString(model),
+                        usage.path("prompt_tokens").asLong(0), usage.path("completion_tokens").asLong(0));
+            }
+        };
+    }
+
+    @Override
+    public Decision decide(UUID companyId, String purpose, String model, String text, List<Question> questions,
+            Duration within) {
+        ObjectNode body = JSON.createObjectNode().put("model", model).put("input", text);
+        ArrayNode asked = body.putArray("questions");
+        questions.forEach(question -> asked.addObject()
+            .put("type", "predicate")
+            .put("name", question.name())
+            .put("instructions", question.text()));
+        return switch (ask(companyId, purpose, model, adapter::decide, body, within)) {
+            case Asked.Refused refused -> refused.why();
+            case Asked.Answered answered -> new Decision.Answers(yes(answered.answer()));
+        };
+    }
+
+    /** How sure the model is of each yes; a refused question's answer has no {@code probability}. */
+    private static Map<String, Double> yes(JsonNode answer) {
+        Map<String, Double> yes = new HashMap<>();
+        for (JsonNode one : answer.path("answers")) {
+            JsonNode probability = one.path("probability");
+            double value = probability.isNumber() ? probability.asDouble() : -1;
+            if (one.path("name").isString() && value >= 0 && value <= 1) {
+                yes.put(one.path("name").asString(), value);
+            }
+        }
+        return Map.copyOf(yes);
+    }
+
+    @Override
+    public Traits traits(UUID companyId, String model) {
+        NoTransaction.require("Reading what the gateway says of a model");
+        record Known(Gateway gateway, Instant settingsAt) {
+        }
+        Optional<Known> known = transactions.inCompany(companyId, () -> settings.find(companyId)
+            .flatMap(row -> gateways.of(row).map(gateway -> new Known(gateway, row.updatedAt()))));
+        return known.map(at -> pricing.traits(companyId, at.settingsAt(), at.gateway(), model))
+            .orElseGet(() -> new Traits(false, null));
+    }
+
+    /** A request to the gateway with a key: {@link GatewayAdapter#chat} or {@link GatewayAdapter#decide}. */
+    @FunctionalInterface
+    private interface Route {
+
+        JsonNode send(Gateway gateway, String key, String tags, JsonNode body, Duration timeout);
+    }
+
+    /** What became of a request: the gateway's answer, or why there is none. */
+    private sealed interface Asked {
+
+        record Answered(JsonNode answer) implements Asked {
+        }
+
+        record Refused(Completion.Unavailable why) implements Asked {
+        }
+    }
+
+    private Asked ask(UUID companyId, String purpose, String model, Route route, ObjectNode body, Duration within) {
+        NoTransaction.require("A request on the company's own key");
+        if (!PURPOSE.matcher(purpose).matches()) {
+            throw new IllegalArgumentException("Not a purpose: " + purpose);
+        }
+        Object planned = transactions.inCompany(companyId, () -> plan(companyId, model));
+        if (planned instanceof Completion.Unavailable unavailable) {
+            return new Asked.Refused(unavailable);
+        }
+        Plan plan = (Plan) planned;
+        if (!plan.allowedWithoutPrice()
+                && pricing.of(companyId, plan.settingsAt(), plan.gateway(), model) == ModelPricing.Priced.NO) {
+            // ADR-0135: the company's own key has a budget too.
+            return new Asked.Refused(unavailable("MODEL_PRICE_MISSING", ModelPricing.refusal(model)));
+        }
         try (RevealedSecret key = vault.reveal(companyId, plan.secretId(), "platform:" + purpose)) {
-            answer = adapter.chat(plan.gateway(), key.asString(), "tinfirm-task:" + purpose, body, REQUEST_TIMEOUT);
+            return new Asked.Answered(route.send(plan.gateway(), key.asString(), "tinfirm-task:" + purpose, body,
+                    within.compareTo(REQUEST_TIMEOUT) < 0 ? within : REQUEST_TIMEOUT));
         }
         catch (LiteLlmException ex) {
-            return new Completion.Unavailable("FAILED", ex.getMessage());
+            return new Asked.Refused(unavailable("FAILED", ex.getMessage()));
         }
         finally {
             work.syncAfterCommit(KeyHolder.company(companyId));
         }
-        String text = answer.path("choices").path(0).path("message").path("content").asString("");
-        JsonNode usage = answer.path("usage");
-        return new Completion.Answer(text, answer.path("model").asString(model),
-                usage.path("prompt_tokens").asLong(0), usage.path("completion_tokens").asLong(0));
     }
 
     private Object plan(UUID companyId, String model) {
@@ -135,7 +223,8 @@ class PlatformModelService implements PlatformModel {
         if (gateway == null) {
             return unavailable("GATEWAY_NOT_CONFIGURED", "The company's model gateway is not reachable");
         }
-        return new Plan(gateway, Objects.requireNonNull(key.secretId()));
+        return new Plan(gateway, row.updatedAt(), allowedWithoutPrice.contains(companyId, model),
+                Objects.requireNonNull(key.secretId()));
     }
 
     private static Completion.Unavailable unavailable(String reason, @Nullable String detail) {

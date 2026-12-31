@@ -108,7 +108,7 @@ class JiraPollingIntegrationTest extends PollingTestSupport {
         // last read.
         readAgo(bench, poll, Duration.ofMinutes(15));
         transactions.runInCompany(bench.id(), () -> writes.record(bench.id(), jira.systemId(), "SHOP-1", "COMMENT",
-                "20001", null, List.of(), List.of(), conversation, null));
+                "20001", null, List.of(), List.of(), conversation, null, null));
         jira.stub().searchFor(jira.aliceToken(), List.of(
                 issue("10001", "SHOP-1", "alice", Duration.ofMinutes(20), Duration.ofMinutes(5), List.of(
                         JiraStub.comment("20001", "alice", "Analyst (Tinfirm agent): looked at it",

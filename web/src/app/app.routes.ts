@@ -82,6 +82,14 @@ export const companyRoutes: Routes = [
     canActivate: [companyWorkerGuard],
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
+  // The agents that ship with Tinfirm to start one's own from (ADR-0139).
+  {
+    path: 'agents/templates',
+    title: 'Agent templates',
+    canActivate: [companyWorkerGuard],
+    loadComponent: () =>
+      import('./pages/company/agents/agent-templates').then((m) => m.AgentTemplates),
+  },
   {
     path: 'agents/:agentId',
     title: 'Agent',
@@ -91,6 +99,12 @@ export const companyRoutes: Routes = [
     path: 'agents/:agentId/edit',
     title: 'Edit agent',
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
+  },
+  // The agent's test cases (ADR-0138), for whoever edits it.
+  {
+    path: 'agents/:agentId/tests',
+    title: 'Test cases',
+    loadComponent: () => import('./pages/company/agents/agent-tests').then((m) => m.AgentTests),
   },
   {
     path: 'agents/:agentId/settings',
@@ -284,6 +298,12 @@ export const companyRoutes: Routes = [
           import('./pages/company/settings/notification-settings').then(
             (m) => m.NotificationSettingsSection,
           ),
+      },
+      {
+        path: 'ai-apps',
+        title: 'AI apps',
+        loadComponent: () =>
+          import('./pages/company/settings/ai-apps-settings').then((m) => m.AiAppsSettingsSection),
       },
       {
         path: 'secrets',

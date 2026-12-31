@@ -17,6 +17,7 @@ import {
 } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
+  lucideAppWindow,
   lucideBadgeCheck,
   lucideBell,
   lucideBrain,
@@ -31,6 +32,7 @@ import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { EDITION_LABELS, seatsLine } from '../../../shared/licence-labels';
 import { PageHeader } from '../../../shared/page-header';
+import { aiAppsDetail } from './ai-apps-settings';
 import { assistantDetail } from './assistant-settings';
 import { notificationsDetail } from './notification-settings';
 import { SettingsData } from './settings-data';
@@ -48,6 +50,7 @@ type SectionId =
   | 'memory'
   | 'assistant'
   | 'notifications'
+  | 'ai-apps'
   | 'secrets'
   | 'sign-in'
   | 'licence';
@@ -58,6 +61,7 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
   { id: 'memory', path: 'memory', label: 'Memory', icon: 'lucideBrain' },
   { id: 'assistant', path: 'assistant', label: 'Setup assistant', icon: 'lucideWandSparkles' },
   { id: 'notifications', path: 'notifications', label: 'Notifications', icon: 'lucideBell' },
+  { id: 'ai-apps', path: 'ai-apps', label: 'AI apps', icon: 'lucideAppWindow' },
   { id: 'secrets', path: 'secrets', label: 'Secrets', icon: 'lucideKeyRound' },
   { id: 'sign-in', path: 'sign-in', label: 'Sign-in', icon: 'lucideUsers' },
   { id: 'licence', path: 'licence', label: 'Licence', icon: 'lucideBadgeCheck' },
@@ -67,9 +71,9 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
  * The company's settings (plan §5), one section a page: General (the name, the ID, members' own
  * MCP servers), Chats and webhooks (the limits on what arrives), Memory (the model that tidies
  * agents' memories, ADR-0065), Setup assistant (whether members have it, its model and their daily
- * cap, ADR-0127), Notifications (the channels that carry what agents tell people, ADR-0133), Secrets
- * (the vault), Sign-in (SCIM provisioning, ADR-0087) and the
- * instance's Licence, read-only (ADR-0077). Which providers people sign in with is the deployment's
+ * cap, ADR-0127), Notifications (the channels that carry what agents tell people, ADR-0133), AI apps
+ * (which of members' own apps are shown confidential conversations, ADR-0131), Secrets (the vault),
+ * Sign-in (SCIM provisioning, ADR-0087) and the instance's Licence, read-only (ADR-0077). Which providers people sign in with is the deployment's
  * configuration (ADR-0075), not a setting. The index at the left names each section with its
  * state; on a phone it is a row of pills above the section.
  */
@@ -79,6 +83,7 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
   providers: [
     SettingsData,
     provideIcons({
+      lucideAppWindow,
       lucideBadgeCheck,
       lucideBell,
       lucideBrain,
@@ -94,7 +99,7 @@ const SECTIONS: readonly { id: SectionId; path: string; label: string; icon: str
     <div class="flex flex-col gap-6">
       <app-page-header
         title="Settings"
-        description="How the company is named, what may arrive from outside, how agents’ memories are tidied, the Setup assistant, how agents may reach people, the secrets in its vault, how its identity provider provisions people, and the licence it runs under."
+        description="How the company is named, what may arrive from outside, how agents’ memories are tidied, the Setup assistant, how agents may reach people, what members’ own AI apps are shown, the secrets in its vault, how its identity provider provisions people, and the licence it runs under."
       />
 
       <div class="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -168,6 +173,7 @@ export class SettingsLayout {
     notifications: this.data.notifications.hasValue()
       ? notificationsDetail(this.data.notifications.value())
       : '',
+    'ai-apps': this.data.aiApps.hasValue() ? aiAppsDetail(this.data.aiApps.value()) : '',
     secrets: this.secretsDetail(),
     'sign-in': 'SCIM provisioning',
     licence: this.licenceDetail(),
@@ -182,7 +188,8 @@ export class SettingsLayout {
         (s.id !== 'secrets' || this.data.canListSecrets()) &&
         (s.id !== 'memory' || this.data.canManageMemory()) &&
         (s.id !== 'assistant' || this.data.canManageMemory()) &&
-        (s.id !== 'notifications' || this.data.canManageMemory()),
+        (s.id !== 'notifications' || this.data.canManageMemory()) &&
+        (s.id !== 'ai-apps' || this.data.canManageMemory()),
     ).map((s) => {
       const link = this.router.createUrlTree(
         ['/c', companyId, 'settings', ...(s.path ? [s.path] : [])],

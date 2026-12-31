@@ -21,7 +21,7 @@ The five sources, as **It starts when** offers them:
 
 | It starts when | System | Fires on | Its conversation lives |
 |---|---|---|---|
-| **Something happens on an issue** | A company Jira Data Center, Jira Cloud, GitHub or GitLab system | Events Tinfirm reads on issues and change requests | On the issue |
+| **Something happens on an issue** | A company Jira Data Center, Jira Cloud, Linear, GitHub, GitLab or Bitbucket system | Events Tinfirm reads on issues and change requests | On the issue |
 | **On a schedule** | None | A time on a schedule, in a time zone | In Tinfirm, one per firing |
 | **Someone mentions it in a channel** | A company Slack or Microsoft Teams system | A mention in one of its channels | In the chat thread |
 | **A webhook is delivered** | A company webhook system | A delivery that matches its events and conditions | In Tinfirm |
@@ -63,38 +63,41 @@ Pick the tracker under **System**. Tinfirm reads it with the trigger's account o
 
 **Events (any of them fires it).** Up to five, each once. A change to an issue fires the trigger once, with the first of its events that happened:
 
-| Event | Jira | GitHub, GitLab |
-|---|---|---|
-| **Assigned to the trigger's account** | Yes | Yes |
-| **The trigger's account mentioned in a comment** | Yes | Yes |
-| **Commented on** | Yes | Yes |
-| **Created** | Yes | Yes |
-| **Title, description or type changed** | Yes | Yes |
-| **Moved to a status**, with the **Status** | Yes | |
-| **Label added**, **Label removed**, with the **Label** | Yes | Yes |
-| **Change request opened** | | Yes |
-| **Change request got new commits** | | Yes |
-| **Closed** | Yes | Yes |
+| Event | Jira, Linear | GitHub, GitLab | Bitbucket |
+|---|---|---|---|
+| **Assigned to the trigger's account** | Yes | Yes | **The trigger's account asked to review** |
+| **The trigger's account mentioned in a comment** | Yes | Yes | Yes |
+| **Commented on** | Yes | Yes | Yes |
+| **Created** | Yes | Yes | |
+| **Title, description or type changed** | Yes | Yes | Yes |
+| **Moved to a status**, with the **Status** | Yes | | |
+| **Label added**, **Label removed**, with the **Label** | Yes | Yes | |
+| **Change request opened** | | Yes | Yes |
+| **Change request got new commits** | | Yes | Yes |
+| **Closed** | Yes | Yes | Yes |
 
-"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account's credential, they mean that credential's user. A comment that mentions the account raises the mention, any other comment **Commented on**.
+"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account's credential, they mean that credential's user. A comment that mentions the account raises the mention, any other comment **Commented on**. On Linear, an issue delegated to the account counts as assigned to it, and **Closed** is a status of the type completed, canceled or duplicate: moving an issue there raises **Closed**, not **Moved to a status**. On Bitbucket, nobody is assigned to a pull request: being asked to review it counts, and the trigger's page and its firings call that **Assigned to the trigger's account**. **Closed** is a pull request there that was merged or declined. On Bitbucket Data Center, a comment on a pull request that is closed already starts nothing.
 
-**On.** On GitHub and GitLab, a change request is a pull request or a merge request. Pick **Issues and change requests**, **Issues** or **Change requests**. Jira has issues only. **Issues** takes no change request event, since those happen to change requests only.
+**On.** On GitHub, GitLab and Bitbucket, a change request is a pull request or a merge request. Pick **Issues and change requests**, **Issues** or **Change requests**. Jira and Linear have issues only, and Bitbucket has pull requests only. **Issues** takes no change request event, since those happen to change requests only.
 
-**Scope.** Where it listens; empty means everything the trigger's account sees:
+**Scope.** Where it listens; empty means everything the trigger's account sees. A trigger on Bitbucket needs one, since Bitbucket is read one repository at a time:
 
 | System | Field | Example |
 |---|---|---|
 | Jira | **Project** | `SHOP` |
+| Linear | **Team**: a team's key, which its issues start with | `ENG` |
 | GitHub | **Repository** | `acme/shop` |
 | GitLab | **Project or group**: a project's or a group's path, up to 10 segments | `acme/shop` |
+| Bitbucket Cloud | **Repository**: the workspace, then the repository; needed | `acme/shop` |
+| Bitbucket Data Center | **Repository**: the project's key, then the repository; needed | `SHOP/web` |
 
 **Only when (optional).** Without conditions, every event in the scope fires it. **Add conditions** adds a group of rows, and **Or when** another, up to five. The trigger fires when any group holds, and a group holds when every row in it does. Each row takes up to 10 names, comma-separated, compared ignoring case:
 
 | Row | Holds when |
 |---|---|
-| **Status is one of**, **Status is none of** (Jira) | The issue's status is one of the names, or none of them |
-| **Has a label of** | Every label named is on it |
-| **Has no label of** | None of the labels named is on it |
+| **Status is one of**, **Status is none of** (Jira, Linear) | The issue's status is one of the names, or none of them |
+| **Has a label of** (not Bitbucket) | Every label named is on it |
+| **Has no label of** (not Bitbucket) | None of the labels named is on it |
 | **Type is one of**, **Type is none of** (Jira) | Its issue type is one of the names, or none of them |
 | **Made by** | **Anyone**, **People**, or **Tinfirm (a conversation made it)** |
 
@@ -105,7 +108,7 @@ An issue without a status or a type counts as none of the names. A rule that cou
 **How Tinfirm reads the tracker.** Tinfirm polls the tracker, about once a minute unless an admin set another interval on the system; it takes no webhooks from trackers. So:
 
 - A firing comes a minute or two after the change: Tinfirm leaves a change of the last 90 seconds for the next pass.
-- Tinfirm's own writes raise no event: a comment, status, label or commit that a trigger's conversation wrote fires nothing. This prevents loops.
+- Tinfirm's own writes raise no event: a comment, status, label or commit that a trigger's conversation wrote fires nothing. This prevents loops. A trigger can hear the agents of others that you name ([below](#let-one-agent-review-and-another-fix)).
 - The first time Tinfirm reads an issue, only its creation (when it was created after Tinfirm began reading the tracker with that account) and new comments fire. A status, label or assignment change to an issue it had not read before fires nothing; its next change does. **Run now** fires it at once.
 - A change older than 24 hours when it is first read fires nothing: the trigger counts it as a change read too late.
 
@@ -155,12 +158,37 @@ Pick the feed system under **Feed**. An admin registered it with the feed's URL 
 |---|---|
 | **Only when the item** (optional) | Up to 5 conditions on the item, all of which must hold: a field such as `/category`, and **is** one value, **is one of** several, **is present** or **is absent**. |
 
-An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/published`, `/updated`, `/category` (its first category), `/categories` and the feed's own ([An item's fields](../admin-guide/feeds.md#an-items-fields)).
+An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/published`, `/updated`, `/category` and `/categories` (a condition on either looks at every category of the item) and the feed's own ([An item's fields](../admin-guide/feeds.md#an-items-fields)).
 
 - Each new item starts a conversation of its own, once. An item the feed listed before the trigger was active never does: the first read after a new trigger, a pause or a new URL only notes what the feed lists. After you resume the trigger, the first read's items may be from the pause, so they start nothing either.
 - Anyone who can publish to the feed drives the trigger. The item's author is as the feed names them.
 - The conversation's first turn gets the whole item, its texts plain, HTML taken out.
 - Owners and Admins see the items of the last 7 days on the feed system's **Deliveries** tab, with how many triggers each started.
+
+## Let one agent review and another fix
+
+One trigger can start an agent that changes code, and a second one an agent that reviews the change.
+
+**The first review.** Give the reviewer a trigger of its own on the repository: on **Change requests**, when **Change request opened**, with **Made by** set to **Tinfirm (a conversation made it)**. Every change request that one of your agents opens then starts a review, up to 3 conversations deep. The review's comments wait for a person: what an agent writes wakes no other agent.
+
+**The loop.** With **Also hear other triggers**, the two wake each other:
+
+1. Save both triggers: "Fix" on issues with a label, "Review" on change requests as above.
+2. Edit **Review**: add the event **Change request got new commits**, and under **Also hear other triggers** tick **Fix**. The commits that the fixing agent pushes then continue the review.
+3. Edit **Fix**: under **Also hear other triggers**, tick **Review**. A comment of the reviewing agent on the change request then continues the conversation that opened it, although "Fix" fires on issues only.
+4. In both, choose under **Ask a person after** how many rounds they may take. New triggers have 3.
+
+Tell each agent in its instruction when to stop. For the review: "When nothing is left to fix, do not comment." For the fix: "Fix what is right. Say in one comment what you leave and why." A review that comments with a tool and also has its result written as a comment is heard twice, so use one of them.
+
+**When the rounds are used up**, the conversation waits, and your inbox and your team's say so. Open the trigger and choose **Let it go on** at the firing that waits: the agent gets what came last, and the count starts again. The count also starts again when a person does something there that fires one of the two, such as a commit of their own.
+
+What to know:
+
+- A trigger hears comments, results and commits of the agents you ticked. It does not hear their labels or status changes, or Tinfirm's own notes, such as a failed turn.
+- Hearing goes one way. For a loop, each of the two hears the other.
+- You can tick up to 5 triggers on a tracker, among those you see.
+- A trigger set to **Once per issue** hears other agents only on a change request that its own conversation opened.
+- What *you* comment on the change request reaches the reviewing agent, whose conversation is there. It does not reach the agent that opened the change request: write to that one on the issue it works on, where its next turn reads it.
 
 ## The agent does
 
@@ -263,10 +291,10 @@ Then come the actions of **When it succeeds** and **When it fails**, up to 10 ea
 
 | Action | Systems |
 |---|---|
-| **Move to status**, with the status | Jira |
+| **Move to status**, with the status | Jira, Linear |
 | **Attach the documents**: each document the turn made | Jira |
-| **Add a label**, **Remove a label**, with the label | GitHub, GitLab |
-| **Close it** | GitHub, GitLab |
+| **Add a label**, **Remove a label**, with the label | GitHub, GitLab; on Linear, a label its team or the workspace has |
+| **Close it** | GitHub, GitLab, Bitbucket, where it declines the pull request |
 
 A write that fails for a passing reason, such as a timeout, is tried again for up to an hour, and never written twice. One that still fails is dropped, the conversation says why, and your inbox shows **Results could not be written back**.
 
@@ -369,6 +397,7 @@ With **Remember across the trigger's conversations** on (and memory allowed on t
 | **Skipped: too many triggered conversations in a chain** | An issue, or a webhook echo, that the agent's own work caused, more than 3 deep. The conversation that caused it says so. |
 | **Skipped: over its firings per hour** | Past **Firings per hour, at most**. You and the team are told once an hour. |
 | **Skipped: the agent is paused** | A schedule while the agent was paused. |
+| **Waits for a person** | Other agents woke it as often as **Ask a person after** allows. **Let it go on** continues it. Later it reads **Waited for a person**. |
 | **Failed** | A schedule's firing that could not start; the schedule moves on. |
 
 A paused or waiting trigger records nothing, nor does an event its rule leaves out. *It has not fired yet. Changes made before it was created or last resumed never fire it.*
@@ -379,7 +408,7 @@ A paused or waiting trigger records nothing, nor does an event its rule leaves o
 | **Assigned** or **mentioned** never fires | They mean the trigger's account, not you | Assign or mention that account's user |
 | Nothing on an issue the account cannot see | Tinfirm reads with the trigger's account | Give that account access, or change the scope |
 | A comment started nothing | Only **Commented on** or a mention fires on a comment; otherwise the next turn reads it | Add **Commented on**, or mention the trigger's account |
-| The agent's own comment or label started nothing | Tinfirm's own writes raise no event | Expected |
+| The agent's own comment or label started nothing | Tinfirm's own writes raise no event | Expected. To let another agent hear it, see [Let one agent review and another fix](#let-one-agent-review-and-another-fix) |
 | A change made a day or more before Tinfirm read it fired nothing, for example after an outage | It was read too late: the page counts it under **Limits** | **Run now** on the issues that need it |
 | **Skipped: over its firings per hour** | More events than its limit | Raise **Firings per hour, at most**, up to the company's maximum |
 | A schedule shows **Skipped: the last one is still busy** | The previous firing's conversation still works or waits | Answer or end that conversation, or choose **Start one anyway** |
@@ -440,3 +469,5 @@ When an author leaves the company, their triggers pause at once, their running t
 | Channels | 1 to 20 |
 | Webhook and feed conditions | 5 |
 | Chain of triggered conversations | 3 deep |
+| Other triggers it hears | 5 |
+| Rounds with them before a person is asked | 1 to 10 |

@@ -76,7 +76,7 @@ class RunFactsReaderTest {
                     case "runEnd" -> Optional.of(end);
                     case "ofRun" -> first;
                     case "conversationStart" -> Optional.empty();
-                    case "accessRequestsOfRun" -> List.of();
+                    case "accessRequestsOfRun", "checksOfRun" -> List.of();
                     default -> throw new AssertionError(method.getName());
                 });
         ObjectProvider<AuditRunEvents> provider = new ObjectProvider<>() {

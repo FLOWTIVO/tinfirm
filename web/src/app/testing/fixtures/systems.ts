@@ -18,6 +18,9 @@ const RECEIVES_DATA: readonly SystemKind[] = [
   'GITLAB',
   'MCP',
   'SLACK',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ];
 
 export function aSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem {

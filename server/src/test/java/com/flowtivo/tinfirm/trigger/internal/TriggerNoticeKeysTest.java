@@ -64,7 +64,8 @@ class TriggerNoticeKeysTest {
         assertThat(item("TO_REASSIGN", "Its author left", PAUSED_AT).getDismissible()).isFalse();
         assertThat(item("PAUSED", "ACCOUNT_BROKEN", "ACCOUNT_BROKEN", PAUSED_AT).getDismissible()).isFalse();
         assertThat(item("WAITING", "RECONNECT_YOURS", "RECONNECT_YOURS", PAUSED_AT).getDismissible()).isFalse();
-        for (String reason : List.of("CHANGED_BY_ADMIN", "POLL_WAITING", "FIRINGS_SKIPPED", "WRITE_BACK_DROPPED")) {
+        for (String reason : List.of("CHANGED_BY_ADMIN", "POLL_WAITING", "FIRINGS_SKIPPED", "WRITE_BACK_DROPPED",
+                "ROUNDS_ENDED")) {
             assertThat(item(reason, null, PAUSED_AT).getDismissible()).as(reason).isTrue();
         }
         assertThat(item("WIDENING", "Version 6", 6).getNoticeKey()).isEqualTo("TRIGGER:" + TRIGGER + ":WIDENING:6");

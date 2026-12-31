@@ -282,7 +282,7 @@ class ChangeRequestOpener implements ChangeRequestOpening {
             return new Refuse("Tinfirm did not open a change request for `" + branch + "`: the repository no longer "
                     + "exists.");
         }
-        if (system.kind() != SystemKind.GITHUB && system.kind() != SystemKind.GITLAB) {
+        if (!system.kind().codeHost()) {
             return new Done(Outcome.SKIPPED);
         }
         BindingInfo binding = bindings.of(companyId, conversationId, system.id()).orElse(null);

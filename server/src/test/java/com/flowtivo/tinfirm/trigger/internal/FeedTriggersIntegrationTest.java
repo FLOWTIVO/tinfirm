@@ -106,7 +106,7 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(read(bench, systemId).status()).isEqualTo("IDLE");
             assertThat(FEEDS.countRequestsMatching(getRequestedFor(urlPathEqualTo(path)).build()).getCount()).isOne();
 
-            // The trigger: a feed trigger, with a condition on the item's (first) category; one event, DELIVERED.
+            // The trigger: a feed trigger, with a condition on the item's categories; one event, DELIVERED.
             String[] agent = agent(bench.member(), bench, "CVE agent", List.of());
             ApiResponse trigger = trigger(bench.member(), bench, "FEED", systemId, agent[0],
                     List.of(Map.of("pointer", "/category", "op", "IN", "values", List.of("critical", "high"))));
@@ -121,10 +121,10 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(seeded).isEqualTo(new FeedPolls.Outcome("SEEDED", 1, 0, 0, null));
             runner.expectNone("run.assign", NONE_WITHIN);
 
-            // Two new items: each is a delivery; the critical one fires the trigger.
+            // Two new items: each is a delivery; the critical one, by its second category, fires the trigger.
             serve(path, "\"v2\"", rss(item("CVE-2026-0003", "libxml2: an overflow", "Wed, 16 Dec 2026 10:00:00 GMT",
                     "low"), item("CVE-2026-0002", "OpenSSH: a <b>bypass</b> &amp; more", "Tue, 15 Dec 2026"
-                            + " 10:00:00 GMT", "critical"), item("CVE-2026-0001", "OpenSSL: a flaw in the handshake",
+                            + " 10:00:00 GMT", "openssh", "critical"), item("CVE-2026-0001", "OpenSSL: a flaw in the handshake",
                                     "Mon, 14 Dec 2026 10:00:00 GMT")));
             FeedPolls.Outcome read = read(bench, systemId);
             assertThat(read).isEqualTo(new FeedPolls.Outcome("READ", 3, 2, 1, null));
@@ -145,7 +145,8 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
             assertThat(deliveries.get("items").get(1).get("status").asString()).isEqualTo("FIRED");
             JsonNode body = deliveries.get("items").get(1).get("body");
             assertThat(body.get("link").asString()).isEqualTo("https://cve.example/CVE-2026-0002");
-            assertThat(body.get("category").asString()).isEqualTo("critical");
+            assertThat(body.get("category").asString()).isEqualTo("openssh");
+            assertThat(body.get("categories")).hasSize(2);
             assertThat(body.get("feed").get("url").asString()).isEqualTo(url);
             JsonNode feed = deliveries.get("feed");
             assertThat(feed.get("reading").asBoolean()).isTrue();
@@ -362,6 +363,113 @@ class FeedTriggersIntegrationTest extends ChatTestBench {
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------
+
+    @Test
+    void aFeedThatIsNotPublicIsReadWithItsToken() {
+        String path = "/private-" + UUID.randomUUID() + ".xml";
+        String url = FEEDS.baseUrl() + path;
+        Bench bench = bench(true);
+        FEEDS.stubFor(get(urlPathEqualTo(path)).willReturn(aResponse().withStatus(401)));
+        FEEDS.stubFor(get(urlPathEqualTo(path)).withHeader("Authorization", equalTo("Bearer glpat-1"))
+            .willReturn(aResponse().withBody(rss(item("A-1", "First", "Mon, 14 Dec 2026 10:00:00 GMT")))));
+        UUID systemId = UUID.fromString(register(bench, url, null).json().get("id").asString());
+        String token = bench.path("/systems/" + systemId + "/feed/token");
+        String test = bench.path("/systems/" + systemId + "/test");
+
+        assertThat(bench.admin().post(test, Map.of()).json().get("message").asString())
+            .contains("401", "An admin can store its token");
+        assertThat(bench.member().put(token, Map.of("scheme", "BEARER", "token", "x")).status()).isEqualTo(403);
+        assertThat(bench.admin().delete(token).status()).isEqualTo(404);
+
+        // Stored: never answered, and seen only by whoever manages the feed.
+        ApiResponse stored = bench.admin().put(token, Map.of("scheme", "BEARER", "token", " glpat-1 "));
+        assertThat(stored.status()).as("%s", stored).isEqualTo(200);
+        assertThat(stored.json().get("feedToken").get("scheme").asString()).isEqualTo("BEARER");
+        assertThat(stored.json().get("feedToken").hasNonNull("setAt")).isTrue();
+        assertThat(stored.toString()).doesNotContain("glpat-1");
+        assertThat(bench.member().get(bench.path("/systems/" + systemId)).json().hasNonNull("feedToken"))
+            .isFalse();
+        assertThat(bench.admin().post(test, Map.of()).json().get("ok").asBoolean()).isTrue();
+
+        // A refused token is said as such; the feed's other ways to take one, a password with its spaces.
+        bench.admin().put(token, Map.of("scheme", "BEARER", "token", "wrong"));
+        assertThat(bench.admin().post(test, Map.of()).json().get("message").asString())
+            .contains("401", "does not accept the token");
+        FEEDS.stubFor(get(urlPathEqualTo(path)).withBasicAuth("ann", " p:ä ").willReturn(aResponse()
+            .withBody(rss())));
+        bench.admin().put(token, Map.of("scheme", "BASIC", "username", "ann", "token", " p:ä "));
+        assertThat(bench.admin().post(test, Map.of()).json().get("ok").asBoolean()).isTrue();
+        FEEDS.stubFor(get(urlPathEqualTo(path)).withHeader("PRIVATE-TOKEN", equalTo("t-2"))
+            .withHeader("Authorization", absent())
+            .willReturn(aResponse().withBody(rss(item("A-1", "First", "Mon, 14 Dec 2026 10:00:00 GMT")))));
+        ApiResponse header = bench.admin().put(token, Map.of("scheme", "HEADER", "header", "PRIVATE-TOKEN",
+                "token", "t-2"));
+        assertThat(header.json().get("feedToken").get("header").asString()).isEqualTo("PRIVATE-TOKEN");
+        assertThat(header.json().get("feedToken").hasNonNull("username")).isFalse();
+        assertThat(bench.admin().post(test, Map.of()).json().get("ok").asBoolean()).isTrue();
+
+        for (Map<String, String> bad : List.of(Map.of("scheme", "HEADER", "token", "t"),
+                Map.of("scheme", "HEADER", "header", "Authorization", "token", "t"),
+                Map.of("scheme", "HEADER", "header", "If-None-Match", "token", "t"),
+                Map.of("scheme", "BASIC", "token", "t"),
+                Map.of("scheme", "BASIC", "username", "a:b", "token", "t"),
+                Map.of("scheme", "BEARER", "username", "ann", "token", "t"),
+                Map.of("scheme", "BEARER", "token", "a\nb"), Map.of("scheme", "BEARER", "token", "ä"),
+                Map.of("scheme", "BEARER", "token", "  "))) {
+            ApiResponse refused = bench.admin().put(token, bad);
+            assertThat(refused.problemCode()).as("%s", bad).isEqualTo("VALIDATION_FAILED");
+        }
+
+        // The poll sends it too, and its secret is the system's: the Secrets page does not remove it.
+        String[] agent = agent(bench.member(), bench, "Private agent", List.of());
+        assertThat(trigger(bench.member(), bench, "FEED", systemId, agent[0], List.of()).status()).isEqualTo(201);
+        assertThat(read(bench, systemId).status()).isEqualTo("SEEDED");
+        UUID secret = secretOf(bench, systemId);
+        assertThat(bench.admin().delete(bench.path("/secrets/" + secret)).status()).isEqualTo(409);
+        assertThat(bench.admin().get(bench.path("/secrets")).toString()).contains("\"managedBy\":\"a feed's\"");
+
+        // At another path of its origin the feed keeps its token; at another origin it goes, and is not sent.
+        String moved = "/moved" + path;
+        serve(moved, "\"m1\"", rss());
+        assertThat(bench.admin().patch(bench.path("/systems/" + systemId), Map.of("baseUrl",
+                FEEDS.baseUrl() + moved)).json().get("feedToken").get("scheme").asString()).isEqualTo("HEADER");
+        assertThat(read(bench, systemId).status()).isEqualTo("SEEDED");
+        FEEDS.verify(getRequestedFor(urlPathEqualTo(moved)).withHeader("PRIVATE-TOKEN", equalTo("t-2")));
+        String elsewhere = "http://127.0.0.1:" + FEEDS.port() + "/elsewhere" + path;
+        serve("/elsewhere" + path, "\"e1\"", rss());
+        ApiResponse left = bench.admin().patch(bench.path("/systems/" + systemId), Map.of("baseUrl", elsewhere));
+        assertThat(left.status()).as("%s", left).isEqualTo(200);
+        assertThat(left.json().hasNonNull("feedToken")).isFalse();
+        assertThat(read(bench, systemId).status()).isEqualTo("SEEDED");
+        FEEDS.verify(getRequestedFor(urlPathEqualTo("/elsewhere" + path)).withHeader("PRIVATE-TOKEN", absent()));
+        assertThat(secretsNamed(bench, secret)).isZero();
+
+        // Removed by hand; and with the system.
+        bench.admin().put(token, Map.of("scheme", "BEARER", "token", "t-3"));
+        assertThat(bench.admin().delete(token).status()).isEqualTo(204);
+        assertThat(bench.admin().get(bench.path("/systems/" + systemId)).json().hasNonNull("feedToken")).isFalse();
+        bench.admin().put(token, Map.of("scheme", "BEARER", "token", "t-4"));
+        UUID last = secretOf(bench, systemId);
+        UUID other = UUID.fromString(register(bench, url + "?other", null).json().get("id").asString());
+        bench.admin().put(bench.path("/systems/" + other + "/feed/token"), Map.of("scheme", "BEARER", "token",
+                "t-5"));
+        UUID gone = secretOf(bench, other);
+        assertThat(bench.admin().delete(bench.path("/systems/" + other)).status()).isEqualTo(204);
+        assertThat(secretsNamed(bench, gone)).isZero();
+        assertThat(secretsNamed(bench, last)).isOne();
+        assertThat(rows(bench.id(), "SELECT details::text AS details FROM audit_event WHERE company_id = ? AND"
+                + " action = 'system.changed'", bench.id()).toString()).contains("feedToken", "feedTokenRemoved")
+            .doesNotContain("glpat-1", "t-2", "t-3", "p:ä");
+    }
+
+    private static UUID secretOf(Bench bench, UUID systemId) {
+        return (UUID) rows(bench.id(), "SELECT feed_secret_id FROM external_system WHERE id = ?", systemId).getFirst()
+            .get("feed_secret_id");
+    }
+
+    private static long secretsNamed(Bench bench, UUID secretId) {
+        return (long) rows(bench.id(), "SELECT count(*) AS n FROM secret WHERE id = ?", secretId).getFirst().get("n");
+    }
 
     private FeedPolls.Outcome read(Bench bench, UUID systemId) {
         FeedPolls.Outcome outcome = SystemContext.callInCompany(bench.id(), () -> polls.read(bench.id(), systemId,

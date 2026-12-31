@@ -26,6 +26,7 @@ import type {
 import { mapSubmissionError } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
 import { CopyButton } from '../../../../shared/copy-button';
+import { saveFile } from '../../../../shared/files/save-file';
 import { firstError } from '../../../../shared/forms';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
 
@@ -376,12 +377,7 @@ export class ChatSetup {
         companyId: this.companyId(),
         systemId: this.system().id,
       });
-      const url = URL.createObjectURL(manifestFile(manifest));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = manifest.fileName;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveFile(manifestFile(manifest), manifest.fileName);
     } catch (error) {
       this.notify.error('Couldn’t download it', error, CHAT_SYSTEM_MESSAGES);
     } finally {

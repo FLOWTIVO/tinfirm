@@ -21,7 +21,7 @@ Every tool works in the company of the endpoint, as you, with the same rules as 
 | `cancel_turn` | Cancel a conversation's running or queued turn and its open decisions; the conversation stays open | Read and write |
 | `retry_turn` | Run a conversation's failed or cancelled last turn again | Read and write |
 | `end_conversation` | End a conversation for good | Read and write |
-| `decide` | Answer a question or decide an approval of yours. A team's approvals, and approvals that need [two approvers](../user-guide/inbox.md#an-approval-that-needs-two-approvers), are decided in the web app only, and so are those of a conversation above Standard ([security levels](../admin-guide/security-levels.md)). | Read, write and decide |
+| `decide` | Answer a question or decide an approval of yours. A team's approvals, and approvals that need [two approvers](../user-guide/inbox.md#an-approval-that-needs-two-approvers), are decided in the web app only, and so are those of a conversation above Standard, unless your company shows your client such conversations ([security levels](../admin-guide/security-levels.md)). | Read, write and decide |
 
 ## Memory notes
 
@@ -57,7 +57,7 @@ A client changes no agent, trigger, system or account. It drafts the change, and
 | `draft_agent_systems` | Draft an agent's systems and tools, as a whole list | Read and write |
 | `draft_agent_hosts` | Draft an agent's network hosts, as a whole list | Read and write |
 | `draft_trigger` | Draft a new trigger of any source: a tracker, a schedule, a webhook, a feed or a chat channel. For an agent that exists, it also shows who its runs act as, who pays and when it fires next | Read and write |
-| `draft_trigger_change` | Draft a change of a trigger you may edit: its name, instruction, events, conditions, scope, schedule, channels, team, results or limit | Read and write |
+| `draft_trigger_change` | Draft a change of a trigger you may edit: its name, instruction, events, conditions, the other triggers it hears, scope, schedule, channels, team, results or limit | Read and write |
 | `draft_personal_server` | Draft an MCP server of your own, without its token or sign-in | Read and write |
 | `draft_account_connection` | Ask you to connect your account on a system | Read and write |
 | `discard_draft` | Withdraw a draft of your clients that waits | Read and write |

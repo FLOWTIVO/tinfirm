@@ -36,6 +36,8 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
   BINDING: 'needs',
   ACCOUNT: 'needs',
   AUDIT_CHECK: 'needs',
+  // Serious findings of the security review of runs, which only an owner or admin decides on (ADR-0125).
+  SECURITY_FINDINGS: 'needs',
   // Changes an AI client or the Setup assistant proposes, which only the reader applies (ADR-0132).
   DRAFTS: 'needs',
   FAILED: 'turns',
@@ -132,7 +134,9 @@ export function inboxItemKey(item: InboxItem): string {
       item.departure?.principalId ??
       item.chat?.systemId ??
       item.auditCheck?.id ??
-      (item.drafts ? (item.drafts.conversationId ?? item.drafts.clientName) : null) ??
+      (item.drafts
+        ? (item.drafts.conversationId ?? item.drafts.clientName ?? item.drafts.source)
+        : null) ??
       item.conversation?.id ??
       item.since,
   ].join(':');
@@ -287,18 +291,20 @@ function bindingView(item: InboxItem): InboxRowView {
   return { kind, title, body: null, tone: 'human', link: conversationLink(item), action: null };
 }
 
-/** The drafts of one AI client, or of one conversation with the Setup assistant (ADR-0132). */
+/** The drafts of one AI client, of one conversation with the Setup assistant, or of the imports. */
 function draftsView(drafts: InboxDrafts): InboxRowView {
-  const who =
-    drafts.source === 'CLIENT' ? (drafts.clientName ?? 'An AI client') : 'The Setup assistant';
+  const by =
+    drafts.source === 'IMPORT'
+      ? 'You imported'
+      : `${drafts.source === 'CLIENT' ? (drafts.clientName ?? 'An AI client') : 'The Setup assistant'} drafted`;
   const [first] = drafts.titles;
   const more = drafts.count - drafts.titles.length;
   return {
     kind: drafts.count === 1 ? 'Draft' : 'Drafts',
     title:
       drafts.count === 1 && first
-        ? `${who} drafted “${first}”`
-        : `${who} drafted ${drafts.count} changes`,
+        ? `${by} “${first}”`
+        : `${by} ${drafts.count} ${drafts.source === 'IMPORT' ? 'agents' : 'changes'}`,
     body:
       drafts.count === 1
         ? 'Nothing changes until you apply it'
@@ -603,7 +609,13 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         link:
           t.reason === 'MEMORY_REVIEW'
             ? { label: 'Review notes', commands: ['triggers', t.triggerId], fragment: 'memory' }
-            : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
+            : t.reason === 'ROUNDS_ENDED'
+              ? {
+                  label: 'Open its firings',
+                  commands: ['triggers', t.triggerId],
+                  fragment: 'firings',
+                }
+              : { label: 'Open trigger', commands: ['triggers', t.triggerId] },
         action: null,
       };
     }
@@ -617,6 +629,32 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
         tone: 'human',
         link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
+        action: null,
+      };
+    }
+    case 'SECURITY_FINDINGS': {
+      // One item however many are open: the newest says what it is about (ADR-0125).
+      const f = item.securityFindings!;
+      const newest = `${f.newestAgentName ?? 'An agent that is gone'}: ${f.newestRuleTitle}`;
+      return {
+        kind: 'Security',
+        title:
+          f.count === 1
+            ? 'A serious security finding waits for you'
+            : `${f.count} serious security findings wait for you`,
+        body:
+          f.count === 1
+            ? `${newest}. Look at what the run did, then set the finding’s status.`
+            : `The newest is ${newest}. Look at what each run did, then set the finding’s status.`,
+        tone: 'human',
+        link:
+          f.count === 1
+            ? { label: 'Review', commands: ['findings', f.newestId] }
+            : {
+                label: 'Review',
+                commands: ['findings'],
+                queryParams: { severity: 'HIGH', status: 'OPEN' },
+              },
         action: null,
       };
     }

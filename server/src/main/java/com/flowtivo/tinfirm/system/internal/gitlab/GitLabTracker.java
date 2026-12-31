@@ -3,6 +3,7 @@ package com.flowtivo.tinfirm.system.internal.gitlab;
 import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -151,7 +152,7 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         String body = label != null ? MarkdownLabels.withLabel(label, markdown) : markdown;
         return call(send("POST", subjectUrl(ref) + "/notes", Map.of("body", body)), response -> {
             Long id = Json.longValue(response, "id");
-            return id != null ? CallResult.ok(new Subject.Posted(id, null))
+            return id != null ? CallResult.ok(new Subject.Posted(Long.toString(id), null))
                     : CallResult.failed(CallResult.Kind.INVALID, "GitLab returned no note id");
         });
     }
@@ -432,10 +433,10 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
                 continue;
             }
             String body = Json.text(item, "body");
-            notes.add(new Subject.Comment(id.longValue(), user(item.get("author")), body != null ? body : "",
-                    created));
+            notes.add(new Subject.Comment(Long.toString(id.longValue()), user(item.get("author")),
+                    body != null ? body : "", created));
         }
-        notes.sort((a, b) -> Long.compare(a.id(), b.id()));
+        notes.sort(Comparator.comparingLong(Subject.Comment::number));
         return notes;
     }
 

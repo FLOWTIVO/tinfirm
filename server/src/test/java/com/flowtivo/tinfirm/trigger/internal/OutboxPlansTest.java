@@ -40,8 +40,8 @@ class OutboxPlansTest {
 
     static OutboxPlans.Place place(SystemKind kind, TriggerResults results, boolean linked) {
         return new OutboxPlans.Place(UUID.randomUUID(), "shop-1-ba-1", UUID.randomUUID(), kind, UUID.randomUUID(),
-                kind == SystemKind.JIRA_DC ? "SHOP-1" : "acme/shop#57", "Prepare", results, "BA",
-                "https://tinfirm.example.test/c/1/conversations/2", linked);
+                kind == SystemKind.JIRA_DC ? "SHOP-1" : kind == SystemKind.LINEAR ? "ENG-1" : "acme/shop#57", "Prepare", results,
+                "BA", "https://tinfirm.example.test/c/1/conversations/2", linked);
     }
 
     static RunInfo run(RunStatus status, @Nullable String failureClass, @Nullable String failureMessage,
@@ -122,6 +122,19 @@ class OutboxPlansTest {
     }
 
     @Test
+    void aLinearResultHasItsStatusItsLabelsAndTheConversationsLink() {
+        OutboxPlans.Plan plan = OutboxPlans.success(place(SystemKind.LINEAR, new TriggerResults(true, false,
+                EVERY_ACTION, List.of()), false), run(RunStatus.SUCCEEDED, null, null, completed("Done.",
+                        List.of())), OUTPUTS);
+
+        // Its workflow has states as Jira's has, so nothing is closed but by one; it takes no documents.
+        assertThat(plan.rows()).extracting(OutboxStore.NewRow::kind).containsExactly(OutboxKind.COMMENT,
+                OutboxKind.TRANSITION, OutboxKind.LABEL_ADD, OutboxKind.LABEL_REMOVE, OutboxKind.REMOTE_LINK);
+        assertThat(plan.rows().getFirst().body()).contains("Document `reports/q3.md`, in Tinfirm");
+        assertThat(plan.writes()).contains("Move ENG-1 to “In Review”", "Add the label “ready” to ENG-1");
+    }
+
+    @Test
     void withoutTheCommentOnlyTheActionsAreWrittenAndNothingWithoutEither() {
         OutboxPlans.Place place = place(SystemKind.GITLAB, new TriggerResults(false, false,
                 List.of(new TriggerAction(TriggerAction.Kind.CLOSE, null)), List.of()), false);
@@ -180,13 +193,16 @@ class OutboxPlansTest {
     }
 
     @Test
-    void aChangeRequestIsLinkedToAJiraIssueOnly() {
+    void aChangeRequestIsLinkedToAnIssueOfJiraOrLinearOnly() {
         UUID output = UUID.randomUUID();
         OutboxStore.NewRow link = OutboxPlans.changeRequest(place(SystemKind.JIRA_CLOUD, TriggerResults.DEFAULT,
                 true), output, "https://github.example.test/acme/shop/pull/5", "Fix EUR").orElseThrow();
         assertThat(link.kind()).isEqualTo(OutboxKind.REMOTE_LINK);
         assertThat(link.cause()).isEqualTo(OutboxCause.CHANGE_REQUEST);
         assertThat(link.causeKey()).isEqualTo("CHANGE_REQUEST:" + output);
+        assertThat(OutboxPlans.changeRequest(place(SystemKind.LINEAR, TriggerResults.DEFAULT, true), output,
+                "https://github.example.test/acme/shop/pull/5", "Fix EUR").orElseThrow().kind())
+            .isEqualTo(OutboxKind.REMOTE_LINK);
         assertThat(OutboxPlans.changeRequest(place(SystemKind.GITHUB, TriggerResults.DEFAULT, true), output,
                 "https://github.example.test/acme/shop/pull/5", "Fix EUR")).isEmpty();
     }

@@ -6,9 +6,9 @@ The decision is [ADR-0058](../adr/0058-authority-from-the-audience.md) (decision
 
 ## 1. The agent's definition
 
-- **Systems and tools.** Each tool the agent lists is `ALLOW` (**Allowed**) or `ASK` (**Needs approval**). There is no deny: a tool the agent does not list is not available. The tools of Jira, GitHub, GitLab and Slack are Tinfirm's own; an MCP server's are its catalogue, whose effects an admin confirms ([systems.md](systems.md), [mcp-servers.md](mcp-servers.md)). A tool whose effect nobody confirmed counts as a write.
+- **Systems and tools.** Each tool the agent lists is `ALLOW` (**Allowed**) or `ASK` (**Needs approval**). There is no deny: a tool the agent does not list is not available. The tools of Jira, Linear, GitHub, GitLab, Bitbucket and Slack are Tinfirm's own; an MCP server's are its catalogue, whose effects an admin confirms ([systems.md](systems.md), [mcp-servers.md](mcp-servers.md)). A tool whose effect nobody confirmed counts as a write.
 - **Skills** are pinned to a version ([ADR-0064](../adr/0064-skills-library.md)).
-- **Change requests.** On GitHub and GitLab, the write `open_change_request` is not called by the agent: after a turn that pushed commits, Tinfirm opens the pull or merge request under that tool's mode.
+- **Change requests.** On GitHub, GitLab and Bitbucket, the write `open_change_request` is not called by the agent: after a turn that pushed commits, Tinfirm opens the pull or merge request under that tool's mode.
 - **Platform tools** (`ask`, `finish`, `request_access`, `request_network_access`, `save_artifact`, `list_repositories`, and `remember`, `forget`, `recall` while memory is in effect, [agent-memory.md](agent-memory.md)) are Tinfirm's own and are not set per agent. `request_network_access` is listed only on runner hosts that run with the egress proxy ([ADR-0044](../adr/0044-sandbox-egress-proxy.md)).
 
 ## 2. Who may edit an agent

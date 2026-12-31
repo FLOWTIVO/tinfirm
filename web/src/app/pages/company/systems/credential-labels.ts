@@ -138,10 +138,27 @@ export function takesToken(system: Pick<ExternalSystem, 'kind'>): boolean {
 
 /**
  * Whether a credential on the system may be an OAuth client's own credentials
- * (`client_credentials`): Jira Cloud, for an Atlassian service account's OAuth 2.0 credential.
+ * (`client_credentials`): Jira Cloud, for an Atlassian service account's OAuth 2.0 credential, and
+ * Linear, for an OAuth application that acts as itself (ADR-0137).
  */
 export function takesClient(system: Pick<ExternalSystem, 'kind'>): boolean {
-  return system.kind === 'JIRA_CLOUD';
+  return system.kind === 'JIRA_CLOUD' || system.kind === 'LINEAR';
+}
+
+/** The choice of a client's own credentials, among the ways a credential is added. */
+export function clientLabel(system: Pick<ExternalSystem, 'kind'>): string {
+  return system.kind === 'LINEAR'
+    ? 'Application (client credentials)'
+    : 'Service account (OAuth 2.0)';
+}
+
+/** Where the client's credentials come from, under the field of its secret. */
+export function clientHint(system: Pick<ExternalSystem, 'kind'>): string {
+  const source =
+    system.kind === 'LINEAR'
+      ? 'An OAuth application of the workspace that has client credentials switched on, from Linear, Settings, Administration, API: agents then act in Linear as the application.'
+      : 'An Atlassian service account’s OAuth 2.0 credential, from Atlassian Administration, Directory, Service accounts.';
+  return `${source} Tinfirm mints its access tokens itself and keeps the secret in the vault; nobody sees it again.`;
 }
 
 /**

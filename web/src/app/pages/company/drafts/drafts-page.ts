@@ -13,6 +13,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideArrowLeft,
   lucideExternalLink,
+  lucideFileInput,
   lucideListChecks,
   lucideMonitorSmartphone,
   lucideWandSparkles,
@@ -26,6 +27,7 @@ import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { mayWork } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
+import { DRAFT_SOURCE_ICONS } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { PageHeader } from '../../../shared/page-header';
 import { DraftDesk } from './draft-desk';
@@ -37,9 +39,9 @@ import { applicableDrafts, type DraftGroup, draftGroups } from './drafts';
 const POLL_MS = 15_000;
 
 /**
- * Every draft proposed to the person, `/c/:companyId/drafts` (ADR-0132): from the Setup assistant
- * and from their AI clients, grouped by who proposed them, what waits first and what was decided
- * folded under it. Beside the list, or on a phone as a screen of its own, the open draft's review
+ * Every draft proposed to the person, `/c/:companyId/drafts` (ADR-0132, ADR-0139): from the Setup
+ * assistant, from their AI clients and from the files they imported, grouped by who proposed them,
+ * what waits first and what was decided folded under it. Beside the list, or on a phone as a screen of its own, the open draft's review
  * (`/drafts/:draftId`, where an AI client's link and the inbox lead). A decided draft leads to the
  * next; "Apply all" applies what a group makes new, in order.
  */
@@ -62,6 +64,7 @@ const POLL_MS = 15_000;
     provideIcons({
       lucideArrowLeft,
       lucideExternalLink,
+      lucideFileInput,
       lucideListChecks,
       lucideMonitorSmartphone,
       lucideWandSparkles,
@@ -75,7 +78,7 @@ const POLL_MS = 15_000;
     @if (!one) {
       <app-page-header
         title="Drafts"
-        description="What the Setup assistant and your AI clients propose. Nothing changes until you apply a draft, and it is applied as you."
+        description="What the Setup assistant and your AI clients propose, and the agents you import. Nothing changes until you apply a draft, and it is applied as you."
       />
     } @else {
       <a
@@ -166,9 +169,7 @@ const POLL_MS = 15_000;
                     size="16"
                     class="text-muted-foreground shrink-0"
                     aria-hidden="true"
-                    [name]="
-                      group.source === 'CLIENT' ? 'lucideMonitorSmartphone' : 'lucideWandSparkles'
-                    "
+                    [name]="sourceIcons[group.source]"
                   />
                   <div class="flex min-w-0 flex-1 flex-col">
                     <h2 class="truncate text-sm font-bold">{{ group.name }}</h2>
@@ -297,6 +298,7 @@ export class DraftsPage {
   /** From the route (`/c/:companyId/drafts/:draftId`); absent on the list. */
   readonly draftId = input<string | undefined>(undefined);
 
+  protected readonly sourceIcons = DRAFT_SOURCE_ICONS;
   protected readonly wide = mediaQuery(WIDE_SCREEN, true);
   protected readonly works = computed(() => mayWork(this.current.access()));
   protected readonly groups = computed(() => draftGroups(this.desk.drafts()));

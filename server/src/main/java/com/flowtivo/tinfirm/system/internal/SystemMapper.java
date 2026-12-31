@@ -69,6 +69,7 @@ interface SystemMapper {
     @Mapping(target = "pollIntervalSeconds", ignore = true)
     @Mapping(target = "lastTest", ignore = true)
     @Mapping(target = "githubApp", ignore = true)
+    @Mapping(target = "feedToken", ignore = true)
     ExternalSystem toDto(SystemDetails system);
 
     SystemApp toDto(AppDetails app);

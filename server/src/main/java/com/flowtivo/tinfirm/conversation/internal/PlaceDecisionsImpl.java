@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,11 +76,16 @@ class PlaceDecisionsImpl implements PlaceDecisions {
             .map(row -> {
                 PlaceStore.Via via = places.via(row.id());
                 return new Card(row.id(), row.conversationId(), row.kind().name(), row.status().name(),
-                        row.question(), row.options(), what(row), row.reason(),
+                        row.question(), row.options(), what(row), reason(row),
                         row.outcome() != null ? row.outcome().name() : null, row.answer(), via.name(), via.via(),
                         row.subject() != null ? row.subject().type().name() : null, row.decidedByPrincipalId(),
                         row.approverGroupId(), row.twoApprovers());
             });
+    }
+
+    /** The agent's reason, or why Tinfirm held a tool call (ADR-0142), which says so. */
+    private static @Nullable String reason(DecisionStore.DecisionRow row) {
+        return row.toolCall() && row.reason() != null ? "Tinfirm held this call. " + row.reason() : row.reason();
     }
 
     /** An approval's subject in words: the call, the repository, the host. */

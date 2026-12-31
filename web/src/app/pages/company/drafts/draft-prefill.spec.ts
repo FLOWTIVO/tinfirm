@@ -3,6 +3,7 @@ import {
   aDraft,
   aJiraSystem,
   anAgentSettings,
+  aSkillSummary,
   aSystem,
   aSystemRepository,
   aSystemTool,
@@ -28,6 +29,7 @@ const FACTS: DraftFacts = {
     ],
   ]),
   repositories: new Map([[IDS.shopRepo, aSystemRepository()]]),
+  skills: new Map([[IDS.skill, aSkillSummary()]]),
   names: new Map(),
 };
 
@@ -52,6 +54,7 @@ describe('the editors filled from a draft', () => {
       ],
       repositories: [{ repositoryId: IDS.shopRepo, access: 'WRITE' }],
       hosts: [{ host: 'registry.npmjs.org', reason: 'Its packages' }],
+      skills: [{ skillId: IDS.skill, version: 2 }],
       shareGroupIds: [IDS.analysts],
     };
     const filled = agentPrefill(body, FACTS);
@@ -136,6 +139,33 @@ describe('the editors filled from a draft', () => {
       ['LABEL_ADDED', 'bug'],
     ]);
     expect(sent.conditions?.[0]).toMatchObject({ types: ['Bug', 'Defect'], notLabels: ['later'] });
+  });
+
+  it('puts the triggers it is to hear into the editor, with the names it knows', () => {
+    const heard = { triggers: [{ triggerId: 't-review', name: 'Review' }], maxRounds: 4 };
+    const saved = aTrigger({ hears: heard });
+    expect(mergedTrigger({ scope: 'SHOP-2' }, saved, anAgentSettings()).hears).toEqual({
+      triggers: [{ id: 't-review', name: 'Review' }],
+      maxRounds: 4,
+    });
+    expect(
+      mergedTrigger({ hears: { triggerIds: ['t-review', 't-new'] } }, saved, anAgentSettings())
+        .hears,
+    ).toEqual({
+      triggers: [
+        { id: 't-review', name: 'Review' },
+        { id: 't-new', name: null },
+      ],
+      maxRounds: 4,
+    });
+    const created = triggerPrefill(
+      { source: 'TRACKER', systemId: IDS.jira, hears: { triggerIds: ['t-new'], maxRounds: 2 } },
+      'JIRA_CLOUD',
+    );
+    expect(triggerRequest({ ...created, agentVersion: 4 }).hears).toEqual({
+      triggerIds: ['t-new'],
+      maxRounds: 2,
+    });
   });
 
   it('puts a change over the trigger as it is, and leaves the rest alone', () => {

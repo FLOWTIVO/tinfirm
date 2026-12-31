@@ -2,10 +2,12 @@ package com.flowtivo.tinfirm.assistant.internal;
 
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.flowtivo.tinfirm.shared.api.DraftsApi;
+import com.flowtivo.tinfirm.shared.api.model.AgentImportRequest;
 import com.flowtivo.tinfirm.shared.api.model.Draft;
 import com.flowtivo.tinfirm.shared.api.model.DraftAppliedRequest;
 import com.flowtivo.tinfirm.shared.api.model.DraftList;
@@ -15,8 +17,16 @@ class DraftsController implements DraftsApi {
 
     private final DraftService drafts;
 
-    DraftsController(DraftService drafts) {
+    private final DraftImports imports;
+
+    DraftsController(DraftService drafts, DraftImports imports) {
         this.drafts = drafts;
+        this.imports = imports;
+    }
+
+    @Override
+    public ResponseEntity<Draft> importAgent(UUID companyId, AgentImportRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(imports.importAgent(companyId, request));
     }
 
     @Override

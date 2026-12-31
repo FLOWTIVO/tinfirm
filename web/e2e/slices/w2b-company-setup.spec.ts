@@ -114,10 +114,32 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     await sections.locator('[data-section="gateway"]').click();
     await page.getByTestId('test-gateway').click();
     await expect(page.getByTestId('test-result')).toContainText(
-      'The gateway answered and serves 3 models',
+      'The gateway answered and serves 4 models',
     );
     await expect(page.getByTestId('served')).toContainText('claude-sonnet-4-5');
+    // The gateway has no price for the self-hosted model, so no budget pays for it (ADR-0135).
+    const refused = page.getByTestId('refused-without-price');
+    await expect(refused.getByRole('heading')).toHaveText(
+      'One model has no price, so agents can’t use it',
+    );
     await check(page, testInfo, 'model-access');
+
+    // An admin may allow it by its name, and the page says that no budget limits it then.
+    await page.getByTestId('without-price-link').click();
+    const model = page.getByTestId('without-price').getByRole('listitem');
+    await expect(model).toHaveCount(1);
+    await expect(model).toContainText('qwen3-coder');
+    await expect(model).toContainText('Refused on every budget.');
+    const allow = page.getByRole('switch', { name: 'Allow qwen3-coder' });
+    await expect(allow).toBeChecked({ checked: false });
+    await allow.click();
+    await expect(model).toContainText('No budget limits what agents spend on it.');
+    await expect(allow).toBeChecked();
+    await check(page, testInfo, 'model-access-without-price');
+    await allow.click();
+    await expect(model).toContainText('Refused on every budget.');
+    await sections.locator('[data-section="gateway"]').click();
+    await expect(refused).toBeVisible();
 
     // With LiteLLM down the test fails in words, and the relay is off until a test passes.
     await setLiteLlmDown(true);
@@ -542,6 +564,43 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
       await check(page, testInfo);
     } finally {
       await admin.put(apiPath('/system-settings'), { personalMcpServers: true });
+    }
+  });
+
+  test('settings: an admin says which AI apps are shown confidential conversations @serial', async ({
+    page,
+    appPath,
+    api,
+    apiPath,
+  }, testInfo) => {
+    const admin = await api('admin');
+    const policy = async () => admin.get(apiPath('/ai-apps/policy'));
+    const app = 'https://claude.example/oauth/client.json';
+    try {
+      await openPage(page, appPath('/settings/ai-apps'), 'Settings');
+      const setting = page.getByTestId('ai-apps');
+      await expect(setting.getByRole('radio', { name: 'No app' })).toBeChecked();
+      await setting.getByRole('radio', { name: 'Only apps you choose' }).check();
+      const save = page.getByTestId('ai-apps-save');
+      await expect(save).toBeDisabled();
+      await setting.getByLabel('Add an app nobody connected yet').fill(app);
+      await setting.getByTestId('ai-app-add').click();
+      await setting.getByRole('checkbox', { name: /Personal access tokens/ }).check();
+      await expect(setting.getByRole('checkbox', { name: /claude\.example/ })).toBeChecked();
+      await check(page, testInfo, 'settings-ai-apps');
+      await save.click();
+      await expect(save).toBeHidden();
+      expect(await policy()).toMatchObject({ shown: 'CHOSEN', restrictedToo: false });
+      expect(
+        (await policy()).apps
+          .filter((a: { chosen: boolean }) => a.chosen)
+          .map((a: { clientId: string }) => a.clientId),
+      ).toEqual([app, 'personal-access-tokens']);
+    } finally {
+      await admin.put(apiPath('/ai-apps/policy'), {
+        shown: 'NONE',
+        version: (await policy()).version,
+      });
     }
   });
 

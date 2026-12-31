@@ -133,6 +133,19 @@ class SkillStore {
         return rows;
     }
 
+    /** The live skills of the names; a name is one live skill's ({@code skill_name_uq}). */
+    List<SkillRow> liveNamed(UUID companyId, Collection<String> names) {
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("SELECT " + COLUMNS + " FROM skill"
+                + " WHERE company_id = :companyId AND deleted_at IS NULL AND name IN (:names)")
+            .param("companyId", companyId)
+            .param("names", Set.copyOf(names))
+            .query(SkillStore::row)
+            .list();
+    }
+
     Optional<SkillRow> findLive(UUID companyId, UUID id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM skill WHERE company_id = ? AND id = ? AND deleted_at IS NULL")
             .params(companyId, id)

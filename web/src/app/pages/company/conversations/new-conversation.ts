@@ -74,6 +74,9 @@ export const SUBJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
 ]);
 
 /** The most repositories a workspace takes (`ConversationStartRequest.repositoryIds`). */

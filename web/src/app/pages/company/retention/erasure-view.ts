@@ -219,6 +219,10 @@ const OTHER_WORDS: Record<string, ReviewItem> = {
   chatUsers: { what: 'Their chat profile', detail: 'Their name and direct message at the system.' },
   chatEvents: { what: 'Chat events they sent', detail: 'Waiting or handled, with their words.' },
   chatLinks: { what: 'Their sign-in links', detail: 'Pending or used.' },
+  firings: {
+    what: 'What triggers kept of them',
+    detail: 'Their name and words at the events that fired a trigger. That it fired stays.',
+  },
 };
 
 const ORDER: readonly (keyof Omit<ErasureCounts, 'other'>)[] = [

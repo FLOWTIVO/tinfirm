@@ -32,12 +32,18 @@ record SubjectSnapshot(String subjectId, String key, String kind, boolean open, 
         assignees = List.copyOf(assignees);
     }
 
-    /** The newest comment's number, or null. */
+    /**
+     * The newest comment's place in the order of {@link SystemPolls.Comment#order}: its number, or when it was written
+     * where the system's ids are no numbers (Linear); null without one.
+     */
     @Nullable Long lastCommentOrder() {
-        if (lastCommentId == null || !lastCommentId.matches("[0-9]{1,18}")) {
+        if (lastCommentId == null) {
             return null;
         }
-        return Long.parseLong(lastCommentId);
+        if (lastCommentId.matches("[0-9]{1,18}")) {
+            return Long.parseLong(lastCommentId);
+        }
+        return lastCommentAt != null ? lastCommentAt.toEpochMilli() : null;
     }
 
     /** Comments written from then on are new, for a snapshot that read none. */

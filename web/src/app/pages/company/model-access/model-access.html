@@ -265,6 +265,39 @@
                 }
               </section>
 
+              <!-- Models the relay refuses (ADR-0135): the gateway would count no spend for them -->
+              @if (st.state === 'READY' && refusedWithoutPrice() > 0) {
+                <section
+                  hlmAlert
+                  class="border-warning/50"
+                  aria-labelledby="refused-without-price-title"
+                  data-testid="refused-without-price"
+                >
+                  <ng-icon name="lucideCircleAlert" class="text-warning" aria-hidden="true" />
+                  <h2 hlmAlertTitle id="refused-without-price-title">
+                    {{
+                      refusedWithoutPrice() === 1
+                        ? 'One model has no price, so agents can’t use it'
+                        : refusedWithoutPrice() + ' models have no price, so agents can’t use them'
+                    }}
+                  </h2>
+                  <div hlmAlertDescription class="flex flex-col gap-2">
+                    <p class="m-0 text-pretty">
+                      The gateway counts no spend for a model without a price, so no budget can
+                      limit it and Tinfirm refuses it.
+                    </p>
+                    <a
+                      class="text-primary w-fit font-semibold underline underline-offset-4"
+                      [routerLink]="[]"
+                      [queryParams]="{ tab: 'prices' }"
+                      queryParamsHandling="merge"
+                      data-testid="without-price-link"
+                      >See them, and choose which to allow</a
+                    >
+                  </div>
+                </section>
+              }
+
               <section
                 class="bg-card rounded-xl border"
                 aria-labelledby="gateway-title"
@@ -776,7 +809,7 @@
           (retryMembers)="members.reload()"
           (retryIdentities)="identities.reload()"
         />
-      } @else if (section() !== 'spend' && section() !== 'hosting') {
+      } @else if (!standsAlone()) {
         @if (settings.error()) {
           <app-error-state
             [error]="settings.error()"
@@ -791,6 +824,18 @@
             <hlm-skeleton class="h-56 w-full rounded-xl" />
           </div>
         }
+      }
+
+      <!-- Models without a price (ADR-0135): read once the section is first opened -->
+      @if (pricesOpened()) {
+        <app-models-without-price
+          data-panel="prices"
+          [hidden]="section() !== 'prices'"
+          [served]="servedModels()"
+          [withoutPrice]="withoutPrice()"
+          [note]="servedNote()"
+          (changed)="served.reload()"
+        />
       }
 
       <!-- Where models run (ADR-0131): read once the section is first opened -->

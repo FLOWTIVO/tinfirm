@@ -12,6 +12,7 @@ import {
   listDrafts,
   listMyAccounts,
   markDraftApplied,
+  replaceAgentDefinition,
   replaceAgentHosts,
   replaceAgentSystems,
   restoreDraft,
@@ -20,6 +21,7 @@ import {
 } from '../../../api/generated/functions';
 import type {
   AgentCreateRequest,
+  AgentDefinitionRequest,
   AgentHostsRequest,
   AgentSystemsRequest,
   AgentUpdateRequest,
@@ -391,6 +393,13 @@ export class DraftDesk {
           companyId,
           agentId: targetId,
           body: body as unknown as AgentHostsRequest,
+        });
+        break;
+      case 'AGENT_DEFINITION':
+        await this.api.invoke(replaceAgentDefinition, {
+          companyId,
+          agentId: targetId,
+          body: body as AgentDefinitionRequest,
         });
         break;
       case 'TRIGGER_CHANGE':

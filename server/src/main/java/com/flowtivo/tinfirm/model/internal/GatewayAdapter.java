@@ -102,6 +102,36 @@ interface GatewayAdapter {
     Map<String, SpendLogs.Price> prices(Gateway gateway);
 
     /**
+     * What the gateway lists of one of its model names, of all its deployments: the gateway spreads a name's requests
+     * over them.
+     *
+     * @param priced    whether each has a price (ADR-0135), one of 0 included: the gateway counts no spend for one
+     *                  without
+     * @param decides   whether each is a decision model (ADR-0142), which answers questions at {@link #decide} and no
+     *                  chat
+     * @param maxTokens how many tokens each reads at most; null when the gateway does not say
+     */
+    record Listing(boolean priced, boolean decides, @Nullable Long maxTokens) {
+
+        /** The two listings of a name with several deployments as one. */
+        Listing and(Listing other) {
+            return new Listing(priced && other.priced, decides && other.decides, maxTokens == null ? other.maxTokens
+                    : other.maxTokens == null ? maxTokens : Long.valueOf(Math.min(maxTokens, other.maxTokens)));
+        }
+    }
+
+    /**
+     * The gateway's model names, each with what it lists of them. A name only a wildcard serves may be missing;
+     * {@link #priced(Gateway, String)} asks about its price.
+     */
+    Map<String, Listing> listed(Gateway gateway);
+
+    /**
+     * Whether the gateway can price a model it does not list; empty when it does not say, or does not know the name.
+     */
+    Optional<Boolean> priced(Gateway gateway, String model);
+
+    /**
      * A deployment of one of the gateway's model names (ADR-0131), as far as the gateway shows it: its provider (the
      * prefix of LiteLLM's {@code litellm_params.model}, or its {@code custom_llm_provider}), the host of its endpoint
      * ({@code api_base}; null without one), and the hosting its operator declared ({@code model_info.tinfirm_hosting},
@@ -134,4 +164,7 @@ interface GatewayAdapter {
      * (ADR-0065), tagged with {@code tags} in the gateway's spend logs.
      */
     JsonNode chat(Gateway gateway, String key, String tags, JsonNode body, Duration chatTimeout);
+
+    /** {@link #chat} for a decision model: one request in the format of OpenAI's Decisions API (ADR-0142). */
+    JsonNode decide(Gateway gateway, String key, String tags, JsonNode body, Duration timeout);
 }

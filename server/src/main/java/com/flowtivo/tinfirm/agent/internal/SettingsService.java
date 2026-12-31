@@ -126,11 +126,14 @@ class SettingsService {
 
     private final ModelHostings hostings;
 
+    private final CandidateStore candidates;
+
     SettingsService(AgentStore agents, SettingsStore store, AgentVersions versions, AgentCallers callers,
             AgentViews views, CompanyAccessGuard companyAccess, Systems systems, ModelAccess modelAccess,
             RunnerDirectory runners, Principals principals, AuditLog auditLog, ApplicationEventPublisher events,
             TimeSource time, AgentSkills skills, AgentSkillStore skillStore,
-            ObjectProvider<BuiltInModel> builtInModels, ModelHostings hostings) {
+            ObjectProvider<BuiltInModel> builtInModels, ModelHostings hostings, CandidateStore candidates) {
+        this.candidates = candidates;
         this.builtInModels = builtInModels;
         this.hostings = hostings;
         this.skills = skills;
@@ -218,7 +221,31 @@ class SettingsService {
                 .filter(row -> row.agentId().equals(agentId))
                 .orElseThrow(() -> new IllegalArgumentException("No settings of the trigger " + trigger.triggerId()
                         + " for the agent " + agentId)), owner);
+            case SettingsOwner.Candidate candidate -> tested(agent, candidate);
         };
+    }
+
+    /**
+     * A test's settings (ADR-0138): the candidate in place of the accepted version, and of the tester's own settings
+     * how the turn runs and who pays. What they set for themselves only (instructions, servers, tools, memory, skills
+     * off) would make it a test of their settings, not of the agent.
+     */
+    private EffectiveSettings tested(AgentStore.AgentRow agent, SettingsOwner.Candidate owner) {
+        CandidateStore.Row tried = candidates.find(agent.companyId(), owner.candidateId())
+            .filter(row -> row.candidate().agentId().equals(agent.id()))
+            .orElseThrow(() -> new IllegalArgumentException("No candidate " + owner.candidateId() + " of the agent "
+                    + agent.id()));
+        int base = tried.candidate().baseVersion();
+        EffectiveAgent effectiveAgent = new EffectiveAgent(agent.info(), base, tried.definition(),
+                AgentDefinition.Widening.NONE, base, tried.content());
+        EffectiveSettings own = effective(agent, owner.principalId());
+        return new EffectiveSettings(agent.id(), owner, own.stored(), effectiveAgent, own.runtime(),
+                own.chosenRuntime(), own.model(), own.effort(), own.modelAccess(), null,
+                own.defaultRepositoryIds().stream()
+                    .filter(id -> tried.definition().repository(id).isPresent())
+                    .toList(),
+                List.of(), Set.of(), List.of(), List.of(), false, Set.of(),
+                skills.turnSkills(agent.companyId(), tried.content().skills(), Set.of()), false);
     }
 
     /** The person's first use: their row, unless they have one; then the settings in effect. */

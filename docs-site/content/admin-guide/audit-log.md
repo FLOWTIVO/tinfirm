@@ -108,7 +108,9 @@ Every event is still recorded and chained. The page shows the last 90 days, with
 
 An Owner can read any member's personal conversation in full. Every such read is recorded as `conversation.read`, with what was read: the conversation, its turns, its transcripts, a live turn, its files or its questions and approvals. Each request is a record of its own, with no throttle.
 
-The member is shown it: their conversation's page says **The Owner can read this**, with how often it was read, and **Who else read it** lists each reader, what they read, how many times, and when first and last. A trigger's conversations have no person, and their audience reads them by right, so their reads are not recorded.
+An Owner or Admin who is asked to approve a call that needs [two approvers](../user-guide/agents.md#two-approvers) reads that one call without the conversation. Each such read is recorded as `conversation.read` too, with `approval` as what was read.
+
+The member is shown both: their conversation's page says **The Owner can read this**, with how often it was read, and **Who else read it** lists each reader, what they read, how many times, and when first and last. A trigger's conversations have no person, and their audience reads them by right, so their reads are not recorded.
 
 An instance admin who opens a company they are not a member of cannot read personal conversations. Each request they make there is recorded as `admin.company.accessed`.
 
@@ -121,10 +123,11 @@ An instance admin who opens a company they are not a member of cannot read perso
 | `system.`, `repository.` | Systems registered, changed, paused, resumed and removed; their tools, apps, bots and webhook secrets |
 | `account.`, `credential.`, `grant.` | Accounts connected and disconnected; the company's credentials changed, lent and withdrawn |
 | `service_identity.` | Who may use a service account |
-| `agent.`, `skill.`, `access_review_settings.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins; an agent's access marked as reviewed, and the interval between reviews |
+| `agent.`, `skill.`, `access_review_settings.` | Agents and skills created, changed, shared, paused, given a new owner or passed to the admins; an agent's access marked as reviewed, and the interval between reviews; an agent's test cases saved, changed and deleted, the tests run on it and how each was judged, never with the words of a case |
 | `trigger.` | Triggers created, changed, fired, paused, resumed and reassigned; put in shadow mode and taken out of it |
 | `proposal.` | A shadow conversation's write recorded as a proposal instead of being carried out, and a person's mark on it. The record names the conversation, the system, the tool and the account, never what would have been written |
 | `conversation.`, `decision.`, `run.`, `tool.` | Conversations started, read by an Owner and ended; questions and approvals; runs; every tool call and refusal. For a tool that needs [two approvers](../user-guide/agents.md#two-approvers): each approval (`decision.approval_given`), one that lapsed (`decision.approval_lapsed`), and both approvers on the decision and on its tool call (`approverPrincipalIds`) |
+| `run_finding.`, `run_review.` | [Findings](findings.md) raised and triaged, rules run over past runs; what the [checks of tool calls](findings.md#check-tool-calls) found (`run_review.checked`: the tool, what flagged the call, the model and the verdict, never the reason), and each change of their settings |
 | `memory.`, `memory_settings.` | Memory notes saved, accepted, refused, tidied and deleted |
 | `model_settings.`, `model_key.`, `spend.` | The model gateway, keys and budgets, and spend exports |
 | `runner_host.` | Runner hosts registered, changed and removed |

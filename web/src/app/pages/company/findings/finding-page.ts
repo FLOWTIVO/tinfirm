@@ -27,6 +27,7 @@ import {
 import type { RunFindingStatus } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { InboxCounts } from '../../../core/inbox-counts';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
@@ -365,6 +366,7 @@ export class FindingPage {
   private readonly current = inject(CurrentCompany);
   private readonly licence = inject(LicenceState);
   private readonly notify = inject(Notify);
+  private readonly inbox = inject(InboxCounts);
 
   /** From the route. */
   readonly findingId = input.required<string>();
@@ -467,6 +469,8 @@ export class FindingPage {
         ...saved,
         evidenceEvents: saved.evidenceEvents ?? before?.evidenceEvents,
       });
+      // An open serious finding is in the inbox: its count follows the status.
+      if (saved.severity === 'HIGH') this.inbox.refresh();
       this.notify.success(`The finding is ${STATUS_LABELS[saved.status].toLowerCase()}`);
     } catch (error) {
       this.saveError.set(

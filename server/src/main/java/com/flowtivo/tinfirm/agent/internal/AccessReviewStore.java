@@ -62,6 +62,17 @@ class AccessReviewStore {
     record Usage(String kind, UUID systemId, String item, long recent, Instant lastUsed) {
     }
 
+    /** Whether the agent used the item on the day or later, by the table's key. */
+    boolean usedSince(UUID companyId, UUID agentId, String kind, UUID systemId, String item, LocalDate since) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM agent_access_usage
+                                WHERE agent_id = ? AND kind = ? AND system_id = ? AND item = ? AND used_on >= ?
+                                  AND company_id = ?)""")
+            .params(agentId, kind, systemId, item, since, companyId)
+            .query(Boolean.class)
+            .single();
+    }
+
     /** The usage of everything the agent ever used, read by the table's key. */
     List<Usage> usage(UUID companyId, UUID agentId, LocalDate since) {
         return jdbc.sql("""

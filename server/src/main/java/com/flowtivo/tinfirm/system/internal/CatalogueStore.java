@@ -26,7 +26,7 @@ import com.flowtivo.tinfirm.system.internal.http.Json;
 import tools.jackson.databind.JsonNode;
 
 /**
- * SQL access to {@code system_repository} and {@code system_tool} (V001, V111), under row-level security: a code host's
+ * SQL access to {@code system_repository} and {@code system_tool} (V001, V124), under row-level security: a code host's
  * repositories and an MCP server's catalogue (the package 1 contract, §3.4 and §3.5).
  */
 @Repository
