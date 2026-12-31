@@ -245,12 +245,13 @@ class ParkedCallsTest {
     @Test
     void aShadowConversationsWriteIsShownToNoCheckAndItsReadIs() {
         when(checks.any()).thenReturn(true);
+        when(checks.show(any(), any(), any())).thenReturn(CheckedCalls.RUNS);
         when(holds.shadow(conversation)).thenReturn(true);
         when(runner.run(any(), any())).thenReturn(new ToolRunner.Ran.Held(binding, "the company's runs are stopped"));
         parkedOn(call(ParkedCallStore.Status.ALLOWED));
 
         parked.runAllowed(COMPANY, BINDING);
-        verify(checks, never()).held(any(), any(), any());
+        verify(checks, never()).show(any(), any(), any());
 
         ConversationTools.Target target = tools.resolve(conversation, NAME).orElseThrow();
         ToolInfo read = new ToolInfo("comment", null, null, JSON.createObjectNode().put("type", "object"),
@@ -260,7 +261,7 @@ class ParkedCallsTest {
         parkedOn(call(ParkedCallStore.Status.ALLOWED));
 
         parked.runAllowed(COMPANY, BINDING);
-        verify(checks).held(any(), any(), any());
+        verify(checks).show(any(), any(), any());
     }
 
     @Test

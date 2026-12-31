@@ -65,7 +65,8 @@ class CallChecksImpl implements CallChecks {
     /** What a model that names no risk adds to the flags. */
     static final String MODEL = "MODEL";
 
-    private static final Verdict RUNS = new Verdict.Runs();
+    private static final Verdict RUNS = new Verdict.Runs(() -> {
+    });
 
     private final RunReviewSettingsStore settings;
 
@@ -154,7 +155,7 @@ class CallChecksImpl implements CallChecks {
         String after = look.checks().afterModel();
         // The same model would only say again what it said a moment ago.
         if (after != null && !(judged != null && judged.answered() && after.equals(look.before()))) {
-            later(call, look, after);
+            return new Verdict.Runs(() -> later(call, look, after));
         }
         return RUNS;
     }
@@ -205,7 +206,7 @@ class CallChecksImpl implements CallChecks {
                 : why + " The AI model gave no answer about it.";
     }
 
-    /** Checks a call that does not wait for it. A server that stops meanwhile loses the check. */
+    /** Checks a call that ran, and holds nobody up. A server that stops meanwhile loses the check. */
     private void later(Call call, Look look, String model) {
         if (!room.tryAcquire()) {
             record(call, look.isNew(), model, RunReviewJudge.Judgement.notJudged(BUSY,

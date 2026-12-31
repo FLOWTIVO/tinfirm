@@ -16,9 +16,9 @@ import tools.jackson.databind.JsonNode;
 public interface CallChecks {
 
     /**
-     * What the checks say of the call, within {@code within} or little more; at once when they are to hold nothing up,
-     * and then they go on by themselves. Outside any transaction, as SYSTEM in the company's tenant context: they read
-     * in short transactions of their own and may ask the company's models.
+     * What the checks say of the call before it runs, within {@code within} or little more. Outside any transaction, as
+     * SYSTEM in the company's tenant context: they read in short transactions of their own and may ask the company's
+     * models.
      */
     Verdict check(Call call, Duration within);
 
@@ -39,8 +39,13 @@ public interface CallChecks {
     /** What becomes of a call that was shown to the checks. */
     sealed interface Verdict {
 
-        /** The call runs: nothing flagged it, a model found that it fits, or nothing holds a call up. */
-        record Runs() implements Verdict {
+        /**
+         * The call runs: nothing flagged it, or a model found that it fits.
+         *
+         * @param afterwards what is to be done once the call reached its system, or may have; it holds nobody up. Never
+         *                   for a call that did not run after all
+         */
+        record Runs(Runnable afterwards) implements Verdict {
         }
 
         /**

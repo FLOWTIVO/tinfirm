@@ -148,13 +148,18 @@ class ToolCalls {
 
     /**
      * The checks' outcome: the answer at once, or a call to run with its tool's replay class; {@code proposed} for a
-     * write of a shadow conversation, which the gate holds anyway (ADR-0126).
+     * write of a shadow conversation, which the gate holds anyway (ADR-0126); {@code afterwards} for what the checks of
+     * tool calls do once it ran (ADR-0142).
      */
     private record Checked(RunnerMessages.@Nullable RunRequestAck answer, ToolRunner.@Nullable Prepared call,
-            @Nullable String what, @Nullable ToolReplay replay, boolean proposed) {
+            @Nullable String what, @Nullable ToolReplay replay, boolean proposed, Runnable afterwards) {
 
         static Checked answer(RunnerMessages.RunRequestAck answer) {
-            return new Checked(answer, null, null, null, false);
+            return new Checked(answer, null, null, null, false, CheckedCalls.RUNS.afterwards());
+        }
+
+        Checked with(Runnable afterwards) {
+            return new Checked(answer, call, what, replay, proposed, afterwards);
         }
     }
 
@@ -206,7 +211,7 @@ class ToolCalls {
             return rejected(run, requestId, RUN_NOT_ACTIVE, "The run is not active.");
         }
         return execute(run, requestId, call, checked.what(), checked.replay(),
-                ((ToolJournal.Claim.Claimed) claim).attempt(), deadline);
+                ((ToolJournal.Claim.Claimed) claim).attempt(), deadline, checked.afterwards());
     }
 
     /**
@@ -217,12 +222,13 @@ class ToolCalls {
     private Checked judged(ActiveRun run, UUID requestId, String name, JsonNode arguments, Checked checked,
             long deadline) {
         long asked = System.nanoTime();
-        String held = checks.held(Objects.requireNonNull(checked.call()), checked.what(),
+        CheckedCalls.Shown shown = checks.show(Objects.requireNonNull(checked.call()), checked.what(),
                 CheckedCalls.within(Duration.ofNanos(Math.max(0, deadline - asked))));
-        if (held == null && System.nanoTime() - asked < SHORT.toNanos()) {
-            return checked;
+        if (shown.hold() == null && System.nanoTime() - asked < SHORT.toNanos()) {
+            return checked.with(shown.afterwards());
         }
-        return transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, held));
+        return transactions.inCompany(run.companyId(), () -> check(run, requestId, name, arguments, shown.hold()))
+            .with(shown.afterwards());
     }
 
     /**
@@ -311,7 +317,7 @@ class ToolCalls {
             return answer;
         }
         return execute(run, requestId, Objects.requireNonNull(checked.call()), checked.what(), ToolReplay.SAFE,
-                attempt, deadline);
+                attempt, deadline, checked.afterwards());
     }
 
     /**
@@ -322,14 +328,15 @@ class ToolCalls {
      * journal does not hold.
      */
     private RunnerMessages.RunRequestAck execute(ActiveRun run, UUID requestId, ToolRunner.Prepared call,
-            @Nullable String what, @Nullable ToolReplay replay, int attempt, long deadline) {
+            @Nullable String what, @Nullable ToolReplay replay, int attempt, long deadline, Runnable afterwards) {
         long callDeadline = deadline - journal.recordReserve().toNanos();
         CompletableFuture<ToolRunner.Ran> result = new CompletableFuture<>();
         Future<?> work;
         try {
             work = workers.submit(run.companyId(), () -> {
                 try {
-                    result.complete(runner.run(call, "run-tool:" + run.runId()));
+                    result.complete(CheckedCalls.running(() -> runner.run(call, "run-tool:" + run.runId()),
+                            afterwards));
                 }
                 catch (RuntimeException ex) {
                     result.completeExceptionally(ex);
@@ -540,7 +547,8 @@ class ToolCalls {
         return new Checked(null, new ToolRunner.Prepared(run.companyId(), conversation.id(), run.runId(),
                 conversation.agentId(), binding.id(), target.system().id(), name, target.tool(), valid.arguments(),
                 served.effect().effective(), texts.agent(), texts.person()), what, served.replay(),
-                served.effect().effective() == ToolEffect.WRITE && tools.shadow(conversation));
+                served.effect().effective() == ToolEffect.WRITE && tools.shadow(conversation),
+                CheckedCalls.RUNS.afterwards());
     }
 
     /**

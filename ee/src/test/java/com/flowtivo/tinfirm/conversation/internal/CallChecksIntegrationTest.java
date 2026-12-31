@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -471,6 +472,19 @@ class CallChecksIntegrationTest extends ToolJournalBench {
             assertThat(call(conversation, tool, Map.of("key", "SHOP-3", "body", body)).status().name())
                 .isEqualTo("DONE");
         }
+        assertThat(asked).hasSize(before + 2);
+
+        // What never reached its system did not run, whatever a model would say of it.
+        choose(bench, checks(List.of(), null, false, MODEL));
+        ToolCalls pausing = replica(Clock.systemUTC(), journal.toolTimeout(), answerWithin, runnerThat(new Around() {
+
+            @Override
+            public void before() {
+                pauseJira(bench);
+            }
+        }));
+        assertThat(callOn(pausing, conversation, UUID.randomUUID(), tool, Map.of("key", "SHOP-3", "body",
+                "All customers")).code()).isEqualTo("TOOL_DENIED");
         assertThat(asked).hasSize(before + 2);
     }
 

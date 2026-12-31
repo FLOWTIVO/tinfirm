@@ -3,12 +3,10 @@ package com.flowtivo.tinfirm.conversation.internal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -357,9 +355,11 @@ class ParkedCalls implements BindingHook {
         List<Taken> taken = transactions.inCompany(companyId, () -> take(companyId, bindingId, judged));
         List<Ran> ran = new ArrayList<>();
         for (Taken one : taken) {
+            CheckedCalls.Shown shown = judged != null ? judged.shown().get(one.call().requestId()) : null;
             ToolRunner.Ran outcome;
             try {
-                outcome = runner.run(one.prepared(), "binding-call:" + bindingId);
+                outcome = CheckedCalls.running(() -> runner.run(one.prepared(), "binding-call:" + bindingId),
+                        shown != null ? shown.afterwards() : CheckedCalls.RUNS.afterwards());
             }
             catch (RuntimeException ex) {
                 log.warn("Parked call {} of binding {} failed", one.call().requestId(), bindingId, ex);
@@ -374,10 +374,10 @@ class ParkedCalls implements BindingHook {
     }
 
     /**
-     * The calls that were shown to the checks of tool calls, by their request ids, and why they held one. Shown before
-     * they are taken, so that a slow check never makes a call look lost ({@link #recover}).
+     * What the checks of tool calls said of the calls, by their request ids. Shown before they are taken, so that a slow
+     * check never makes a call look lost ({@link #recover}).
      */
-    private record Judged(Set<UUID> shown, Map<UUID, String> held) {
+    private record Judged(Map<UUID, CheckedCalls.Shown> shown) {
     }
 
     /** An allowed call before it is taken; {@code prepared} null for one that will not run on its system. */
@@ -408,17 +408,12 @@ class ParkedCalls implements BindingHook {
             }
             return found;
         });
-        Set<UUID> shown = new HashSet<>();
-        Map<UUID, String> held = new HashMap<>();
+        Map<UUID, CheckedCalls.Shown> shown = new HashMap<>();
         for (Allowed one : allowed) {
-            shown.add(one.call().requestId());
-            String reason = one.prepared() != null
-                    ? checks.held(one.prepared(), one.call().what(), CheckedCalls.WAIT) : null;
-            if (reason != null) {
-                held.put(one.call().requestId(), reason);
-            }
+            shown.put(one.call().requestId(), one.prepared() != null
+                    ? checks.show(one.prepared(), one.call().what(), CheckedCalls.WAIT) : CheckedCalls.RUNS);
         }
-        return new Judged(shown, held);
+        return new Judged(shown);
     }
 
     private static ToolRunner.Prepared prepared(ConversationInfo conversation, ParkedCallStore.Parked parked,
@@ -466,20 +461,20 @@ class ParkedCalls implements BindingHook {
                         + ToolRules.quoted(call.name()) + " in this conversation any more.", now));
                 continue;
             }
-            if (judged != null && !judged.shown().contains(call.requestId())) {
+            CheckedCalls.Shown shown = judged != null ? judged.shown().get(call.requestId()) : CheckedCalls.RUNS;
+            if (shown == null) {
                 // Allowed since the calls were shown to the check: it is taken next time, checked.
                 next.add(call);
                 continue;
             }
-            String reason = judged != null ? judged.held().get(call.requestId()) : null;
-            if (reason != null) {
+            if (shown.hold() != null) {
                 // ADR-0142: a person decides. The approval takes the call over, as at the bind.
                 if (decisionStore.countOpen(conversation.id(), DecisionStore.Kind.APPROVAL) >= DecisionOps.MAX_OPEN) {
                     next.add(call.settled(ParkedCallStore.Status.REFUSED, TOO_MANY_APPROVALS, now));
                 }
                 else {
                     decisions.approval(conversation, call.runId(), call.requestId(), DecisionSubject.toolCall(
-                            parked.systemId(), call.name(), call.tool(), call.arguments(), call.what()), reason,
+                            parked.systemId(), call.name(), call.tool(), call.arguments(), call.what()), shown.hold(),
                             true, ToolCalls.approvalCard(call.name(), call.what(),
                                     texts.names(target.get().system()), false),
                             false);
