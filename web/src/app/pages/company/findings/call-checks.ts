@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -28,9 +29,9 @@ import { formatAbsolute } from '../../../shared/time';
 /** The settings as the form holds them; '' for no model. */
 interface Checks {
   readonly rules: readonly RunReviewCallRule[];
+  readonly decisionModel: string;
   readonly beforeModel: string;
   readonly everyCall: boolean;
-  readonly secondModel: string;
   readonly afterModel: string;
 }
 
@@ -56,22 +57,24 @@ const RULES: readonly { rule: RunReviewCallRule; label: string; about: string }[
 function checksOf(saved: RunReviewSettings | undefined): Checks {
   return {
     rules: saved?.before.rules ?? [],
+    decisionModel: saved?.before.decisionModel ?? '',
     beforeModel: saved?.before.model ?? '',
     everyCall: saved?.before.everyCall ?? false,
-    secondModel: saved?.before.secondModel ?? '',
     afterModel: saved?.after.model ?? '',
   };
 }
 
 /**
  * How tool calls that nobody approves are checked (ADR-0142), on the Findings page, in two parts:
- * before a call, the static checks, a model that looks at every call or only at what they flag, and a
- * second one that looks again at what did not pass; after it, another model. The models are those the company key allows; it says too why one gave no
- * answer. Shown to whoever reads the findings; they may set the key's budget too, so they choose here.
+ * before a call, the static checks, a decision model and another model, which looks first when it is
+ * alone and else again at what the decision model flags; after it, one model. The models are those the
+ * company key allows; it says too why one gave no answer. Shown to whoever reads the findings; they may
+ * set the key's budget too, so they choose here.
  */
 @Component({
   selector: 'app-call-checks',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     NgIcon,
     HlmAlertImports,
@@ -143,13 +146,54 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
               }
             </fieldset>
             <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-before">Model (optional)</label>
+              <label class="font-semibold" for="checks-decision">Decision model (optional)</label>
+              <hlm-native-select
+                class="w-full sm:w-96"
+                selectId="checks-decision"
+                [value]="checks().decisionModel"
+                [disabled]="saving() || decisionChoices().length === 0"
+                (valueChange)="chooseDecision($event ?? '')"
+              >
+                <option hlmNativeSelectOption value="" [selected]="checks().decisionModel === ''">
+                  None
+                </option>
+                @for (m of decisionChoices(); track m.value) {
+                  <option
+                    hlmNativeSelectOption
+                    [value]="m.value"
+                    [selected]="m.value === checks().decisionModel"
+                  >
+                    {{ m.label }}
+                  </option>
+                }
+              </hlm-native-select>
+              @if (checks().decisionModel) {
+                <ng-container [ngTemplateOutlet]="everyCall" />
+              }
+              <p
+                class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
+                data-testid="checks-decision-help"
+              >
+                {{ decisionHelp() }}
+                @if (decisionChoices().length === 0) {
+                  <a
+                    class="text-primary font-semibold underline underline-offset-4"
+                    href="https://docs.tinfirm.com/operator-guide/model-gateway/#decision-models"
+                    target="_blank"
+                    rel="noopener"
+                    >How to add one</a
+                  >
+                }
+              </p>
+            </div>
+            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+              <label class="font-semibold" for="checks-before">AI model (optional)</label>
               <hlm-native-select
                 class="w-full sm:w-96"
                 selectId="checks-before"
                 [value]="checks().beforeModel"
                 [disabled]="saving() || !ready()"
-                (valueChange)="chooseFirst($event ?? '')"
+                (valueChange)="patch({ beforeModel: $event ?? '' })"
               >
                 <option hlmNativeSelectOption value="" [selected]="checks().beforeModel === ''">
                   None
@@ -164,18 +208,8 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                   </option>
                 }
               </hlm-native-select>
-              @if (checks().beforeModel) {
-                <label class="mt-1 flex items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    class="accent-primary mt-0.5 size-4 shrink-0"
-                    data-testid="checks-every-call"
-                    [checked]="checks().everyCall"
-                    [disabled]="saving()"
-                    (change)="patch({ everyCall: $any($event.target).checked })"
-                  />
-                  <span class="min-w-0 font-medium">Check every call with this model</span>
-                </label>
+              @if (checks().beforeModel && !checks().decisionModel) {
+                <ng-container [ngTemplateOutlet]="everyCall" />
               }
               <p
                 class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
@@ -184,37 +218,19 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                 {{ beforeHelp() }}
               </p>
             </div>
-            @if (checks().beforeModel) {
-              <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-                <label class="font-semibold" for="checks-second">Second model (optional)</label>
-                <hlm-native-select
-                  class="w-full sm:w-96"
-                  selectId="checks-second"
-                  [value]="checks().secondModel"
-                  [disabled]="saving() || !ready()"
-                  (valueChange)="patch({ secondModel: $event ?? '' })"
-                >
-                  <option hlmNativeSelectOption value="" [selected]="checks().secondModel === ''">
-                    None
-                  </option>
-                  @for (m of secondChoices(); track m.value) {
-                    <option
-                      hlmNativeSelectOption
-                      [value]="m.value"
-                      [selected]="m.value === checks().secondModel"
-                    >
-                      {{ m.label }}
-                    </option>
-                  }
-                </hlm-native-select>
-                <p
-                  class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
-                  data-testid="checks-second-help"
-                >
-                  {{ secondHelp() }}
-                </p>
-              </div>
-            }
+            <ng-template #everyCall>
+              <label class="mt-1 flex items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  class="accent-primary mt-0.5 size-4 shrink-0"
+                  data-testid="checks-every-call"
+                  [checked]="checks().everyCall"
+                  [disabled]="saving()"
+                  (change)="patch({ everyCall: $any($event.target).checked })"
+                />
+                <span class="min-w-0 font-medium">Check every call with this model</span>
+              </label>
+            </ng-template>
           </section>
 
           <section
@@ -341,40 +357,50 @@ export class CallChecks {
     () => '',
     'Set up the model gateway under Model access to choose a model.',
   );
-  private readonly deciding = computed(() =>
-    this.models.decisions().map((m) => ({ ...m, label: `${m.label} (decision model)` })),
+  protected readonly decisionChoices = computed(() =>
+    withCurrent(this.models.decisions(), this.checks().decisionModel),
   );
-  /** Decision models first: a call waits for this one. */
   protected readonly beforeChoices = computed(() =>
-    withCurrent([...this.deciding(), ...this.models.choices()], this.checks().beforeModel),
-  );
-  /** Models that explain first: a person reads why. Never the first one: it would only agree with itself. */
-  protected readonly secondChoices = computed(() =>
-    withCurrent([...this.models.choices(), ...this.deciding()], this.checks().secondModel).filter(
-      (m) => m.value !== this.checks().beforeModel,
-    ),
+    withCurrent(this.models.choices(), this.checks().beforeModel),
   );
   protected readonly afterChoices = computed(() =>
-    withCurrent([...this.models.choices(), ...this.deciding()], this.checks().afterModel),
+    withCurrent(
+      [
+        ...this.models.choices(),
+        ...this.models.decisions().map((m) => ({ ...m, label: `${m.label} (decision model)` })),
+      ],
+      this.checks().afterModel,
+    ),
   );
-  /** What the model before a call looks at, and what that costs in time. */
-  protected readonly beforeHelp = computed(() => {
-    const { beforeModel, everyCall } = this.checks();
-    if (!beforeModel) return 'It can check every call, or only those that fail a static check.';
-    const fast = this.models.decisions().some((m) => m.value === beforeModel);
-    const wait = fast ? 'a fraction of a second' : 'a few seconds';
-    return everyCall
-      ? `Every call waits for it, ${wait} each time.`
-      : `It looks only at calls that fail a static check, ${wait} each, and lets an ordinary one run.`;
+  /** What the decision model looks at, and what that costs in time. */
+  protected readonly decisionHelp = computed(() => {
+    const { decisionModel, everyCall } = this.checks();
+    if (decisionModel) {
+      return everyCall
+        ? 'Every call waits for it, a fraction of a second each time.'
+        : 'It looks only at calls that fail a static check, a fraction of a second each, and lets an ordinary one run.';
+    }
+    return this.decisionChoices().length > 0
+      ? 'It answers yes or no in a fraction of a second, so it can check every call.'
+      : 'It answers yes or no in a fraction of a second. The company key allows none yet.';
   });
-  /** Which calls the second model looks at, and what its word is worth. */
-  protected readonly secondHelp = computed(() => {
-    const { everyCall, rules } = this.checks();
-    const which =
-      everyCall && rules.length > 0
-        ? 'a call that fails a static check or that the first model finds suspicious'
-        : 'a call that the first model finds suspicious';
-    return `It looks again at ${which}. A person is asked only if it finds the call suspicious too.`;
+  /** What the other model looks at: the calls themselves, or what the decision model does not pass. */
+  protected readonly beforeHelp = computed(() => {
+    const { decisionModel, beforeModel, everyCall, rules } = this.checks();
+    if (decisionModel) {
+      if (!beforeModel) {
+        return 'Without one, a person is asked about every call the decision model finds suspicious.';
+      }
+      const which =
+        everyCall && rules.length > 0
+          ? 'a call that fails a static check or that the decision model finds suspicious'
+          : 'a call that the decision model finds suspicious';
+      return `It looks again at ${which}. A person is asked only if it finds the call suspicious too.`;
+    }
+    if (!beforeModel) return 'It can check every call, or only those that fail a static check.';
+    return everyCall
+      ? 'Every call waits for it, a few seconds each time.'
+      : 'It looks only at calls that fail a static check, a few seconds each, and lets an ordinary one run.';
   });
   /** Without a gateway no model can be chosen, but one chosen before can be taken away. */
   protected readonly ready = computed(
@@ -408,10 +434,13 @@ export class CallChecks {
     this.error.set(null);
   }
 
-  /** The second model checks the first one's word: it goes with it, and is never the same. */
-  protected chooseFirst(model: string): void {
-    const second = this.checks().secondModel;
-    this.patch({ beforeModel: model, secondModel: model && model !== second ? second : '' });
+  /** A decision model is made for every call, and any other is too slow for that: both can be changed. */
+  protected chooseDecision(model: string): void {
+    const changed = !model !== !this.checks().decisionModel;
+    this.patch({
+      decisionModel: model,
+      everyCall: changed ? !!model : this.checks().everyCall,
+    });
   }
 
   protected toggle(rule: RunReviewCallRule, on: boolean): void {
@@ -428,7 +457,8 @@ export class CallChecks {
     const companyId = this.current.id();
     if (!companyId || !this.dirty() || this.saving()) return;
     const checks = this.checks();
-    if (checks.beforeModel && !checks.everyCall && checks.rules.length === 0) {
+    const model = !!checks.decisionModel || !!checks.beforeModel;
+    if (model && !checks.everyCall && checks.rules.length === 0) {
       this.error.set(
         'The model before a call would never be asked. Choose a static check, or let it check every call.',
       );
@@ -442,9 +472,9 @@ export class CallChecks {
         body: {
           before: {
             rules: [...checks.rules],
+            decisionModel: checks.decisionModel || null,
             model: checks.beforeModel || null,
-            everyCall: checks.everyCall && !!checks.beforeModel,
-            secondModel: checks.secondModel || null,
+            everyCall: checks.everyCall && model,
           },
           after: { model: checks.afterModel || null },
         },
@@ -466,7 +496,7 @@ export class CallChecks {
 
 /** What the settings do from now on, in one sentence. */
 function savedAs(checks: Checks): string {
-  const before = checks.rules.length > 0 || !!checks.beforeModel;
+  const before = checks.rules.length > 0 || !!checks.decisionModel || !!checks.beforeModel;
   if (!before && !checks.afterModel) return 'No tool call is checked.';
   if (before && checks.afterModel) return 'Tool calls are checked before they run and after.';
   return before

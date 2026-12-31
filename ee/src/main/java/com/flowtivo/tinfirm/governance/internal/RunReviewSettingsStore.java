@@ -34,45 +34,56 @@ class RunReviewSettingsStore {
     /**
      * How the company's tool calls are checked.
      *
-     * @param rules       the rules that look at a call before it runs, each once, in their order
-     * @param beforeModel the model that looks at a call before it runs; null for none
-     * @param everyCall   whether that model looks at every call, or only at one that a rule flagged
-     * @param secondModel the model that looks again at a call that did not pass, before a person is asked; null for none
-     * @param afterModel  the model that looks at each call that ran, which nothing waits for; null for none
+     * @param rules         the rules that look at a call before it runs, each once, in their order
+     * @param decisionModel the decision model that looks at a call before it runs; null for none
+     * @param beforeModel   the model that looks at a call before it runs: at what the decision model flags when one is
+     *                      chosen, else at the calls itself; null for none
+     * @param everyCall     whether the first of the two looks at every call, or only at one that a rule flagged
+     * @param afterModel    the model that looks at each call that ran, which nothing waits for; null for none
      */
-    record Checks(List<RunReviewCallRule> rules, @Nullable String beforeModel, boolean everyCall,
-            @Nullable String secondModel, @Nullable String afterModel) {
+    record Checks(List<RunReviewCallRule> rules, @Nullable String decisionModel, @Nullable String beforeModel,
+            boolean everyCall, @Nullable String afterModel) {
 
         /** A company that chose nothing: no call is checked. */
-        static final Checks NONE = new Checks(List.of(), null, false, null, null);
+        static final Checks NONE = new Checks(List.of(), null, null, false, null);
 
         Checks {
             rules = Stream.of(RunReviewCallRule.values()).filter(List.copyOf(rules)::contains).toList();
-            everyCall = everyCall && beforeModel != null;
+            everyCall = everyCall && (decisionModel != null || beforeModel != null);
+        }
+
+        /** The model that looks at a call first, before it runs; null when none does. */
+        @Nullable String first() {
+            return decisionModel != null ? decisionModel : beforeModel;
+        }
+
+        /** The model that looks again at a call the first one did not pass; null when none does. */
+        @Nullable String second() {
+            return decisionModel != null ? beforeModel : null;
         }
 
         /** Whether no call is checked at all. */
         boolean off() {
-            return rules.isEmpty() && beforeModel == null && afterModel == null;
+            return rules.isEmpty() && first() == null && afterModel == null;
         }
 
         /** The model that judges a run's requests for access, once it is over; empty for none. */
         Optional<String> judge() {
-            return Stream.of(afterModel, secondModel, beforeModel).filter(Objects::nonNull).findFirst();
+            return Stream.of(afterModel, beforeModel, decisionModel).filter(Objects::nonNull).findFirst();
         }
 
         /** The models, each once. */
         List<String> models() {
-            return Stream.of(beforeModel, secondModel, afterModel).filter(Objects::nonNull).distinct().toList();
+            return Stream.of(decisionModel, beforeModel, afterModel).filter(Objects::nonNull).distinct().toList();
         }
 
         /** As the audit log keeps them. */
         Map<String, @Nullable Object> details() {
             Map<String, @Nullable Object> details = new LinkedHashMap<>();
             details.put("rules", rules.stream().map(RunReviewCallRule::name).toList());
+            details.put("decisionModel", decisionModel);
             details.put("beforeModel", beforeModel);
             details.put("everyCall", everyCall);
-            details.put("secondModel", secondModel);
             details.put("afterModel", afterModel);
             return details;
         }
@@ -90,14 +101,14 @@ class RunReviewSettingsStore {
 
     SettingsRow of(UUID companyId) {
         return jdbc.sql("""
-                SELECT rules, before_model, every_call, second_model, after_model, failed_at, failed_model,
+                SELECT rules, decision_model, before_model, every_call, after_model, failed_at, failed_model,
                        failure_code, failure_detail
                   FROM run_review_settings WHERE company_id = ?""")
             .param(companyId)
             .query((rs, row) -> {
                 Instant failedAt = nullableInstant(rs, "failed_at");
-                return new SettingsRow(new Checks(rules(rs), rs.getString("before_model"),
-                        rs.getBoolean("every_call"), rs.getString("second_model"), rs.getString("after_model")),
+                return new SettingsRow(new Checks(rules(rs), rs.getString("decision_model"),
+                        rs.getString("before_model"), rs.getBoolean("every_call"), rs.getString("after_model")),
                         failedAt != null ? new Failure(failedAt, rs.getString("failed_model"),
                                 rs.getString("failure_code"), rs.getString("failure_detail")) : null);
             })
@@ -113,16 +124,17 @@ class RunReviewSettingsStore {
     /** Changes the settings; what a model of the ones before failed with is forgotten. */
     void put(UUID companyId, Checks checks, Instant at, @Nullable UUID by) {
         jdbc.sql("""
-                INSERT INTO run_review_settings (company_id, rules, before_model, every_call, second_model,
+                INSERT INTO run_review_settings (company_id, rules, decision_model, before_model, every_call,
                                                  after_model, updated_at, updated_by)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (company_id) DO UPDATE
-                   SET rules = EXCLUDED.rules, before_model = EXCLUDED.before_model, every_call = EXCLUDED.every_call,
-                       second_model = EXCLUDED.second_model, after_model = EXCLUDED.after_model,
+                   SET rules = EXCLUDED.rules, decision_model = EXCLUDED.decision_model,
+                       before_model = EXCLUDED.before_model, every_call = EXCLUDED.every_call,
+                       after_model = EXCLUDED.after_model,
                        updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by, failed_at = NULL,
                        failed_model = NULL, failure_code = NULL, failure_detail = NULL""")
             .params(companyId, checks.rules().stream().map(RunReviewCallRule::name).toArray(String[]::new),
-                    checks.beforeModel(), checks.everyCall(), checks.secondModel(), checks.afterModel(), ts(at), by)
+                    checks.decisionModel(), checks.beforeModel(), checks.everyCall(), checks.afterModel(), ts(at), by)
             .update();
     }
 
@@ -131,7 +143,7 @@ class RunReviewSettingsStore {
         jdbc.sql("""
                 UPDATE run_review_settings
                    SET failed_at = ?, failed_model = ?, failure_code = ?, failure_detail = ?
-                 WHERE company_id = ? AND ? IN (before_model, second_model, after_model)""")
+                 WHERE company_id = ? AND ? IN (decision_model, before_model, after_model)""")
             .params(ts(failure.at()), failure.model(), failure.code(), failure.detail(), companyId, failure.model())
             .update();
     }

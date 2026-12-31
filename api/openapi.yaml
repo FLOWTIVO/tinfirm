@@ -12822,33 +12822,35 @@ components:
     RunReviewBeforeCall:
       type: object
       description: |
-        What looks at a tool call before it runs. A call that a rule flags waits for a person, unless `model` finds it
-        ordinary; so does one that `model` finds suspicious, unless `secondModel` finds it ordinary. The last model that
-        answered decides. No rule and no model: no call is checked before it runs
+        What looks at a tool call before it runs. The first model is `decisionModel`, or `model` without one. With both,
+        `model` looks again at a call that did not pass: one that `decisionModel` found suspicious or did not judge and,
+        with `everyCall`, each one that a rule flagged. The last model that answered decides: a call it finds suspicious
+        waits for a person. So does one that a rule flagged and no model judged. No rule and no model: no call is
+        checked before it runs
       required: [rules, everyCall]
       properties:
         rules:
           type: array
           maxItems: 3
           items: { $ref: '#/components/schemas/RunReviewCallRule' }
-        model:
-          type: string
-          nullable: true
-          maxLength: 200
-          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
-          description: A model of the company's own key, as the gateway names it; null for none
-        everyCall:
-          type: boolean
-          description: Whether `model` looks at every call, or only at one that a rule flagged; false without a model
-        secondModel:
+        decisionModel:
           type: string
           nullable: true
           maxLength: 200
           pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
           description: |
-            Another model than `model`, which looks again at a call that did not pass, before a person is asked: one that
-            `model` found suspicious or did not judge and, with `everyCall`, each one that a rule flagged. Null for none,
-            and without a `model`
+            A model of the company's own key, as the gateway names it, that answers quickly: one of the
+            `decisionModels` of the gateway's list. Null for none
+        model:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: A model of the company's own key that writes, another one than `decisionModel`; null for none
+        everyCall:
+          type: boolean
+          description: |
+            Whether the first model looks at every call, or only at one that a rule flagged; false without a model
     RunReviewAfterCall:
       type: object
       description: What looks at a tool call that ran and that nobody approved; no call waits for it

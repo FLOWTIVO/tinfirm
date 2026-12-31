@@ -53,17 +53,20 @@ The call waits for these checks. One that does not pass waits for an approval, b
 | **Secret** | It carries a secret of the [vault](systems.md), or what looks like a key or token. A person always decides, and no model gets to see the call. With this check off, a model you choose reads such a call like any other. |
 | **Hidden text** | It carries characters that nobody can see. |
 
-**Model** is optional. **Check every call with this model** says what it looks at:
+**Decision model** and **AI model** are both optional. A [decision model](#a-decision-model-or-any-other) answers yes or no in a fraction of a second. An AI model is one your agents work with: it takes a few seconds, and says why in its own words.
 
-- **On:** every call, also one that only reads. Every call waits for it, so a [decision model](#a-decision-model-or-any-other) fits best.
+| You choose | What happens |
+|---|---|
+| Only an AI model | It checks the calls. A person is asked about one it finds suspicious. |
+| Only a decision model | It checks the calls. A person is asked about one it finds suspicious, without a second opinion. |
+| Both | The decision model checks the calls, and the AI model looks again at one that did not pass. A person is asked only if the AI model finds it suspicious too. |
+
+**Check every call with this model** says what the first of them looks at. It is on when you choose a decision model:
+
+- **On:** every call, also one that only reads. Every call waits for it.
 - **Off:** only a call that failed a static check. The model lets it run when it is an ordinary part of the work.
 
-**Second model** is optional too, and always another one. It looks again at a call that did not pass, before a person is asked:
-
-- a call the first model finds suspicious, or gave no answer about after a static check failed
-- when the first model checks every call: also each call that fails a static check
-
-It knows what the static checks and the first model noticed. The last model that answers decides: an ordinary call runs, and a person is asked only about one it finds suspicious too, with its reason on the card. A quick decision model is sometimes wrong, so a second model saves people needless questions.
+With both, the AI model looks again at a call the decision model finds suspicious, or gave no answer about after a static check failed. When the decision model checks every call, it also looks at each call that fails a static check. It knows what the static checks and the decision model noticed. When it gives no answer, the decision model's stands.
 
 Without a model, every call that fails a static check waits for a person. So does one that no model gives an answer about, because it was not reached or the budget is spent. A call that nothing flagged runs, also when a model is down.
 
@@ -77,8 +80,8 @@ The lists hold the models the [company key](model-access.md#the-company-key) all
 
 | You have | A good choice |
 |---|---|
-| A decision model | **Before:** all static checks, the decision model at every call, and a model your agents work with as the second one. |
-| No decision model, and a call may wait now and then | **Before:** all static checks and your model, not at every call. An agent's everyday calls do not wait. |
+| A decision model | **Before:** all static checks, the decision model at every call, and an AI model your agents work with. |
+| No decision model, and a call may wait now and then | **Before:** all static checks and an AI model, not at every call. An agent's everyday calls do not wait. |
 | No decision model, and no call may wait | **After:** a model. The company key pays for one request for each call: a small, cheap model is enough. |
 | No model for this | **Before:** the static checks alone. |
 
@@ -94,11 +97,11 @@ The lists hold the models the [company key](model-access.md#the-company-key) all
 
 A decision model answers questions and writes no text, so agents cannot work with it, and the other settings that name a model do not offer it. It reads less at once: in a long conversation it gets the newest messages and the start of long ones, always with the whole call. It gives no answer about a call too long for it.
 
-Your operator adds it to LiteLLM as they add any model. Tinfirm knows it by what LiteLLM says of it: [Decision models](../operator-guide/model-gateway.md#decision-models). A [gateway whose team makes the keys](../operator-guide/model-gateway.md#a-gateway-whose-team-makes-the-keys) does not say it, so choose another model there.
+Your operator adds it to LiteLLM as they add any model. Tinfirm knows it by what LiteLLM says of it: [Decision models](../operator-guide/model-gateway.md#decision-models). A [gateway whose team makes the keys](../operator-guide/model-gateway.md#a-gateway-whose-team-makes-the-keys) does not say it, so none is offered there: choose an AI model.
 
 ### After a run
 
-After a run that asked for at least 5 hosts or repositories, a model judges whether that was ordinary for the task: the one after a tool call, or else the second or the first one before it.
+After a run that asked for at least 5 hosts or repositories, a model judges whether that was ordinary for the task: the one after a tool call, or else the AI model before it, or else the decision model.
 
 !!! warning "A second look, not a guarantee"
 

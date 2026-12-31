@@ -35,8 +35,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The checks of tool calls ({@code RUN_REVIEW}, ADR-0142), as the company set them ({@link RunReviewSettingsStore}):
  * <ol>
- * <li>Before the call runs, which waits for it: the fixed rules ({@link CallRules}), and the model, if one is chosen, at
- * every call or only at one that a rule flagged. A second model, if one is chosen, looks again at a call that did not
+ * <li>Before the call runs, which waits for it: the fixed rules ({@link CallRules}), and a decision model or another
+ * one, at every call or only at one that a rule flagged. With both, the other one looks again at a call that did not
  * pass. The last model that answered decides. A credential needs no model: a person decides.</li>
  * <li>After it, which nothing waits for: another model, if one is chosen, at every call that ran. Only the record says
  * what it found.</li>
@@ -132,7 +132,7 @@ class CallChecksImpl implements CallChecks {
 
         /** The model that looks at the call before it runs; null when none does. */
         @Nullable String before() {
-            return checks().everyCall() || !flags.isEmpty() ? checks().beforeModel() : null;
+            return checks().everyCall() || !flags.isEmpty() ? checks().first() : null;
         }
     }
 
@@ -202,7 +202,7 @@ class CallChecksImpl implements CallChecks {
             record(call, names(look.flags()), RunReviewJudge.Verdict.NOT_JUDGED, null, NO_MODEL, true);
             return new Outcome(why, Set.of());
         }
-        String second = look.checks().secondModel();
+        String second = look.checks().second();
         List<String> doubts = new ArrayList<>(look.flags().stream().map(CallRules.Flag::why).toList());
         RunReviewJudge.Judgement judged = ask(call, look, model, doubts, second != null ? within.dividedBy(2) : within);
         Set<String> answered = new HashSet<>();
@@ -213,7 +213,7 @@ class CallChecksImpl implements CallChecks {
         }
         if (second != null && unsettled(look, judged)) {
             if (judged.verdict() == RunReviewJudge.Verdict.SUSPICIOUS) {
-                doubts.add("A first model says: " + judged.reason());
+                doubts.add("A decision model says: " + judged.reason());
             }
             RunReviewJudge.Judgement again = ask(call, look, second, doubts,
                     Duration.ofNanos(Math.max(1, deadline - System.nanoTime())));
@@ -238,8 +238,8 @@ class CallChecksImpl implements CallChecks {
     }
 
     /**
-     * Whether the second model looks at the call: the first one doubts it, or a rule does and the first one did not
-     * settle that. One that looks at every call settles no rule's doubt, since it is chosen for how fast it is.
+     * Whether the model after the decision model looks at the call: that one doubts it, or a rule does and that one did
+     * not settle it. One that looks at every call settles no rule's doubt, since it is chosen for how fast it is.
      */
     private static boolean unsettled(Look look, RunReviewJudge.Judgement first) {
         return first.verdict() == RunReviewJudge.Verdict.SUSPICIOUS

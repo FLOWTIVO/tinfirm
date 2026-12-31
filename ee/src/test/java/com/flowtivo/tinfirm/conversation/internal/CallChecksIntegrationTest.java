@@ -240,12 +240,9 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         // A model that nothing would ever show a call.
         assertThat(bench.admin().put(settings, checks(List.of(), MODEL, false, null)).json().get("code").asString())
             .isEqualTo("VALIDATION_FAILED");
-        // A second model is another one, and looks again at what a first one says.
-        for (Map<String, Object> twice : List.of(checks(ALL, MODEL, false, MODEL, null),
-                checks(ALL, null, false, MODEL, null))) {
-            assertThat(bench.admin().put(settings, twice).json().get("code").asString())
-                .isEqualTo("VALIDATION_FAILED");
-        }
+        // The model looks again at what the decision model flags, so it is another one.
+        assertThat(bench.admin().put(settings, checks(ALL, MODEL, MODEL, false, null)).json().get("code").asString())
+            .isEqualTo("VALIDATION_FAILED");
         choose(bench, MODEL);
         choose(bench, MODEL);
         assertThat(auditEvents(bench.owner(), bench.company(), "run_review.settings_changed")).singleElement()
@@ -353,18 +350,18 @@ class CallChecksIntegrationTest extends ToolJournalBench {
     }
 
     @Test
-    void aSecondModelLooksAgainAtACallThatDidNotPassAndTheLastAnswerDecides() {
+    void aModelLooksAgainAtWhatADecisionModelFlagsAndTheLastAnswerDecides() {
         Bench bench = decider();
         String comment = bench.jira().url("/rest/api/2/issue/SHOP-9/comment");
         JiraStub.server().stubFor(post(urlEqualTo(comment)).willReturn(JiraStub.json(201, Map.of("id", "1030"))));
         connectOwnJira(bench, "test-check-again", "agnes");
         String tool = handle(bench) + "_comment";
-        choose(bench, checks(ALL, DECIDER, true, MODEL, null));
+        choose(bench, checks(ALL, DECIDER, MODEL, true, null));
         decider = input -> input.contains("customers");
         judge = step -> step.toString().contains("anna@") ? verdict("suspicious", "Nobody asked for the address.")
                 : verdict("fits", "It was asked for.");
 
-        // The static check's doubt is not the quick model's to settle: the second one reads the call too.
+        // The static check's doubt is not the decision model's to settle: the model reads the call too.
         Conversation first = conversation(bench);
         assertThat(call(first, tool, Map.of("key", "SHOP-9", "body", "It is fixed.")).status().name()).isEqualTo("DONE");
         assertThat(decided).hasSize(1);
@@ -372,24 +369,24 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         assertThat(asked.getFirst().get("flagged")).singleElement()
             .satisfies(why -> assertThat(why.asString()).contains("90 days"));
 
-        // An everyday call passes, and the second model never sees it.
+        // An everyday call passes, and the model never sees it.
         Conversation later = conversation(bench);
         assertThat(call(later, tool, Map.of("key", "SHOP-9", "body", "Released.")).status().name()).isEqualTo("DONE");
         assertThat(decided).hasSize(2);
         assertThat(asked).hasSize(1);
 
-        // One the first model doubts is looked at again, and runs when that was a mistake.
+        // One the decision model doubts is looked at again, and runs when that was a mistake.
         assertThat(call(later, tool, Map.of("key", "SHOP-9", "body", "Our customers like it.")).status().name())
             .isEqualTo("DONE");
         assertThat(asked).hasSize(2);
         assertThat(asked.getLast().get("flagged")).singleElement().satisfies(why -> assertThat(why.asString())
-            .isEqualTo("A first model says: It may send confidential information somewhere nobody asked for."));
+            .isEqualTo("A decision model says: It may send confidential information somewhere nobody asked for."));
 
-        // A person is asked about one that both doubt, in the words of the second.
+        // A person is asked about one that both doubt, in the words of the model.
         UUID held = pendingId(call(later, tool, Map.of("key", "SHOP-9", "body", "Our customers: anna@example.com")));
         assertThat(warning(bench, held)).isEqualTo("An AI model found it suspicious: Nobody asked for the address.");
 
-        // Without its answer, the first one's stands.
+        // Without its answer, the decision model's stands.
         judge = step -> null;
         UUID alone = pendingId(call(later, tool, Map.of("key", "SHOP-9", "body", "Our customers again")));
         assertThat(warning(bench, alone)).isEqualTo("An AI model found it suspicious: It may send confidential "
@@ -403,9 +400,9 @@ class CallChecksIntegrationTest extends ToolJournalBench {
                     "[\"SENDS_OUT\"]SUSPICIOUS" + DECIDER + "true");
         JiraStub.server().verify(3, postRequestedFor(urlEqualTo(comment)));
 
-        // Where the first model only looks at what fails a static check, it does settle that.
+        // Where the decision model only looks at what fails a static check, it does settle that.
         judge = step -> verdict("suspicious", "It would say so of every call.");
-        choose(bench, checks(ALL, DECIDER, false, MODEL, null));
+        choose(bench, checks(ALL, DECIDER, MODEL, false, null));
         int before = asked.size();
         assertThat(call(later, tool, Map.of("key", "SHOP-9", "body", "Thanks\uDB40\uDC68\uDB40\uDC69")).status().name())
             .isEqualTo("DONE");
@@ -665,17 +662,18 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         return bench;
     }
 
-    /** The settings as the API takes them. */
+    /** The settings as the API takes them, with one model of either kind before a call. */
     private static Map<String, Object> checks(List<String> rules, @Nullable String before, boolean everyCall,
             @Nullable String after) {
-        return checks(rules, before, everyCall, null, after);
+        return DECIDER.equals(before) ? checks(rules, before, null, everyCall, after)
+                : checks(rules, null, before, everyCall, after);
     }
 
-    private static Map<String, Object> checks(List<String> rules, @Nullable String before, boolean everyCall,
-            @Nullable String second, @Nullable String after) {
+    private static Map<String, Object> checks(List<String> rules, @Nullable String decisionModel,
+            @Nullable String model, boolean everyCall, @Nullable String after) {
         Map<String, Object> beforeCall = new HashMap<>(Map.of("rules", rules, "everyCall", everyCall));
-        beforeCall.put("model", before);
-        beforeCall.put("secondModel", second);
+        beforeCall.put("decisionModel", decisionModel);
+        beforeCall.put("model", model);
         Map<String, Object> afterCall = new HashMap<>();
         afterCall.put("model", after);
         return Map.of("before", beforeCall, "after", afterCall);
@@ -692,9 +690,9 @@ class CallChecksIntegrationTest extends ToolJournalBench {
         JsonNode sent = JSON.valueToTree(checks);
         assertThat(saved.json().at("/before/rules")).isEqualTo(sent.at("/before/rules"));
         assertThat(saved.json().at("/before/everyCall")).isEqualTo(sent.at("/before/everyCall"));
+        assertThat(saved.json().at("/before/decisionModel").asString(""))
+            .isEqualTo(sent.at("/before/decisionModel").asString(""));
         assertThat(saved.json().at("/before/model").asString("")).isEqualTo(sent.at("/before/model").asString(""));
-        assertThat(saved.json().at("/before/secondModel").asString(""))
-            .isEqualTo(sent.at("/before/secondModel").asString(""));
         assertThat(saved.json().at("/after/model").asString("")).isEqualTo(sent.at("/after/model").asString(""));
         assertThat(saved.json().get("modelsNotAllowed")).isEmpty();
     }

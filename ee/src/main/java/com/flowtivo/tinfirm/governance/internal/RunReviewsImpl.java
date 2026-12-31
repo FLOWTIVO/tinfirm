@@ -267,8 +267,8 @@ class RunReviewsImpl implements RunReviews {
         RunReviewSettingsStore.Checks checks = row.checks();
         RunReviewSettings answer = new RunReviewSettings(
                 new RunReviewBeforeCall(new ArrayList<>(checks.rules()), checks.everyCall())
-                    .model(checks.beforeModel())
-                    .secondModel(checks.secondModel()),
+                    .decisionModel(checks.decisionModel())
+                    .model(checks.beforeModel()),
                 new RunReviewAfterCall().model(checks.afterModel()), new ArrayList<>(checks.models().stream()
                     .filter(model -> !platform.allows(companyId, model))
                     .toList()));
@@ -285,16 +285,15 @@ class RunReviewsImpl implements RunReviews {
         licensing.require(Feature.RUN_REVIEW);
         RunReviewBeforeCall beforeCall = request.getBefore();
         RunReviewSettingsStore.Checks checks = new RunReviewSettingsStore.Checks(beforeCall.getRules(),
-                Texts.stripToNull(beforeCall.getModel()), beforeCall.getEveryCall(),
-                Texts.stripToNull(beforeCall.getSecondModel()), Texts.stripToNull(request.getAfter().getModel()));
-        if (checks.beforeModel() != null && !checks.everyCall() && checks.rules().isEmpty()) {
+                Texts.stripToNull(beforeCall.getDecisionModel()), Texts.stripToNull(beforeCall.getModel()),
+                beforeCall.getEveryCall(), Texts.stripToNull(request.getAfter().getModel()));
+        if (checks.first() != null && !checks.everyCall() && checks.rules().isEmpty()) {
             throw ApiException.invalid("No rule is chosen, so the model before a call would never be asked: choose a "
                     + "rule, or let it look at every call", "before.rules", "before.everyCall");
         }
-        if (checks.secondModel() != null
-                && (checks.beforeModel() == null || checks.secondModel().equals(checks.beforeModel()))) {
-            throw ApiException.invalid("The second model looks again at what the first one says of a call: choose a "
-                    + "first model, and another one here", "before.model", "before.secondModel");
+        if (checks.first() != null && checks.first().equals(checks.second())) {
+            throw ApiException.invalid("The model looks again at what the decision model flags: choose another one",
+                    "before.decisionModel", "before.model");
         }
         RunReviewSettingsStore.Checks before = settings.of(companyId).checks();
         for (String model : checks.models()) {
