@@ -337,7 +337,7 @@ class RunRules {
                 .filter(RunFacts::writes)
                 .filter(call -> "ALLOW".equals(call.text("mode")) && Boolean.TRUE.equals(call.details().get("ok")))
                 .filter(call -> call.uuid("systemId") != null && !subject.equals(call.uuid("systemId")))
-                .filter(call -> facts.checks().stream().noneMatch(check -> check.judged(call)))
+                .filter(call -> !facts.judged(call))
                 .toList();
             if (writes.isEmpty()) {
                 return Optional.empty();

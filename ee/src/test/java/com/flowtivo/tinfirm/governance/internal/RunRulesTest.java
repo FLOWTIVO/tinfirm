@@ -173,6 +173,11 @@ class RunRulesTest {
                 List.of(callCheck(OTHER, "tool_0", "FITS"))))).isEmpty();
         assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual,
                 List.of(callCheck(OTHER, "tool_0", "NOT_JUDGED"))))).isPresent();
+        // A check names its tool, not its call: one without an answer leaves the run's calls of the tool unjudged.
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_0", "FITS"),
+                callCheck(OTHER, "tool_0", "NOT_JUDGED"))))).isPresent();
+        assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_0", "FITS"),
+                callCheck(OTHER, "tool_0", "SUSPICIOUS"))))).isEmpty();
         // Another tool's verdict, another system's, and one of the run's requests say nothing of the call.
         assertThat(rule.evaluate(facts(write, List.of(), List.of(), usual, List.of(callCheck(OTHER, "tool_1", "FITS"),
                 callCheck(SUBJECT, "tool_0", "FITS"), requestsCheck(5, "FITS"))))).isPresent();

@@ -37,7 +37,7 @@ What tells them apart is what the agent was told, and what it is about to do. A 
    | Rule | What changes |
    |---|---|
    | `access-requests` v2, `MEDIUM` | No finding when the model found as many requests ordinary |
-   | `unusual-write` v2, `HIGH` | Leaves out a call the model judged: it fits, or a person decided |
+   | `unusual-write` v2, `HIGH` | Leaves out a call the model judged: it fits, or a person decided. Not when a check of the same tool in the run gave no answer |
    | `suspicious-call` v1, `MEDIUM`, new | At least one call of the run was found suspicious and held. The finding names the tools, not what they would have done |
 
    `suspicious-call` is `MEDIUM`, so it is on the Findings page and in no inbox (ADR-0125, decision 13): the call did not run, and the person it waits for has it in theirs.
@@ -56,7 +56,7 @@ What tells them apart is what the agent was told, and what it is about to do. A 
 - The first write of an agent on a new system, in a chat too, is looked at by something that knows what the person asked for. That covers threat 8.24's own case, which no rule over the audit log could.
 - A first write takes a few seconds longer. An agent's everyday work does not: without a new tool, a few short reads are added to a call that may change something.
 - A run that fetches a project's packages is no finding any more, once a model is chosen.
-- The model may be wrong. It may ask a person about an ordinary call, who then decides with one tap. It may pass a harmful one, and an attacker who writes to the agent also writes to the model (threat model R81). It is a second look, not a wall: what an agent must never do without a person belongs under `ASK`.
+- The model may be wrong. It may ask a person about an ordinary call, who then decides with one tap. It may pass a harmful one, and an attacker who writes to the agent also writes to the model (threat model R81). It asks only while the company key has a budget. It is a second look, not a wall: what an agent must never do without a person belongs under `ASK`.
 - Setting a tool to `ASK` remains the only guarantee that a person sees each call.
 - The provider of the chosen model receives the conversation's messages. The company's other models receive them already, but this one may be another: ADR-0131's levels hold it to what it may read.
 

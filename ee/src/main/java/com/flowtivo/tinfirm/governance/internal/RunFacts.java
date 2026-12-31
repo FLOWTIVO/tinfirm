@@ -64,12 +64,22 @@ record RunFacts(UUID companyId, UUID runId, UUID conversationId, UUID agentId, @
             return null;
         }
 
-        /** Whether the model judged the call: it fits, or it was held for a person. */
-        boolean judged(Event call) {
-            return kind == RunReviewJudge.Kind.TOOL_CALL && verdict != null
-                    && verdict != RunReviewJudge.Verdict.NOT_JUDGED && systemId != null
+        /** Whether it is of a call of the same tool on the same system. */
+        private boolean about(Event call) {
+            return kind == RunReviewJudge.Kind.TOOL_CALL && systemId != null
                     && systemId.equals(call.text("systemId")) && tool != null && tool.equals(call.text("tool"));
         }
+    }
+
+    /**
+     * Whether the model judged the run's calls of the call's tool: each fits, or was held for a person. A check names its
+     * tool and not its call, so one that gave no answer leaves them all unjudged.
+     */
+    boolean judged(Event call) {
+        List<Check> about = checks.stream().filter(check -> check.about(call)).toList();
+        return !about.isEmpty() && about.stream()
+            .allMatch(check -> check.verdict() == RunReviewJudge.Verdict.FITS
+                    || check.verdict() == RunReviewJudge.Verdict.SUSPICIOUS);
     }
 
     Baseline baseline() {
