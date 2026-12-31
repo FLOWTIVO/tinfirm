@@ -2803,7 +2803,9 @@ export class AgentEditor {
     const started = from
       ? await this.start.copy(companyId, from)
       : await this.start.template(companyId, template!);
-    if (!started) return;
+    // The address may name another start, or none, by now.
+    const asked = companyId === this.current.id() && !this.agentId() && !this.draftId();
+    if (!started || !asked || from !== this.from() || template !== this.template()) return;
     // A copy runs on what the agent runs on, whatever the company would suggest.
     if (started.kind === 'copy') this.runtimesPicked.set(true);
     this.draft.set(started.draft);

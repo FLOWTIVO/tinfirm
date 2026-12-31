@@ -148,6 +148,7 @@ export const FEED_ITEM_FIELDS = [
                   type="button"
                   class="max-sm:h-11"
                   data-testid="set-feed-token"
+                  [disabled]="removing()"
                   (click)="tokenOpen.set(true)"
                 >
                   {{ s.feedToken ? 'Replace the token' : 'Add a token' }}

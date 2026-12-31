@@ -139,7 +139,7 @@ describe('AgentEditor', () => {
           models: access.models,
           hosting: [],
           withoutPrice: [],
-          withoutPriceAllowed: false,
+          withoutPriceAllowed: [],
         });
       else models.flush(problem(409, 'GATEWAY_NOT_CONFIGURED'), { status: 409, statusText: 'No' });
       http
@@ -1263,6 +1263,16 @@ describe('AgentEditor', () => {
     }
     const notes = () =>
       [...el.querySelectorAll('[data-testid=start-notes] li')].map((li) => li.textContent?.trim());
+
+    it('leaves the form alone when its address names no agent any more once that is read', async () => {
+      await start('from', IDS.agent, {
+        [`GET ${API}/agents/${IDS.agent}`]: () => {
+          fixture.componentRef.setInput('from', undefined);
+          return anAgent();
+        },
+      });
+      expect(el.querySelector<HTMLInputElement>('#agent-name')!.value).toBe('');
+    });
 
     it('copies what the person sees of an agent into a new one of their own', async () => {
       const agent = anAgent({

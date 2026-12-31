@@ -98,4 +98,21 @@ describe('AgentImportDialog', () => {
     await settle();
     expect($('agent-import-chosen').textContent).toContain('triager.agent.md');
   });
+
+  it('drops a file that is read once the dialog was closed and opened again', async () => {
+    await open();
+    let slowText!: (text: string) => void;
+    const slow = new File(['slow'], 'slow.agent.md');
+    slow.text = () => new Promise((resolve) => (slowText = resolve));
+    const field = $<HTMLInputElement>('agent-import-file');
+    Object.defineProperty(field, 'files', { value: [slow], configurable: true });
+    field.dispatchEvent(new Event('change'));
+    for (const opened of [false, true]) {
+      fixture.componentRef.setInput('open', opened);
+      await settle();
+    }
+    slowText('slow');
+    await settle();
+    expect($('agent-import-chosen')).toBeNull();
+  });
 });
