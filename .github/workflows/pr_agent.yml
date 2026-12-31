@@ -60,8 +60,30 @@ jobs:
       # turned on.
     name: Run pr agent on every pull request, respond to user comments
     steps:
+      # PR Agent fails a review that has nothing to read ("Empty diff"), and an incremental
+      # review has nothing to read when the push changed only files that `[ignore]` in
+      # .pr_agent.toml names. Keep the two lists the same. A push that cannot be compared (too
+      # large, or a force-push of commits that are gone) is reviewed as ever.
+      - name: Look for something to review in the push
+        id: push
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          files="$(printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" | curl -fsSL --retry 3 -H @- \
+            -H 'Accept: application/vnd.github.diff' \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/compare/${BEFORE}...${AFTER}" \
+            | sed -n 's|^diff --git a/.* b/||p')" || files=''
+          if [ -n "$files" ] && ! grep -qvE '(^|/)(package-lock\.json|Cargo\.lock)$' <<< "$files"; then
+            echo '::notice title=Not reviewed::The push changed only lock files.'
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: PR Agent action step
         id: pragent
+        if: steps.push.outputs.skip != 'true'
         # Pinned to the IMAGE DIGEST, as upstream documents, not to a ref of the
         # action repo. A ref pins only `action.yaml` and a one-line Dockerfile,
         # `FROM pragent/pr-agent:github_action`: a floating Docker Hub tag that

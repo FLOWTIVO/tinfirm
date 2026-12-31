@@ -80,6 +80,7 @@ fallback_models = ["gpt-5.6-terra"]
 # Do not spend review budget on lockfiles. The generated code never reaches a
 # diff: the web API client is gitignored (web/src/app/api/generated/) and the
 # server's controller interfaces are built into target/.
+# pr_agent.yml skips a push that changes nothing else, by the same names.
 glob = [
     "**/package-lock.json",
     "**/Cargo.lock",
