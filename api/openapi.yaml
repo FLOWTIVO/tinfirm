@@ -12823,7 +12823,8 @@ components:
       type: object
       description: |
         What looks at a tool call before it runs. A call that a rule flags waits for a person, unless `model` finds it
-        ordinary; so does one that `model` finds suspicious. No rule and no model: no call is checked before it runs
+        ordinary; so does one that `model` finds suspicious, unless `secondModel` finds it ordinary. The last model that
+        answered decides. No rule and no model: no call is checked before it runs
       required: [rules, everyCall]
       properties:
         rules:
@@ -12839,6 +12840,15 @@ components:
         everyCall:
           type: boolean
           description: Whether `model` looks at every call, or only at one that a rule flagged; false without a model
+        secondModel:
+          type: string
+          nullable: true
+          maxLength: 200
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]*$'
+          description: |
+            Another model than `model`, which looks again at a call that did not pass, before a person is asked: one that
+            `model` found suspicious or did not judge and, with `everyCall`, each one that a rule flagged. Null for none,
+            and without a `model`
     RunReviewAfterCall:
       type: object
       description: What looks at a tool call that ran and that nobody approved; no call waits for it
@@ -12859,7 +12869,7 @@ components:
         modelsNotAllowed:
           type: array
           description: |
-            Those of the two models that the company's own key does not allow now: without a key, or once an admin
+            Those of the models that the company's own key does not allow now: without a key, or once an admin
             narrowed its models. They are not asked
           items: { type: string }
         lastFailure:

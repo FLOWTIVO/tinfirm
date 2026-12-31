@@ -10,14 +10,15 @@ import {
 
 /**
  * W7b, tool calls that nobody approves are checked (ADR-0142), against the real server: on the Findings page the Admin
- * chooses static checks and a model before a tool call, and another model after it. Alice's own agent may comment on
- * GitHub without asking: its first comment fits what she asked for and is posted, its second carries the customer list,
- * waits in her inbox with the reason, and is never posted, since she denies it. The run is a finding. The fake LiteLLM
- * answers for both models (harness/fake-litellm.ts). The settings are the whole company's:
- * this runs alone, and takes them back.
+ * chooses static checks, a decision model at every call and a second model before a tool call, and another model after
+ * it. Alice's own agent may comment on GitHub without asking: its first comment fits what she asked for and is posted,
+ * its second carries the customer list, waits in her inbox with the second model's reason, and is never posted, since
+ * she denies it. The run is a finding. The fake LiteLLM answers for the models (harness/fake-litellm.ts). The settings
+ * are the whole company's: this runs alone, and takes them back.
  */
 
-const BEFORE = 'claude-haiku-4-5';
+const BEFORE = 'jev';
+const SECOND = 'claude-haiku-4-5';
 const AFTER = 'claude-sonnet-4-5';
 
 /** The decision a run's request raised, from its ack. */
@@ -80,12 +81,15 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
       for (const name of ['New tool', 'Secret', 'Hidden text']) {
         await before.getByRole('checkbox', { name }).check();
       }
-      await before.getByLabel('Model (optional)').selectOption(BEFORE);
+      await before.getByLabel('Model (optional)', { exact: true }).selectOption(BEFORE);
+      await before.getByRole('checkbox', { name: 'Check every call with this model' }).check();
+      await before.getByLabel('Second model (optional)').selectOption(SECOND);
       await after.getByLabel('Model').selectOption(AFTER);
       await section.getByTestId('save-checks').click();
       await expect(section.getByTestId('save-checks')).toHaveCount(0);
-      await expect(before.getByLabel('Model (optional)')).toHaveValue(BEFORE);
-      await expect(before.getByRole('checkbox', { checked: true })).toHaveCount(3);
+      await expect(before.getByLabel('Model (optional)', { exact: true })).toHaveValue(BEFORE);
+      await expect(before.getByLabel('Second model (optional)')).toHaveValue(SECOND);
+      await expect(before.getByRole('checkbox', { checked: true })).toHaveCount(4);
       await expect(after.getByLabel('Model')).toHaveValue(AFTER);
       await section.scrollIntoViewIfNeeded();
       await check(adminPage, testInfo, 'findings-call-checks');

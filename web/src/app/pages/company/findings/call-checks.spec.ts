@@ -114,6 +114,7 @@ describe('CallChecks', () => {
       ['jev', 'jev (decision model)'],
     ]);
     expect(q('checks-every-call')).toBeNull();
+    expect(select('second')).toBeNull();
     expect(q('save-checks')).toBeNull();
 
     await tick(rule('HIDDEN_TEXT'));
@@ -130,7 +131,12 @@ describe('CallChecks', () => {
 
     const put = await save();
     expect(put.request.body).toEqual({
-      before: { rules: ['NEW_TOOL', 'HIDDEN_TEXT'], model: 'jev', everyCall: true },
+      before: {
+        rules: ['NEW_TOOL', 'HIDDEN_TEXT'],
+        model: 'jev',
+        everyCall: true,
+        secondModel: null,
+      },
       after: { model: 'claude-haiku-4-5' },
     });
     // A second press while it saves asks nothing.
@@ -155,10 +161,59 @@ describe('CallChecks', () => {
     // Without the model, nothing of it is left behind.
     await choose('before', '');
     const put = await save();
-    expect(put.request.body.before).toEqual({ rules: [], model: null, everyCall: false });
+    expect(put.request.body.before).toEqual({
+      rules: [],
+      model: null,
+      everyCall: false,
+      secondModel: null,
+    });
     put.flush(NONE);
     await changed();
     expect(notify.success).toHaveBeenCalledWith('Saved', 'No tool call is checked.');
+  });
+
+  it('lets a second model look again at what did not pass, always another than the first', async () => {
+    await open({
+      ...NONE,
+      before: { rules: ['NEW_TOOL'], model: 'jev', everyCall: true },
+    });
+    expect(options('second')).toEqual([
+      ['', 'None'],
+      ['claude-haiku-4-5', 'claude-haiku-4-5'],
+    ]);
+    expect(words(q('checks-second-help'))).toBe(
+      'It looks again at a call that fails a static check or that the first model finds suspicious. A person is asked only if it finds the call suspicious too.',
+    );
+    await tick(q('checks-every-call') as HTMLInputElement);
+    expect(words(q('checks-second-help'))).toBe(
+      'It looks again at a call that the first model finds suspicious. A person is asked only if it finds the call suspicious too.',
+    );
+    await choose('second', 'claude-haiku-4-5');
+    const put = await save();
+    expect(put.request.body.before).toEqual({
+      rules: ['NEW_TOOL'],
+      model: 'jev',
+      everyCall: false,
+      secondModel: 'claude-haiku-4-5',
+    });
+    put.flush({ ...put.request.body, modelsNotAllowed: [] });
+    await changed();
+    expect(select('second')!.value).toBe('claude-haiku-4-5');
+
+    // The second one made the first leaves its own place empty.
+    await choose('before', 'claude-haiku-4-5');
+    expect(select('second')!.value).toBe('');
+    expect(options('second')).toEqual([
+      ['', 'None'],
+      ['jev', 'jev (decision model)'],
+    ]);
+    await choose('second', 'jev');
+    await choose('before', '');
+    expect(select('second')).toBeNull();
+    const taken = await save();
+    expect(taken.request.body.before.secondModel).toBeNull();
+    taken.flush({ ...taken.request.body, modelsNotAllowed: [] });
+    await changed();
   });
 
   it('refuses a model before a call that nothing would ever show a call', async () => {
@@ -217,7 +272,7 @@ describe('CallChecks', () => {
     await tick(rule('NEW_TOOL'));
     const put = await save();
     expect(put.request.body).toEqual({
-      before: { rules: ['NEW_TOOL'], model: null, everyCall: false },
+      before: { rules: ['NEW_TOOL'], model: null, everyCall: false, secondModel: null },
       after: { model: null },
     });
     put.flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });

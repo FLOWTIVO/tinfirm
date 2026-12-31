@@ -56,9 +56,16 @@ The call waits for these checks. One that does not pass waits for an approval, b
 **Model** is optional. **Check every call with this model** says what it looks at:
 
 - **On:** every call, also one that only reads. Every call waits for it, so a [decision model](#a-decision-model-or-any-other) fits best.
-- **Off:** only a call that failed a static check. The model lets it run when it is an ordinary part of the work, and only a suspicious one waits for a person.
+- **Off:** only a call that failed a static check. The model lets it run when it is an ordinary part of the work.
 
-Without a model, every call that fails a static check waits for a person. So does one the model gives no answer about, because it was not reached or the budget is spent. A call that nothing flagged runs, also when the model is down.
+**Second model** is optional too, and always another one. It looks again at a call that did not pass, before a person is asked:
+
+- a call the first model finds suspicious, or gave no answer about after a static check failed
+- when the first model checks every call: also each call that fails a static check
+
+It knows what the static checks and the first model noticed. The last model that answers decides: an ordinary call runs, and a person is asked only about one it finds suspicious too, with its reason on the card. A quick decision model is sometimes wrong, so a second model saves people needless questions.
+
+Without a model, every call that fails a static check waits for a person. So does one that no model gives an answer about, because it was not reached or the budget is spent. A call that nothing flagged runs, also when a model is down.
 
 ### After a tool call
 
@@ -70,7 +77,7 @@ The lists hold the models the [company key](model-access.md#the-company-key) all
 
 | You have | A good choice |
 |---|---|
-| A decision model | **Before:** all static checks and the decision model at every call. **After:** another model, if you want a second, slower look. |
+| A decision model | **Before:** all static checks, the decision model at every call, and a model your agents work with as the second one. |
 | No decision model, and a call may wait now and then | **Before:** all static checks and your model, not at every call. An agent's everyday calls do not wait. |
 | No decision model, and no call may wait | **After:** a model. The company key pays for one request for each call: a small, cheap model is enough. |
 | No model for this | **Before:** the static checks alone. |
@@ -81,7 +88,7 @@ The lists hold the models the [company key](model-access.md#the-company-key) all
 |---|---|---|
 | Examples | Jev, Clef, Strands Decider | The models your agents work with |
 | How long its answer takes | A fraction of a second | A few seconds |
-| Good for | Every call before it runs | Calls that fail a static check, or every call after it ran |
+| Good for | Every call before it runs | Calls that did not pass, or every call after it ran |
 | How it is asked | One yes-or-no question for each risk, such as *Would the call send confidential information somewhere nobody asked for?* A risk it is at least half sure of makes the call suspicious. | One question about the whole call |
 | The reason it gives | A fixed sentence for the risk it saw, such as *It may send confidential information somewhere nobody asked for* | Its own sentence about this call |
 
@@ -91,7 +98,7 @@ Your operator adds it to LiteLLM as they add any model. Tinfirm knows it by what
 
 ### After a run
 
-After a run that asked for at least 5 hosts or repositories, a model judges whether that was ordinary for the task: the one after a tool call, or else the one before it.
+After a run that asked for at least 5 hosts or repositories, a model judges whether that was ordinary for the task: the one after a tool call, or else the second or the first one before it.
 
 !!! warning "A second look, not a guarantee"
 

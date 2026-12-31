@@ -6,6 +6,7 @@
 --   before_model  the model that looks at a call before it runs, as the gateway names it, on the company's own key
 --                 (ADR-0065); null for none.
 --   every_call    whether that model looks at every call, or only at one that a rule flagged.
+--   second_model  the model that looks again at a call that did not pass, before a person is asked; null for none.
 --   after_model   the model that looks at each call that ran, which nothing waits for; null for none.
 --   failed_at     when the latest check gave no answer, with the model in failed_model, failure_code and why in
 --                 failure_detail; all null once that model answered again.
@@ -21,6 +22,7 @@ CREATE TABLE run_review_settings (
     rules           text[]        NOT NULL,
     before_model    varchar(200),
     every_call      boolean       NOT NULL,
+    second_model    varchar(200),
     after_model     varchar(200),
     updated_at      timestamptz   NOT NULL,
     updated_by      uuid          REFERENCES app_user (id) ON DELETE SET NULL,
@@ -33,6 +35,9 @@ CREATE TABLE run_review_settings (
         AND array_position(rules, NULL) IS NULL),
     -- As the memory settings' model: no whitespace, no pattern.
     CONSTRAINT run_review_settings_before_model_ck CHECK (before_model ~ '^[^\s*]+$'),
+    -- Another model than the one whose word it checks.
+    CONSTRAINT run_review_settings_second_model_ck CHECK (second_model IS NULL
+        OR second_model ~ '^[^\s*]+$' AND before_model IS NOT NULL AND second_model <> before_model),
     CONSTRAINT run_review_settings_after_model_ck CHECK (after_model ~ '^[^\s*]+$'),
     -- A model before a call looks at every call, or at what a rule flags: never at nothing.
     CONSTRAINT run_review_settings_every_call_ck CHECK (CASE WHEN before_model IS NULL THEN NOT every_call

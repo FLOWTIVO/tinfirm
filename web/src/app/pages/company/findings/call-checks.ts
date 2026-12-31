@@ -30,6 +30,7 @@ interface Checks {
   readonly rules: readonly RunReviewCallRule[];
   readonly beforeModel: string;
   readonly everyCall: boolean;
+  readonly secondModel: string;
   readonly afterModel: string;
 }
 
@@ -57,14 +58,15 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
     rules: saved?.before.rules ?? [],
     beforeModel: saved?.before.model ?? '',
     everyCall: saved?.before.everyCall ?? false,
+    secondModel: saved?.before.secondModel ?? '',
     afterModel: saved?.after.model ?? '',
   };
 }
 
 /**
  * How tool calls that nobody approves are checked (ADR-0142), on the Findings page, in two parts:
- * before a call, the static checks and a model that looks at every call or only at what they flag;
- * after it, another model. The models are those the company key allows; it says too why one gave no
+ * before a call, the static checks, a model that looks at every call or only at what they flag, and a
+ * second one that looks again at what did not pass; after it, another model. The models are those the company key allows; it says too why one gave no
  * answer. Shown to whoever reads the findings; they may set the key's budget too, so they choose here.
  */
 @Component({
@@ -147,7 +149,7 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                 selectId="checks-before"
                 [value]="checks().beforeModel"
                 [disabled]="saving() || !ready()"
-                (valueChange)="patch({ beforeModel: $event ?? '' })"
+                (valueChange)="chooseFirst($event ?? '')"
               >
                 <option hlmNativeSelectOption value="" [selected]="checks().beforeModel === ''">
                   None
@@ -182,6 +184,37 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
                 {{ beforeHelp() }}
               </p>
             </div>
+            @if (checks().beforeModel) {
+              <div class="flex min-w-0 flex-col gap-1.5 text-sm">
+                <label class="font-semibold" for="checks-second">Second model (optional)</label>
+                <hlm-native-select
+                  class="w-full sm:w-96"
+                  selectId="checks-second"
+                  [value]="checks().secondModel"
+                  [disabled]="saving() || !ready()"
+                  (valueChange)="patch({ secondModel: $event ?? '' })"
+                >
+                  <option hlmNativeSelectOption value="" [selected]="checks().secondModel === ''">
+                    None
+                  </option>
+                  @for (m of secondChoices(); track m.value) {
+                    <option
+                      hlmNativeSelectOption
+                      [value]="m.value"
+                      [selected]="m.value === checks().secondModel"
+                    >
+                      {{ m.label }}
+                    </option>
+                  }
+                </hlm-native-select>
+                <p
+                  class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
+                  data-testid="checks-second-help"
+                >
+                  {{ secondHelp() }}
+                </p>
+              </div>
+            }
           </section>
 
           <section
@@ -315,6 +348,12 @@ export class CallChecks {
   protected readonly beforeChoices = computed(() =>
     withCurrent([...this.deciding(), ...this.models.choices()], this.checks().beforeModel),
   );
+  /** Models that explain first: a person reads why. Never the first one: it would only agree with itself. */
+  protected readonly secondChoices = computed(() =>
+    withCurrent([...this.models.choices(), ...this.deciding()], this.checks().secondModel).filter(
+      (m) => m.value !== this.checks().beforeModel,
+    ),
+  );
   protected readonly afterChoices = computed(() =>
     withCurrent([...this.models.choices(), ...this.deciding()], this.checks().afterModel),
   );
@@ -327,6 +366,15 @@ export class CallChecks {
     return everyCall
       ? `Every call waits for it, ${wait} each time.`
       : `It looks only at calls that fail a static check, ${wait} each, and lets an ordinary one run.`;
+  });
+  /** Which calls the second model looks at, and what its word is worth. */
+  protected readonly secondHelp = computed(() => {
+    const { everyCall, rules } = this.checks();
+    const which =
+      everyCall && rules.length > 0
+        ? 'a call that fails a static check or that the first model finds suspicious'
+        : 'a call that the first model finds suspicious';
+    return `It looks again at ${which}. A person is asked only if it finds the call suspicious too.`;
   });
   /** Without a gateway no model can be chosen, but one chosen before can be taken away. */
   protected readonly ready = computed(
@@ -360,6 +408,12 @@ export class CallChecks {
     this.error.set(null);
   }
 
+  /** The second model checks the first one's word: it goes with it, and is never the same. */
+  protected chooseFirst(model: string): void {
+    const second = this.checks().secondModel;
+    this.patch({ beforeModel: model, secondModel: model && model !== second ? second : '' });
+  }
+
   protected toggle(rule: RunReviewCallRule, on: boolean): void {
     const chosen = this.checks().rules;
     this.patch({
@@ -390,6 +444,7 @@ export class CallChecks {
             rules: [...checks.rules],
             model: checks.beforeModel || null,
             everyCall: checks.everyCall && !!checks.beforeModel,
+            secondModel: checks.secondModel || null,
           },
           after: { model: checks.afterModel || null },
         },
