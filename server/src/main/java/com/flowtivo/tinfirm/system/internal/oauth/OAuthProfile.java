@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.net.OutboundUrls;
 import com.flowtivo.tinfirm.system.SystemKind;
+import com.flowtivo.tinfirm.system.internal.linear.LinearApi;
 
 /**
  * How Tinfirm is an OAuth client of one system's authorization server (the package 1 contract, §3.3: the system's
@@ -20,9 +21,9 @@ import com.flowtivo.tinfirm.system.SystemKind;
  * ({@link #slack}); an MCP server's comes from its discovery ({@link #mcp}). Jira Cloud asks for {@code read:me}, so
  * that Atlassian's {@code /me} names the account.
  * <p>
- * Every authorization request carries PKCE with {@code S256}: Jira Data Center and GitLab check it, GitHub accepts it,
- * Atlassian's 3LO ignores it; an MCP server's authorization server must list {@code S256} or the system offers no
- * OAuth ({@link OAuthDiscovery}).
+ * Every authorization request carries PKCE with {@code S256}: Jira Data Center, GitLab and Linear check it, GitHub
+ * accepts it, Atlassian's 3LO ignores it; an MCP server's authorization server must list {@code S256} or the system
+ * offers no OAuth ({@link OAuthDiscovery}).
  *
  * @param revocationEndpoint where a disconnect revokes the grant (RFC 7009); null when the system has none
  * @param defaultScopes      the scopes asked for when the app names none, space-separated; null: none
@@ -50,6 +51,9 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
     /** Slack's user scopes for {@code history} (the package 5 contract, open point 13), as its app asks for them. */
     public static final String SLACK_USER_SCOPES = "channels:history,groups:history";
 
+    /** What Tinfirm asks of Linear, which separates scopes by commas: to read, and to comment and change issues. */
+    public static final String LINEAR_SCOPES = "read,write";
+
     /** How a client that has a secret authenticates at the token and revocation endpoints (RFC 6749 §2.3.1). */
     public enum TokenAuth {
         /** {@code Authorization: Basic} with the form-encoded id and secret. */
@@ -67,7 +71,8 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
      * The fixed profile of a tracker, from the system's base URL: Jira Data Center's OAuth 2.0 provider at the Jira
      * root; Atlassian's 3LO for Jira Cloud; GitHub's OAuth application on the web host of the API ({@code github.com}
      * for {@code api.github.com}, else the host of {@code https://<host>/api/v3}); GitLab's application at the
-     * instance.
+     * instance; Linear's application, whose authorization page is on Linear's web host and whose token endpoint is on
+     * its API's (ADR-0137).
      *
      * @throws IllegalArgumentException for a kind without a tracker profile
      */
@@ -91,6 +96,11 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
             }
             case GITLAB -> new OAuthProfile(kind, base + "/oauth/authorize", base + "/oauth/token",
                     base + "/oauth/revoke", "api", Map.of(), TokenAuth.CLIENT_SECRET_BASIC, null);
+            case LINEAR -> {
+                String api = LinearApi.apiBase(base);
+                yield new OAuthProfile(kind, origin(base) + "/oauth/authorize", api + "/oauth/token",
+                        api + "/oauth/revoke", LINEAR_SCOPES, Map.of(), TokenAuth.CLIENT_SECRET_POST, null);
+            }
             default -> throw new IllegalArgumentException("A " + kind + " system has no fixed OAuth profile");
         };
     }
@@ -104,10 +114,7 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
      */
     public static OAuthProfile slack(String baseUrl) {
         String base = trimmed(baseUrl);
-        URI uri = URI.create(base);
-        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
-        String web = scheme + "://" + Objects.requireNonNull(uri.getRawAuthority(), "the base URL has no host");
-        return new OAuthProfile(SystemKind.SLACK, web + "/oauth/v2/authorize", base + "/oauth.v2.access",
+        return new OAuthProfile(SystemKind.SLACK, origin(base) + "/oauth/v2/authorize", base + "/oauth.v2.access",
                 base + "/auth.revoke", SLACK_USER_SCOPES, Map.of(), TokenAuth.CLIENT_SECRET_POST, null);
     }
 
@@ -139,6 +146,13 @@ public record OAuthProfile(SystemKind kind, String authorizationEndpoint, String
             return "https://github.com";
         }
         return scheme + "://" + uri.getRawAuthority();
+    }
+
+    /** The scheme, host and port of a URL. */
+    private static String origin(String url) {
+        URI uri = URI.create(url);
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "https";
+        return scheme + "://" + Objects.requireNonNull(uri.getRawAuthority(), "the base URL has no host");
     }
 
     static String trimmed(String url) {

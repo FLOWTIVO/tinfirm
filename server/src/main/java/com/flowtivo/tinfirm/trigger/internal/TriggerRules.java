@@ -2,6 +2,7 @@ package com.flowtivo.tinfirm.trigger.internal;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,11 +11,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
 import com.flowtivo.tinfirm.shared.web.ApiException;
 import com.flowtivo.tinfirm.shared.web.ProblemCode;
+import com.flowtivo.tinfirm.system.FixedTools;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.trigger.ConditionGroup;
 import com.flowtivo.tinfirm.trigger.TriggerAction;
@@ -48,10 +51,13 @@ final class TriggerRules {
     static final int MAX_ACTIONS = 10;
 
     /** The kinds of system a tracker trigger belongs to (§3.1). */
-    static final Set<SystemKind> TRACKERS = EnumSet.of(SystemKind.JIRA_DC, SystemKind.JIRA_CLOUD, SystemKind.GITHUB,
-            SystemKind.GITLAB);
+    static final Set<SystemKind> TRACKERS = Arrays.stream(SystemKind.values())
+        .filter(SystemKind::tracker)
+        .collect(Collectors.toCollection(() -> EnumSet.noneOf(SystemKind.class)));
 
     private static final Pattern JIRA_PROJECT = Pattern.compile("^[A-Z][A-Z0-9_]{0,49}$");
+
+    private static final Pattern LINEAR_TEAM = Pattern.compile("^[A-Z0-9]{1,20}$");
 
     private static final Pattern GITHUB_REPOSITORY = Pattern
         .compile("^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)$");
@@ -63,25 +69,26 @@ final class TriggerRules {
     private TriggerRules() {
     }
 
-    static boolean jira(SystemKind kind) {
-        return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD;
-    }
-
-    /** Whether a tracker of the kind has the event (ADR-0043): statuses on Jira, change requests on code hosts. */
+    /** Whether a tracker of the kind has the event (ADR-0043): a workflow's statuses, a code host's change requests. */
     static boolean available(TriggerEvent event, SystemKind kind) {
         return switch (event) {
-            case STATUS_ENTERED -> jira(kind);
-            case CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED -> !jira(kind);
+            case STATUS_ENTERED -> kind.workflow();
+            case CHANGE_REQUEST_OPENED, CHANGE_REQUEST_UPDATED -> kind.codeHost();
             case SCHEDULE -> false;
             default -> true;
         };
     }
 
-    /** Whether a tracker of the kind does the action (§3.1): Jira transitions and attaches; code hosts label, close. */
+    /**
+     * Whether a tracker of the kind does the action (§3.1): Jira transitions and attaches, Linear transitions and
+     * labels (ADR-0137), code hosts label and close.
+     */
     static boolean available(TriggerAction.Kind action, SystemKind kind) {
         return switch (action) {
-            case TRANSITION, ATTACH_DOCUMENTS -> jira(kind);
-            case LABEL_ADD, LABEL_REMOVE, CLOSE -> !jira(kind);
+            case TRANSITION -> kind.workflow();
+            case ATTACH_DOCUMENTS -> kind.jira();
+            case LABEL_ADD, LABEL_REMOVE -> FixedTools.takesLabels(kind);
+            case CLOSE -> kind.codeHost();
         };
     }
 
@@ -142,13 +149,13 @@ final class TriggerRules {
         return events;
     }
 
-    /** The subjects the kind has: Jira has issues only; CHANGE_REQUEST_* events need change requests. */
+    /** The subjects the kind has: only code hosts have change requests, which CHANGE_REQUEST_* events need. */
     static TriggerSubject subject(SystemKind kind, @Nullable TriggerSubject requested, List<TriggerEventSpec> events) {
         TriggerSubject subject = requested != null ? requested : TriggerSubject.ANY;
         if (subject == TriggerSubject.ANY) {
             return subject;
         }
-        if (jira(kind) && subject == TriggerSubject.CHANGE_REQUEST) {
+        if (!kind.codeHost() && subject == TriggerSubject.CHANGE_REQUEST) {
             throw invalid("a " + kind + " system has no change requests; its subjects are issues");
         }
         if (subject == TriggerSubject.ISSUE) {
@@ -161,8 +168,9 @@ final class TriggerRules {
 
     /**
      * The groups of conditions, at most five, any of which must hold: each with its names trimmed, deduplicated
-     * ignoring case, at most 10 of 255 characters; statuses on Jira only. A single empty group is no condition, like
-     * none; an empty group among others would always hold and is refused.
+     * ignoring case, at most 10 of 255 characters; statuses only where issues have a workflow (Jira, Linear), types not
+     * on Linear, whose issues have none. A single empty group is no condition, like none; an empty group among others
+     * would always hold and is refused.
      */
     static List<ConditionGroup> conditions(SystemKind kind, List<ConditionGroup> requested) {
         if (requested.size() > MAX_CONDITION_GROUPS) {
@@ -175,8 +183,11 @@ final class TriggerRules {
                     names("notStatuses", group.notStatuses()), names("labels", group.labels()),
                     names("notLabels", group.notLabels()), names("types", group.types()),
                     names("notTypes", group.notTypes()), group.authors());
-            if ((!conditions.statuses().isEmpty() || !conditions.notStatuses().isEmpty()) && !jira(kind)) {
-                throw invalid("a " + kind + " system has no statuses; conditions on statuses are for Jira");
+            if ((!conditions.statuses().isEmpty() || !conditions.notStatuses().isEmpty()) && !kind.workflow()) {
+                throw invalid("a " + kind + " system has no statuses; conditions on statuses are for Jira and Linear");
+            }
+            if ((!conditions.types().isEmpty() || !conditions.notTypes().isEmpty()) && kind == SystemKind.LINEAR) {
+                throw invalid("an issue of a " + kind + " system has no type");
             }
             if (conditions.empty()) {
                 empty = true;
@@ -231,7 +242,10 @@ final class TriggerRules {
         }
     }
 
-    /** The scope as the kind stores it: a Jira project key, {@code owner/repo}, a GitLab path; null for the whole. */
+    /**
+     * The scope as the kind stores it: a Jira project key, a Linear team key, {@code owner/repo}, a GitLab path; null
+     * for the whole.
+     */
     static @Nullable String scope(SystemKind kind, @Nullable String requested) {
         String scope = blankToNull(requested);
         if (scope == null) {
@@ -245,6 +259,12 @@ final class TriggerRules {
                 if (!JIRA_PROJECT.matcher(scope).matches()) {
                     throw invalid("the scope of a Jira trigger is a project key: upper-case letters, digits and "
                             + "underscores, such as SHOP");
+                }
+            }
+            case LINEAR -> {
+                if (!LINEAR_TEAM.matcher(scope).matches()) {
+                    throw invalid("the scope of a Linear trigger is a team's key: upper-case letters and digits, such "
+                            + "as ENG");
                 }
             }
             case GITHUB -> {

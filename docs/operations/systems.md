@@ -10,7 +10,7 @@ The design is [PLATFORM.md §5](../PLATFORM.md#5-systems-accounts-and-credential
 
 The kinds as the app names them, their address fields and what each gives agents are in the public guide's [The kinds of system](../../docs-site/content/admin-guide/systems.md#the-kinds-of-system), their fixed tools under [Tools](../../docs-site/content/admin-guide/systems.md#tools).
 
-- **The API's `kind`**: `JIRA_DC`, `JIRA_CLOUD`, `GITHUB`, `GITLAB`, `GIT`, `MCP`, `SLACK`, `TEAMS`, `WEBHOOK`. `BUZZ` is parked and cannot be registered (`400 SYSTEM_KIND_INVALID`).
+- **The API's `kind`**: `JIRA_DC`, `JIRA_CLOUD`, `GITHUB`, `GITLAB`, `GIT`, `MCP`, `SLACK`, `TEAMS`, `WEBHOOK`, `FEED`, `LINEAR`. `BUZZ` is parked and cannot be registered (`400 SYSTEM_KIND_INVALID`).
 - **`open_change_request`** is in GitHub's and GitLab's catalogues, but no agent calls it: it carries a mode on the agent, and Tinfirm opens the pull or merge request after a turn that pushed, under that mode.
 - **The name** is unique in the company ignoring case (`409 DUPLICATE_SYSTEM_NAME`).
 - **The handle** is made from the name at registration: accents dropped, lower case, `_` for every run of other characters, `s_` in front when the name does not start with a letter, cut to 17 characters when longer than 20, then `_2`, `_3`… while the company has it already (`ops_alerts_2` for *Ops-Alerts* beside *Ops Alerts*). It matches `^[a-z][a-z0-9_]{0,19}$` and never changes, so a rename keeps every tool's name. A `handle` sent to the API is `400 VALIDATION_FAILED`.
@@ -26,10 +26,11 @@ The address and token each kind takes, and the permissions or scopes a token nee
 | Jira Cloud | REST API v3 at the site; Atlassian's gateway after a sign-in (section 3) | As Basic authentication of `email:api-token` | `/rest/api/3/myself` | `serverInfo` |
 | GitHub | REST API version `2022-11-28` | As `Authorization: Bearer` | `/user` | `/meta` |
 | GitLab | `{base}/api/v4` | In the `PRIVATE-TOKEN` header | `/api/v4/user` | `/version` |
+| Linear | GraphQL at `https://api.linear.app/graphql`, for every workspace | As `Authorization: {key}`, without `Bearer` | `viewer` and the workspace, which must be the base URL's | A `GET` of `/graphql`, which any answer passes |
 | Git | Git over https | As the host takes it for git | None: a git host has no "who am I", so the token is stored unchecked and the first clone uses it | None (`400 SYSTEM_KIND_INVALID`) |
 | MCP server | MCP Streamable HTTP ([mcp-servers.md, section 1](mcp-servers.md#1-what-the-server-must-do)) | In the **Token header**, else as `Authorization: Bearer` | `initialize` | `initialize` |
 
-- A Jira Cloud base URL with a path is `400 INVALID_BASE_URL`.
+- A Jira Cloud base URL with a path is `400 INVALID_BASE_URL`, and so is a Linear one that is not `https://linear.app/{workspace}`.
 - A repository URL the system lists already is `409 DUPLICATE_REPOSITORY`. Adding and removing one is audited as `repository.added` and `repository.removed`.
 - Slack's and Microsoft Teams' base URLs are fixed. Their accounts are the bot, a credential lent to a service account on the **Bot** tab, and the links of members to their chat users ([chats.md](chats.md)).
 
@@ -38,7 +39,7 @@ The address and token each kind takes, and the permissions or scopes a token nee
 Setting it up, the callback URL, the default scopes and the app to register at each provider are in [Set up the Sign-in app](../../docs-site/content/admin-guide/systems.md#set-up-the-sign-in-app). Inside:
 
 - The callback is `{TINFIRM_PUBLIC_URL}/api/oauth/callback`. The client secret is a managed secret in the company's vault; a change with an empty secret keeps the stored one while the client ID stays. Audited as `system.app_changed`, with `removed` when the app is removed, never with the secret. API: `PUT` and `DELETE /api/companies/{companyId}/systems/{systemId}/app`; problems `400 VALIDATION_FAILED` (a tracker's app without a client ID), `400 SYSTEM_KIND_INVALID` (Git, Microsoft Teams, a webhook), `409 OAUTH_NOT_AVAILABLE` (an MCP server that offers no sign-in, or whose authorization server names an endpoint off its issuer's origin), `409 SYSTEM_APP_ENDPOINTS_CHANGED` (an MCP server's new token or revocation endpoint while OAuth accounts or credentials are on it: confirmed with `confirmEndpointsChange`, they go; [mcp-servers.md, section 3.1](mcp-servers.md#31-sign-in-with-oauth)).
-- Every sign-in carries PKCE (`S256`), expires after 10 minutes and returns to the page it started from. Tinfirm sends the client secret as each system expects it: in the request body for Atlassian and GitHub, as Basic authentication for Jira Data Center, GitLab and MCP servers. An access token from a sign-in is always sent as `Authorization: Bearer`, whatever the system's scheme for stored tokens, and refreshed before it expires.
+- Every sign-in carries PKCE (`S256`), expires after 10 minutes and returns to the page it started from. Tinfirm sends the client secret as each system expects it: in the request body for Atlassian, GitHub and Linear, as Basic authentication for Jira Data Center, GitLab and MCP servers. An access token from a sign-in is always sent as `Authorization: Bearer`, whatever the system's scheme for stored tokens, and refreshed before it expires.
 
 | Kind | Authorization endpoint | Token endpoint | Revocation | Default scopes |
 |---|---|---|---|---|
@@ -46,13 +47,14 @@ Setting it up, the callback URL, the default scopes and the app to register at e
 | Jira Cloud | `https://auth.atlassian.com/authorize` (`audience=api.atlassian.com`, `prompt=consent`) | `https://auth.atlassian.com/oauth/token` | None | `read:jira-work read:jira-user write:jira-work offline_access read:me` |
 | GitHub | `{web}/login/oauth/authorize` | `{web}/login/oauth/access_token` | None | `repo` |
 | GitLab | `{base}/oauth/authorize` | `{base}/oauth/token` | `{base}/oauth/revoke` | `api` |
+| Linear | `https://linear.app/oauth/authorize` | `https://api.linear.app/oauth/token` | `https://api.linear.app/oauth/revoke` | `read,write` |
 | MCP server | Discovered | Discovered | Discovered, if any | The app's, else the server's `scopes_supported` |
 
 `{web}` is `https://github.com` for `https://api.github.com`, else the scheme and host of `https://<host>/api/v3`.
 
-- **Who signed in** is read from `{base}/rest/api/2/myself` (Jira Data Center), `/user` (GitHub), `/api/v4/user` (GitLab), and `https://api.atlassian.com/me` (Jira Cloud).
+- **Who signed in** is read from `{base}/rest/api/2/myself` (Jira Data Center), `/user` (GitHub), `/api/v4/user` (GitLab), `https://api.atlassian.com/me` (Jira Cloud), and Linear's `viewer`.
 - **Jira Cloud**: after a sign-in Tinfirm asks Atlassian which sites the grant includes (`https://api.atlassian.com/oauth/token/accessible-resources`) and takes the one whose address is the system's site, ignoring case and a trailing slash. A grant without it stores nothing and returns `site_not_granted`. Calls then go to `https://api.atlassian.com/ex/jira/{cloudId}`.
-- **Revocation**: removing a credential or an account revokes its grant at GitLab and at an MCP server's authorization server that publishes a revocation endpoint. Atlassian has none, and GitHub none that Tinfirm calls.
+- **Revocation**: removing a credential or an account revokes its grant at GitLab, at Linear and at an MCP server's authorization server that publishes a revocation endpoint. Atlassian has none, and GitHub none that Tinfirm calls.
 - **An MCP server's** sign-in is found by discovery: [mcp-servers.md, section 3.1](mcp-servers.md#31-sign-in-with-oauth). **Slack's** Sign-in app is for the `history` tool only, with the fixed scopes `channels:history groups:history` ([chats.md](chats.md)).
 - The server calls the authorization server itself, so with the Helm chart's NetworkPolicy it needs an egress rule ([helm.md, section 4](helm.md#4-networkpolicy)); every such call passes the outbound guard (section 9).
 
@@ -150,7 +152,7 @@ installation's credential), `409 GITHUB_APP_REQUIRED`, `409 DUPLICATE_INSTALLATI
 
 Adding a credential, its states and its menu, and lending it to groups and service accounts are in [Add a credential](../../docs-site/content/admin-guide/systems.md#add-a-credential), [Keep a credential working](../../docs-site/content/admin-guide/systems.md#keep-a-credential-working) and [Lend a credential](../../docs-site/content/admin-guide/systems.md#lend-a-credential). The account model and how a conversation picks an account are in [accounts.md](accounts.md). Inside:
 
-- **Who holds them**: a company Jira, GitHub, GitLab, Git or MCP server. A personal MCP server holds none (`400 PERSONAL_SYSTEM`: only its owner's own account acts there), nor does a webhook. A chat system's bot is a credential, marked **Chat bot** and managed only under **Bot** ([chats.md](chats.md)).
+- **Who holds them**: a company Jira, Linear, GitHub, GitLab, Git or MCP server. A personal MCP server holds none (`400 PERSONAL_SYSTEM`: only its owner's own account acts there), nor does a webhook. A chat system's bot is a credential, marked **Chat bot** and managed only under **Bot** ([chats.md](chats.md)).
 - **Problems**: `409 DUPLICATE_CREDENTIAL_NAME` (a name the system has, ignoring case), `400 ACCOUNT_REFUSED` with the system's reason (a token the "who am I" of section 2 refuses), `409 IDENTITY_IN_USE` (the user is a member's own account: [accounts.md, section 7](accounts.md#7-one-identity-per-system)), `409 SYSTEM_PAUSED`, `409 DUPLICATE_GRANT` (a credential lent to a group twice).
 - **States**: **Working** is `OK`; **Sign in again**, **Store a new token** and, for an installation of a GitHub App, **Check again** are `RECONNECT` (refused, or a sign-in that could not be refreshed); **Not working** is `ERROR`; **Disabled** is `enabled` false.
 - **Storing again keeps the credential's id**, so the triggers whose rows name it go on.
@@ -253,7 +255,7 @@ With the Helm chart's NetworkPolicy, `networkPolicy.egress.systems` lets the ser
 
 ## 10. What a system receives
 
-Every system an agent may call tools on receives what the agent passes as their arguments, a read tool's as much as a write's, so what a conversation read elsewhere (code, issues, documents, its memory, another system's answers) may reach any system it calls. The kinds with tools are `JIRA_DC`, `JIRA_CLOUD`, `GITHUB`, `GITLAB`, `MCP` and `SLACK` (its `history`); `GIT`, `TEAMS` and `WEBHOOK` have none (`SystemKind.receivesData`). The threat model accepts this (the security review of 2026-10-27, D3, the owner's decision Q5) with two controls, neither of which asks before a call. A tool call's arguments are at most 64 KiB as JSON in UTF-8 (`SystemTools.MAX_ARGUMENT_BYTES`): the runner host refuses a larger call after redaction, and the server refuses one again before its call journal (`ToolCalls.tooLarge`, `REJECTED INVALID_REQUEST`, nothing journaled or called) and in `SystemTools.check`. And the system's view says it: `receivesData`, with `internalHost` for whether its base URL's host is one of `TINFIRM_CONNECTION_INTERNAL_HOSTS` (never for a personal server); the system's page shows one sentence under its name, *Agents send this system what they pass to its tools, which can include what they read elsewhere in the conversation.*, and names an MCP server off the internal hosts, a personal one included, *(a third-party server)*. The `ASK` the review proposed, on the first call to a system of a lower trust class after a read from a higher one, is not built.
+Every system an agent may call tools on receives what the agent passes as their arguments, a read tool's as much as a write's, so what a conversation read elsewhere (code, issues, documents, its memory, another system's answers) may reach any system it calls. The kinds with tools are `JIRA_DC`, `JIRA_CLOUD`, `GITHUB`, `GITLAB`, `LINEAR`, `MCP` and `SLACK` (its `history`); `GIT`, `TEAMS` and `WEBHOOK` have none (`SystemKind.receivesData`). The threat model accepts this (the security review of 2026-10-27, D3, the owner's decision Q5) with two controls, neither of which asks before a call. A tool call's arguments are at most 64 KiB as JSON in UTF-8 (`SystemTools.MAX_ARGUMENT_BYTES`): the runner host refuses a larger call after redaction, and the server refuses one again before its call journal (`ToolCalls.tooLarge`, `REJECTED INVALID_REQUEST`, nothing journaled or called) and in `SystemTools.check`. And the system's view says it: `receivesData`, with `internalHost` for whether its base URL's host is one of `TINFIRM_CONNECTION_INTERNAL_HOSTS` (never for a personal server); the system's page shows one sentence under its name, *Agents send this system what they pass to its tools, which can include what they read elsewhere in the conversation.*, and names an MCP server off the internal hosts, a personal one included, *(a third-party server)*. The `ASK` the review proposed, on the first call to a system of a lower trust class after a read from a higher one, is not built.
 
 ## 11. Troubleshooting
 

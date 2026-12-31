@@ -38,6 +38,11 @@ const TOKEN_HINTS: Partial<Record<SystemKind, TokenHint>> = {
     hint: 'A personal access token of your own GitLab account with the api scope.',
     placeholder: 'glpat-…',
   },
+  LINEAR: {
+    label: 'API key',
+    hint: 'A personal API key of your own Linear account: in Linear, open Settings, Account, Security & Access, and create one that may read and write.',
+    placeholder: 'lin_api_…',
+  },
   GIT: {
     label: 'Token for git',
     hint: 'A token of your own at the git host, which clones the repositories and pushes where the agent writes.',

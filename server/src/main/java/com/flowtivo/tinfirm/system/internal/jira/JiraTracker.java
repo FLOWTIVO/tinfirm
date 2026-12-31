@@ -182,7 +182,7 @@ public final class JiraTracker implements Tracker {
         return call(post(issueUrl(key) + "/comment", Map.of("body", body)), response -> {
             Long id = Json.longValue(response, "id");
             return id != null
-                    ? CallResult.ok(new Subject.Posted(id, page(key, "?focusedCommentId=" + id)))
+                    ? CallResult.ok(new Subject.Posted(Long.toString(id), page(key, "?focusedCommentId=" + id)))
                     : CallResult.failed(CallResult.Kind.INVALID, name() + " returned no comment id");
         });
     }
@@ -363,7 +363,7 @@ public final class JiraTracker implements Tracker {
     private static List<Subject.Comment> comments(List<JiraIssue.Comment> read, boolean cloud) {
         List<Subject.Comment> comments = new ArrayList<>(read.size());
         for (JiraIssue.Comment comment : read) {
-            comments.add(new Subject.Comment(comment.id(), user(comment.author(), cloud),
+            comments.add(new Subject.Comment(Long.toString(comment.id()), user(comment.author(), cloud),
                     comment.body() != null ? comment.body() : "", comment.created()));
         }
         return comments;

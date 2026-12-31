@@ -16,7 +16,7 @@ Every member has the page. A Viewer does not, since a Viewer never works with ag
 
 ## Your accounts on the company's systems
 
-Under **The company's systems**, **Systems** lists every Jira Data Center, Jira Cloud, GitHub, GitLab, git host and MCP server the company registered. Each row says how a new conversation of yours would act on the system now, in a chip and a sentence:
+Under **The company's systems**, **Systems** lists every Jira Data Center, Jira Cloud, Linear, GitHub, GitLab, git host and MCP server the company registered. Each row says how a new conversation of yours would act on the system now, in a chip and a sentence:
 
 | Chip | Meaning | What you can do |
 |---|---|---|
@@ -34,7 +34,7 @@ You never have to connect in advance: a conversation that needs a system asks yo
 
 ### Connect by signing in
 
-**Sign in with {system}** is offered where the company set up the system's sign-in app: on Jira, GitHub and GitLab once an Admin registered it, and on MCP servers that offer it. A git host has no sign-in.
+**Sign in with {system}** is offered where the company set up the system's sign-in app: on Jira, Linear, GitHub and GitLab once an Admin registered it, and on MCP servers that offer it. A git host has no sign-in.
 
 1. Choose **Sign in with {system}**. Your browser goes to the system.
 2. Sign in there as yourself and allow Tinfirm. The system's page names what Tinfirm asks for.
@@ -50,6 +50,7 @@ Choose **Paste a token**. The dialog asks for the token the system takes:
 |---|---|---|
 | Jira Data Center | **Personal access token** | A personal access token of your own Jira account: in Jira, your profile, then **Personal Access Tokens** |
 | Jira Cloud | **Email and API token** | Your Atlassian email and an API token, joined by a colon: `alice@example.com:api-token`. Create the token at id.atlassian.com under **Security**, **API tokens** |
+| Linear | **API key** | A personal API key of your own: in Linear, *Settings*, *Account*, *Security & Access*, with the permissions to read and write |
 | GitHub | **GitHub token** | A personal access token of your own, fine-grained or classic, with access to the repositories and issues agents work on |
 | GitLab | **GitLab token** | A personal access token of your own with the `api` scope |
 | Git host | **Token for git** | A token of your own at the git host, which clones the repositories and pushes where the agent writes |
@@ -62,7 +63,7 @@ An agent can do with your account whatever the account may do at the system. Giv
 ### Sign in again, replace or disconnect
 
 - **Sign in again** or **Paste a new token** replaces your account's credential, and it works again at once. Conversations bound to it go on.
-- **Disconnect** asks first, then deletes your credential and revokes the sign-in at the system where the system allows it (GitLab and some MCP servers do; Jira and GitHub do not, so revoke Tinfirm there too). Conversations that act as you on the system wait until you connect again; new ones act through a credential lent to your group, if there is one.
+- **Disconnect** asks first, then deletes your credential and revokes the sign-in at the system where the system allows it (GitLab, Linear and some MCP servers do; Jira and GitHub do not, so revoke Tinfirm there too). Conversations that act as you on the system wait until you connect again; new ones act through a credential lent to your group, if there is one.
 - A token that leaked is the system's to revoke first: revoke it there, then disconnect here.
 
 Owners and Admins see on **Members** whether you hold an account on each system and whether it works, never your login or your token.

@@ -163,7 +163,7 @@ const ACCESS_CHOICES: readonly SegmentedOption[] = [
 
 /** The kinds of system the picker of "What it may use" filters by, in its order. */
 const SYSTEM_GROUPS: readonly { id: string; label: string; kinds: readonly SystemKind[] }[] = [
-  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC'] },
+  { id: 'issues', label: 'Issue trackers', kinds: ['JIRA_CLOUD', 'JIRA_DC', 'LINEAR'] },
   { id: 'code', label: 'Code hosts', kinds: ['GITHUB', 'GITLAB', 'GIT'] },
   { id: 'mcp', label: 'MCP servers', kinds: ['MCP'] },
   { id: 'chat', label: 'Chat', kinds: ['SLACK'] },

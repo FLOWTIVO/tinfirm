@@ -44,6 +44,7 @@ import {
   EVENT_VALUE_LABELS,
   EVENTS_WITH_VALUE,
   eventsFor,
+  hasWorkflow,
   isJira,
   REPEAT_CHOICES,
   scopeHint,
@@ -85,7 +86,7 @@ const MENU_SCREEN = '(min-width: 40rem)';
 
 const NO_SYSTEM: Record<string, string> = {
   TRACKER:
-    'No Jira, GitHub or GitLab system is set up in this company yet. An admin adds one under Systems.',
+    'No Jira, Linear, GitHub or GitLab system is set up in this company yet. An admin adds one under Systems.',
   CHANNEL:
     'No Slack or Teams system is set up in this company yet. An admin adds one under Systems.',
   WEBHOOK: 'No webhook is set up in this company yet. An admin registers one under Systems.',
@@ -120,13 +121,17 @@ export const CATCH_UP_CHOICES = [
 
 type ConditionField = keyof Omit<DraftConditionGroup, 'authors'>;
 
-const CONDITION_ROWS: readonly { field: ConditionField; label: string; jiraOnly?: boolean }[] = [
-  { field: 'statuses', label: 'Status is one of', jiraOnly: true },
-  { field: 'notStatuses', label: 'Status is none of', jiraOnly: true },
-  { field: 'labels', label: 'Has a label of', jiraOnly: false },
-  { field: 'notLabels', label: 'Has no label of', jiraOnly: false },
-  { field: 'types', label: 'Type is one of', jiraOnly: true },
-  { field: 'notTypes', label: 'Type is none of', jiraOnly: true },
+const CONDITION_ROWS: readonly {
+  field: ConditionField;
+  label: string;
+  only?: 'workflow' | 'jira';
+}[] = [
+  { field: 'statuses', label: 'Status is one of', only: 'workflow' },
+  { field: 'notStatuses', label: 'Status is none of', only: 'workflow' },
+  { field: 'labels', label: 'Has a label of' },
+  { field: 'notLabels', label: 'Has no label of' },
+  { field: 'types', label: 'Type is one of', only: 'jira' },
+  { field: 'notTypes', label: 'Type is none of', only: 'jira' },
 ];
 
 /** The next three firings of a cron in a zone, as "Sun 2026-11-01 09:00"; none while invalid. */
@@ -804,7 +809,10 @@ export class TriggerWhenFields {
   protected readonly subjects = computed(() => subjectsFor(this.system()?.kind));
   protected readonly scope = computed(() => scopeHint(this.system()?.kind));
   protected readonly conditionRows = computed(() =>
-    CONDITION_ROWS.filter((r) => !r.jiraOnly || isJira(this.system()?.kind)),
+    CONDITION_ROWS.filter((r) => {
+      const kind = this.system()?.kind;
+      return !r.only || (r.only === 'jira' ? isJira(kind) : hasWorkflow(kind));
+    }),
   );
   protected readonly firings = computed(() =>
     schedulePreview(this.draft().schedule.cron, this.draft().schedule.zone),

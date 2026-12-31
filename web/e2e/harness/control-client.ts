@@ -4,6 +4,7 @@
  */
 import type { FinishOptions, Json, RunnerRun, RunnerStatus, RunState } from './scripted-runner.ts';
 import type { SlackPost } from './slack-stub.ts';
+import type { LinearIssueInput, LinearIssueState } from './linear-stub.ts';
 import type { JiraIssue, JiraIssueInput, StubCall, StubSystem } from './stubs.ts';
 
 export type { FinishOptions, RunnerRun, RunnerStatus, RunState, SlackPost, StubCall, StubSystem };
@@ -211,6 +212,16 @@ export class StubsControl {
       author,
       body,
     });
+  }
+
+  /** Creates or changes an issue of a Linear workspace (`e2e-<tag>`, linear-stub.ts), as someone did just now. */
+  putLinearIssue(workspace: string, input: LinearIssueInput): Promise<LinearIssueState> {
+    return call(this.baseUrl, 'POST', `/stubs/linear/${workspace}/issues`, input);
+  }
+
+  /** A Linear issue as it stands, with its comments (Tinfirm's write-back among them). */
+  linearIssue(workspace: string, key: string): Promise<LinearIssueState> {
+    return call(this.baseUrl, 'GET', `/stubs/linear/${workspace}/issues/${key}`);
   }
 }
 

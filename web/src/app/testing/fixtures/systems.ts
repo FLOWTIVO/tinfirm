@@ -18,6 +18,7 @@ const RECEIVES_DATA: readonly SystemKind[] = [
   'GITLAB',
   'MCP',
   'SLACK',
+  'LINEAR',
 ];
 
 export function aSystem(overrides: Partial<ExternalSystem> = {}): ExternalSystem {

@@ -417,7 +417,7 @@ class TriggerPolls {
                             return refused(companyId, poll, startedAt, failure.message());
                         }
                         case FORBIDDEN, NOT_FOUND -> {
-                            if (splitJira(listings, i, listing)) {
+                            if (split(listings, i, listing)) {
                                 i--;
                                 listed = null;
                                 break pages;
@@ -430,7 +430,7 @@ class TriggerPolls {
                             break pages;
                         }
                         case INVALID -> {
-                            if (splitJira(listings, i, listing)) {
+                            if (split(listings, i, listing)) {
                                 i--;
                                 listed = null;
                                 break pages;
@@ -578,17 +578,15 @@ class TriggerPolls {
     }
 
     /**
-     * A Jira search over several projects that the system refused: it is read again as one search per project, so
-     * that only the projects the account cannot read wait.
+     * A search over several projects or teams that the system refused (Jira, Linear): it is read again as one search
+     * per scope, so that only the scopes the account cannot read wait.
      */
-    private static boolean splitJira(List<SystemPolls.Listing> listings, int index, SystemPolls.Listing listing) {
-        if (listing.kind() != SystemPolls.Listing.Kind.JIRA || listing.scopes().size() < 2) {
+    private static boolean split(List<SystemPolls.Listing> listings, int index, SystemPolls.Listing listing) {
+        List<SystemPolls.Listing> each = listing.split();
+        if (each.isEmpty()) {
             return false;
         }
         listings.remove(index);
-        List<SystemPolls.Listing> each = listing.scopes().stream()
-            .map(scope -> new SystemPolls.Listing(SystemPolls.Listing.Kind.JIRA, List.of(scope), false, false))
-            .toList();
         listings.addAll(index, each);
         return true;
     }
@@ -683,7 +681,6 @@ class TriggerPolls {
 
     /** For a trigger's system kind: whether it is polled. */
     static boolean polled(@Nullable SystemKind kind) {
-        return kind == SystemKind.JIRA_DC || kind == SystemKind.JIRA_CLOUD || kind == SystemKind.GITHUB
-                || kind == SystemKind.GITLAB;
+        return kind != null && kind.tracker();
     }
 }

@@ -144,6 +144,7 @@ export const AGENT_SYSTEM_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'LINEAR',
   'GIT',
   'MCP',
   'SLACK',

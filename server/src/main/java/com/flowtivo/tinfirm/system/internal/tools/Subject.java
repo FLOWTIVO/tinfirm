@@ -10,7 +10,8 @@ import org.jspecify.annotations.Nullable;
  * the system's markup; {@link Tracker#toMarkdown} reads them.
  *
  * @param changeRequest whether it is a pull or merge request rather than an issue
- * @param key           what people call it: {@code PROJ-123}, {@code owner/repo#57}, {@code group/project!12}
+ * @param key           what people call it: {@code PROJ-123} (Jira, Linear), {@code owner/repo#57}, {@code
+ *                      group/project!12}
  * @param url           its page, when the system reports one
  * @param status        the workflow status, or null where subjects have none (GitHub, GitLab)
  * @param type          the issue type, or null when it has none
@@ -46,16 +47,21 @@ public record Subject(boolean changeRequest, String key, @Nullable String url, S
     }
 
     /**
-     * A comment of a subject. Its id is numeric and grows with every new comment of the system; its body is in the
-     * system's markup.
+     * A comment of a subject. Its id is the system's own: a number that grows with every new comment, or Linear's UUID;
+     * its body is in the system's markup.
      */
-    public record Comment(long id, @Nullable User author, String body, Instant created) {
+    public record Comment(String id, @Nullable User author, String body, Instant created) {
+
+        /** A numeric id as a number, which grows with every new comment: on Jira, GitHub and GitLab. */
+        public long number() {
+            return Long.parseLong(id);
+        }
     }
 
     /**
      * An account of a system.
      *
-     * @param name        a Jira username or Atlassian account id, a GitHub or GitLab login
+     * @param name        a Jira username or Atlassian account id, a GitHub or GitLab login, a Linear display name
      * @param displayName the full name, where the system sends one
      */
     public record User(String name, @Nullable String displayName) {
@@ -67,7 +73,8 @@ public record Subject(boolean changeRequest, String key, @Nullable String url, S
     }
 
     /**
-     * A workflow transition a Jira issue offers in its current status.
+     * A workflow transition a Jira issue offers in its current status, or a status a Linear issue may be moved to,
+     * which has its name twice.
      *
      * @param to the status the transition leads to, when Jira names it
      */
@@ -79,6 +86,6 @@ public record Subject(boolean changeRequest, String key, @Nullable String url, S
      *
      * @param url its page, where the system names one
      */
-    public record Posted(long id, @Nullable String url) {
+    public record Posted(String id, @Nullable String url) {
     }
 }

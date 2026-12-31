@@ -204,7 +204,7 @@ Every turn carries the trigger's instruction under `# Instruction`. The first tu
 
 ### 8.1 On a tracker: the write-back
 
-Results reach the issue through an outbox, written with the conversation's account on the source system, in order per conversation. The actions are `TRANSITION` (Jira), `ATTACH_DOCUMENTS` (Jira), `LABEL_ADD` and `LABEL_REMOVE` (GitHub, GitLab) and `CLOSE` (GitHub, GitLab), up to 10 for success and 10 for failure.
+Results reach the issue through an outbox, written with the conversation's account on the source system, in order per conversation. The actions are `TRANSITION` (Jira, Linear), `ATTACH_DOCUMENTS` (Jira), `LABEL_ADD` and `LABEL_REMOVE` (GitHub, GitLab, Linear) and `CLOSE` (GitHub, GitLab), up to 10 for success and 10 for failure.
 
 A write that fails for a passing reason (no answer, a `5xx`, a timeout, a rate limit) is tried again after 1, 2, 4… minutes up to an hour, at most 10 attempts; a repeated attempt first looks whether the earlier one arrived, so nothing is written twice. Any other failure, and the last attempt, drops the write with the reason and posts a `SYSTEM` message in the conversation. A `401` pauses the trigger `ACCOUNT_BROKEN` and holds its writes. A write waiting on an account waits up to 7 days. Every write is audited as `source.written`, never with its body.
 

@@ -18,18 +18,19 @@ import {
 
 describe('system kinds', () => {
   it.each`
-    kind            | baseUrl           | repositories | tools          | app      | authHeader | registrable | accounts
-    ${'JIRA_DC'}    | ${'Base URL'}     | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'JIRA_CLOUD'} | ${'Site URL'}     | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITHUB'}     | ${'API URL'}      | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITLAB'}     | ${'Instance URL'} | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GIT'}        | ${null}           | ${true}      | ${null}        | ${false} | ${false}   | ${true}     | ${true}
-    ${'MCP'}        | ${'MCP endpoint'} | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}     | ${true}
-    ${'SLACK'}      | ${null}           | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
-    ${'TEAMS'}      | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'WEBHOOK'}    | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'FEED'}       | ${'Feed URL'}     | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'BUZZ'}       | ${null}           | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
+    kind            | baseUrl            | repositories | tools          | app      | authHeader | registrable | accounts
+    ${'JIRA_DC'}    | ${'Base URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'JIRA_CLOUD'} | ${'Site URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'LINEAR'}     | ${'Workspace URL'} | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GITHUB'}     | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GITLAB'}     | ${'Instance URL'}  | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
+    ${'GIT'}        | ${null}            | ${true}      | ${null}        | ${false} | ${false}   | ${true}     | ${true}
+    ${'MCP'}        | ${'MCP endpoint'}  | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}     | ${true}
+    ${'SLACK'}      | ${null}            | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
+    ${'TEAMS'}      | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'WEBHOOK'}    | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'FEED'}       | ${'Feed URL'}      | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
+    ${'BUZZ'}       | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
   `(
     '$kind takes base URL $baseUrl, repositories $repositories, tools $tools, an app $app, accounts $accounts',
     ({ kind, baseUrl, repositories, tools, app, authHeader, registrable, accounts }) => {
@@ -58,13 +59,14 @@ describe('system kinds', () => {
       'BUZZ',
       'WEBHOOK',
       'FEED',
+      'LINEAR',
     ];
     expect(SYSTEM_KINDS.map((k) => k.value).sort()).toEqual([...kinds].sort());
   });
 
   it('offers the registrable kinds by group: trackers, code hosts, MCP servers, chats, webhooks and feeds', () => {
     expect(registrableKinds().map((g) => [g.label, g.kinds.map((k) => k.value)])).toEqual([
-      ['Trackers', ['JIRA_DC', 'JIRA_CLOUD']],
+      ['Trackers', ['JIRA_DC', 'JIRA_CLOUD', 'LINEAR']],
       ['Code hosts', ['GITHUB', 'GITLAB', 'GIT']],
       ['MCP servers', ['MCP']],
       ['Chats', ['SLACK', 'TEAMS']],
@@ -121,6 +123,7 @@ describe('a tracker’s poll interval', () => {
     ['JIRA_CLOUD', true],
     ['GITHUB', true],
     ['GITLAB', true],
+    ['LINEAR', true],
     ['GIT', false],
     ['MCP', false],
     ['SLACK', false],

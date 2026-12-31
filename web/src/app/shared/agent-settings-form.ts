@@ -76,6 +76,7 @@ const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
   'JIRA_CLOUD',
   'GITHUB',
   'GITLAB',
+  'LINEAR',
 ]);
 
 /** Whose settings these are: a person's own, or a trigger's (package 4). */
@@ -535,9 +536,7 @@ let nextId = 0;
                     autocomplete="off"
                     [id]="id + '-projects-' + s.systemId"
                     [value]="projectsText(s.systemId)"
-                    [placeholder]="
-                      s.kind === 'JIRA_DC' || s.kind === 'JIRA_CLOUD' ? 'SHOP, OPS' : 'acme/shop'
-                    "
+                    [placeholder]="projectsExample(s.kind)"
                     (change)="setProjects(s.systemId, $any($event.target).value)"
                   />
                 </div>
@@ -1122,6 +1121,12 @@ export class AgentSettingsForm {
         ? [...d.defaultRepositoryIds.filter((id) => id !== repositoryId), repositoryId]
         : d.defaultRepositoryIds.filter((id) => id !== repositoryId),
     }));
+  }
+
+  /** Keys as the kind has them: a tracker's projects or teams, a code host's repositories. */
+  protected projectsExample(kind: SystemKind): string {
+    if (kind === 'LINEAR') return 'ENG, OPS';
+    return kind === 'JIRA_DC' || kind === 'JIRA_CLOUD' ? 'SHOP, OPS' : 'acme/shop';
   }
 
   protected projectsText(systemId: string): string {

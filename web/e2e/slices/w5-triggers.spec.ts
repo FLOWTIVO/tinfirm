@@ -742,6 +742,151 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     }
   });
 
+  test('Linear: a system registered in the browser fires on a status and comments its result (ADR-0137)', async ({
+    adminPage,
+    alicePage,
+    api,
+    apiPath,
+    appPath,
+    runner,
+    stubs,
+    seed,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const tag = `w5${testInfo.project.name[0]}${Date.now().toString(36).slice(-5)}`;
+    const workspace = `e2e-${tag}`;
+    const name = `Linear ${tag}`;
+    const agentName = `Linear worker ${tag}`;
+    const admin = await api('admin');
+    const alice = await api('alice');
+    let page = adminPage;
+    let systemId: string | null = null;
+    try {
+      // An admin registers the workspace and stores an API key on it, which the service account may use.
+      await page.goto(appPath('/systems'));
+      await page.getByTestId('register-system').click();
+      const register = page.getByRole('dialog', { name: 'Register a system' });
+      await register.getByRole('radio', { name: /^Linear/ }).check();
+      await register.getByTestId('system-next').click();
+      await register.getByLabel('Name').fill(name);
+      await register.getByLabel('Workspace URL').fill(`${urls.stubs}/${workspace}`);
+      await axeWhenStill(page, testInfo);
+      await shoot(page, testInfo, 'w5', 'linear-register', { fullPage: false });
+      await register.getByTestId('system-next').click();
+      await register.getByLabel('Check for changes every').fill('30');
+      await register.getByRole('button', { name: 'Register' }).click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      systemId = page.url().split('/').pop()!.split('?')[0];
+      const credential: Body = await admin.post(apiPath(`/systems/${systemId}/credentials`), {
+        name: 'Tinfirm bot',
+        token: `lin_api_e2e_${tag}_tinfirm`,
+      });
+      expect(credential.login).toBe('tinfirm');
+      await admin.put(
+        apiPath(
+          `/systems/${systemId}/credentials/${credential.id}/service-accounts/${seed.serviceIdentity.id}`,
+        ),
+        { access: 'WRITE' },
+      );
+      await page.reload();
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'linear-system');
+
+      // An agent with Linear's tools, whose comment and transition run without asking.
+      const agent: Body = await admin.post(apiPath('/agents'), {
+        name: agentName,
+        description: 'Works on Linear issues.',
+        instructions: 'Do what the issue asks.',
+        runtimes: ['CLAUDE_CODE'],
+        systems: [
+          {
+            systemId,
+            tools: [
+              { name: 'get', mode: 'ALLOW' },
+              { name: 'comment', mode: 'ALLOW', chosenForEffect: 'WRITE' },
+            ],
+          },
+        ],
+        repositories: [],
+        shareGroupIds: [seed.groups['Everyone']],
+      });
+
+      // Alice, who may use the service account, writes the rule in Linear's own words.
+      page = alicePage;
+      await page.goto(appPath(`/triggers/new?agentId=${agent.id}`));
+      await openSection(page, 'When');
+      await page.getByLabel('Name', { exact: true }).fill(name);
+      await page.locator('#trigger-system').selectOption(systemId);
+      await page.locator('#trigger-event-0').selectOption('STATUS_ENTERED');
+      await page.locator('#trigger-scope').fill('ENG');
+      await page.locator('#trigger-event-value-0').fill('In Progress');
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'linear-trigger-when');
+      await fillInstruction(page, 'Do what the issue asks and say what you did.');
+      await choose(page, seed.serviceIdentity.id);
+      await chooseModel(page);
+      await openSection(page, 'Results');
+      await page.getByTestId('add-onSuccess').click();
+      await page.locator('#trigger-onSuccess-0').selectOption('TRANSITION');
+      await page.getByLabel('Move to status, when it succeeds').fill('In Review');
+      await expect(page.getByTestId('save-trigger')).toBeEnabled();
+      await capture(page, testInfo, 'linear-trigger-results');
+      await page.getByTestId('save-trigger').click();
+      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
+      const triggerId = page.url().split('/').pop()!;
+
+      // Someone writes an issue at Linear and, once a poll has read it, starts it: that fires.
+      await stubs.putLinearIssue(workspace, {
+        key: 'ENG-7',
+        title: 'Checkout shows the wrong total',
+      });
+      await eventually(
+        'the poll of ENG-7',
+        async () => (await stubs.linearIssue(workspace, 'ENG-7')).polled,
+        90_000,
+      );
+      await stubs.putLinearIssue(workspace, { key: 'ENG-7', status: 'In Progress' });
+      const firing: Body = await eventually(
+        'the firing on ENG-7',
+        async () =>
+          ((await alice.get(apiPath(`/triggers/${triggerId}/firings`))).items as Body[]).find(
+            (f) => f.subjectKey === 'ENG-7',
+          ),
+        90_000,
+      );
+      expect(firing).toMatchObject({ event: 'STATUS_ENTERED', outcome: 'STARTED' });
+
+      // Its run reads the issue through Tinfirm, and its result is a comment of the bot.
+      const run = await runner.awaitRun({ conversationId: firing.conversationId });
+      const handle: string = (await admin.get<Body>(apiPath(`/systems/${systemId}`))).handle;
+      const read = await runner.tool(run.runId, {
+        tool: `${handle.replaceAll('-', '_')}_get`,
+        arguments: { key: 'ENG-7' },
+      });
+      expect(JSON.stringify(read.payload)).toContain('Checkout shows the wrong total');
+      await runner.finish(run.runId, { summary: 'The total is right again.' });
+      const written = await eventually('the write-back', async () =>
+        (await stubs.linearIssue(workspace, 'ENG-7')).comments.find((c) =>
+          c.body.includes('The total is right again.'),
+        ),
+      );
+      expect(written.author).toBe('tinfirm');
+      await eventually(
+        'the new status',
+        async () => (await stubs.linearIssue(workspace, 'ENG-7')).status === 'In Review',
+      );
+      expect(written.body).toContain(`${agentName} (Tinfirm agent):`);
+      await page.reload();
+      await expect(page.locator(`[data-firing="${firing.id}"]`)).toContainText('ENG-7');
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'linear-trigger-page');
+    } finally {
+      await deleteTriggers(admin, apiPath, [name]);
+      await deleteAgents(admin, apiPath, [agentName]);
+      if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
+    }
+  });
+
   test('V4: Alice’s own trigger fires on what is assigned to her, with her account, and not on Bob’s @serial', async ({
     alicePage,
     bobPage,

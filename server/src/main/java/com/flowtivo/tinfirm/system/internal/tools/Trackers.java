@@ -11,13 +11,16 @@ import com.flowtivo.tinfirm.system.internal.github.GitHubTracker;
 import com.flowtivo.tinfirm.system.internal.gitlab.GitLabTracker;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.jira.JiraTracker;
+import com.flowtivo.tinfirm.system.internal.linear.LinearPolls;
+import com.flowtivo.tinfirm.system.internal.linear.LinearTracker;
 import com.flowtivo.tinfirm.system.internal.oauth.OAuthProfile;
 
 /**
  * The tracker of a system for one call with one credential, at the system's own origin: its base URL, or, for a Jira
- * Cloud OAuth grant, Atlassian's gateway for the site, which must be {@code https://api.atlassian.com/ex/jira/{cloudId}}
- * (any other address the credential names is ignored, so a token goes only where it is valid). A credential the
- * tracker cannot use fails {@code UNAUTHORIZED}: the account must be connected again.
+ * Cloud OAuth grant, Atlassian's gateway for the site, which must be {@code
+ * https://api.atlassian.com/ex/jira/{cloudId}} (any other address the credential names is ignored, so a token goes only
+ * where it is valid). Linear's API is at a host of its own, the same for every workspace ({@code LinearApi}). A
+ * credential the tracker cannot use fails {@code UNAUTHORIZED}: the account must be connected again.
  */
 public final class Trackers {
 
@@ -43,6 +46,7 @@ public final class Trackers {
             case JIRA_CLOUD -> jiraCloud(http, baseUrl, credential, token);
             case GITHUB -> CallResult.ok(new GitHubTracker(http, baseUrl, token));
             case GITLAB -> CallResult.ok(new GitLabTracker(http, baseUrl, token, credential.oauth()));
+            case LINEAR -> CallResult.ok(new LinearTracker(http, baseUrl, token, credential.oauth()));
             default -> CallResult.failed(CallResult.Kind.INVALID, "A " + kind + " system has no tracker");
         };
     }
@@ -84,6 +88,7 @@ public final class Trackers {
                     token));
             case GITLAB -> CallResult.ok(new com.flowtivo.tinfirm.system.internal.gitlab.GitLabPolls(http, baseUrl,
                     token, credential.oauth()));
+            case LINEAR -> CallResult.ok(new LinearPolls(http, baseUrl, token, credential.oauth()));
             default -> CallResult.failed(CallResult.Kind.INVALID, "A " + kind + " system is not polled");
         };
     }

@@ -1,6 +1,6 @@
 # Register systems and lend their credentials
 
-A system is a service agents work with: a tracker, a code host, an MCP server, a chat, a webhook that other software posts to, or a feed that Tinfirm reads. This page is for Owners and Admins. It shows how to register Jira, GitHub, GitLab and Git, set up sign-in, test a system, and add the company's credentials. It also covers lending those credentials to groups and service accounts, and how a conversation picks the account it acts with. MCP servers, webhooks, feeds and chats have pages of their own: [MCP servers](mcp-servers.md), [Receive webhooks](webhooks.md), [Read a feed](feeds.md) and [Set up Slack and Microsoft Teams](chat-systems.md).
+A system is a service agents work with: a tracker, a code host, an MCP server, a chat, a webhook that other software posts to, or a feed that Tinfirm reads. This page is for Owners and Admins. It shows how to register Jira, Linear, GitHub, GitLab and Git, set up sign-in, test a system, and add the company's credentials. It also covers lending those credentials to groups and service accounts, and how a conversation picks the account it acts with. MCP servers, webhooks, feeds and chats have pages of their own: [MCP servers](mcp-servers.md), [Receive webhooks](webhooks.md), [Read a feed](feeds.md) and [Set up Slack and Microsoft Teams](chat-systems.md).
 
 Only Owners and Admins register, change, test, pause and remove a company system. The same goes for its Sign-in app, its credentials and their lending. Everyone but a Viewer can connect their own account on a system, under **Accounts** ([Connect your accounts](../user-guide/accounts.md)).
 
@@ -12,6 +12,7 @@ Only Owners and Admins register, change, test, pause and remove a company system
 |---|---|---|---|---|---|
 | **Jira Data Center** | Trackers | Issues; read and write tools | **Base URL** | Yes | Issues, polled |
 | **Jira Cloud** | Trackers | The same | **Site URL** | Yes | Issues, polled |
+| **Linear** | Trackers | The same | **Workspace URL** | Yes | Issues, polled |
 | **GitHub** | Code hosts | Issues, pull requests, repositories | **API URL** | Yes | Issues and pull requests, polled |
 | **GitLab** | Code hosts | Issues, merge requests, projects | **Instance URL** | Yes | Issues and merge requests, polled |
 | **Git** | Code hosts | Repositories on any https git host, cloned and pushed with a token | None | No: tokens only | None |
@@ -25,7 +26,7 @@ Only Owners and Admins register, change, test, pause and remove a company system
 1. Open **Systems** and choose **Register a system**.
 2. **Kind**: pick the kind, then choose **Next**.
 3. **Details**: enter the **Name** and, for a kind that takes one, the address. The field is named as the table above shows. The name has 1 to 100 characters, and no other system of the company may have it, ignoring case.
-4. **Settings**: Jira, GitHub and GitLab take **Check for changes every** … **seconds**. This is how often Tinfirm reads the system for the triggers that watch it, from 30 seconds to an hour. Leave it empty for every minute. More often reacts sooner and uses more of the system's rate limit. A feed takes **Read the feed every** … **seconds**, every 5 minutes when empty ([Read a feed](feeds.md)). Git has no settings, so its registration has two steps.
+4. **Settings**: Jira, Linear, GitHub and GitLab take **Check for changes every** … **seconds**. This is how often Tinfirm reads the system for the triggers that watch it, from 30 seconds to an hour. Leave it empty for every minute. More often reacts sooner and uses more of the system's rate limit. A feed takes **Read the feed every** … **seconds**, every 5 minutes when empty ([Read a feed](feeds.md)). Git has no settings, so its registration has two steps.
 5. Choose **Register**. The system's page opens.
 
 Then, on the system's page: **Test** it ([Test a system](#test-a-system)). Set up the **Sign-in app** if people should sign in rather than paste tokens. **Add credential** and lend it to the groups and service accounts that act there. On GitHub, GitLab and Git, **Add a repository** for each repository agents clone. Then write the triggers that watch it ([Write a trigger](../user-guide/triggers.md)). Git has no test and no Sign-in app: add a credential, lend it, and add the repositories.
@@ -46,8 +47,8 @@ The tabs depend on the kind:
 |---|---|---|
 | **Overview** | All | **Credentials**, the **Sign-in app**, **How Tinfirm reads it** for a tracker, and **The feed** for a feed |
 | **Repositories** | GitHub, GitLab, Git | The repositories agents may clone |
-| **Tools** | Jira, GitHub, GitLab, MCP server, Slack | The tools, named as a run names them |
-| **Triggers** | Jira, GitHub, GitLab, chats, webhooks, feeds | The triggers that use the system, and how Tinfirm reads it |
+| **Tools** | Jira, Linear, GitHub, GitLab, MCP server, Slack | The tools, named as a run names them |
+| **Triggers** | Jira, Linear, GitHub, GitLab, chats, webhooks, feeds | The triggers that use the system, and how Tinfirm reads it |
 | **Bot**, **Channels** | Slack, Microsoft Teams | [Set up Slack and Microsoft Teams](chat-systems.md) |
 | **Mapping**, **Deliveries** | Webhook | [Receive webhooks](webhooks.md) |
 | **Deliveries** | Feed | [Read a feed](feeds.md) |
@@ -69,6 +70,13 @@ A token is a user's token at the system. For a credential, use a user of the com
     - **Or a service account**: an Atlassian service account's OAuth 2.0 credential, its **Client ID** and **Client secret** ([Add a Jira Cloud service account](#add-a-jira-cloud-service-account)). Its API tokens do not work here: they are valid only through Atlassian's gateway, which a token is never sent to.
     - **Permissions**: the same as on Data Center.
 
+=== "Linear"
+
+    - **Workspace URL**: the address of your workspace, for example `https://linear.app/acme`, with nothing after the workspace's name. A credential of another workspace is refused.
+    - **Token**: a personal API key of the Linear user. In Linear: *Settings*, *Account*, *Security & Access*. An admin of the workspace may have switched API keys off for members.
+    - **Or the application itself**: the *Client ID* and *Client secret* of an OAuth application of yours ([Add a Linear application](#add-a-linear-application)).
+    - **Permissions**: *Read* to read and poll; *Write* to comment, label and move issues. A key can be kept to some teams.
+
 === "GitHub"
 
     - **API URL**: `https://api.github.com`, or `https://<host>/api/v3` on GitHub Enterprise Server.
@@ -89,7 +97,7 @@ A token is a user's token at the system. For a credential, use a user of the com
 
 ## Set up the Sign-in app
 
-A system's **Sign-in app** is its one OAuth client. With it, members connect their own accounts, and you add credentials, by signing in at the system. Without it, accounts connect by token only. Jira Data Center, Jira Cloud, GitHub and GitLab take an app you register at the provider. An MCP server's app is usually found by itself ([MCP servers](mcp-servers.md#sign-in-with-oauth)).
+A system's **Sign-in app** is its one OAuth client. With it, members connect their own accounts, and you add credentials, by signing in at the system. Without it, accounts connect by token only. Jira Data Center, Jira Cloud, Linear, GitHub and GitLab take an app you register at the provider. An MCP server's app is usually found by itself ([MCP servers](mcp-servers.md#sign-in-with-oauth)).
 
 1. On the system's **Overview**, under **Sign-in app**, copy the **Callback URL**, for example `https://tinfirm.example.com/api/oauth/callback`. It must match exactly at the provider.
 2. Register an OAuth app at the provider with that callback URL (below).
@@ -103,12 +111,13 @@ Every sign-in expires after 10 minutes if it is not finished, and returns to the
 |---|---|---|
 | Jira Cloud | The Atlassian developer console: create an *OAuth 2.0 integration*. Under *Permissions*, add the Jira API with `read:jira-work`, `read:jira-user` and `write:jira-work`, and the user identity API with `read:me`. Under *Authorization*, add the callback URL. Under *Distribution*, allow sharing so that others than its owner can authorize it. Copy the client ID and secret from *Settings*. | `read:jira-work read:jira-user write:jira-work offline_access read:me` |
 | Jira Data Center | In Jira, *Administration*, *Applications*, *Application links*: create a link to an *External application* with *Incoming* authentication. Enter the callback URL as the *Redirect URL*, and set the *Application permission* to *Write* (or *Read*, with the scope `READ`). | `WRITE` |
+| Linear | In Linear, *Settings*, *Administration*, *API*: create an *OAuth application*. Enter the callback URL. Copy the client ID and the client secret. | `read,write` |
 | GitHub | *Settings*, *Developer settings*, *OAuth Apps*, *New OAuth App*, of the organization that owns the repositories or of a user; on GitHub Enterprise Server, on your host. Enter Tinfirm's address as the *Homepage URL* and the callback URL as the *Authorization callback URL*, then *Generate a new client secret*. | `repo` |
 | GitLab | Your user settings, *Applications* (or a group's, or the *Admin Area*'s), *Add new application*. Enter the callback URL as the *Redirect URI*, tick *Confidential* and the scope `api`. Save, and copy the *Application ID* as the client ID, and the *Secret*. | `api` |
 
 For agents that only read, narrow the scopes at the provider and on the app: `read_api` (and `read_repository`) on GitLab, `READ` on Jira Data Center, and on Jira Cloud the default scopes without `write:jira-work`. GitHub's OAuth scopes cannot be narrowed to reading private repositories: use `public_repo` for public repositories only, or ask for fine-grained tokens. An organization that restricts third-party OAuth apps must approve the app first.
 
-A Jira Cloud sign-in must include the system's site: Atlassian asks which sites to allow. Jira and GitHub offer Tinfirm no way to revoke a grant. When you remove a credential there, or a member disconnects their account, revoke the grant at the provider too. On GitLab, Tinfirm revokes it for you.
+A Jira Cloud sign-in must include the system's site: Atlassian asks which sites to allow. Jira and GitHub offer Tinfirm no way to revoke a grant. When you remove a credential there, or a member disconnects their account, revoke the grant at the provider too. On GitLab and Linear, Tinfirm revokes it for you.
 
 ## Set up the GitHub App
 
@@ -172,7 +181,7 @@ A credential is the company's token or sign-in on a system. A system can hold an
 
 1. On the system's **Overview**, under **Credentials**, choose **Add credential**. The dialog is **Add a credential to** the system's name, such as **Add a credential to GitHub**.
 2. **Name**: what it is for, as the system's page and the trigger editor name it. 1 to 100 characters, unique on the system, ignoring case.
-3. **How**: **Paste a token**, or **Sign in to GitHub** (or the system's name) where its Sign-in app is set up. Git takes tokens only. Jira Cloud also takes **Service account (OAuth 2.0)** ([below](#add-a-jira-cloud-service-account)). GitHub, once its GitHub App is set up, also takes **GitHub App installation** ([below](#set-up-the-github-app)).
+3. **How**: **Paste a token**, or **Sign in to GitHub** (or the system's name) where its Sign-in app is set up. Git takes tokens only. Jira Cloud also takes **Service account (OAuth 2.0)** ([below](#add-a-jira-cloud-service-account)), and Linear **Application (client credentials)** ([below](#add-a-linear-application)). GitHub, once its GitHub App is set up, also takes **GitHub App installation** ([below](#set-up-the-github-app)).
 4. With a token, paste it under **Token** and choose **Check and add**. Tinfirm checks it with the system and keeps it in the vault: nobody sees it again. With a sign-in, choose the sign-in button, sign in at the system as the user the credential should be, and come back. The page says: *The credential is connected. Lend it to a group or a service account.*
 
 A new credential is lent to nobody. Lend it next ([Lend a credential](#lend-a-credential)).
@@ -190,6 +199,15 @@ An Atlassian service account is a user of the organization's own, with no email 
 Tinfirm mints a token, reads the site's cloud id from `https://<site>.atlassian.net/_edge/tenant_info`, and asks Jira who the token is through Atlassian's gateway, `https://api.atlassian.com/ex/jira/{cloudId}`. Anything refused there refuses the credential, with the status and error code Atlassian answered. The credential shows **Client credentials** as how it was connected. When Atlassian refuses the client later (the credential was revoked or expired), the credential turns **Store new client credentials**: create new ones on the service account and store them with that button.
 
 Like any credential, it is lent to nobody at first: lend it to a group or to a Tinfirm service account ([Lend a credential](#lend-a-credential)), whose triggers then act as the Atlassian service account.
+
+### Add a Linear application
+
+An OAuth application of Linear can act as itself, not as a person: its comments carry its name, it takes no seat, and people delegate issues to it. A trigger on **Assigned to the trigger's account** with its credential fires on what they delegate.
+
+1. In Linear, *Settings*, *Administration*, *API*, create an *OAuth application*, or take the one of the Sign-in app. Switch on *client credentials* for it. Copy the **Client ID** and the **Client secret**.
+2. On the system's **Overview**, **Add credential**, **How**: **Application (client credentials)**. Enter its name, the client ID and the secret, and choose **Check and add**.
+
+Tinfirm mints an access token for it whenever the last one expires, every 30 days. When Linear refuses the client later, the credential turns **Store new client credentials**. The application sees the public teams of the workspace; give it a private team in Linear.
 
 ## Keep a credential working
 
@@ -265,15 +283,15 @@ An agent gets a repository on its definition ([Make and share an agent](../user-
 
 ## Tools
 
-The **Tools** tab lists the system's tools, named as a run names them: the handle, then the tool. Jira's, GitHub's, GitLab's and Slack's are Tinfirm's own and fixed:
+The **Tools** tab lists the system's tools, named as a run names them: the handle, then the tool. Jira's, Linear's, GitHub's, GitLab's and Slack's are Tinfirm's own and fixed:
 
 | Tool | Kinds | Effect | What it does |
 |---|---|---|---|
-| `get` | Jira, GitHub, GitLab | Reads | Reads one issue, pull request or merge request by its key, with its newest comments |
-| `search` | Jira, GitHub, GitLab | Reads | Searches with JQL, GitHub's issue search syntax, or GitLab's search terms; at most 50 results |
-| `comment` | Jira, GitHub, GitLab | Writes | Adds a comment, written in Markdown, which starts with the agent's name |
-| `transition` | Jira | Writes | Moves an issue through a transition its status offers |
-| `label` | GitHub, GitLab | Writes | Adds or removes labels; GitHub creates a label that does not exist yet |
+| `get` | Jira, Linear, GitHub, GitLab | Reads | Reads one issue, pull request or merge request by its key, with its newest comments |
+| `search` | Jira, Linear, GitHub, GitLab | Reads | Searches with JQL, GitHub's issue search syntax, GitLab's search terms, or on Linear words with `team:`, `status:`, `label:`, `project:`, `assignee:` and `is:open` or `is:closed`; at most 50 results |
+| `comment` | Jira, Linear, GitHub, GitLab | Writes | Adds a comment, written in Markdown, which starts with the agent's name |
+| `transition` | Jira, Linear | Writes | Moves an issue through a transition its status offers; on Linear, to any status of its team |
+| `label` | Linear, GitHub, GitLab | Writes | Adds or removes labels; GitHub and GitLab create a label that does not exist yet, Linear takes only those its teams have |
 | `close` | GitHub, GitLab | Writes | Closes an issue, pull request or merge request |
 | `open_change_request` | GitHub, GitLab | Writes | Opens the pull or merge request of a conversation's branch. The agent never calls it: Tinfirm does after a turn that pushed, as its mode on the agent says |
 | `history` | Slack | Reads | Reads a channel's or a thread's messages, with the conversation's own Slack account |
@@ -282,12 +300,12 @@ A tool that writes is refused with a read-only credential, whatever the agent al
 
 ## How Tinfirm reads a tracker
 
-Tinfirm reads Jira, GitHub and GitLab for the triggers that watch them. Each read uses one account: a member's own account for their triggers, or a credential, whose one read serves the triggers of every service account that borrows it. A read sees only what its account sees.
+Tinfirm reads Jira, Linear, GitHub and GitLab for the triggers that watch them. Each read uses one account: a member's own account for their triggers, or a credential, whose one read serves the triggers of every service account that borrows it. A read sees only what its account sees.
 
 - **Overview**, **How Tinfirm reads it**, shows **Checked for changes** *every minute* (or the interval you set), with **Change**.
 - **Triggers**, **How it is read**, lists each read, such as *With the credential CI bot* or *With Alex Rivera's own account*, with its state (**Read**, **Idle: no active trigger**, **Waiting**), **Last read**, the requests left of the system's rate limit, and its last error.
 
-When less than a tenth of the system's rate limit is left, Tinfirm reads it half as often. When the system refuses the account, the account turns **Sign in again** or **Store a new token**, and the read waits until it works again. When the system answers that one project or repository is forbidden or not found, only the triggers that watch it wait; the others are read. On a rate limit, Tinfirm backs off until the limit resets, at most an hour. When the system cannot be reached, it backs off up to 30 minutes, and after an hour of failures its triggers wait. Changes are not lost while a read waits: they are read later. A system takes at most 100 live triggers.
+When less than a tenth of the system's rate limit is left, Tinfirm reads it half as often. When the system refuses the account, the account turns **Sign in again** or **Store a new token**, and the read waits until it works again. When the system answers that one project, team or repository is forbidden or not found, only the triggers that watch it wait; the others are read. On a rate limit, Tinfirm backs off until the limit resets, at most an hour. When the system cannot be reached, it backs off up to 30 minutes, and after an hour of failures its triggers wait. Changes are not lost while a read waits: they are read later. A system takes at most 100 live triggers.
 
 ## Revoked git access
 
@@ -354,6 +372,7 @@ Tinfirm calls a system from the Tinfirm server, never from a runner host. When t
 | *baseUrl is not usable: it must be https* | An http address, which your operator does not allow | Use https, or ask your operator ([Systems on your own network](#systems-on-your-own-network)) |
 | *baseUrl is not usable: the host … resolves to a private address* | The system is on a private network | Ask your operator to allow it |
 | *A Jira Cloud base URL is the site* | A path after the site | Register the site only, such as `https://acme.atlassian.net` |
+| *The credential is of the Linear workspace …* | The API key or the application belongs to another workspace than the system's | A credential of the workspace the system names |
 | *… answered 401 when asked whose the token is* | The token is wrong, expired or revoked. On Jira Cloud, the email or the colon is missing | A new token; on Jira Cloud `email:api-token` |
 | *The host … is unknown*, *… could not be reached*, *The TLS connection to … failed* | DNS, the network, or the certificate | Ask your operator |
 | Back from a sign-in: *The system did not hand over the account* | The callback URL is not registered exactly, or the client ID or secret is wrong | Check the app at the provider and on **Sign-in app** |
