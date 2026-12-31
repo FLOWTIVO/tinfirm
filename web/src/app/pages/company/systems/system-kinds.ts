@@ -310,7 +310,7 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     baseUrl: {
       label: 'Feed URL',
       placeholder: 'https://example.com/feed.xml',
-      hint: 'A public RSS, Atom or JSON Feed document, as you would give a feed reader. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
+      hint: 'An RSS, Atom or JSON Feed document, as you would give a feed reader. If it is not public, add its token on the system’s page once it is here. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
     },
     registrable: true,
   },

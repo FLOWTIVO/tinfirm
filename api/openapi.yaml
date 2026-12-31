@@ -1845,6 +1845,49 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/companies/{companyId}/systems/{systemId}/feed/token:
+    parameters:
+      - $ref: '#/components/parameters/CompanyId'
+      - $ref: '#/components/parameters/SystemId'
+    put:
+      tags: [Systems]
+      operationId: setFeedToken
+      summary: Store the token or password that reads of a feed send (OWNER, ADMIN)
+      description: |
+        For a FEED that is not public (ADR-0129): a managed company secret of the system, written and never returned
+        (`ExternalSystem.feedToken` says how it is sent and when it was stored), in place of the one it has. It is sent
+        to the origin (scheme, host and port) the feed's URL has now and to no other: a new `baseUrl` at another origin
+        removes it. Audited as `system.changed` with `changed` (`feedToken`), `scheme` and `header`, never with the token.
+        Problems: 400 VALIDATION_FAILED; 400 SYSTEM_KIND_INVALID (not a feed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedTokenRequest' }
+      responses:
+        '200':
+          description: The system
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExternalSystem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Systems]
+      operationId: removeFeedToken
+      summary: Remove a feed's token (OWNER, ADMIN)
+      description: |
+        Deletes it from the vault: the feed's next read sends none. Audited as `system.changed` with `feedTokenRemoved`.
+        Problems: 400 SYSTEM_KIND_INVALID (not a feed); 404 when the feed has no token.
+      responses:
+        '204': { description: Removed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/companies/{companyId}/systems/{systemId}/github-app:
     parameters:
       - $ref: '#/components/parameters/CompanyId'
@@ -9657,6 +9700,10 @@ components:
           format: int32
           nullable: true
           description: "A tracker's or a FEED's poll interval in seconds (30 to 3600; 60 for a tracker and 300 for a feed unless set): how often its triggers' polls, or Tinfirm, read it; null for another kind"
+        feedToken:
+          allOf: [{ $ref: '#/components/schemas/FeedToken' }]
+          nullable: true
+          description: "A FEED's: how its reads send the token an admin stored, for whoever manages it; null for a public feed, and for another kind"
         chat:
           allOf: [{ $ref: '#/components/schemas/ChatSystemDetails' }]
           nullable: true
@@ -10145,6 +10192,27 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/Network' }
+    FeedTokenScheme:
+      type: string
+      enum: [BEARER, BASIC, HEADER]
+      description: "BEARER: `Authorization: Bearer <token>`; BASIC: `Authorization: Basic`, the username and the token as its password; HEADER: a header of its own, whose value is the token"
+    FeedToken:
+      type: object
+      required: [scheme, setAt]
+      description: How a feed's reads send its token (ADR-0129); never the token
+      properties:
+        scheme: { $ref: '#/components/schemas/FeedTokenScheme' }
+        header: { type: string, nullable: true, description: 'HEADER only: the header''s name' }
+        username: { type: string, nullable: true, description: BASIC only }
+        setAt: { type: string, format: date-time, description: When an admin last stored it }
+    FeedTokenRequest:
+      type: object
+      required: [scheme, token]
+      properties:
+        scheme: { $ref: '#/components/schemas/FeedTokenScheme' }
+        token: { type: string, minLength: 1, maxLength: 4000, description: 'Write-only: the token, or the password of BASIC' }
+        header: { type: string, maxLength: 64, description: 'HEADER only, required: such as `PRIVATE-TOKEN`; not `Authorization`' }
+        username: { type: string, maxLength: 200, description: 'BASIC only, required: without a colon' }
     SystemCreateRequest:
       type: object
       required: [name, kind]
@@ -15019,6 +15087,9 @@ components:
       properties:
         triggerId: { type: string, format: uuid }
         name: { type: string, description: "The trigger's name" }
+        source:
+          allOf: [{ $ref: '#/components/schemas/TriggerSource' }]
+          description: "What starts the trigger: a FEED's conversations have the place WEBHOOK too (ADR-0129); absent once the trigger is unknown"
         authorPrincipalId: { type: string, format: uuid, description: 'Whom its turns act for: the trigger''s author when it started' }
         authorName: { type: string, nullable: true }
         subjectKind: { type: string, nullable: true, enum: [ISSUE, CHANGE_REQUEST], description: "A tracker issue's kind" }
@@ -15087,9 +15158,6 @@ components:
       required: [repositoryId, name, source, readOnly]
       properties:
         repositoryId: { type: string, format: uuid }
-        source:
-          allOf: [{ $ref: '#/components/schemas/TriggerSource' }]
-          description: "What starts the trigger: a FEED's conversations have the place WEBHOOK too (ADR-0129); absent once the trigger is unknown"
         systemId: { type: string, format: uuid, nullable: true }
         name: { type: string }
         url: { type: string, nullable: true }

@@ -426,6 +426,20 @@ export function changesFeedUrl(m: SystemModel, system: ExternalSystem): boolean 
   return system.kind === 'FEED' && typed !== '' && typed !== (system.baseUrl ?? '');
 }
 
+/**
+ * Whether the change removes a feed's token (ADR-0129): it is sent only to the host it was stored for,
+ * so a URL of another scheme, host or port loses it.
+ */
+export function losesFeedToken(m: SystemModel, system: ExternalSystem): boolean {
+  if (!system.feedToken || !changesFeedUrl(m, system)) return false;
+  try {
+    return new URL(m.baseUrl.trim()).origin !== new URL(system.baseUrl ?? '').origin;
+  } catch {
+    // Not a URL yet: the field's own error says so.
+    return false;
+  }
+}
+
 /** Whether the change reaches an MCP server through another network, or through none (ADR-0122). */
 function reroutes(m: SystemModel, system: ExternalSystem): boolean {
   return system.kind === 'MCP' && m.network !== (system.network?.key ?? '');
@@ -507,8 +521,12 @@ export function networkChoices(
             @if (created()) {
               Registered. The sender needs the URL and the secret.
             } @else if (system(); as s) {
-              Its kind and address stay as they are: an account's token is sent only where it was
-              connected.
+              @if (s.kind === 'FEED' || s.kind === 'MCP') {
+                Its kind stays as it is.
+              } @else {
+                Its kind and address stay as they are: an account's token is sent only where it was
+                connected.
+              }
             } @else {
               {{ stepDescription() }}
             }
@@ -719,6 +737,16 @@ export function networkChoices(
                           its tools from there.
                         }
                         Its tools, agents and triggers stay.
+                      </p>
+                    }
+                    @if (losesToken()) {
+                      <p
+                        class="text-sm text-warning"
+                        role="status"
+                        data-testid="system-feed-token-warning"
+                      >
+                        Saving removes the feed’s token: it is not sent to another host. Add one for
+                        the new feed afterwards, if it needs it.
                       </p>
                     }
                     <hlm-field-error>{{ firstError(systemForm.baseUrl) }}</hlm-field-error>
@@ -1236,6 +1264,10 @@ export class SystemDialog {
   protected readonly moves = computed(() => {
     const system = this.system();
     return !!system && movesEndpoint(this.model(), system);
+  });
+  protected readonly losesToken = computed(() => {
+    const system = this.system();
+    return !!system && losesFeedToken(this.model(), system);
   });
   /** The form submits: a change, the last step, or the step the server sent the person back to. */
   protected readonly submits = computed(

@@ -21,7 +21,7 @@ Only Owners and Admins register, change, test, pause and remove a company system
 | **MCP server** | MCP servers | The server's own tools ([MCP servers](mcp-servers.md)) | **MCP endpoint** | Found by discovery | None |
 | **Slack**, **Microsoft Teams** | Chats | Direct messages and channels through Tinfirm's bot ([Set up Slack and Microsoft Teams](chat-systems.md)) | Fixed | Slack only | Channel triggers |
 | **Webhook** | Webhooks and feeds | Deliveries other software posts ([Receive webhooks](webhooks.md)) | None: Tinfirm gives it a URL | No | Webhook triggers |
-| **Feed** | Webhooks and feeds | Each new item of an RSS, Atom or JSON feed ([Read a feed](feeds.md)) | **Feed URL** | No: public feeds only | Feed triggers |
+| **Feed** | Webhooks and feeds | Each new item of an RSS, Atom or JSON feed ([Read a feed](feeds.md)) | **Feed URL** | No account; a token of its own for a feed that is not public | Feed triggers |
 
 ## Register a system
 
@@ -35,7 +35,7 @@ Then, on the system's page: **Test** it ([Test a system](#test-a-system)). Set u
 
 Tinfirm makes the system's **handle** from its name, for example `support_jira` for *Support Jira*. The handle prefixes the system's tools in a run, such as `support_jira_comment`. Nobody types it, and it never changes, so renaming a system keeps every tool's name.
 
-The kind and the address never change. Tinfirm sends a token only to the address it was connected at. To move a system to another address, register a new one. An MCP server's endpoint and a feed's URL are the exceptions ([Move a server to a new endpoint](mcp-servers.md#move-a-server-to-a-new-endpoint), [Read a feed](feeds.md#register-a-feed)): a feed holds no token.
+The kind and the address never change. Tinfirm sends a token only to the address it was connected at. To move a system to another address, register a new one. An MCP server's endpoint and a feed's URL are the exceptions ([Move a server to a new endpoint](mcp-servers.md#move-a-server-to-a-new-endpoint), [Read a feed](feeds.md#register-a-feed)): a feed's token goes with it only to another page of the same host.
 
 **Change**, on the system's page, renames it and changes its settings, such as the poll interval.
 
@@ -190,7 +190,7 @@ The result becomes the system's status and its **last test**, replacing the one 
 | **Reachable** | **Ready** | A test that passed |
 | **Unreachable**, with the error as its tooltip | **Error** | A test that failed |
 
-A paused system shows **Paused** and cannot be tested. A Git system and a webhook have nothing to test. A feed's test reads the feed without a credential and says how many items it lists ([Read a feed](feeds.md)).
+A paused system shows **Paused** and cannot be tested. A Git system and a webhook have nothing to test. A feed's test reads the feed, with its token when it has one, and says how many items it lists ([Read a feed](feeds.md)).
 
 ## Add a credential
 

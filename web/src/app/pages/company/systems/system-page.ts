@@ -999,9 +999,12 @@ export function removalEffects(
           }
           @if (s.kind === 'FEED') {
             <app-feed-setup
+              [companyId]="companyId()!"
               [system]="s"
               [canManage]="canManage()"
               (changeSettings)="editOpen.set(true)"
+              (tokenStored)="test()"
+              (tokenRemoved)="systemRes.reload()"
             />
           }
           @if (credentialsShown()) {
