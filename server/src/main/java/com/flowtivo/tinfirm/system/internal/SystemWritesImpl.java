@@ -1,18 +1,10 @@
 package com.flowtivo.tinfirm.system.internal;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,7 +26,6 @@ import jakarta.annotation.PreDestroy;
  * timeout ({@code UNAVAILABLE} past it), and the credential's token taken out of every failure's text.
  */
 @Component
-@Slf4j
 class SystemWritesImpl implements SystemWrites {
 
     private final SystemStore systems;
@@ -43,23 +34,19 @@ class SystemWritesImpl implements SystemWrites {
 
     private final TransactionTemplate transactions;
 
-    private final Duration timeout;
-
-    private final ExecutorService executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual()
-        .name("system-write-", 0)
-        .factory());
+    private final BoundedCalls calls;
 
     SystemWritesImpl(SystemStore systems, SystemClients clients, PlatformTransactionManager transactionManager,
             OutboundProperties properties) {
         this.systems = systems;
         this.clients = clients;
         this.transactions = new TransactionTemplate(transactionManager);
-        this.timeout = properties.toolTimeout();
+        this.calls = new BoundedCalls("system-write-", properties.toolTimeout());
     }
 
     @PreDestroy
     void close() {
-        executor.shutdownNow();
+        calls.close();
     }
 
     @Override
@@ -103,29 +90,8 @@ class SystemWritesImpl implements SystemWrites {
         if (tracker.failure() != null) {
             return scrubbed(tracker.failedAs(), credential.token());
         }
-        Future<CallResult<T>> future = executor.submit(() -> call.apply(Objects.requireNonNull(tracker.value())));
-        CallResult<T> result;
-        try {
-            result = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        }
-        catch (TimeoutException ex) {
-            future.cancel(true);
-            log.warn("{} on system {} did not finish within {} ms", what, systemId, timeout.toMillis());
-            result = CallResult.failed(CallResult.Kind.UNAVAILABLE, what + " did not finish within "
-                    + Math.max(1, timeout.toSeconds()) + " s.");
-        }
-        catch (InterruptedException ex) {
-            future.cancel(true);
-            Thread.currentThread().interrupt();
-            result = CallResult.failed(CallResult.Kind.UNAVAILABLE, what + " was interrupted.");
-        }
-        catch (ExecutionException ex) {
-            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-            // The exception's class only: a message could quote a header, a header could hold the token.
-            log.warn("{} on system {} failed inside Tinfirm: {}", what, systemId, cause.getClass().getName());
-            result = CallResult.failed(CallResult.Kind.OTHER, what + " failed inside Tinfirm ("
-                    + cause.getClass().getSimpleName() + ").");
-        }
+        CallResult<T> result = calls.call(() -> call.apply(Objects.requireNonNull(tracker.value())),
+                (kind, problem) -> CallResult.failed(kind, what + " " + problem), systemId, what);
         return scrubbed(result, credential.token());
     }
 

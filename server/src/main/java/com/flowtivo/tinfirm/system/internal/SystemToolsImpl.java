@@ -4,17 +4,8 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -53,7 +44,6 @@ import tools.jackson.databind.json.JsonMapper;
  * (an MCP server moved meanwhile, ADR-0079, {@link EndpointPin}) is as gone, and nothing is sent.
  */
 @Component
-@Slf4j
 class SystemToolsImpl implements SystemTools {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -66,11 +56,7 @@ class SystemToolsImpl implements SystemTools {
 
     private final TransactionTemplate transactions;
 
-    private final Duration timeout;
-
-    private final ExecutorService executor = Executors.newThreadPerTaskExecutor(Thread.ofVirtual()
-        .name("system-tool-", 0)
-        .factory());
+    private final BoundedCalls calls;
 
     @Autowired
     SystemToolsImpl(SystemStore systems, CatalogueStore catalogue, SystemClients clients,
@@ -85,12 +71,12 @@ class SystemToolsImpl implements SystemTools {
         this.catalogue = catalogue;
         this.clients = clients;
         this.transactions = new TransactionTemplate(transactionManager);
-        this.timeout = timeout;
+        this.calls = new BoundedCalls("system-tool-", timeout);
     }
 
     @PreDestroy
     void close() {
-        executor.shutdownNow();
+        calls.close();
     }
 
     @Override
@@ -136,9 +122,9 @@ class SystemToolsImpl implements SystemTools {
                     + system.name() + ", or it is switched off.");
         }
         String failedText = "`" + tool + "` on " + system.name();
-        ToolOutcome outcome = bounded(() -> run(system, credential, tool, normalized, commentLabel),
-                problem -> new ToolOutcome.Refused(ToolOutcome.Code.TOOL_FAILED, failedText + " " + problem),
-                system, tool);
+        ToolOutcome outcome = calls.call(() -> run(system, credential, tool, normalized, commentLabel),
+                (kind, problem) -> new ToolOutcome.Refused(ToolOutcome.Code.TOOL_FAILED, failedText + " " + problem),
+                system.id(), tool);
         return limited(scrubbed(outcome, credential.token()), failedText);
     }
 
@@ -194,41 +180,20 @@ class SystemToolsImpl implements SystemTools {
     public CallResult<ChangeRequests.Opened> openChangeRequest(UUID companyId, UUID repositoryId,
             CallCredential credential, ChangeRequests.New request) {
         NoTransaction.require("Opening a change request");
-        Optional<Repository> found = repository(companyId, repositoryId);
-        if (found.isEmpty()) {
-            return CallResult.failed(CallResult.Kind.NOT_FOUND, "The repository does not exist");
-        }
-        RepositoryInfo repository = found.get().repository();
-        SystemStore.SystemRow system = found.get().system();
-        CallResult<Tracker.CodeHost> host = codeHost(system, credential);
-        if (host.failure() != null) {
-            return host.failedAs();
-        }
-        ChangeRequests.New into = request.base() == null && repository.defaultBranch() != null
-                ? new ChangeRequests.New(request.title(), request.head(), repository.defaultBranch(), request.body())
-                : request;
-        return bounded(() -> Objects.requireNonNull(host.value()).open(repository.url(), into),
-                problem -> CallResult.failed(CallResult.Kind.UNAVAILABLE, "Opening the change request of "
-                        + repository.name() + " " + problem), system, "open_change_request");
+        return onCodeHost(companyId, repositoryId, credential, "Opening the change request of",
+                (host, repository) -> host.open(repository.url(),
+                        request.base() == null && repository.defaultBranch() != null
+                                ? new ChangeRequests.New(request.title(), request.head(), repository.defaultBranch(),
+                                        request.body())
+                                : request));
     }
 
     @Override
     public CallResult<ChangeRequests.Read> changeRequestState(UUID companyId, UUID repositoryId,
             CallCredential credential, int number) {
         NoTransaction.require("Reading a change request");
-        Optional<Repository> found = repository(companyId, repositoryId);
-        if (found.isEmpty()) {
-            return CallResult.failed(CallResult.Kind.NOT_FOUND, "The repository does not exist");
-        }
-        RepositoryInfo repository = found.get().repository();
-        SystemStore.SystemRow system = found.get().system();
-        CallResult<Tracker.CodeHost> host = codeHost(system, credential);
-        if (host.failure() != null) {
-            return host.failedAs();
-        }
-        return bounded(() -> Objects.requireNonNull(host.value()).state(repository.url(), number),
-                problem -> CallResult.failed(CallResult.Kind.UNAVAILABLE, "Reading change request " + number + " of "
-                        + repository.name() + " " + problem), system, "change request state");
+        return onCodeHost(companyId, repositoryId, credential, "Reading change request " + number + " of",
+                (host, repository) -> host.state(repository.url(), number));
     }
 
     @Override
@@ -263,9 +228,9 @@ class SystemToolsImpl implements SystemTools {
         if (host.failure() != null) {
             return host.failedAs();
         }
-        return bounded(() -> call.apply(Objects.requireNonNull(host.value()), repository),
-                problem -> CallResult.failed(CallResult.Kind.UNAVAILABLE, what + " " + repository.name() + " "
-                        + problem), system, what);
+        return calls.call(() -> call.apply(Objects.requireNonNull(host.value()), repository),
+                (kind, problem) -> CallResult.failed(CallResult.Kind.UNAVAILABLE, what + " " + repository.name() + " "
+                        + problem), system.id(), what);
     }
 
     /**
@@ -282,36 +247,6 @@ class SystemToolsImpl implements SystemTools {
         return Objects.requireNonNull(transactions.execute(status -> catalogue.findRepository(companyId, repositoryId)
             .flatMap(repository -> systems.find(companyId, repository.systemId())
                 .map(system -> new Repository(repository, system)))));
-    }
-
-    // ---- The bound -------------------------------------------------------------------------------------------------
-
-    /**
-     * Runs the work on a virtual thread of its own and waits for it at most the timeout; past it, or should the work
-     * fail inside Tinfirm, the answer of {@code failed} with what happened ("did not finish within 60 s"). The thread
-     * that waits is interrupted only when its own caller interrupts it.
-     */
-    private <T> T bounded(Supplier<T> work, Function<String, T> failed, SystemStore.SystemRow system, String what) {
-        Future<T> future = executor.submit(work::get);
-        try {
-            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        }
-        catch (TimeoutException ex) {
-            future.cancel(true);
-            log.warn("{} on system {} did not finish within {} ms", what, system.id(), timeout.toMillis());
-            return failed.apply("did not finish within " + Math.max(1, timeout.toSeconds()) + " s.");
-        }
-        catch (InterruptedException ex) {
-            future.cancel(true);
-            Thread.currentThread().interrupt();
-            return failed.apply("was interrupted.");
-        }
-        catch (ExecutionException ex) {
-            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-            // The exception's class only: a message could quote a header, a header could hold the token.
-            log.warn("{} on system {} failed inside Tinfirm: {}", what, system.id(), cause.getClass().getName());
-            return failed.apply("failed inside Tinfirm (" + cause.getClass().getSimpleName() + ").");
-        }
     }
 
     // ---- The token -------------------------------------------------------------------------------------------------
