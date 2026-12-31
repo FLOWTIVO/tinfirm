@@ -1,7 +1,5 @@
 package com.flowtivo.tinfirm.system.internal.jira;
 
-import java.net.http.HttpRequest;
-import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -9,12 +7,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -29,7 +25,7 @@ import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
-import com.flowtivo.tinfirm.system.internal.tools.Failures;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.PollSupport;
 
 import tools.jackson.databind.JsonNode;
@@ -63,19 +59,15 @@ public final class JiraPolls implements SystemPolls.Session {
     /** Pages Cloud walks at most to reach an offset it has no cursor for. */
     static final int MAX_PAGES = 40;
 
-    private final OutboundHttp http;
-
     private final boolean cloud;
 
     private final String apiBase;
 
     private final String siteUrl;
 
-    private final String authorization;
+    private final JsonApi api;
 
     private @Nullable ZoneId zone;
-
-    private SystemPolls.@Nullable RateLimit rate;
 
     /** Where this session's last Cloud page ended: its search, the offset after it, the cursor from there. */
     private @Nullable String resumeJql;
@@ -85,11 +77,11 @@ public final class JiraPolls implements SystemPolls.Session {
     private @Nullable String resumeToken;
 
     private JiraPolls(OutboundHttp http, boolean cloud, String apiBase, String siteUrl, String authorization) {
-        this.http = http;
         this.cloud = cloud;
         this.apiBase = apiBase;
         this.siteUrl = siteUrl;
-        this.authorization = authorization;
+        this.api = JiraTracker.api(http, cloud, apiBase, authorization,
+                JsonApi.Refusal.forPolls(JiraTracker.refusal(cloud)));
     }
 
     /** Jira Data Center: a personal access token or an OAuth access token, as a bearer token. */
@@ -99,9 +91,7 @@ public final class JiraPolls implements SystemPolls.Session {
 
     /** Jira Cloud: an OAuth token at the gateway, or {@code email:api-token} as Basic authentication at the site. */
     public static JiraPolls cloud(OutboundHttp http, String siteUrl, String apiBase, String token, boolean oauth) {
-        String authorization = oauth ? "Bearer " + token.strip()
-                : "Basic " + Base64.getEncoder().encodeToString(token.strip().getBytes(StandardCharsets.UTF_8));
-        return new JiraPolls(http, true, apiBase, siteUrl, authorization);
+        return new JiraPolls(http, true, apiBase, siteUrl, JiraTracker.cloudAuthorization(token, oauth));
     }
 
     @Override
@@ -111,7 +101,7 @@ public final class JiraPolls implements SystemPolls.Session {
 
     @Override
     public SystemPolls.@Nullable RateLimit rate() {
-        return rate;
+        return api.rate();
     }
 
     private String api() {
@@ -119,7 +109,7 @@ public final class JiraPolls implements SystemPolls.Session {
     }
 
     private String name() {
-        return cloud ? "Jira Cloud" : "Jira";
+        return JiraTracker.name(cloud);
     }
 
     // ---- the listing -----------------------------------------------------------------------------------------------
@@ -141,7 +131,7 @@ public final class JiraPolls implements SystemPolls.Session {
         int max = Math.clamp(limit, 1, SystemPolls.PAGE_SIZE);
         if (!cloud) {
             int offset = Math.max(0, from.offset());
-            return call(get(JiraSearch.dataCenterUrl(api(), jql, FIELDS, offset, max)), body -> {
+            return api.call(api.get(JiraSearch.dataCenterUrl(api(), jql, FIELDS, offset, max)), body -> {
                         List<SystemPolls.Subject> subjects = new ArrayList<>();
                         int count = issues(body, subjects);
                         int total = Json.integer(body, "total", offset + count);
@@ -175,7 +165,7 @@ public final class JiraPolls implements SystemPolls.Session {
                         + "Tinfirm pages through in Jira Cloud; narrow the triggers' projects");
             }
             String uri = cloudSearch(jql, Math.min(toSkip, SystemPolls.PAGE_SIZE), cursor);
-            CallResult<String[]> skipped = call(get(uri), body -> {
+            CallResult<String[]> skipped = api.call(api.get(uri), body -> {
                 JsonNode issues = body.get("issues");
                 int count = issues != null && issues.isArray() ? issues.size() : 0;
                 return CallResult.ok(new String[] {Integer.toString(count), Json.text(body, "nextPageToken")});
@@ -191,7 +181,7 @@ public final class JiraPolls implements SystemPolls.Session {
             }
         }
         String uri = cloudSearch(jql, max, cursor);
-        return call(get(uri), body -> {
+        return api.call(api.get(uri), body -> {
             List<SystemPolls.Subject> subjects = new ArrayList<>();
             int count = issues(body, subjects);
             String token = Json.text(body, "nextPageToken");
@@ -239,7 +229,7 @@ public final class JiraPolls implements SystemPolls.Session {
         if (zone != null) {
             return CallResult.ok(zone);
         }
-        CallResult<ZoneId> read = call(get(api() + "/myself"), body -> CallResult.ok(zoneOf(Json.text(body,
+        CallResult<ZoneId> read = api.call(api.get(api() + "/myself"), body -> CallResult.ok(zoneOf(Json.text(body,
                 "timeZone"))));
         if (read.value() != null) {
             zone = read.value();
@@ -270,7 +260,7 @@ public final class JiraPolls implements SystemPolls.Session {
         String uri = cloud ? issue + "/comment?orderBy=-created&maxResults=" + SystemPolls.COMMENTS
                 : issue + "/comment?startAt=" + Math.max(0, subject.commentTotal() - SystemPolls.COMMENTS)
                         + "&maxResults=" + SystemPolls.COMMENTS;
-        return call(get(uri), body -> CallResult.ok(subject.withComments(comments(body.get("comments")))));
+        return api.call(api.get(uri), body -> CallResult.ok(subject.withComments(comments(body.get("comments")))));
     }
 
     @Override
@@ -279,7 +269,7 @@ public final class JiraPolls implements SystemPolls.Session {
         if (!ISSUE_KEY.matcher(trimmed).matches()) {
             return CallResult.failed(CallResult.Kind.NOT_FOUND, "`" + key + "` is not a Jira issue key");
         }
-        CallResult<SystemPolls.Subject> read = call(get(api() + "/issue/" + Json.encode(trimmed) + "?fields="
+        CallResult<SystemPolls.Subject> read = api.call(api.get(api() + "/issue/" + Json.encode(trimmed) + "?fields="
                 + Json.encode(FIELDS)), body -> {
                     SystemPolls.Subject subject = subject(body);
                     return subject != null ? CallResult.ok(subject)
@@ -308,44 +298,11 @@ public final class JiraPolls implements SystemPolls.Session {
         int max = Math.clamp(limit, 1, SystemPolls.PAGE_SIZE);
         String uri = cloud ? JiraSearch.cloudUrl(api(), jql.toString().strip(), SEARCH_FIELDS, max, null)
                 : JiraSearch.dataCenterUrl(api(), jql.toString().strip(), SEARCH_FIELDS, 0, max);
-        return call(get(uri), body -> {
+        return api.call(api.get(uri), body -> {
             List<SystemPolls.Subject> subjects = new ArrayList<>();
             issues(body, subjects);
             return CallResult.ok(subjects.subList(0, Math.min(subjects.size(), max)));
         });
-    }
-
-    // ---- HTTP ------------------------------------------------------------------------------------------------------
-
-    private <T> CallResult<T> call(HttpRequest request, Function<JsonNode, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(apiBase, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        SystemPolls.RateLimit said = PollSupport.rate(response);
-        if (said != null) {
-            rate = said;
-        }
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(Failures.of(name(), response,
-                    JiraTracker.messages(response, parsed), false, null), response));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, name() + " answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed);
-    }
-
-    private HttpRequest get(String uri) {
-        return http.request(uri)
-            .header("Accept", "application/json")
-            .header("Authorization", authorization)
-            .header("X-Atlassian-Token", "no-check")
-            .GET()
-            .build();
     }
 
     // ---- parsing ---------------------------------------------------------------------------------------------------

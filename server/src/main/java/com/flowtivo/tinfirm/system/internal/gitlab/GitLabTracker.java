@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.system.internal.gitlab;
 
-import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,6 +19,7 @@ import com.flowtivo.tinfirm.system.ChangeRequests;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
 import com.flowtivo.tinfirm.system.internal.tools.Failures;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.MarkdownLabels;
 import com.flowtivo.tinfirm.system.internal.tools.Subject;
 import com.flowtivo.tinfirm.system.internal.tools.Tracker;
@@ -49,19 +49,18 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
 
     private static final Pattern MERGE_REQUEST_NUMBER = Pattern.compile("/merge_requests/([0-9]{1,10})$");
 
-    private final OutboundHttp http;
-
     private final String baseUrl;
 
-    private final String token;
-
-    private final boolean oauth;
+    private final JsonApi api;
 
     public GitLabTracker(OutboundHttp http, String baseUrl, String token, boolean oauth) {
-        this.http = http;
         this.baseUrl = baseUrl;
-        this.token = token.strip();
-        this.oauth = oauth;
+        this.api = api(http, baseUrl, token, oauth, GitLabTracker::failure);
+    }
+
+    static JsonApi api(OutboundHttp http, String baseUrl, String token, boolean oauth, JsonApi.Refusal refusal) {
+        return new JsonApi(http, baseUrl, "GitLab", Map.of("Accept", "application/json",
+                oauth ? "Authorization" : "PRIVATE-TOKEN", (oauth ? "Bearer " : "") + token.strip()), refusal);
     }
 
     /** A subject of a project, by its iid. */
@@ -89,11 +88,11 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
     /** {@code GET /projects/:id/issues/:iid} or {@code …/merge_requests/:iid}, and its newest notes of people. */
     @Override
     public CallResult<Subject> get(String key, int comments) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        CallResult<Subject> read = call(get(subjectUrl(ref)), body -> {
+        return withRef(key, ref -> get(ref, comments));
+    }
+
+    private CallResult<Subject> get(Ref ref, int comments) {
+        CallResult<Subject> read = api.call(api.get(subjectUrl(ref)), body -> {
             Subject subject = subject(body, ref.project(), ref.mergeRequest());
             return subject != null ? CallResult.ok(subject)
                     : CallResult.failed(CallResult.Kind.INVALID, "GitLab returned no usable "
@@ -105,7 +104,8 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         }
         String uri = subjectUrl(ref) + "/notes?sort=desc&order_by=created_at&per_page=" + Math.clamp(comments, 1,
                 PAGE_SIZE);
-        CallResult<List<Subject.Comment>> notes = call(get(uri), body -> body.isArray() ? CallResult.ok(notes(body))
+        CallResult<List<Subject.Comment>> notes = api.call(api.get(uri), body -> body.isArray()
+                ? CallResult.ok(notes(body))
                 : CallResult.failed(CallResult.Kind.INVALID, "GitLab answered without a list of notes"));
         return CallResult.ok(notes.value() != null ? subject.withComments(notes.value()) : subject);
     }
@@ -118,9 +118,9 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
     public CallResult<List<Subject>> search(String query, int limit) {
         List<Subject> found = new ArrayList<>();
         for (boolean mergeRequests : List.of(false, true)) {
-            String uri = api() + (mergeRequests ? "/merge_requests" : "/issues") + "?scope=all&search="
+            String uri = root(baseUrl) + (mergeRequests ? "/merge_requests" : "/issues") + "?scope=all&search="
                     + Json.encode(query) + "&per_page=" + limit;
-            CallResult<List<Subject>> read = call(get(uri), body -> {
+            CallResult<List<Subject>> read = api.call(api.get(uri), body -> {
                 if (!body.isArray()) {
                     return CallResult.failed(CallResult.Kind.INVALID, "GitLab answered without a list");
                 }
@@ -145,46 +145,36 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
     /** {@code POST …/notes}: Markdown, the label in front in bold. */
     @Override
     public CallResult<Subject.Posted> comment(String key, String markdown, @Nullable String label) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
         String body = label != null ? MarkdownLabels.withLabel(label, markdown) : markdown;
-        return call(send("POST", subjectUrl(ref) + "/notes", Map.of("body", body)), response -> {
-            Long id = Json.longValue(response, "id");
-            return id != null ? CallResult.ok(new Subject.Posted(Long.toString(id), null))
-                    : CallResult.failed(CallResult.Kind.INVALID, "GitLab returned no note id");
-        });
+        return withRef(key, ref -> api.call(api.send("POST", subjectUrl(ref) + "/notes", Map.of("body", body)),
+                response -> {
+                    Long id = Json.longValue(response, "id");
+                    return id != null ? CallResult.ok(new Subject.Posted(Long.toString(id), null))
+                            : CallResult.failed(CallResult.Kind.INVALID, "GitLab returned no note id");
+                }));
     }
 
     /** {@code PUT …} with {@code add_labels}. */
     @Override
     public CallResult<Boolean> addLabels(String key, List<String> labels) {
-        return labels(key, Map.of("add_labels", String.join(",", labels)));
+        return change(key, Map.of("add_labels", String.join(",", labels)));
     }
 
     /** {@code PUT …} with {@code remove_labels}; GitLab does not say whether the label was on it. */
     @Override
     public CallResult<Boolean> removeLabel(String key, String label) {
-        return labels(key, Map.of("remove_labels", label));
+        return change(key, Map.of("remove_labels", label));
     }
 
-    private CallResult<Boolean> labels(String key, Map<String, Object> change) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        return call(send("PUT", subjectUrl(ref), change), response -> CallResult.ok(true));
+    private CallResult<Boolean> change(String key, Map<String, Object> change) {
+        return withRef(key, ref -> api.call(api.send("PUT", subjectUrl(ref), change),
+                response -> CallResult.ok(true)));
     }
 
     /** {@code PUT …} with {@code state_event: close}. */
     @Override
     public CallResult<Boolean> close(String key) {
-        Ref ref = ref(key);
-        if (ref == null) {
-            return notAKey(key);
-        }
-        return call(send("PUT", subjectUrl(ref), Map.of("state_event", "close")), response -> CallResult.ok(true));
+        return change(key, Map.of("state_event", "close"));
     }
 
     @Override
@@ -201,13 +191,13 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
      */
     @Override
     public CallResult<ChangeRequests.Opened> open(String repositoryUrl, ChangeRequests.New request) {
-        GitLabProject project = GitLabProject.fromUrl(repositoryUrl).orElse(null);
-        if (project == null) {
-            return notAddressable(repositoryUrl);
-        }
+        return withProject(repositoryUrl, project -> open(project, request));
+    }
+
+    private CallResult<ChangeRequests.Opened> open(GitLabProject project, ChangeRequests.New request) {
         String base = request.base();
         if (base == null) {
-            CallResult<String> defaultBranch = call(get(api() + "/projects/" + project.id()), body -> {
+            CallResult<String> defaultBranch = api.call(api.get(root(baseUrl) + "/projects/" + project.id()), body -> {
                 String branch = Json.text(body, "default_branch");
                 return branch != null && !branch.isBlank() ? CallResult.ok(branch)
                         : CallResult.failed(CallResult.Kind.INVALID, "GitLab named no default branch of " + project);
@@ -223,7 +213,7 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         body.put("title", request.title());
         body.put("description", request.body());
         body.put("remove_source_branch", false);
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, send("POST", mergeRequests(project), body));
+        CallResult<OutboundHttp.Response> sent = api.send(api.send("POST", mergeRequests(project), body));
         OutboundHttp.Response response = sent.value();
         if (response == null) {
             return sent.failedAs();
@@ -235,17 +225,13 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         if ((response.status() == 409 || response.status() == 422) && alreadyExists(parsed)) {
             return findMergeRequest(project, request.head());
         }
-        return CallResult.failed(failure(response, parsed));
+        return api.refused(response, parsed);
     }
 
     /** {@code GET /projects/:id/merge_requests/:iid}: its state and {@code sha}. */
     @Override
     public CallResult<ChangeRequests.Read> state(String repositoryUrl, int number) {
-        GitLabProject project = GitLabProject.fromUrl(repositoryUrl).orElse(null);
-        if (project == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(get(mergeRequests(project) + "/" + number), body -> {
+        return withMergeRequest(repositoryUrl, number, body -> {
             ChangeRequests.State state = mergeRequestState(body);
             return state != null
                     ? CallResult.ok(new ChangeRequests.Read(state, ChangeRequests.commit(Json.text(body, "sha"))))
@@ -256,11 +242,7 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
     /** {@code GET /projects/:id/merge_requests/:iid}: its description. */
     @Override
     public CallResult<String> body(String repositoryUrl, int number) {
-        GitLabProject project = GitLabProject.fromUrl(repositoryUrl).orElse(null);
-        if (project == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(get(mergeRequests(project) + "/" + number), body -> {
+        return withMergeRequest(repositoryUrl, number, body -> {
             String text = Json.text(body, "description");
             return CallResult.ok(text != null ? text : "");
         });
@@ -269,18 +251,19 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
     /** {@code PUT /projects/:id/merge_requests/:iid} with the new description. */
     @Override
     public CallResult<Boolean> updateBody(String repositoryUrl, int number, String text) {
-        GitLabProject project = GitLabProject.fromUrl(repositoryUrl).orElse(null);
-        if (project == null) {
-            return notAddressable(repositoryUrl);
-        }
-        return call(send("PUT", mergeRequests(project) + "/" + number, Map.of("description", text)),
-                body -> CallResult.ok(true));
+        return withProject(repositoryUrl, project -> api.call(api.send("PUT", mergeRequests(project) + "/" + number,
+                Map.of("description", text)), body -> CallResult.ok(true)));
+    }
+
+    private <T> CallResult<T> withMergeRequest(String repositoryUrl, int number,
+            Function<JsonNode, CallResult<T>> reader) {
+        return withProject(repositoryUrl, project -> api.call(api.get(mergeRequests(project) + "/" + number), reader));
     }
 
     /** {@code GET /projects/:id/merge_requests?source_branch={branch}&state=all}: the open one, else the newest. */
     private CallResult<ChangeRequests.Opened> findMergeRequest(GitLabProject project, String head) {
         String uri = mergeRequests(project) + "?source_branch=" + Json.encode(head) + "&state=all";
-        return call(get(uri), list -> {
+        return api.call(api.get(uri), list -> {
             if (list.isArray() && !list.isEmpty()) {
                 for (JsonNode candidate : list) {
                     if ("opened".equals(Json.text(candidate, "state"))) {
@@ -295,59 +278,33 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
 
     // ---- HTTP ------------------------------------------------------------------------------------------------------
 
-    private <T> CallResult<T> call(HttpRequest request, Function<JsonNode, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(failure(response, parsed));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "GitLab answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed);
-    }
-
-    private HttpRequest get(String uri) {
-        return request(uri).GET().build();
-    }
-
-    private HttpRequest send(String method, String uri, Object body) {
-        return request(uri).method(method, HttpRequest.BodyPublishers.ofString(Json.write(body)))
-            .header("Content-Type", "application/json")
-            .build();
-    }
-
-    private HttpRequest.Builder request(String uri) {
-        HttpRequest.Builder request = http.request(uri).header("Accept", "application/json");
-        return oauth ? request.header("Authorization", "Bearer " + token) : request.header("PRIVATE-TOKEN", token);
-    }
-
     /** The REST API v4 of the instance: the base URL, or its {@code /api/v4}. */
-    private String api() {
+    static String root(String baseUrl) {
         return baseUrl.endsWith("/api/v4") ? baseUrl : baseUrl + "/api/v4";
     }
 
     private String mergeRequests(GitLabProject project) {
-        return api() + "/projects/" + project.id() + "/merge_requests";
+        return root(baseUrl) + "/projects/" + project.id() + "/merge_requests";
     }
 
     private String subjectUrl(Ref ref) {
-        return api() + "/projects/" + ref.project().id() + (ref.mergeRequest() ? "/merge_requests/" : "/issues/")
+        return subjectUrl(baseUrl, ref);
+    }
+
+    static String subjectUrl(String baseUrl, Ref ref) {
+        return root(baseUrl) + "/projects/" + ref.project().id() + (ref.mergeRequest() ? "/merge_requests/" : "/issues/")
                 + ref.iid();
     }
 
-    private static <T> CallResult<T> notAKey(String key) {
-        return CallResult.failed(CallResult.Kind.INVALID, "`" + key + "` is not a GitLab key group/project#iid or "
-                + "group/project!iid");
+    private <T> CallResult<T> withRef(String key, Function<Ref, CallResult<T>> call) {
+        Ref ref = ref(key);
+        return ref != null ? call.apply(ref) : CallResult.failed(CallResult.Kind.INVALID, "`" + key
+                + "` is not a GitLab key group/project#iid or group/project!iid");
     }
 
-    private static <T> CallResult<T> notAddressable(String url) {
-        return CallResult.failed(CallResult.Kind.INVALID, "The URL " + url + " does not name a GitLab project");
+    private <T> CallResult<T> withProject(String url, Function<GitLabProject, CallResult<T>> call) {
+        return GitLabProject.fromUrl(url).map(call).orElseGet(() -> CallResult.failed(CallResult.Kind.INVALID,
+                "The URL " + url + " does not name a GitLab project"));
     }
 
     // ---- Parsing (package-private for tests) -----------------------------------------------------------------------
@@ -374,16 +331,6 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         }
         String key = project.path() + (mergeRequest ? "!" : "#") + iid.longValue();
         String title = Json.text(item, "title");
-        List<String> labels = new ArrayList<>();
-        JsonNode labelNodes = item.get("labels");
-        if (labelNodes != null && labelNodes.isArray()) {
-            labelNodes.forEach(label -> {
-                String name = label.isString() ? label.stringValue() : Json.text(label, "name");
-                if (name != null) {
-                    labels.add(name);
-                }
-            });
-        }
         List<Subject.User> assignees = new ArrayList<>();
         JsonNode assigneeNodes = item.get("assignees");
         if (assigneeNodes != null && assigneeNodes.isArray()) {
@@ -400,7 +347,7 @@ public final class GitLabTracker implements Tracker, Tracker.CodeHost {
         return new Subject(mergeRequest, key, url != null && url.startsWith("https://") && url.length() <= 500 ? url
                 : null, title != null && !title.isBlank() ? title : key, Json.text(item, "description"), null,
                 mergeRequest ? null : Json.text(item, "issue_type"), state != null && !"opened".equals(state),
-                assignees, labels, created != null ? created : updated, updated, List.of(),
+                assignees, Json.names(item, "labels"), created != null ? created : updated, updated, List.of(),
                 Json.integer(item, "user_notes_count", 0), user(item.get("author")));
     }
 

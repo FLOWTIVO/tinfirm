@@ -1,6 +1,5 @@
 package com.flowtivo.tinfirm.system.internal.gitlab;
 
-import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -8,16 +7,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 
+import com.flowtivo.tinfirm.shared.text.Texts;
 import com.flowtivo.tinfirm.system.CallResult;
 import com.flowtivo.tinfirm.system.SystemKind;
 import com.flowtivo.tinfirm.system.SystemPolls;
 import com.flowtivo.tinfirm.system.internal.http.Json;
 import com.flowtivo.tinfirm.system.internal.http.OutboundHttp;
+import com.flowtivo.tinfirm.system.internal.tools.JsonApi;
 import com.flowtivo.tinfirm.system.internal.tools.PollSupport;
+import com.flowtivo.tinfirm.system.internal.tools.Subject;
 
 import tools.jackson.databind.JsonNode;
 
@@ -32,21 +33,13 @@ public final class GitLabPolls implements SystemPolls.Session {
 
     private static final DateTimeFormatter AFTER = DateTimeFormatter.ISO_INSTANT;
 
-    private final OutboundHttp http;
-
     private final String baseUrl;
 
-    private final String token;
-
-    private final boolean oauth;
-
-    private SystemPolls.@Nullable RateLimit rate;
+    private final JsonApi api;
 
     public GitLabPolls(OutboundHttp http, String baseUrl, String token, boolean oauth) {
-        this.http = http;
         this.baseUrl = baseUrl;
-        this.token = token.strip();
-        this.oauth = oauth;
+        this.api = GitLabTracker.api(http, baseUrl, token, oauth, JsonApi.Refusal.forPolls(GitLabTracker::failure));
     }
 
     @Override
@@ -56,7 +49,7 @@ public final class GitLabPolls implements SystemPolls.Session {
 
     @Override
     public SystemPolls.@Nullable RateLimit rate() {
-        return rate;
+        return api.rate();
     }
 
     @Override
@@ -76,28 +69,10 @@ public final class GitLabPolls implements SystemPolls.Session {
         String what = listing.changeRequests() ? "/merge_requests" : "/issues";
         String query = "?updated_after=" + Json.encode(AFTER.format(since.truncatedTo(ChronoUnit.SECONDS)))
                 + "&order_by=updated_at&sort=asc&per_page=" + size + "&page=" + page;
-        CallResult<Listed> read;
-        if (listing.scopes().isEmpty()) {
-            read = listed(api() + what + query + "&scope=" + (listing.assignedOnly() ? "assigned_to_me" : "all"),
-                    listing.changeRequests());
-        }
-        else {
-            GitLabProject path = GitLabProject.parse(listing.scopes().getFirst()).orElse(null);
-            String group = path == null ? groupPath(listing.scopes().getFirst()) : null;
-            if (path == null && group == null) {
-                return CallResult.failed(CallResult.Kind.INVALID, listing.scopes().getFirst()
-                        + " is not a GitLab path");
-            }
-            if (path != null) {
-                read = listed(api() + "/projects/" + path.id() + what + query, listing.changeRequests());
-                if (read.failure() != null && read.failure().kind() == CallResult.Kind.NOT_FOUND) {
-                    read = listed(api() + "/groups/" + path.id() + what + query, listing.changeRequests());
-                }
-            }
-            else {
-                read = listed(api() + "/groups/" + group + what + query, listing.changeRequests());
-            }
-        }
+        CallResult<Listed> read = listing.scopes().isEmpty()
+                ? listed(root() + what + query + "&scope=" + (listing.assignedOnly() ? "assigned_to_me" : "all"),
+                        listing.changeRequests())
+                : listedOf(listing.scopes().getFirst(), what + query, listing.changeRequests());
         Listed listed = read.value();
         if (listed == null) {
             return read.failedAs();
@@ -120,16 +95,31 @@ public final class GitLabPolls implements SystemPolls.Session {
     private record Listed(List<SystemPolls.@Nullable Subject> items, boolean hasNext) {
     }
 
+    /** A page of the scope's: of the project of that path, else of the group when no project has it. */
+    private CallResult<Listed> listedOf(String scope, String query, boolean mergeRequests) {
+        String project = GitLabProject.parse(scope).map(GitLabProject::id).orElse(null);
+        String group = project != null ? project : groupPath(scope);
+        if (group == null) {
+            return CallResult.failed(CallResult.Kind.INVALID, scope + " is not a GitLab path");
+        }
+        if (project != null) {
+            CallResult<Listed> read = listed(root() + "/projects/" + project + query, mergeRequests);
+            if (read.failure() == null || read.failure().kind() != CallResult.Kind.NOT_FOUND) {
+                return read;
+            }
+        }
+        return listed(root() + "/groups/" + group + query, mergeRequests);
+    }
+
     private CallResult<Listed> listed(String uri, boolean mergeRequests) {
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, get(uri));
+        CallResult<OutboundHttp.Response> sent = api.send(api.get(uri));
         OutboundHttp.Response response = sent.value();
         if (response == null) {
             return sent.failedAs();
         }
-        keepRate(response);
         JsonNode parsed = Json.parse(response.body());
         if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(GitLabTracker.failure(response, parsed), response));
+            return api.refused(response, parsed);
         }
         if (parsed == null || !parsed.isArray()) {
             return CallResult.failed(CallResult.Kind.INVALID, "GitLab answered without a list");
@@ -159,8 +149,8 @@ public final class GitLabPolls implements SystemPolls.Session {
         if (ref == null) {
             return CallResult.failed(CallResult.Kind.INVALID, "`" + subject.key() + "` is not a GitLab key");
         }
-        String uri = subjectUrl(ref) + "/notes?sort=desc&order_by=created_at&per_page=" + SystemPolls.COMMENTS;
-        return call(get(uri), body -> body.isArray() ? CallResult.ok(subject.withComments(notes(body)))
+        String uri = GitLabTracker.subjectUrl(baseUrl, ref) + "/notes?sort=desc&order_by=created_at&per_page=" + SystemPolls.COMMENTS;
+        return api.call(api.get(uri), body -> body.isArray() ? CallResult.ok(subject.withComments(notes(body)))
                 : CallResult.failed(CallResult.Kind.INVALID, "GitLab answered without a list of notes"));
     }
 
@@ -171,7 +161,7 @@ public final class GitLabPolls implements SystemPolls.Session {
             return CallResult.failed(CallResult.Kind.NOT_FOUND, "`" + key + "` is not a GitLab key group/project#iid "
                     + "or group/project!iid");
         }
-        CallResult<SystemPolls.Subject> read = call(get(subjectUrl(ref)), body -> {
+        CallResult<SystemPolls.Subject> read = api.call(api.get(GitLabTracker.subjectUrl(baseUrl, ref)), body -> {
             SystemPolls.Subject subject = subject(body, ref.mergeRequest());
             return subject != null ? CallResult.ok(subject)
                     : CallResult.failed(CallResult.Kind.INVALID, "GitLab returned no usable subject");
@@ -191,22 +181,9 @@ public final class GitLabPolls implements SystemPolls.Session {
             String what = mergeRequests ? "/merge_requests" : "/issues";
             String parameters = "?order_by=updated_at&sort=desc&per_page=" + max
                     + (words.isEmpty() ? "" : "&search=" + Json.encode(words));
-            CallResult<Listed> read;
-            if (scope != null && !scope.isBlank()) {
-                GitLabProject path = GitLabProject.parse(scope).orElse(null);
-                String group = path == null ? groupPath(scope) : null;
-                if (path == null && group == null) {
-                    return CallResult.failed(CallResult.Kind.INVALID, scope + " is not a GitLab path");
-                }
-                read = path != null ? listed(api() + "/projects/" + path.id() + what + parameters, mergeRequests)
-                        : listed(api() + "/groups/" + group + what + parameters, mergeRequests);
-                if (path != null && read.failure() != null && read.failure().kind() == CallResult.Kind.NOT_FOUND) {
-                    read = listed(api() + "/groups/" + path.id() + what + parameters, mergeRequests);
-                }
-            }
-            else {
-                read = listed(api() + what + parameters + "&scope=all", mergeRequests);
-            }
+            CallResult<Listed> read = scope != null && !scope.isBlank()
+                    ? listedOf(scope, what + parameters, mergeRequests)
+                    : listed(root() + what + parameters + "&scope=all", mergeRequests);
             if (read.value() == null) {
                 return read.failedAs();
             }
@@ -216,47 +193,8 @@ public final class GitLabPolls implements SystemPolls.Session {
         return CallResult.ok(List.copyOf(found.subList(0, Math.min(found.size(), max))));
     }
 
-    // ---- HTTP ------------------------------------------------------------------------------------------------------
-
-    private <T> CallResult<T> call(HttpRequest request, Function<JsonNode, CallResult<T>> handler) {
-        CallResult<OutboundHttp.Response> sent = http.send(baseUrl, request);
-        OutboundHttp.Response response = sent.value();
-        if (response == null) {
-            return sent.failedAs();
-        }
-        keepRate(response);
-        JsonNode parsed = Json.parse(response.body());
-        if (!response.success()) {
-            return CallResult.failed(PollSupport.failure(GitLabTracker.failure(response, parsed), response));
-        }
-        if (parsed == null) {
-            return CallResult.failed(CallResult.Kind.INVALID, "GitLab answered " + response.status()
-                    + " without JSON");
-        }
-        return handler.apply(parsed);
-    }
-
-    private void keepRate(OutboundHttp.Response response) {
-        SystemPolls.RateLimit said = PollSupport.rate(response);
-        if (said != null) {
-            rate = said;
-        }
-    }
-
-    private HttpRequest get(String uri) {
-        HttpRequest.Builder request = http.request(uri).header("Accept", "application/json");
-        return (oauth ? request.header("Authorization", "Bearer " + token) : request.header("PRIVATE-TOKEN", token))
-            .GET()
-            .build();
-    }
-
-    private String api() {
-        return baseUrl.endsWith("/api/v4") ? baseUrl : baseUrl + "/api/v4";
-    }
-
-    private String subjectUrl(GitLabTracker.Ref ref) {
-        return api() + "/projects/" + ref.project().id() + (ref.mergeRequest() ? "/merge_requests/" : "/issues/")
-                + ref.iid();
+    private String root() {
+        return GitLabTracker.root(baseUrl);
     }
 
     // ---- parsing ---------------------------------------------------------------------------------------------------
@@ -264,52 +202,23 @@ public final class GitLabPolls implements SystemPolls.Session {
     /** An issue or merge request; null when a field it needs is missing. */
     static SystemPolls.@Nullable Subject subject(JsonNode item, boolean mergeRequest) {
         String id = Json.textOrNumber(item, "id");
-        JsonNode iid = item.get("iid");
-        Instant updated = Json.time(Json.text(item, "updated_at"));
-        GitLabProject project = GitLabTracker.projectOf(item);
-        if (id == null || iid == null || !iid.isIntegralNumber() || updated == null || project == null) {
+        Subject read = GitLabTracker.subject(item, null, mergeRequest);
+        if (id == null || read == null) {
             return null;
         }
-        String key = project.path() + (mergeRequest ? "!" : "#") + iid.longValue();
-        String title = Json.text(item, "title");
-        List<String> labels = new ArrayList<>();
-        JsonNode labelNodes = item.get("labels");
-        if (labelNodes != null && labelNodes.isArray()) {
-            labelNodes.forEach(label -> {
-                String name = label.isString() ? label.stringValue() : Json.text(label, "name");
-                if (name != null) {
-                    labels.add(name);
-                }
-            });
-        }
-        List<SystemPolls.User> assignees = new ArrayList<>();
-        JsonNode assigneeNodes = item.get("assignees");
-        if (assigneeNodes != null && assigneeNodes.isArray()) {
-            assigneeNodes.forEach(assignee -> {
-                SystemPolls.User user = user(assignee);
-                if (user != null) {
-                    assignees.add(user);
-                }
-            });
-        }
-        else {
-            SystemPolls.User single = user(item.get("assignee"));
-            if (single != null) {
-                assignees.add(single);
+        JsonNode assignees = item.path("assignees");
+        List<SystemPolls.User> assigned = new ArrayList<>();
+        for (JsonNode assignee : assignees.isArray() ? assignees : List.of(item.path("assignee"))) {
+            SystemPolls.User user = user(assignee);
+            if (user != null) {
+                assigned.add(user);
             }
         }
-        Instant created = Json.time(Json.text(item, "created_at"));
-        String state = Json.text(item, "state");
-        String url = Json.text(item, "web_url");
-        String description = Json.text(item, "description");
-        return new SystemPolls.Subject((mergeRequest ? "mr:" : "issue:") + id, key, mergeRequest
-                ? SystemPolls.SubjectKind.CHANGE_REQUEST : SystemPolls.SubjectKind.ISSUE, project.path(),
-                url != null && url.startsWith("https://") && url.length() <= 500 ? url : null,
-                title != null && !title.isBlank() ? title : key,
-                description != null && !description.isBlank() ? description : null, null,
-                mergeRequest ? null : Json.text(item, "issue_type"), state == null || "opened".equals(state),
-                assignees, labels, created != null ? created : updated, updated, List.of(),
-                Json.integer(item, "user_notes_count", 0), user(item.get("author")),
+        return new SystemPolls.Subject((mergeRequest ? "mr:" : "issue:") + id, read.key(), mergeRequest
+                ? SystemPolls.SubjectKind.CHANGE_REQUEST : SystemPolls.SubjectKind.ISSUE,
+                read.key().substring(0, read.key().lastIndexOf(mergeRequest ? '!' : '#')), read.url(), read.title(),
+                Texts.blankToNull(read.body()), null, read.type(), !read.closed(), assigned, read.labels(),
+                read.created(), read.updated(), List.of(), read.commentTotal(), user(item.get("author")),
                 mergeRequest ? Json.text(item, "sha") : null);
     }
 
