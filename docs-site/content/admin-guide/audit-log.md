@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It explains what the company's audit log records, how its events are chained so that a change or a removal shows, and how you read, filter, export and verify it.
 
-Open **Audit log** in the sidebar's **Company** section. It shows every change in the company, newest first.
+Open **Security** in the menu, then **Audit log**. It shows every change in the company, newest first.
 
 !!! note "Pro and Enterprise"
 

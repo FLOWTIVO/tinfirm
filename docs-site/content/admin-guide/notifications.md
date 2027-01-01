@@ -10,7 +10,7 @@ Three people each hold a switch, and a message goes out only when all three are 
 |---|---|---|
 | Whoever edits the agent | **It may notify the people it works for**, in the agent's editor under **Who it is** | Off, for every agent |
 | An Owner or Admin | Each channel, under **Settings**, **Notifications** | Off |
-| Each member | Their own channels, under **Notifications** in the account menu | Email on, Slack and Teams on for those who linked their chat account, the others off |
+| Each member | Their own channels, under their name, **Notifications** | Email on, Slack and Teams on for those who linked their chat account, the others off |
 
 An agent that may notify has the tool `notify`. It gives a message and never an address: Tinfirm sends it to the person of the agent's conversation, or in a trigger's conversation to the trigger's author or team, up to 50 people. Those people can read the conversation already, so nothing an agent reads, such as a hostile issue, can make it send your data to somebody else.
 

@@ -40,7 +40,7 @@ Any member who may use an agent can write a trigger for it, and becomes the trig
 
 A trigger's conversations are seen by the same people, and by a former author for the conversations that started with them. Only its author and its team write in them, answer, cancel, retry and end them; Owners and Admins do so only when they are its author or in its team.
 
-**Triggers**, in the sidebar's **Work** section, lists the triggers you wrote and those of your teams (every trigger, for Owners and Admins), filtered by **All**, **Active** or **Paused**. Each row shows the sentence, the source, the agent, the author, the team (or **no team**), the payer, and when it last fired and with what outcome.
+**Triggers** in the menu lists the triggers you wrote and those of your teams (every trigger, for Owners and Admins), filtered by **All**, **Active** or **Paused**. Each row shows the sentence, the source, the agent, the author, the team (or **no team**), the payer, and when it last fired and with what outcome.
 
 When an Owner or Admin edits your trigger, the editor tells them: *You change {author}'s trigger on their behalf: every choice must be one they may use, and they are told what you changed.* Your **Inbox** then shows **An admin changed it**, with what changed, for 7 days.
 

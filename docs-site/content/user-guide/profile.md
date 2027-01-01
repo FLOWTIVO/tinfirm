@@ -4,9 +4,9 @@ Your **Profile** belongs to you rather than to a company: your sign-in, the comp
 
 ## Open your profile
 
-Open the account menu at the foot of the sidebar (on a phone, of **More**), under your name and email, and choose **Profile**. The same menu switches between **Dark theme** and **Light theme**, and has **Log out**.
+Choose your name at the foot of the menu (on a phone, at the top of **More**), then the tab **Profile**.
 
-The profile has these sections, in order: **Account**, **Companies**, **Password**, **Connected apps**, **Gmail** (only once you linked a Google account) and **Personal access tokens**.
+The profile has these sections, in order: **Account**, **Companies**, **Password**, **Connected apps**, **Gmail** (only once you linked a Google account), **Personal access tokens**, and at the end what holds for this browser alone: the **Theme** (**Light**, **Dark**, or the **Device**'s own) and **Log out**.
 
 ## Account
 
@@ -21,7 +21,7 @@ The profile has these sections, in order: **Account**, **Companies**, **Password
 
 **Companies** lists every company you are a member of, with your role in each: **Owner**, **Admin**, **Member** or **Viewer**. Choose one to open its inbox.
 
-Each company has its own inbox, conversations, accounts and budget. To move between them, use the company's name at the top of the sidebar (**Switch company**): it lists **Your companies** with your role in each. A role belongs to one company: you can be an Owner in one and a Member in another. [Roles](../admin-guide/roles.md) says what each role may do.
+Each company has its own inbox, conversations, accounts and budget. To move between them, use the company's name at the top of the menu (on a phone, at the end of **More**): it lists **Your companies** with your role in each, and opens the same place in the one you choose. A role belongs to one company: you can be an Owner in one and a Member in another. [Roles](../admin-guide/roles.md) says what each role may do.
 
 ## Change your password
 

@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It explains how you add people to the company, give them a role, put them in groups, suspend them, and remove them, and what Tinfirm does with what a member leaves behind.
 
-Everything here happens on the **Members** page, in the sidebar's **Company** section. It has two tabs, **Members** and **Groups**, each with its count.
+Everything here happens on the **Members** page, **People** in the menu. It has two tabs, **Members** and **Groups**, each with its count.
 
 ## The Members tab
 

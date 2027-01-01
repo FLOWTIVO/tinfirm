@@ -2,7 +2,7 @@
 
 Every turn of an agent calls a model through the company's model gateway, and someone pays for it. This page is for every member: who pays for your turns, how to read your budget, what happens when it runs out, how a subscription of your own can pay instead, and how to see what your turns cost. Owners and Admins set budgets: see [Model access and budgets](../admin-guide/model-access.md).
 
-Your budget is on **Accounts**, in its **Budget** tab. The **Spend** page, with what your turns cost, has no entry in the sidebar and no link from other pages yet: open it by its address, `https://tinfirm.example.com/c/<company id>/spend`, with your company's id as in your inbox's address. Owners and Admins also find it under **Model access**, **Spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
+Your budget is on **Accounts**, in its **Budget** tab. The **Spend** page, with what your turns cost, has no entry in your menu and no link from other pages yet: open it by its address, `https://tinfirm.example.com/c/<company id>/spend`, with your company's id as in your inbox's address. Owners and Admins find it under **Models and spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
 
 ## Who pays for a turn
 

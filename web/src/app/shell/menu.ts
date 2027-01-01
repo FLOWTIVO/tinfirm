@@ -38,10 +38,15 @@ export class Menu {
     return this.session.isInstanceAdmin() ? [...company, server] : company;
   });
 
+  private readonly you = computed(() =>
+    pagesOf(placeById('you'), this.current.navAccess(), !!this.current.navTargetId()),
+  );
   /** The reader's own pages, under their name. */
-  readonly youLink = computed(() => {
-    const companyId = this.current.navTargetId();
-    const [first] = pagesOf(placeById('you'), this.current.navAccess(), !!companyId);
-    return placeLink(first.path, companyId);
-  });
+  readonly youLink = computed(() => placeLink(this.you()[0].path, this.current.navTargetId()));
+  /** What is there, in words: a Viewer has no accounts. */
+  readonly youNote = computed(() =>
+    this.you()
+      .map((page) => page.label.toLowerCase())
+      .join(', '),
+  );
 }
