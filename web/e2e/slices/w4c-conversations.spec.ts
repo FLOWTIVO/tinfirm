@@ -239,21 +239,30 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
   }, testInfo) => {
     const { conversation, run } = await startConversation('alice', 'Prepare the brief [e2e:hold]');
 
+    // The address of a mail leads to the run under its conversation.
     await page.goto(appPath(`/runs/${run.runId}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Analyst' })).toBeVisible();
-    await expect(page.locator('app-run-status-badge')).toHaveText('Running');
-    await expect(page.getByTestId('run-back')).toHaveAttribute(
+    await expect(page).toHaveURL(appPath(`/conversations/${conversation.id}/runs/${run.runId}`));
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Prepare the brief [e2e:hold]' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('run-state')).toHaveText('Working');
+    await expect(page.getByTestId('page-back')).toHaveAttribute(
       'href',
       appPath(`/conversations/${conversation.id}`),
     );
 
-    // Who acts and who pays, and the host with its kind.
-    const panel = page.getByTestId('who-acts-who-pays');
-    await expect(panel.locator('[data-part=acts]')).toContainText('Alice Analyst');
-    await expect(panel.locator('[data-part=pays]')).toContainText('budget');
+    // For whom it runs, who pays, and the host with its kind: a tab on a phone.
+    const phone = testInfo.project.name === 'phone';
+    if (phone) await page.getByRole('tab', { name: 'Details' }).click();
+    await expect(page.getByTestId('run-person').locator('dd')).toHaveText('You');
+    await expect(page.getByTestId('run-payer').locator('dd')).toContainText('budget');
     await expect(page.getByTestId('run-host').locator('dd')).toHaveText(
       'e2e-runner, a company host',
     );
+    if (phone) {
+      await check(page, testInfo, 'run-details');
+      await page.getByRole('tab', { name: 'Steps' }).click();
+    }
 
     // Live: what the agent says arrives over the stream.
     await runner.message(run.runId, 'Reading SHOP-1 and its comments.');
@@ -264,22 +273,27 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
 
     // It ends: the final status, and the result of its finish.
     await runner.finish(run.runId, { summary: 'The brief is ready.' });
-    await expect(page.locator('app-run-status-badge')).toHaveText('Succeeded');
+    await expect(page.getByTestId('run-state')).toHaveText('Completed');
     await expect(page.getByTestId('run-result')).toContainText('The brief is ready.');
     await expect(page.getByTestId('cancel-run')).toHaveCount(0);
-    // Once it ended, the Setup assistant can review it (ADR-0130).
-    await expect(page.getByRole('link', { name: 'Ask the Setup assistant' })).toHaveAttribute(
-      'href',
-      appPath(`/assistant?review=${run.runId}`),
-    );
+    // Once it ended, the Setup assistant can review it (ADR-0130): in the menu of a phone.
+    const ask = page.getByTestId('run-ask-assistant');
+    if (phone) {
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await expect(ask).toHaveText(/Ask about this run/);
+      await page.keyboard.press('Escape');
+      await expect(ask).toHaveCount(0);
+    } else {
+      await expect(ask).toHaveAttribute('href', appPath(`/assistant?review=${run.runId}`));
+    }
     await check(page, testInfo, 'run-succeeded');
 
     // Another turn, cancelled from its page.
     const next = await startConversation('alice', 'Another brief [e2e:hold]');
     await page.goto(appPath(`/runs/${next.run.runId}`));
-    await expect(page.locator('app-run-status-badge')).toHaveText('Running');
+    await expect(page.getByTestId('run-state')).toHaveText('Working');
     await page.getByTestId('cancel-run').click();
-    await expect(page.locator('app-run-status-badge')).toHaveText('Cancelled', { timeout: 30_000 });
+    await expect(page.getByTestId('run-state')).toHaveText('Cancelled', { timeout: 30_000 });
     await expect(page.getByTestId('run-cancelled')).toContainText('This turn was cancelled');
     await check(page, testInfo, 'run-cancelled');
   });

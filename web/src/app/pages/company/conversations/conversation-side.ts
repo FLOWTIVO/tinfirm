@@ -326,7 +326,14 @@ export function costNotes(cost: CostSummary): string[] {
               <li class="flex min-w-0 items-center gap-2">
                 <a
                   class="hover:decoration-primary focus-visible:ring-ring/50 min-w-0 flex-1 truncate rounded-sm underline decoration-1 underline-offset-2 outline-none focus-visible:ring-3 max-lg:py-2.5"
-                  [routerLink]="['/c', companyId(), 'runs', run.id]"
+                  [routerLink]="[
+                    '/c',
+                    companyId(),
+                    'conversations',
+                    conversation().id,
+                    'runs',
+                    run.id,
+                  ]"
                   >Turn {{ run.turnNumber }}<span class="sr-only">, view its run</span></a
                 >
                 <app-time

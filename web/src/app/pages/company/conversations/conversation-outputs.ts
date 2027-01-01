@@ -155,7 +155,14 @@ interface OutputRow {
                   <a
                     class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
                     data-testid="output-run"
-                    [routerLink]="['/c', companyId(), 'runs', o.runId]"
+                    [routerLink]="[
+                      '/c',
+                      companyId(),
+                      'conversations',
+                      conversationId(),
+                      'runs',
+                      o.runId,
+                    ]"
                     >turn {{ turnNumbers()[o.runId] ?? ''
                     }}<span class="sr-only">, view its run</span></a
                   >

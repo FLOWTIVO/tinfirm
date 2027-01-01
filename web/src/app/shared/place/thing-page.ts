@@ -1,4 +1,5 @@
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -63,25 +64,25 @@ export class ThingFoot {}
         size="icon"
         class="shrink-0 text-xl"
         data-testid="page-back"
-        [attr.aria-label]="beside() ? 'Close' : 'Back to ' + backLabel()"
-        [title]="beside() ? 'Close' : backLabel()"
+        [attr.aria-label]="closes() ? 'Close' : 'Back to ' + backLabel()"
+        [title]="closes() ? 'Close' : backLabel()"
         [queryParamsHandling]="keepQuery() ? 'preserve' : null"
         [routerLink]="back()"
       >
-        <ng-icon aria-hidden="true" [name]="beside() ? 'lucideX' : 'lucideArrowLeft'" />
+        <ng-icon aria-hidden="true" [name]="closes() ? 'lucideX' : 'lucideArrowLeft'" />
       </a>
     </ng-template>
     <header
       class="flex min-h-15 shrink-0 items-center gap-2 px-1 md:min-h-16 md:px-2.5"
       [class.border-b]="tabs().length === 0"
     >
-      @if (!beside()) {
+      @if (!closes()) {
         <ng-container [ngTemplateOutlet]="way" />
       }
-      <span class="empty:hidden max-md:hidden" [class.ps-2.5]="beside()"
+      <span class="empty:hidden max-md:hidden" [class.ps-2.5]="closes()"
         ><ng-content select="[thingLead]"
       /></span>
-      <div class="min-w-0 flex-1" [class.ps-2.5]="beside()">
+      <div class="min-w-0 flex-1" [class.ps-2.5]="closes()">
         <h1
           class="truncate text-base leading-[1.375rem] font-bold tracking-tight lg:text-[1.0625rem]"
           data-testid="page-title"
@@ -98,7 +99,7 @@ export class ThingFoot {}
       <div class="flex shrink-0 items-center gap-1 empty:hidden md:gap-2">
         <ng-content select="[thingActions]" />
       </div>
-      @if (beside()) {
+      @if (closes()) {
         <ng-container [ngTemplateOutlet]="way" />
       }
     </header>
@@ -175,9 +176,13 @@ export class ThingPage {
   readonly keepQuery = input(true);
   /** The list stands beside it. */
   readonly beside = input(false);
+  /** It is below another page of the list, such as a run of a conversation: it leads back to that. */
+  readonly deeper = input(false, { transform: booleanAttribute });
   readonly tabs = input<readonly ThingTab[]>([]);
   readonly tab = model('');
 
+  /** The list is in view: what is open closes. */
+  protected readonly closes = computed(() => this.beside() && !this.deeper());
   protected readonly aside = contentChild(ThingAside);
   protected readonly foot = contentChild(ThingFoot);
   private readonly ids = computed(() => this.tabs().map((t) => t.id));

@@ -73,7 +73,11 @@ describe('the routes of the plan (§3 to §5)', () => {
     const list = route('conversations');
     expect(list?.data?.['screen']).toBe('list');
     // A new one and a run are read over the list too, the new one before the list takes its word for an id.
-    expect(list?.children?.map((r) => r.path)).toEqual(['new', ':conversationId']);
+    expect(list?.children?.map((r) => r.path)).toEqual([
+      'new',
+      ':conversationId',
+      ':conversationId/runs/:runId',
+    ]);
     for (const page of list?.children ?? []) expect(page.data?.['screen']).toBe('page');
     expect(list?.children?.[1].canActivate).toBeUndefined();
   });

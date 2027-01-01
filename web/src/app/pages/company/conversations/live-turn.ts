@@ -275,7 +275,7 @@ export function queuedLine(
       <a
         class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
         data-testid="live-turn-run"
-        [routerLink]="['/c', companyId(), 'runs', runId()]"
+        [routerLink]="['/c', companyId(), 'conversations', conversation().id, 'runs', runId()]"
         >View run</a
       >
       @if (r) {

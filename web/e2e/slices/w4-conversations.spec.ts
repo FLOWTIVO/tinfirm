@@ -145,7 +145,7 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     await expect(turn.getByTestId('turn-status')).toContainText('Completed');
     await expect(turn.getByTestId('turn-run')).toHaveAttribute(
       'href',
-      appPath(`/runs/${run.runId}`),
+      appPath(`/conversations/${conversationId}/runs/${run.runId}`),
     );
     await expect(page.getByTestId('conversation-state')).toHaveText('Idle');
     await check(page, testInfo);

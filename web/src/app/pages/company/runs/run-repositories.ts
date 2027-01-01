@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideFolderGit2 } from '@ng-icons/lucide';
+import { lucideExternalLink, lucideFolderGit2 } from '@ng-icons/lucide';
 import type { RunRepository } from '../../../api/generated/models';
 import { commitCount, shortSha } from '../../../shared/run-status';
 
@@ -48,61 +48,77 @@ export function revokedNote(repo: RunRepository): string | null {
 }
 
 /**
- * The workspace of a run (its conversation's repositories, each with its read-only flag and why)
- * with the git result of each once the run has finished: directory, push, commits and head; and
- * where Tinfirm revoked the run's git access while it ran, why (ADR-0116). The change requests are
- * the conversation's outputs.
+ * The workspace of a run (its conversation's repositories) with what became of each: whether it
+ * may only be read and why, its git result once the run has finished, and where Tinfirm revoked
+ * the run's git access while it ran, why (ADR-0116). The change requests are the conversation's
+ * outputs.
  */
 @Component({
   selector: 'app-run-repositories',
   imports: [NgIcon],
-  providers: [provideIcons({ lucideFolderGit2 })],
+  providers: [provideIcons({ lucideExternalLink, lucideFolderGit2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0' },
   template: `
-    <ul class="flex flex-col gap-1" aria-label="Repositories of this run">
+    <ul class="divide-y rounded-xl border" aria-label="Repositories of this run">
       @for (repo of repositories(); track repo.dir) {
         <li
-          class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs"
+          class="flex min-w-0 items-start gap-3 px-3.5 py-2.5 text-[0.8125rem] leading-[1.125rem]"
           data-testid="run-repository"
         >
           <ng-icon
             name="lucideFolderGit2"
-            class="text-muted-foreground shrink-0"
+            class="text-muted-foreground mt-0.5 shrink-0 text-lg"
             aria-hidden="true"
           />
-          <span class="text-foreground font-semibold">{{ repo.repositoryName }}</span>
-          <code
-            class="text-muted-foreground max-w-[14rem] truncate font-mono"
-            [title]="'/workspace/' + repo.dir"
-            >{{ repo.dir }}</code
-          >
-          @if (repo.readOnly) {
-            <span
-              class="text-muted-foreground rounded-full border px-2 font-semibold"
-              data-testid="read-only"
-              [title]="readOnlyWhy(repo)"
-              >Read-only</span
-            >
-          }
-          @if (repo.gitRevoked) {
-            <span
-              class="text-destructive border-destructive/40 rounded-full border px-2 font-semibold"
-              data-testid="git-revoked"
-              >Git access revoked</span
-            >
-          }
-          <span class="text-muted-foreground tabular-nums">{{ result(repo) }}</span>
-          @if (repo.headSha) {
-            <code class="text-muted-foreground font-mono" [title]="repo.headSha"
-              ><span class="sr-only">at </span>{{ sha(repo.headSha) }}</code
-            >
-          }
-          @if (revoked(repo); as note) {
-            <p class="text-muted-foreground basis-full" data-testid="git-revoked-note">
-              {{ note }}
-            </p>
-          }
+          <div class="text-muted-foreground flex min-w-0 flex-1 flex-col gap-0.5">
+            @if (linkOf(repo); as url) {
+              <a
+                class="text-foreground focus-visible:ring-ring/50 flex min-w-0 items-center gap-2 rounded-sm text-sm leading-5 font-semibold outline-none hover:underline focus-visible:ring-3"
+                target="_blank"
+                rel="noopener noreferrer"
+                [href]="url"
+              >
+                <span class="truncate">{{ repo.repositoryName }}</span>
+                <ng-icon
+                  name="lucideExternalLink"
+                  class="text-muted-foreground ms-auto shrink-0"
+                  aria-hidden="true"
+                />
+                <span class="sr-only">(opens in a new tab)</span>
+              </a>
+            } @else {
+              <span class="text-foreground truncate text-sm leading-5 font-semibold">{{
+                repo.repositoryName
+              }}</span>
+            }
+            @if (result(repo); as done) {
+              <span class="tabular-nums">
+                {{ done }}
+                @if (repo.headSha) {
+                  <code class="font-mono text-xs" [title]="repo.headSha"
+                    ><span class="sr-only">at </span>{{ sha(repo.headSha) }}</code
+                  >
+                }
+              </span>
+            }
+            @if (repo.readOnly) {
+              <span data-testid="read-only">{{ readOnlyWhy(repo) }}</span>
+            }
+            @if (!repo.repositoryName.endsWith(repo.dir)) {
+              <span
+                >in <code class="font-mono text-xs">/workspace/{{ repo.dir }}</code></span
+              >
+            }
+            @if (revoked(repo); as note) {
+              <p>
+                <span class="text-destructive font-semibold" data-testid="git-revoked"
+                  >Git access revoked.</span
+                >
+                <span data-testid="git-revoked-note">{{ note }}</span>
+              </p>
+            }
+          </div>
         </li>
       }
     </ul>
@@ -112,19 +128,27 @@ export class RunRepositories {
   readonly repositories = input.required<readonly RunRepository[]>();
   /** The run is still queued or running, so there is no git result yet. */
   readonly active = input(false);
+  /** Where each repository is on its code host, by its id, as the conversation says. */
+  readonly links = input<Readonly<Record<string, string>>>({});
 
   protected readonly sha = shortSha;
 
+  protected linkOf(repo: RunRepository): string | null {
+    return (repo.repositoryId && this.links()[repo.repositoryId]) || null;
+  }
+
+  /** Why Tinfirm does not push it. */
   protected readOnlyWhy(repo: RunRepository): string {
     const cause = repo.readOnlyCause ? READ_ONLY_CAUSES[repo.readOnlyCause] : null;
-    return `${cause ?? 'The agent could only read this repository'}: Tinfirm does not push it`;
+    return cause ?? 'The agent could only read this repository';
   }
 
   protected revoked(repo: RunRepository): string | null {
     return revokedNote(repo);
   }
 
-  protected result(repo: RunRepository): string {
-    return gitResult(repo, this.active());
+  /** One that may only be read has a result only where something was committed. */
+  protected result(repo: RunRepository): string | null {
+    return repo.readOnly && !repo.commits ? null : gitResult(repo, this.active());
   }
 }

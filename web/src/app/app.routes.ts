@@ -70,12 +70,19 @@ export const companyRoutes: Routes = [
         loadComponent: () =>
           import('./pages/company/conversations/conversation-page').then((m) => m.ConversationPage),
       },
+      {
+        path: ':conversationId/runs/:runId',
+        title: 'Run',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/runs/run').then((m) => m.RunPage),
+      },
     ],
   },
+  // The address of a run in mails and chats: it leads to the run under its conversation.
   {
     path: 'runs/:runId',
     title: 'Run',
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/runs/run').then((m) => m.RunPage),
   },
   {
