@@ -7,6 +7,7 @@ import {
   shoot,
   test,
 } from '../fixtures';
+import { openEditorSection } from '../agent-pages';
 
 /**
  * W10, test cases for an agent (ADR-0138), against the real server. Alice saves how a conversation with her own
@@ -86,28 +87,29 @@ test.describe('W10: test cases for an agent', { tag: ['@app', '@phone'] }, () =>
       await page.goto(appPath(`/agents/${agent.id}`));
       await expect(page.getByTestId('agent-tests')).toBeVisible();
       await page.getByTestId('edit-agent').click();
-      const sections = page.getByRole('button', { name: 'All sections' });
-      if (await sections.isVisible()) await sections.click();
-      await page.getByRole('tab').filter({ hasText: 'Instructions' }).click();
+      await openEditorSection(page, 'instructions');
       const markdown = page.getByRole('radio', { name: 'Markdown' });
       if (await markdown.isVisible()) await markdown.click();
       await page
         .locator('#agent-instructions')
         .fill('Answer in one sentence, and comment the cause on the issue.');
-      await page.getByTestId('try-on-tests').click();
-      const panel = page.getByTestId('agent-tests-panel');
-      await expect(panel.getByTestId('test-runs-on')).toContainText(
-        'Runs on your unsaved change of the instructions, over version 1.',
+      await page.getByTestId('save-agent').click();
+      await expect(page.getByTestId('save-panel')).toContainText('What changes');
+      await page.getByTestId('try-first').click();
+      const cases = page.getByTestId('agent-tests-panel');
+      await expect(cases.getByTestId('test-runs-on').first()).toContainText(
+        'Runs your unsaved change of the instructions.',
       );
-      await expect(panel.getByTestId('test-case-request')).toHaveText(request);
-      await expect(panel.getByTestId('run-tests')).toBeDisabled();
-      await panel.getByLabel('Guest checkout').check();
-      await panel.scrollIntoViewIfNeeded();
+      await expect(cases.getByTestId('run-tests')).toBeDisabled();
+      await cases.getByLabel('Pick Guest checkout').check();
       await expectNoAxeViolations(page, testInfo);
       await expectNoHorizontalOverflow(page);
       await capture(page, testInfo, 'editor-try-on-test-cases');
-      await panel.getByTestId('run-tests').click();
-      await expect(panel.getByTestId('latest-test')).toHaveAttribute('data-state', 'RUNNING');
+      await cases.getByTestId('run-tests').click();
+      await expect(cases.locator('[data-case] [data-state]')).toHaveAttribute(
+        'data-state',
+        'RUNNING',
+      );
 
       // The test's turn has the change and the case's words; its comment is held.
       const [started] = (await alice.get(apiPath(`/agents/${agent.id}/tests`))).items;
@@ -123,12 +125,20 @@ test.describe('W10: test cases for an agent', { tag: ['@app', '@phone'] }, () =>
         summary: 'Guests get no session, so checkout has no cart. I commented the cause.',
       });
 
-      // Beside the old result, judged by a person.
-      await panel.getByTestId('compare-test').click();
-      const both = page.getByTestId('test-comparison');
+      // Beside the old result, judged by a person. A phone shows one of the two at a time.
+      await cases.getByTestId('test-case').click();
+      await expect(page.getByTestId('test-case-request')).toContainText(request);
+      const both = page.locator('app-agent-test-case');
+      const side = async (name: string) => {
+        if (testInfo.project.name === 'phone') {
+          await both.locator('app-segmented').getByText(name, { exact: true }).click();
+        }
+      };
+      await side('Before');
       await expect(both.getByTestId('comparison-before')).toContainText(
         'The guest flow never opens a session',
       );
+      await side('This test');
       const after = both.getByTestId('comparison-after');
       await expect(after).toContainText('I commented the cause.');
       await expect(after.getByTestId('result-write')).toContainText('comment on GitHub');
@@ -137,19 +147,23 @@ test.describe('W10: test cases for an agent', { tag: ['@app', '@phone'] }, () =>
       await expect(both.getByTestId('mark-BETTER')).toHaveAttribute('aria-pressed', 'true');
       await expectNoAxeViolations(page, testInfo);
       await capture(page, testInfo, 'comparison');
-      await page.keyboard.press('Escape');
-      await expect(panel.getByTestId('test-mark')).toHaveText('Better than before');
 
       // GitHub saw no comment, and the agent is as it was: the change still waits for its Save.
       expect((await stubs.calls()).filter((c) => JSON.stringify(c).includes(started.id))).toEqual(
         [],
       );
       expect((await alice.get(apiPath(`/agents/${agent.id}`))).version).toBe(1);
-      await expect(page.getByTestId('save-status')).toContainText('Changed:');
+      await page.getByRole('link', { name: 'Back to the test cases' }).click();
+      await expect(cases.locator('[data-case] [data-state]')).toHaveAttribute(
+        'data-mark',
+        'BETTER',
+      );
+      await page.getByRole('link', { name: 'Back to the editor' }).click();
+      await expect(page.getByTestId('save-agent')).toBeEnabled();
 
       // The page of the cases, and the test's own conversation with the way back to the comparison.
       await page.goto(appPath(`/agents/${agent.id}/tests`));
-      await expect(page.getByTestId('latest-test')).toHaveAttribute('data-mark', 'BETTER');
+      await expect(page.locator('[data-case] [data-state]')).toHaveAttribute('data-mark', 'BETTER');
       await expectNoAxeViolations(page, testInfo);
       await expectNoHorizontalOverflow(page);
       await capture(page, testInfo, 'test-cases');
@@ -161,7 +175,8 @@ test.describe('W10: test cases for an agent', { tag: ['@app', '@phone'] }, () =>
       await expectNoHorizontalOverflow(page);
       await capture(page, testInfo, 'test-conversation');
       await page.getByTestId('compare-test').click();
-      await expect(page.getByTestId('test-comparison')).toContainText('I commented the cause.');
+      await expect(page).toHaveURL((url) => url.pathname === appPath(`/agents/${agent.id}/tests`));
+      await expect(page.getByTestId('comparison-after')).toContainText('I commented the cause.');
 
       // A test is no conversation of the list: it is found from its case.
       const listed = (await alice.get(apiPath('/conversations'))).items as { id: string }[];
