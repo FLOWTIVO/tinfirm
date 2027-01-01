@@ -539,6 +539,16 @@ class DecisionStore {
             .list();
     }
 
+    /** The oldest open decision of each conversation that has one. */
+    List<DecisionRow> oldestOpen(Collection<UUID> conversationIds) {
+        return jdbc.sql("SELECT DISTINCT ON (conversation_id) " + COLUMNS + " FROM decision"
+                + " WHERE conversation_id = ANY (CAST(? AS uuid[])) AND status = 'OPEN'"
+                + " ORDER BY conversation_id, created_at, id")
+            .param(ConversationStore.ids(conversationIds))
+            .query(DecisionStore::row)
+            .list();
+    }
+
     /**
      * Locks the conversation's row, as {@link ConversationStore#lock} does: decisions of one conversation are raised
      * and decided one at a time.

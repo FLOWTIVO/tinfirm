@@ -63,6 +63,7 @@ import com.flowtivo.tinfirm.shared.access.CompanyAccessGuard;
 import com.flowtivo.tinfirm.shared.access.CompanyPermission;
 import com.flowtivo.tinfirm.shared.api.model.Conversation;
 import com.flowtivo.tinfirm.shared.api.model.ConversationBinding;
+import com.flowtivo.tinfirm.shared.api.model.ConversationLastLine;
 import com.flowtivo.tinfirm.shared.api.model.ConversationPage;
 import com.flowtivo.tinfirm.shared.api.model.ConversationStartRequest;
 import com.flowtivo.tinfirm.shared.api.model.ConversationSubjectInput;
@@ -117,6 +118,8 @@ class ConversationService {
     private final TurnService turnService;
 
     private final ConversationViews views;
+
+    private final LastLines lastLines;
 
     private final ConversationMessagesImpl messages;
 
@@ -680,7 +683,10 @@ class ConversationService {
         // A trigger's conversation has no person: nobody's conversations are listed by it (§5.13).
         ownerReads.listed(companyId, caller, page.items().stream().map(row -> row.info().personPrincipalId())
             .filter(Objects::nonNull).toList());
-        return new ConversationPage(new ArrayList<>(views.summaries(companyId, page.items())))
+        // What was said in another person's conversation is read by opening it, which is on record for that conversation.
+        Map<UUID, ConversationLastLine> said = view != ConversationView.APP ? Map.of() : lastLines.of(companyId,
+                page.items().stream().filter(row -> !caller.readsAsOwner(row.info().personPrincipalId())).toList());
+        return new ConversationPage(new ArrayList<>(views.summaries(companyId, page.items(), said)))
             .nextCursor(page.nextCursor());
     }
 

@@ -569,6 +569,16 @@ class ConversationStore {
         return oldestFirst;
     }
 
+    /** The newest message of a person or the agent in each conversation that has one, its body's first characters. */
+    List<MessageRow> lastMessages(UUID companyId, Collection<UUID> conversationIds, int characters) {
+        return jdbc.sql("SELECT last.* FROM unnest(CAST(? AS uuid[])) AS listed(id) CROSS JOIN LATERAL (SELECT "
+                + MESSAGE_COLUMNS.replace(" body,", " left(body, ?) AS body,") + " FROM message WHERE company_id = ?"
+                + " AND conversation_id = listed.id AND kind <> 'SYSTEM' ORDER BY created_at DESC, id DESC LIMIT 1) last")
+            .params(ids(conversationIds), characters, companyId)
+            .query(ConversationStore::message)
+            .list();
+    }
+
     /** The first message a person wrote in the conversation. */
     Optional<MessageRow> firstOfPerson(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT " + MESSAGE_COLUMNS + " FROM message WHERE company_id = ? AND conversation_id = ?"

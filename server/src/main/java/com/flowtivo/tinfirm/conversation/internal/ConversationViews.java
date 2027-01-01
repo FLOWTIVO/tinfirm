@@ -45,6 +45,7 @@ import com.flowtivo.tinfirm.shared.api.model.ConversationBinding;
 import com.flowtivo.tinfirm.shared.api.model.ConversationChat;
 import com.flowtivo.tinfirm.shared.api.model.ConversationCost;
 import com.flowtivo.tinfirm.shared.api.model.ConversationEndedReason;
+import com.flowtivo.tinfirm.shared.api.model.ConversationLastLine;
 import com.flowtivo.tinfirm.shared.api.model.ConversationMessage;
 import com.flowtivo.tinfirm.shared.api.model.ConversationPayer;
 import com.flowtivo.tinfirm.shared.api.model.ConversationRepository;
@@ -118,8 +119,9 @@ class ConversationViews {
 
     private final AgentCandidates candidates;
 
-    /** The list's rows, with their agents' and persons' names. */
-    List<ConversationSummary> summaries(UUID companyId, List<ConversationStore.ConversationRow> rows) {
+    /** The list's rows, with their agents' and persons' names and what was said last ({@link LastLines}). */
+    List<ConversationSummary> summaries(UUID companyId, List<ConversationStore.ConversationRow> rows,
+            Map<UUID, ConversationLastLine> lastLines) {
         Map<UUID, String> agentNames = new HashMap<>();
         Set<UUID> people = new HashSet<>();
         Set<UUID> subjectSystems = new HashSet<>();
@@ -167,6 +169,7 @@ class ConversationViews {
                 .failureClass(row.failureClass())
                 .turnCount(info.turnCount())
                 .lastTurnAt(ts(info.lastTurnAt()))
+                .lastLine(lastLines.get(info.id()))
                 .costUsd(spent != null ? spent.costUsd() : null)
                 .tokens(spent != null ? spent.tokens() : null)
                 .contentPurgedAt(ts(row.contentPurgedAt()))
