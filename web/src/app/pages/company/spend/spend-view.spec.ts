@@ -4,53 +4,69 @@ import { provideRouter } from '@angular/router';
 import type { Role, SpendReport } from '../../../api/generated/models';
 import {
   aMember,
+  aModelAccess,
+  aModelSettings,
   anAmounts,
   aServiceIdentity,
   aSpendReport,
   aSpendRow,
 } from '../../../testing/fixtures';
+import { type Answer, Refuse, serve } from '../../../testing/serve';
 import {
   fakeCurrentCompany,
   fakeNotify,
-  problem,
+  fakeScreen,
   provideTestHttp,
-  settle,
+  submitForm,
+  typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { filterCount, filterParams, NO_FILTERS, SpendView } from './spend-view';
+import { MySpend } from './my-spend';
+import { SpendPage } from './spend-page';
 
-const SPEND = '/api/companies/c1/spend';
+const API = '/api/companies/c1';
+const SPEND = `${API}/spend`;
 
-describe('the spend filters', () => {
-  it.each<[string, Partial<typeof NO_FILTERS>, Record<string, string>]>([
-    ['none', {}, {}],
-    [
-      'a payer and a source',
-      { payerId: 'p-bob', source: 'RELAY' },
-      { payerId: 'p-bob', source: 'RELAY' },
+const ROUTES: Record<string, Answer> = {
+  [`GET ${API}/agents`]: { items: [{ id: 'a-ba', name: 'Business analyst' }] },
+  [`GET ${API}/triggers`]: { items: [{ id: 't-1', name: 'Triage new issues' }] },
+  [`GET ${API}/members`]: {
+    items: [
+      aMember({ userId: 'u-bob', principalId: 'p-bob', displayName: 'Bob' }),
+      aMember({ userId: 'u-x', principalId: null, displayName: 'Xavier' }),
     ],
-    ['a model, trimmed', { model: ' claude-sonnet-4-5 ' }, { model: 'claude-sonnet-4-5' }],
-    ['a blank model', { model: '  ' }, {}],
-    [
-      'every one',
-      { payerId: 'p', actorId: 'q', agentId: 'a', triggerId: 't', model: 'm', source: 'GATEWAY' },
-      { payerId: 'p', actorId: 'q', agentId: 'a', triggerId: 't', model: 'm', source: 'GATEWAY' },
-    ],
-  ])('sends only those set: %s', (_, change, params) => {
-    const filters = { ...NO_FILTERS, ...change };
-    expect(filterParams(filters)).toEqual(params);
-    expect(filterCount(filters)).toBe(Object.keys(params).length);
-  });
+  },
+  [`GET ${API}/service-identities`]: {
+    items: [aServiceIdentity({ id: 'p-svc', name: 'svc-reader' })],
+  },
+  [`GET ${API}/model-settings`]: aModelSettings({ monthlyAlertUsd: 2000 }),
+  [`GET ${API}/me/model-access`]: aModelAccess({ principalId: 'p-me' }),
+};
+
+/** A row by conversation, its key as the caller may see it. */
+const conversation = (key: Record<string, unknown>) => ({
+  keys: [{ dimension: 'conversation' as const, folded: false, ...key }],
+  amounts: anAmounts(),
 });
 
-describe('SpendView', () => {
-  let fixture: ComponentFixture<SpendView>;
+describe('the spend', () => {
+  let fixture: ComponentFixture<unknown>;
   let http: HttpTestingController;
   let el: HTMLElement;
+  let routes: Record<string, Answer>;
 
-  async function open(role: Role = 'ADMIN'): Promise<TestRequest> {
+  /** Opens a page with its first report, and returns what it asked for. */
+  async function open(
+    report: Answer = aSpendReport(),
+    {
+      role = 'ADMIN' as Role,
+      rem = 64,
+      page = SpendPage as typeof SpendPage | typeof MySpend,
+    } = {},
+  ): Promise<TestRequest[]> {
+    fakeScreen(rem);
+    routes = { ...ROUTES, [`GET ${SPEND}`]: report };
     TestBed.configureTestingModule({
-      imports: [SpendView],
       providers: [
         provideRouter([]),
         ...provideTestHttp(),
@@ -59,59 +75,66 @@ describe('SpendView', () => {
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(SpendView);
+    fixture = TestBed.createComponent<unknown>(page);
     el = fixture.nativeElement;
-    await settle();
-    answerLists();
-    return http.expectOne((r) => r.url === SPEND);
+    return asked();
   }
 
-  /** The filters' choices: agents and triggers for everyone, people for admins. */
-  function answerLists() {
-    const lists: Record<string, unknown[]> = {
-      '/api/companies/c1/agents': [{ id: 'a-ba', name: 'Business analyst' }],
-      '/api/companies/c1/triggers': [{ id: 't-1', name: 'Triage new issues' }],
-      '/api/companies/c1/members': [
-        aMember({ userId: 'u-bob', principalId: 'p-bob', displayName: 'Bob' }),
-        aMember({ userId: 'u-x', principalId: null, displayName: 'Xavier' }),
-      ],
-      '/api/companies/c1/service-identities': [
-        aServiceIdentity({ id: 'p-svc', name: 'svc-reader' }),
-      ],
-    };
-    for (const [url, items] of Object.entries(lists)) {
-      for (const req of http.match((r) => r.url === url)) req.flush({ items });
-    }
-  }
-
-  async function answer(req: TestRequest, report: SpendReport | null, status = 200) {
-    if (report) req.flush(report);
-    else req.flush(problem(status, 'SPEND_RANGE_INVALID'), { status, statusText: 'Bad Request' });
-    await settle();
+  /** What the page asks the spend for, each request answered. */
+  async function asked(extra: Record<string, Answer> = {}): Promise<TestRequest[]> {
+    const sent = await serve(http, { ...routes, ...extra });
     await fixture.whenStable();
+    return sent.filter((r) => r.request.url === SPEND);
   }
 
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
+    document.querySelector<T>(selector)!;
+  const by = (testId: string) => $(`[data-testid="${testId}"]`);
+  const click = async (selector: string) => {
+    $(selector).click();
+    return asked();
+  };
+  const pick = (selector: string, value: string) => {
+    const select = $<HTMLSelectElement>(selector);
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+  };
+  const show = async () => {
+    submitForm($('#spend-filter-form'));
+    return asked();
+  };
   const rows = () => Array.from(el.querySelectorAll('[data-testid=spend-row]'), (r) => words(r));
-  const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
+  const grouped = (sent: TestRequest[]) => sent.map((r) => r.request.params.get('groupBy'));
 
-  afterEach(() => http.verify());
-
-  it('asks for this month by person, in the browser’s zone', async () => {
-    const req = await open();
-    const params = req.request.params;
-    expect(params.get('groupBy')).toBe('payer');
-    expect(params.get('bucket')).toBe('DAY');
-    expect(params.get('from')).toMatch(/^\d{4}-\d{2}-01$/);
-    expect(params.get('zone')).toBeTruthy();
-    expect(req.request.headers.get('Accept')).toContain('application/json');
-    await answer(req, aSpendReport());
-    expect(rows()).toEqual(['Alice 3 12.4K $4.20', 'Bob 1 12.4K $0.50']);
-    expect(words(q('spend-total'))).toBe('Total 4 12.4K $4.70');
+  afterEach(() => {
+    http.verify();
+    $('.cdk-overlay-container')?.replaceChildren();
+    fixture.destroy();
+    vi.unstubAllGlobals();
   });
 
-  it.each<[string, SpendReport, string[], string | null]>([
-    [
-      'the relay’s share and a subscription',
+  it('asks for this month by person, in the browser’s zone, and for its days', async () => {
+    const sent = await open();
+    expect(grouped(sent)).toEqual(['payer', 'period']);
+    const params = sent[0].request.params;
+    expect(params.get('from')).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(params.get('zone')).toBeTruthy();
+    expect(words(by('spend-total'))).toBe('$4.70');
+    expect(rows()).toEqual([
+      expect.stringContaining('Alice $4.20 3 turns · 12.4K tokens'),
+      expect.stringContaining('Bob $0.50 1 turn · 12.4K tokens'),
+    ]);
+    expect(words(el)).toContain('Admins are told at $2,000 a month.');
+    expect(by('spend-alert').getAttribute('href')).toBe('/c/c1/budgets?open=alerts');
+  });
+
+  it('asks for no days on a phone, which shows none', async () => {
+    expect(grouped(await open(aSpendReport(), { rem: 24 }))).toEqual(['payer']);
+    expect($('app-columns')).toBeNull();
+  });
+
+  it('shows the relay’s share, and the subscriptions in a row of their own', async () => {
+    await open(
       aSpendReport({
         rows: [
           aSpendRow('Alice', { amounts: anAmounts({ relayCostUsd: 1 }) }),
@@ -119,169 +142,181 @@ describe('SpendView', () => {
         ],
         totals: anAmounts({ costUsd: 4.2, relayCostUsd: 1, subscriptionTokens: 5000 }),
       }),
-      [
-        'Alice 3 12.4K $4.20 · $1.00 by Tinfirm’s count',
-        'Bob 3 12.4K $0.00 · 5K subscription tokens',
-      ],
-      '$1.00 of it is Tinfirm’s own count',
-    ],
-    [
-      'another person’s conversations folded for an admin',
+    );
+    expect(words(by('spend-sources'))).toContain('$1.00 of it is Tinfirm’s own count');
+    expect(words(by('spend-sources'))).toContain('Turns on a subscription show the tokens');
+    expect(words(by('spend-subscriptions'))).toContain('On members’ subscriptions No cost');
+    const only = await click('[data-testid=spend-subscriptions]');
+    expect(only[0].request.params.get('source')).toBe('SUBSCRIPTION');
+  });
+
+  it('links a conversation the reader may open, and folds those of others', async () => {
+    await open(
       aSpendReport({
         groupBy: ['conversation'],
+        rows: [
+          conversation({ id: 'cv-bob', key: 'BOB-3', title: 'Mine' }),
+          conversation({ folded: true, personPrincipalId: 'p-bob' }),
+        ],
+      }),
+      { role: 'OWNER' },
+    );
+    expect(rows()[0]).toContain('BOB-3 · Mine');
+    expect(rows()[1]).toContain('Their personal conversations');
+    const links = el.querySelectorAll('[data-testid=spend-row] a');
+    expect(Array.from(links, (a) => a.getAttribute('href'))).toEqual([
+      '/c/c1/conversations/cv-bob',
+    ]);
+  });
+
+  it('opens a person’s own spend by agent, and goes back with the chip', async () => {
+    await open();
+    const opened = await click('[data-testid=spend-row] button');
+    expect(grouped(opened)).toContain('agent');
+    expect(
+      opened.every((r) => r.request.params.get('payerId') === aSpendRow('Alice').keys[0].id),
+    ).toBe(true);
+    expect(words(by('spend-chips'))).toBe('Alice');
+    const back = await click('[data-testid=spend-chip-payerId]');
+    expect(back[0].request.params.has('payerId')).toBe(false);
+  });
+
+  it('groups by a second thing under each row, and per week over time', async () => {
+    await open();
+    await click('[data-testid=spend-then]');
+    pick('select#spend-then', 'agent');
+    const alice = aSpendRow('Alice').keys[0];
+    const both = await serveShow({
+      'payer,agent': aSpendReport({
+        groupBy: ['payer', 'agent'],
         rows: [
           {
             keys: [
-              {
-                dimension: 'conversation',
-                id: 'cv-mine',
-                key: 'ME-1',
-                title: 'Mine',
-                folded: false,
-              },
+              alice,
+              { dimension: 'agent', id: 'a-ba', label: 'Business analyst', folded: false },
             ],
-            amounts: anAmounts(),
-          },
-          {
-            keys: [{ dimension: 'conversation', folded: true, personPrincipalId: 'p-bob' }],
-            amounts: anAmounts(),
+            amounts: anAmounts({ costUsd: 3 }),
           },
         ],
       }),
-      ['ME-1 · Mine 3 12.4K $4.20', 'Their personal conversations 3 12.4K $4.20'],
-      null,
-    ],
-  ])('shows %s', async (_, report, expected, note) => {
-    await answer(await open(), report);
-    expect(rows()).toEqual(expected);
-    if (note) expect(words(q('spend-sources'))).toContain(note);
-    else expect(q('spend-sources')).toBeNull();
+    });
+    expect(grouped(both)).toContain('payer,agent');
+    expect(words(by('spend-part'))).toContain('Business analyst $3.00');
+
+    routes[`GET ${SPEND}`] = aSpendReport({ rows: [] });
+    await click('#spend-group-period');
+    const weekly = await click('#spend-bucket-WEEK');
+    expect(weekly.every((r) => r.request.params.get('bucket') === 'WEEK')).toBe(true);
   });
 
-  it('links a conversation’s key to it, never a folded row', async () => {
-    await answer(
-      await open('OWNER'),
-      aSpendReport({
-        groupBy: ['conversation'],
-        rows: [
-          {
-            keys: [{ dimension: 'conversation', id: 'cv-bob', key: 'BOB-3', folded: false }],
-            amounts: anAmounts(),
-          },
-          {
-            keys: [{ dimension: 'conversation', folded: true, personPrincipalId: 'p-bob' }],
-            amounts: anAmounts(),
-          },
-        ],
-      }),
-    );
-    const links = el.querySelectorAll('[data-testid=spend-row] a');
-    expect(links).toHaveLength(1);
-    expect(links[0].getAttribute('href')).toBe('/c/c1/conversations/cv-bob');
-  });
+  /** Presses "Show", with an answer by what is grouped. */
+  async function serveShow(reports: Record<string, SpendReport>): Promise<TestRequest[]> {
+    submitForm($('#spend-filter-form'));
+    return asked({
+      [`GET ${SPEND}`]: (r: TestRequest) =>
+        reports[r.request.params.get('groupBy') ?? ''] ?? aSpendReport(),
+    });
+  }
 
-  it('says when nothing was spent', async () => {
-    await answer(await open('MEMBER'), aSpendReport({ rows: [], totals: anAmounts({ runs: 0 }) }));
-    expect(words(q('spend-empty'))).toContain('Nothing spent in this range');
-  });
-
-  it('groups by a second thing, and per week over time', async () => {
-    await answer(await open(), aSpendReport());
-    const period = el.querySelector<HTMLInputElement>('#spend-group-period')!;
-    period.click();
-    await settle();
-    const byTime = http.expectOne((r) => r.url === SPEND);
-    expect(byTime.request.params.get('groupBy')).toBe('period');
-    await answer(byTime, aSpendReport({ groupBy: ['period'] }));
-
-    const then = el.querySelector<HTMLSelectElement>('#spend-then')!;
-    then.value = 'agent';
-    then.dispatchEvent(new Event('change'));
-    await settle();
-    const two = http.expectOne((r) => r.url === SPEND);
-    expect(two.request.params.get('groupBy')).toBe('period,agent');
-    await answer(two, aSpendReport({ groupBy: ['period', 'agent'] }));
-
-    const bucket = el.querySelector<HTMLSelectElement>('#spend-bucket')!;
-    bucket.value = 'WEEK';
-    bucket.dispatchEvent(new Event('change'));
-    await settle();
-    const weekly = http.expectOne((r) => r.url === SPEND);
-    expect(weekly.request.params.get('bucket')).toBe('WEEK');
-    await answer(weekly, aSpendReport());
-  });
-
-  it('filters by who paid, the agent and the source, and clears them', async () => {
-    await answer(await open(), aSpendReport());
+  it('filters by who paid, the agent and the source once “Show” is pressed, and clears', async () => {
+    await open();
+    await click('[data-testid=spend-filter]');
     // A member without a principal here is no one to filter by.
-    const payer = el.querySelector<HTMLSelectElement>('#spend-payer')!;
-    expect(Array.from(payer.options, (o) => o.text)).toEqual(['Anyone', 'Bob', 'svc-reader']);
-
-    const pick = async (id: string, value: string) => {
-      const select = el.querySelector<HTMLSelectElement>(id)!;
-      select.value = value;
-      select.dispatchEvent(new Event('change'));
-      await settle();
-      return http.expectOne((r) => r.url === SPEND);
-    };
-    await answer(await pick('#spend-payer', 'p-bob'), aSpendReport());
-    await answer(await pick('#spend-agent', 'a-ba'), aSpendReport());
-    const third = await pick('#spend-source', 'RELAY');
-    expect(third.request.params.get('payerId')).toBe('p-bob');
-    expect(third.request.params.get('agentId')).toBe('a-ba');
-    expect(third.request.params.get('source')).toBe('RELAY');
-    await answer(third, aSpendReport({ rows: [], totals: anAmounts({ runs: 0 }) }));
-    expect(words(q('spend-filters')?.querySelector('summary'))).toBe('Only some · 3 set');
-
-    q('spend-clear-filters')!.click();
-    await settle();
-    const cleared = http.expectOne((r) => r.url === SPEND);
-    expect(cleared.request.params.has('payerId')).toBe(false);
-    expect(cleared.request.params.has('source')).toBe(false);
-    await answer(cleared, aSpendReport());
+    expect(Array.from($<HTMLSelectElement>('#spend-payer').options, (o) => o.text)).toEqual([
+      'Everyone',
+      'Bob',
+      'svc-reader',
+    ]);
+    pick('#spend-payer', 'p-bob');
+    pick('#spend-agent', 'a-ba');
+    pick('#spend-source', 'RELAY');
+    expect(await asked()).toEqual([]);
+    const sent = await show();
+    const params = sent[0].request.params;
+    expect([params.get('payerId'), params.get('agentId'), params.get('source')]).toEqual([
+      'p-bob',
+      'a-ba',
+      'RELAY',
+    ]);
+    expect(Array.from(by('spend-chips').querySelectorAll('button'), (b) => words(b))).toEqual([
+      'Bob',
+      'Business analyst',
+      expect.any(String),
+    ]);
+    await click('[data-testid=spend-filter]');
+    const cleared = await click('[data-testid=spend-clear-filters]');
+    expect(cleared[0].request.params.has('payerId')).toBe(false);
+    expect(by('spend-chips').querySelector('button')).toBeNull();
   });
 
-  it('offers a member no people to filter by', async () => {
-    await answer(await open('MEMBER'), aSpendReport());
-    expect(el.querySelector('#spend-payer')).toBeNull();
-    expect(el.querySelector('#spend-agent')).not.toBeNull();
-    expect(
-      Array.from(el.querySelectorAll<HTMLOptionElement>('#spend-trigger option'), (o) => o.text),
-    ).toEqual(['Any trigger, or none', 'Triage new issues']);
+  it('offers a member no people to filter by, and no alert', async () => {
+    await open(aSpendReport(), { role: 'MEMBER' });
+    await click('[data-testid=spend-filter]');
+    expect($('#spend-payer')).toBeNull();
+    expect(Array.from($<HTMLSelectElement>('#spend-trigger').options, (o) => o.text)).toEqual([
+      'Any, or none',
+      'Triage new issues',
+    ]);
+    expect(by('spend-alert')).toBeNull();
   });
 
   it('refuses a range the server would refuse, before asking', async () => {
-    await answer(await open(), aSpendReport());
-    const from = el.querySelector<HTMLInputElement>('#spend-from')!;
+    await open();
+    await click('[data-testid=spend-days]');
+    const from = $<HTMLInputElement>('#spend-from');
     from.value = '2024-01-01';
     from.dispatchEvent(new Event('change'));
-    await settle();
-    await fixture.whenStable();
-    expect(words(q('spend-range-error'))).toBe('A range covers at most 366 days.');
-    http.expectNone((r) => r.url === SPEND);
-    expect((q('spend-csv') as HTMLButtonElement).disabled).toBe(true);
+    await asked();
+    expect(words(by('spend-range-error'))).toBe('A range covers at most 366 days.');
+    expect((by('spend-show') as HTMLButtonElement).disabled).toBe(true);
+    expect(await show()).toEqual([]);
+  });
+
+  it('says when nothing was spent, and when the filters match nothing', async () => {
+    const nothing = aSpendReport({ rows: [], totals: anAmounts({ runs: 0, costUsd: 0 }) });
+    await open(nothing);
+    expect(words(by('spend-empty'))).toContain('Nothing spent on these days');
+    await click('[data-testid=spend-filter]');
+    typeInto($('#spend-model'), 'gpt-5.4');
+    await show();
+    expect(words(by('spend-empty'))).toContain('Take one away to see more');
   });
 
   it('explains SPEND_RANGE_INVALID from the server', async () => {
-    await answer(await open(), null, 400);
+    await open(new Refuse(400, 'SPEND_RANGE_INVALID'));
     expect(words(el)).toContain('cover at most 366 days');
   });
 
   it('downloads the same rows as CSV', async () => {
-    await answer(await open(), aSpendReport());
+    await open();
     const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
-    const click = vi
+    const saved = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
-    q('spend-csv')!.click();
-    await settle();
-    const csv = http.expectOne((r) => r.url === SPEND && r.headers.get('Accept') === 'text/csv');
-    expect(csv.request.params.get('groupBy')).toBe('payer');
-    csv.flush('payer,runs\nAlice,3\n');
-    await settle();
+    by('spend-csv').click();
+    const sent = await asked({ [`GET ${SPEND}`]: 'payer,runs\nAlice,3\n' });
+    expect(grouped(sent)).toEqual(['payer']);
+    expect(sent[0].request.headers.get('Accept')).toBe('text/csv');
     expect(created).toHaveBeenCalled();
-    expect(click).toHaveBeenCalled();
+    expect(saved).toHaveBeenCalled();
     created.mockRestore();
-    click.mockRestore();
+    saved.mockRestore();
+  });
+
+  describe('of the reader alone', () => {
+    it('asks an admin’s only for what they pay, by agent, beside their budget', async () => {
+      const sent = await open(aSpendReport({ groupBy: ['agent'] }), { page: MySpend });
+      expect(grouped(sent)).toEqual(['agent', 'period']);
+      expect(sent.every((r) => r.request.params.get('payerId') === 'p-me')).toBe(true);
+      expect(words(el)).toContain('Of your $50, resets 1 Nov');
+      expect($('#spend-group-payer')).toBeNull();
+    });
+
+    it('is a page over the accounts on a phone, and over the inbox for a Viewer', async () => {
+      await open(aSpendReport({ groupBy: ['agent'] }), { page: MySpend, rem: 24, role: 'VIEWER' });
+      expect(el.querySelector('header a')?.getAttribute('href')).toBe('/c/c1/inbox');
+      await click('[data-testid=spend-open-filter]');
+      expect(by('spend-filters')).not.toBeNull();
+    });
   });
 });

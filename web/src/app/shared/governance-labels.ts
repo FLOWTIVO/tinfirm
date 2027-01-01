@@ -136,6 +136,7 @@ export function spendKeyLabel(key: SpendKey): string {
     case 'period':
       return key.id ?? key.label ?? '—';
     case 'trigger':
+      return key.label ?? (key.id ? 'A deleted trigger' : 'Started by people');
     case 'agent':
     case 'payer':
     case 'actor':
@@ -157,15 +158,17 @@ export function totalTokens(a: SpendAmounts): number {
   return a.inputTokens + a.outputTokens + a.cachedInputTokens + a.cacheWriteTokens;
 }
 
-/**
- * A row's cost in words: "$4.20", with the relay's share named when there is one, and the tokens of
- * subscriptions, which have no cost.
- */
-export function costPhrase(a: SpendAmounts): string {
-  const parts = [formatUsd(a.costUsd)];
+/** "402 turns · 14.8M tokens". */
+export function usagePhrase(a: SpendAmounts): string {
+  return `${formatCount(a.runs)} ${a.runs === 1 ? 'turn' : 'turns'} · ${formatTokens(totalTokens(a))} tokens`;
+}
+
+/** What of an amount has another source than the gateway's record; empty where nothing has. */
+export function sourcesPhrase(a: SpendAmounts): string {
+  const parts: string[] = [];
   if (a.relayCostUsd > 0) parts.push(`${formatUsd(a.relayCostUsd)} by Tinfirm’s count`);
   if (a.subscriptionTokens > 0) {
-    parts.push(`${formatTokens(a.subscriptionTokens)} subscription tokens`);
+    parts.push(`${formatTokens(a.subscriptionTokens)} tokens on a subscription`);
   }
   return parts.join(' · ');
 }
@@ -215,46 +218,16 @@ export function thresholdsPhrase(values: readonly number[]): string {
 
 // --- A member who leaves -------------------------------------------------------------------------
 
-/** The preview of a removal, one line per thing it changes; empty lines are left out. */
-export function departurePreviewLines(p: {
-  triggersPausing: number;
-  conversationsEnding: number;
-  agentsPassing: number;
-  runnerHostsRemoved: number;
-  accountsRemoved: number;
-  groupsLeft: number;
-}): string[] {
-  const lines: string[] = [];
-  const verb = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const n = p.conversationsEnding;
-  if (n) lines.push(`${plural(n, 'open conversation')} of theirs ${verb(n, 'ends', 'end')}.`);
-  const t = p.triggersPausing;
-  if (t) {
-    lines.push(
-      `${plural(t, 'trigger')} they wrote ${verb(t, 'pauses', 'pause')} until an admin reassigns ${verb(t, 'it', 'them')}.`,
-    );
-  }
-  const a = p.agentsPassing;
-  if (a) lines.push(`${plural(a, 'agent')} they own ${verb(a, 'passes', 'pass')} to the admins.`);
-  const c = p.accountsRemoved;
-  if (c)
-    lines.push(`${plural(c, 'account')} of theirs on systems ${verb(c, 'is', 'are')} removed.`);
-  const h = p.runnerHostsRemoved;
-  if (h) lines.push(`${plural(h, 'personal runner host')} ${verb(h, 'is', 'are')} removed.`);
-  if (p.groupsLeft) lines.push(`They leave ${plural(p.groupsLeft, 'group')}.`);
-  return lines;
-}
-
 /**
  * What an admin does to a system's credential a member who left connected: a token they may have
  * made is stored again, a sign-in that may be theirs signed in again, client credentials they may
  * have created stored again (ADR-0072).
  */
 export const DEPARTURE_CREDENTIAL_FIXES: Record<DepartureCredential['kind'], string> = {
-  TOKEN: 'store a new token',
-  OAUTH: 'sign it in again',
-  CLIENT: 'store new client credentials',
-  APP: 'add the GitHub App’s installation again',
+  TOKEN: 'Store a new token',
+  OAUTH: 'Sign it in again',
+  CLIENT: 'Store new client credentials',
+  APP: 'Add the GitHub App’s installation again',
 };
 
 // --- Retention, holds and erasure ----------------------------------------------------------------
