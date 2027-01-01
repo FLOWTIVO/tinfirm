@@ -74,8 +74,11 @@ export class Field {
       const control = this.host.nativeElement.querySelector(`[id="${id}"]`);
       if (!control) return;
       control.setAttribute('aria-describedby', wrong ? `${id}-error ${id}-help` : `${id}-help`);
-      if (wrong) control.setAttribute('aria-invalid', 'true');
-      else control.removeAttribute('aria-invalid');
+      // The second is what turns the border of an input red.
+      for (const mark of ['aria-invalid', 'data-matches-spartan-invalid']) {
+        if (wrong) control.setAttribute(mark, 'true');
+        else control.removeAttribute(mark);
+      }
     });
   }
 }

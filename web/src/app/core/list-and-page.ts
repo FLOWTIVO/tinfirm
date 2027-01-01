@@ -22,11 +22,11 @@ export interface ListAndPage {
 }
 
 /**
- * For the page that is the parent of `:{param}` and stays while one is open: beside it from 90rem,
- * else under it, so that the way back leads to the same place in the same list. Must be called in
- * an injection context of that route.
+ * For the page that is the parent of `:{param}` and stays while one is open: beside it from 90rem
+ * (`room`), else under it, so that the way back leads to the same place in the same list. Must be
+ * called in an injection context of that route.
  */
-export function listAndPage(param: string): ListAndPage {
+export function listAndPage(param: string, room = THREE_COLUMNS): ListAndPage {
   const router = inject(Router);
   const route = inject(ActivatedRoute);
   const openOf = () => {
@@ -44,7 +44,7 @@ export function listAndPage(param: string): ListAndPage {
     ),
     { initialValue: openOf() },
   );
-  const beside = mediaQuery(THREE_COLUMNS);
+  const beside = mediaQuery(room);
   const shown = computed(() => beside() || !openId());
   const seen = linkedSignal<boolean, boolean>({
     source: shown,

@@ -52,7 +52,7 @@ export class ThingFoot {}
   host: {
     class:
       'bg-card @container flex min-h-0 min-w-0 flex-1 flex-col overflow-clip md:m-3 md:rounded-[20px] md:border',
-    '[class.min-[90rem]:ms-0]': 'beside()',
+    '[class.md:ms-0]': 'beside()',
   },
   template: `
     <ng-template #way>
@@ -62,25 +62,25 @@ export class ThingFoot {}
         size="icon"
         class="shrink-0 text-xl"
         data-testid="page-back"
-        [attr.aria-label]="beside() ? 'Close' : 'Back to ' + backLabel()"
-        [title]="beside() ? 'Close' : backLabel()"
+        [attr.aria-label]="closes() ? 'Close' : 'Back to ' + backLabel()"
+        [title]="closes() ? 'Close' : backLabel()"
         [queryParamsHandling]="keepQuery() ? 'preserve' : null"
         [routerLink]="back()"
       >
-        <ng-icon aria-hidden="true" [name]="beside() ? 'lucideX' : 'lucideArrowLeft'" />
+        <ng-icon aria-hidden="true" [name]="closes() ? 'lucideX' : 'lucideArrowLeft'" />
       </a>
     </ng-template>
     <header
       class="flex min-h-15 shrink-0 items-center gap-2 px-1 md:min-h-16 md:px-2.5"
       [class.border-b]="tabs().length === 0"
     >
-      @if (!beside()) {
+      @if (returns()) {
         <ng-container [ngTemplateOutlet]="way" />
       }
-      <span class="empty:hidden max-md:hidden" [class.ps-2.5]="beside()"
+      <span class="empty:hidden max-md:hidden" [class.ps-2.5]="!returns()"
         ><ng-content select="[thingLead]"
       /></span>
-      <div class="min-w-0 flex-1" [class.ps-2.5]="beside()">
+      <div class="min-w-0 flex-1" [class.ps-2.5]="!returns()">
         <h1
           class="truncate text-base leading-[1.375rem] font-bold tracking-tight lg:text-[1.0625rem]"
           data-testid="page-title"
@@ -97,7 +97,7 @@ export class ThingFoot {}
       <div class="flex shrink-0 items-center gap-1 empty:hidden md:gap-2">
         <ng-content select="[thingActions]" />
       </div>
-      @if (beside()) {
+      @if (closes()) {
         <ng-container [ngTemplateOutlet]="way" />
       }
     </header>
@@ -174,11 +174,19 @@ export class ThingPage {
   readonly keepQuery = input(true);
   /** The list stands beside it. */
   readonly beside = input(false);
+  /**
+   * How it goes away while the list stands beside it: it closes; it stays, where one page of the
+   * list is always open (`none`); or it leads `back` to the page that it is a part of.
+   */
+  readonly leaves = input<'close' | 'none' | 'back'>('close');
   readonly tabs = input<readonly ThingTab[]>([]);
   readonly tab = model('');
 
   protected readonly aside = contentChild(ThingAside);
   protected readonly foot = contentChild(ThingFoot);
+  /** A way back before its name, or a way to close it after its actions. */
+  protected readonly returns = computed(() => !this.beside() || this.leaves() === 'back');
+  protected readonly closes = computed(() => this.beside() && this.leaves() === 'close');
   private readonly ids = computed(() => this.tabs().map((t) => t.id));
 
   protected onKeys(event: KeyboardEvent): void {

@@ -56,7 +56,8 @@ export class RowGroup {
  * A row of a list (ADR-0146), a link or a button: what leads it (`rowLead`: an `app-tile`), a muted
  * line of who or what kind (`rowOver`) with the time at its end, its name, and one line of state and
  * what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
- * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns.
+ * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns. A
+ * time that is not said as how long ago comes as `rowTime`.
  *
  * What acts on the row without opening it stands after it in its `<li class="flex items-center">`.
  */
@@ -84,6 +85,7 @@ export class RowGroup {
         <app-time mode="short" [value]="at" />
       }
       <span class="hidden empty:hidden! @2xl:inline"><ng-content select="[rowMeta]" /></span>
+      <ng-content select="[rowTime]" />
     </span>
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"
@@ -115,11 +117,12 @@ export class Row {
 
 /**
  * A line of settings or facts (ADR-0146): its name, its value under it, and where it leads. A link
- * or a button opens it; a `div` only holds a control (`settingEnd`: a switch, a small button).
+ * or a button opens it; a `div` only holds a control (`settingEnd`: a switch, a small button), and
+ * a `label` the control that the whole line changes.
  */
 @Component({
   // eslint-disable-next-line @angular-eslint/component-selector
-  selector: 'a[app-setting], button[app-setting], div[app-setting]',
+  selector: 'a[app-setting], button[app-setting], div[app-setting], label[app-setting]',
   imports: [NgIcon],
   providers: [provideIcons({ lucideChevronRight })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -133,7 +136,11 @@ export class Row {
     }
     <ng-content select="[settingLead]" />
     <span class="flex min-w-0 flex-1 flex-col">
-      <span class="text-[0.9375rem] leading-5 font-semibold wrap-anywhere">{{ name() }}</span>
+      <span
+        class="leading-5 wrap-anywhere"
+        [class]="mono() ? 'font-mono text-sm font-medium' : 'text-[0.9375rem] font-semibold'"
+        >{{ name() }}</span
+      >
       <span
         class="text-[0.8125rem] leading-[1.125rem] empty:hidden"
         [class]="tones[tone()] + (wrap() ? ' text-pretty' : ' truncate')"
@@ -156,6 +163,8 @@ export class Setting {
   /** One the host provides. */
   readonly icon = input<string>();
   readonly tone = input<Tone>('muted');
+  /** A name that is machine text: a secret's. */
+  readonly mono = input(false, { transform: booleanAttribute });
   /** The value takes the lines it needs. */
   readonly wrap = input(false, { transform: booleanAttribute });
   /** It leads somewhere, which the arrow at its end says. */
