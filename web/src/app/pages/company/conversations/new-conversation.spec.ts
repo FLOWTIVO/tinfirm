@@ -1,9 +1,15 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import type { Agent, AgentReadiness, AgentSummary } from '../../../api/generated/models';
+import type {
+  Agent,
+  AgentReadiness,
+  AgentSummary,
+  ConversationSummary,
+} from '../../../api/generated/models';
 import {
   aConversation,
+  aConversationSummary,
   aJiraSystem,
   aModelAccess,
   aMyAccount,
@@ -21,13 +27,7 @@ import {
   provideTestHttp,
   settle,
 } from '../../../testing/test-helpers';
-import {
-  conversationTitle,
-  NewConversation,
-  readinessNotes,
-  startProblem,
-} from './new-conversation';
-import { HttpErrorResponse } from '@angular/common/http';
+import { NewConversation } from './new-conversation';
 
 const API = '/api/companies/c1';
 const UUID = /^[0-9a-f-]{36}$/;
@@ -46,6 +46,8 @@ describe('NewConversation', () => {
       query?: Record<string, string>;
       /** The readiness is left unanswered: the test answers it. */
       holdReadiness?: boolean;
+      /** The reader's latest conversations. */
+      last?: ConversationSummary[];
     } = {},
   ): Promise<void> {
     TestBed.configureTestingModule({
@@ -74,7 +76,12 @@ describe('NewConversation', () => {
   }
 
   function answer(
-    options: { agent?: Agent; readiness?: AgentReadiness; holdReadiness?: boolean } = {},
+    options: {
+      agent?: Agent;
+      readiness?: AgentReadiness;
+      holdReadiness?: boolean;
+      last?: ConversationSummary[];
+    } = {},
   ): void {
     for (const req of http.match(`${API}/agents/${IDS.agent}`))
       req.flush(options.agent ?? anAgent());
@@ -100,6 +107,9 @@ describe('NewConversation', () => {
     for (const req of http.match((r) => r.url === `${API}/systems`)) {
       req.flush({ items: [aSystem(), aJiraSystem()] });
     }
+    for (const req of http.match((r) => r.url === `${API}/conversations` && r.method === 'GET')) {
+      req.flush({ items: options.last ?? [] });
+    }
   }
 
   afterEach(() => {
@@ -114,8 +124,19 @@ describe('NewConversation', () => {
   const text = (selector: string) =>
     el.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
 
+  /** What is open over the page stands beside it in the document. */
+  const over = (selector: string) => document.querySelector<HTMLElement>(selector);
+  const allOver = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+
+  async function press(selector: string): Promise<void> {
+    document.querySelector<HTMLElement>(selector)!.click();
+    await settle();
+  }
+
+  const boxes = () => allOver('[data-repository] input') as HTMLInputElement[];
+
   function type(selector: string, value: string): void {
-    const input = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+    const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
     input.value = value;
     input.dispatchEvent(new Event('input'));
   }
@@ -126,37 +147,120 @@ describe('NewConversation', () => {
     expect(el.querySelector('[data-testid=no-agents] a')?.getAttribute('href')).toBe(
       '/c/c1/agents/new',
     );
+    expect(el.querySelector('[data-testid=no-agents-assistant]')).toBeNull();
   });
 
-  it('fills who acts and who pays from the agent’s readiness, before the first message', async () => {
+  it('lets the Setup assistant make the first agent', async () => {
+    const assistant = anAgentSummary({ id: 'a-as', name: 'Setup assistant', builtIn: true });
+    await open({ agents: [assistant], query: {} });
+    expect(text('[data-testid=no-agents]')).toContain('The Setup assistant can make your first');
+    await press('[data-testid=no-agents-assistant]');
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ queryParams: { agentId: 'a-as' } }),
+    );
+    expect(text('[data-testid=agent-select]')).toContain('Setup assistant');
+    http.match(`${API}/agents/a-as`).forEach((r) => r.flush(anAgent({ id: 'a-as' })));
+    http.match(`${API}/agents/a-as/readiness`).forEach((r) => r.flush(aReadiness()));
+  });
+
+  it('goes to the agent the reader talked to last, and offers the others', async () => {
+    const agents = [
+      anAgentSummary({ id: 'a-as', name: 'Setup assistant', builtIn: true }),
+      anAgentSummary({ id: 'a-cr', name: 'Code reviewer', status: 'PAUSED' }),
+      anAgentSummary(),
+    ];
+    await open({ agents, query: {}, last: [aConversationSummary()] });
+    await settle();
+    answer();
+    await settle();
+    expect(el.querySelector('[data-testid=agent-select]')!.getAttribute('data-agent')).toBe(
+      IDS.agent,
+    );
+
+    await press('[data-testid=agent-select]');
+    const groups = allOver('[data-group]').map((g) => [
+      g.dataset['group'],
+      [...g.querySelectorAll<HTMLElement>('[data-agent]')].map((a) => a.dataset['agent']),
+    ]);
+    expect(groups).toEqual([
+      ['assistant', ['a-as']],
+      ['recent', [IDS.agent]],
+      ['all', ['a-cr']],
+    ]);
+    expect(over('[data-agent=a-cr]')!.textContent).toContain('Paused');
+    // Three are read at a glance: no search.
+    expect(over('[data-testid=agent-find]')).toBeNull();
+
+    await press('[data-testid=agent-option][data-agent=a-cr]');
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ queryParams: { agentId: 'a-cr' } }),
+    );
+    expect(text('[data-testid=agent-select]')).toContain('Code reviewer');
+    http.match(`${API}/agents/a-cr`).forEach((r) => r.flush(anAgent({ id: 'a-cr' })));
+    http.match(`${API}/agents/a-cr/readiness`).forEach((r) => r.flush(aReadiness()));
+  });
+
+  it('finds an agent by its name or what it does', async () => {
+    const agents = Array.from({ length: 9 }, (_, i) =>
+      anAgentSummary({ id: `a${i}`, name: `Agent ${i}`, description: i === 4 ? 'Briefs' : '' }),
+    );
+    await open({ agents: [anAgentSummary(), ...agents] });
+    await press('[data-testid=agent-select]');
+    type('[data-testid=agent-find]', 'brief');
+    await settle();
+    expect(allOver('[data-testid=agent-option]').map((a) => a.dataset['agent'])).toContain('a4');
+    type('[data-testid=agent-find]', 'nobody');
+    await settle();
+    expect(allOver('[data-testid=agent-option]')).toEqual([]);
+    expect(over('[data-testid=agent-picker]')!.textContent).toContain('No agent of that name');
+  });
+
+  it('says who acts and who pays before the first message, in a line and in whole', async () => {
     await open();
-    const panel = el.querySelector('[data-testid=readiness] [data-testid=who-acts-who-pays]')!;
+    expect(text('[data-testid=who-open]')).toContain('Acts as you, from your budget. $38.20 left.');
+    await press('[data-testid=who-open]');
+    const panel = over('[data-testid=readiness] [data-testid=who-acts-who-pays]')!;
     expect(
       [...panel.querySelectorAll('[data-part=acts] li')].map((li) => li.textContent?.trim()),
     ).toEqual(['GitHub: your own account', 'Jira: connect when first needed']);
     expect(panel.querySelector('[data-part=pays]')?.textContent).toContain(
       'Your budget: $38.20 of $50.00 left',
     );
-    // Jira would be connected first: optional, in orange.
+  });
+
+  it('offers to connect a missing account now, which need not be', async () => {
+    await open();
+    expect(text('[data-testid=readiness-state]')).toBe('Needs your Jira account');
     const connect = el.querySelector('[data-testid=connect-box]')!;
-    expect(connect.textContent).toContain('Connect now, or when the agent first needs it');
+    expect(connect.textContent).toContain('Connect it now, or when the agent first needs it');
     expect(
       connect.querySelector(`[data-system="${IDS.jira}"] [data-testid=connect-sign-in]`),
     ).toBeNull();
-    // The workspace: every repository of the agent, without defaults in the settings.
-    const repos = [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')];
-    expect(repos.map((r) => r.checked)).toEqual([true, true]);
+    type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
+    await settle();
     expect(el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.disabled).toBe(
-      true,
+      false,
     );
   });
 
-  it('presets the subject from the query, with its fields open', async () => {
+  it('presets the subject from the query', async () => {
     await open({
       query: { agentId: IDS.agent, subjectSystemId: IDS.jira, subjectKey: 'SHOP-241' },
     });
-    expect(el.querySelector<HTMLInputElement>('[data-testid=subject-key]')!.value).toBe('SHOP-241');
-    expect(el.querySelector('[data-testid=subject-open]')).toBeNull();
+    expect(text('[data-testid=subject-open]')).toBe('SHOP-241');
+    expect(over('[data-testid=subject]')).toBeNull();
+    await press('[data-testid=subject-open]');
+    expect((over('[data-testid=subject-key]') as HTMLInputElement).value).toBe('SHOP-241');
+    expect((over('#new-subject-system') as HTMLSelectElement).value).toBe(IDS.jira);
+  });
+
+  it('asks for the other half of a query that names only the key', async () => {
+    await open({ query: { agentId: IDS.agent, subjectKey: 'SHOP-241' } });
+    expect((over('[data-testid=subject-key]') as HTMLInputElement).value).toBe('SHOP-241');
+    await press('[data-testid=subject-done]');
+    expect(over('[data-testid=subject-error]')!.textContent).toContain('Pick the system it is in');
   });
 
   it('starts with the first message from the query, which the person may change', async () => {
@@ -168,30 +272,39 @@ describe('NewConversation', () => {
     );
   });
 
-  it('opens what it is about from its chip, and clears it again', async () => {
+  it('takes what it is about from a pasted link, and removes it again', async () => {
     await open();
-    expect(el.querySelector('[data-testid=subject]')).toBeNull();
-    el.querySelector<HTMLButtonElement>('[data-testid=subject-open]')!.click();
+    await press('[data-testid=subject-open]');
+    type('[data-testid=subject-key]', 'https://github.com/acme/shop/pull/57');
     await settle();
-    expect(el.querySelector('[data-testid=subject-key]')).not.toBeNull();
+    expect((over('#new-subject-system') as HTMLSelectElement).value).toBe(IDS.github);
+    await press('[data-testid=subject-done]');
+    expect(over('[data-testid=subject]')).toBeNull();
+    expect(text('[data-testid=subject-open]')).toBe('acme/shop#57');
 
-    el.querySelector<HTMLButtonElement>('[data-testid=subject-close]')!.click();
+    type('[data-testid=first-message]', 'Review it.');
     await settle();
-    expect(el.querySelector('[data-testid=subject]')).toBeNull();
-    el.querySelector<HTMLButtonElement>('[data-testid=subject-open]')!.click();
+    await press('[data-testid=start-conversation]');
+    const req = http.expectOne((r) => r.method === 'POST' && r.url === `${API}/conversations`);
+    expect(req.request.body.subject).toEqual({
+      systemId: IDS.github,
+      key: 'acme/shop#57',
+      url: 'https://github.com/acme/shop/pull/57',
+    });
+    req.flush(problem(500), { status: 500, statusText: 'Server Error' });
     await settle();
-    expect(el.querySelector<HTMLInputElement>('[data-testid=subject-key]')!.value).toBe('');
+
+    await press('[data-testid=subject-open]');
+    await press('[data-testid=subject-remove]');
+    expect(text('[data-testid=subject-open]')).toBe('Issue');
   });
 
-  it('says the title as the first message is typed, and whether it starts now', async () => {
+  it('says the title as the first message is typed', async () => {
     await open();
-    expect(text('[data-testid=readiness-state]')).toBe('Ready to start');
-    expect(text('[data-testid=title-preview]')).toBe(
-      'Markdown. Its first line becomes the conversation’s title.',
-    );
+    expect(el.querySelector('[data-testid=title-preview]')).toBeNull();
     type('[data-testid=first-message]', '\n## Prepare SHOP-241\n\nWith its acceptance criteria.');
     await settle();
-    expect(text('[data-testid=title-preview]')).toBe('Title: Prepare SHOP-241');
+    expect(text('[data-testid=title-preview]')).toBe('Prepare SHOP-241');
   });
 
   it('starts with Ctrl+Enter in the message', async () => {
@@ -214,9 +327,7 @@ describe('NewConversation', () => {
         settings: { ...aReadiness().settings, defaultRepositoryIds: [IDS.docsRepo] },
       }),
     });
-    expect(
-      [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')].map((r) => r.checked),
-    ).toEqual([false, true]);
+    expect(text('[data-testid=repositories-open]')).toBe('acme/docs');
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
@@ -238,15 +349,19 @@ describe('NewConversation', () => {
 
   it('starts without a repository when none is ticked', async () => {
     await open();
-    for (const box of el.querySelectorAll<HTMLInputElement>('[data-repository] input')) {
-      box.checked = false;
-      box.dispatchEvent(new Event('change'));
-    }
-    type('[data-testid=first-message]', 'Explain the checkout.');
+    // The workspace: every repository of the agent, without defaults in the settings.
+    expect(text('[data-testid=repositories-open]')).toBe('2 repositories');
+    await press('[data-testid=repositories-open]');
+    expect(boxes().map((r) => r.checked)).toEqual([true, true]);
+    for (const box of boxes()) box.click();
     await settle();
-    expect(text('[data-testid=no-repository]')).toBe(
+    expect(over('[data-testid=no-repository]')!.textContent!.trim()).toBe(
       'No repository: the agent asks you if it needs one.',
     );
+    await press('[data-testid=repositories-done]');
+    expect(text('[data-testid=repositories-open]')).toBe('No repository');
+    type('[data-testid=first-message]', 'Explain the checkout.');
+    await settle();
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
     expect(start.disabled).toBe(false);
     start.click();
@@ -268,28 +383,20 @@ describe('NewConversation', () => {
     await open({ holdReadiness: true });
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
-    const boxes = () => [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')];
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
     // Until the settings are read, no repository can be ticked, and nothing can be sent.
-    expect(boxes().map((b) => [b.disabled, b.checked])).toEqual([
-      [true, false],
-      [true, false],
-    ]);
+    const chip = el.querySelector<HTMLButtonElement>('[data-testid=repositories-open]')!;
+    expect(chip.disabled).toBe(true);
     expect(start.disabled).toBe(true);
 
     http.expectOne(`${API}/agents/${IDS.agent}/readiness`).flush(withDefault);
     await settle();
-    expect(boxes().map((b) => [b.disabled, b.checked])).toEqual([
-      [false, false],
-      [false, true],
-    ]);
+    await press('[data-testid=repositories-open]');
+    expect(boxes().map((b) => b.checked)).toEqual([false, true]);
     expect(start.disabled).toBe(false);
 
     // The reader's own choice stays when the readiness is read again.
-    boxes()[0].checked = true;
-    boxes()[0].dispatchEvent(new Event('change'));
-    boxes()[1].checked = false;
-    boxes()[1].dispatchEvent(new Event('change'));
+    for (const box of boxes()) box.click();
     await settle();
     (fixture.componentInstance as unknown as { onAccepted(): void }).onAccepted();
     await settle();
@@ -312,16 +419,17 @@ describe('NewConversation', () => {
       .flush(problem(500), { status: 500, statusText: 'Server Error' });
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
-    const boxes = [...el.querySelectorAll<HTMLInputElement>('[data-repository] input')];
-    expect(boxes.map((b) => [b.disabled, b.checked])).toEqual([
+    expect(text('[data-testid=repositories-open]')).toBe('Your default repositories');
+    await press('[data-testid=repositories-open]');
+    expect(boxes().map((b) => [b.disabled, b.checked])).toEqual([
       [false, false],
       [false, false],
     ]);
-    expect(el.querySelector('[data-testid=repositories-from-settings]')?.textContent).toContain(
+    expect(over('[data-testid=repositories-from-settings]')?.textContent).toContain(
       'default repositories',
     );
     // Nothing ticked is no choice here: the start takes the defaults, not "no repository".
-    expect(el.querySelector('[data-testid=no-repository]')).toBeNull();
+    expect(over('[data-testid=no-repository]')).toBeNull();
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
     expect(start.disabled).toBe(false);
     start.click();
@@ -339,13 +447,14 @@ describe('NewConversation', () => {
       .flush(problem(500), { status: 500, statusText: 'Server Error' });
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
-    const box = el.querySelector<HTMLInputElement>('[data-repository] input')!;
+    await press('[data-testid=repositories-open]');
+    const box = boxes()[0];
     box.click();
     await settle();
     box.click();
     await settle();
-    expect(el.querySelector('[data-testid=repositories-from-settings]')).toBeNull();
-    expect(el.querySelector('[data-testid=no-repository]')?.textContent).toContain('No repository');
+    expect(over('[data-testid=repositories-from-settings]')).toBeNull();
+    expect(over('[data-testid=no-repository]')?.textContent).toContain('No repository');
     el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.click();
     await settle();
     const req = http.expectOne(`${API}/conversations`);
@@ -364,7 +473,7 @@ describe('NewConversation', () => {
         settings: { ...aReadiness().settings, systemsOff: [IDS.github] },
       }),
     });
-    expect(el.querySelector('[data-testid=repositories]')).toBeNull();
+    expect(el.querySelector('[data-testid=repositories-open]')).toBeNull();
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
     const start = el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!;
@@ -391,9 +500,10 @@ describe('NewConversation', () => {
         }),
       }),
     });
-    const chips = [...el.querySelectorAll('[data-repository]')];
+    await press('[data-testid=repositories-open]');
+    const chips = allOver('[data-repository]');
     expect(chips.map((c) => c.getAttribute('data-repository'))).toEqual([IDS.docsRepo]);
-    expect(chips[0].textContent).toContain('read-only');
+    expect(chips[0].textContent).toContain('It may only read');
     type('[data-testid=first-message]', 'Prepare SHOP-241, please.');
     await settle();
     el.querySelector<HTMLButtonElement>('[data-testid=start-conversation]')!.click();
@@ -486,80 +596,5 @@ describe('NewConversation', () => {
     await settle();
     // The agent, its readiness and the accounts are read again.
     expect(http.match(`${API}/agents/${IDS.agent}/readiness`)).toHaveLength(1);
-  });
-});
-
-describe('readinessNotes', () => {
-  it('says that the first turn waits for a spent budget', () => {
-    const notes = readinessNotes(
-      aReadiness({
-        payer: {
-          state: 'WAITING',
-          modelAccess: 'BUDGET',
-          models: [],
-          reason: 'BUDGET_SPENT',
-          until: '2026-11-01T00:00:00Z',
-        },
-      }),
-    );
-    expect(notes).toHaveLength(1);
-    expect(notes[0].text).toMatch(
-      /^You can start; the first turn waits until your budget resets on /,
-    );
-  });
-
-  it('refuses a budget whose settings name no model, and says where to choose one', () => {
-    const notes = readinessNotes(
-      aReadiness({
-        payer: { state: 'REFUSED', modelAccess: 'BUDGET', models: [], reason: 'MODEL_REQUIRED' },
-      }),
-    );
-    expect(notes).toEqual([
-      {
-        key: 'payer',
-        tone: 'refused',
-        text: 'Choose a model in your settings of the agent: your budget pays only for a model the company’s gateway serves.',
-      },
-    ]);
-  });
-
-  it('says that no runner host can take it now', () => {
-    const notes = readinessNotes(
-      aReadiness({ hosts: { runnable: false, eligible: 0, reason: 'No runner host is online.' } }),
-    );
-    expect(notes.map((n) => n.text)).toEqual([
-      'No runner host can take it now: No runner host is online. You can start; the first turn waits.',
-    ]);
-  });
-});
-
-describe('conversationTitle', () => {
-  it.each([
-    ['', null],
-    ['  \n\n', null],
-    ['Prepare SHOP-241\nWith its tests.', 'Prepare SHOP-241'],
-    ['\n  # Prepare SHOP-241  \n', 'Prepare SHOP-241'],
-    ['###\nmore', 'Conversation'],
-  ])('makes %j the title %j, as the server does', (message, title) => {
-    expect(conversationTitle(message)).toBe(title);
-  });
-});
-
-describe('startProblem', () => {
-  it.each([
-    [
-      'MODEL_ACCESS_UNAVAILABLE',
-      'GATEWAY_NOT_CONFIGURED',
-      'An admin must set up model access first',
-    ],
-    ['MODEL_ACCESS_UNAVAILABLE', 'MODEL_REQUIRED', 'Choose a model in your settings of the agent'],
-    ['NO_HOST_FOR_CONVERSATION', 'NO_HOST_FOR_CREDENTIALS', 'No runner host may carry'],
-    ['NO_HOST_FOR_CONVERSATION', 'NO_HOST_OF_LEVEL', 'the level of isolation chosen for it'],
-  ])('explains %s with its reason', (code, reason, words) => {
-    const error = new HttpErrorResponse({
-      status: 409,
-      error: { status: 409, code, details: { reason } },
-    });
-    expect(startProblem(error)).toContain(words);
   });
 });

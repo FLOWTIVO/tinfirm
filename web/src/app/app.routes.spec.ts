@@ -46,11 +46,24 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
 
 const route = (path: string) => companyRoutes.find((r) => r.path === path);
 
+/** Every page by its whole path, one inside a list by the list's guards and its own. */
+const pages = new Map(
+  companyRoutes.flatMap((r) => [
+    [r.path, r.canActivate ?? []] as const,
+    ...(r.children ?? []).map(
+      (child) =>
+        [
+          `${r.path}/${child.path}`,
+          [...(r.canActivate ?? []), ...(child.canActivate ?? [])],
+        ] as const,
+    ),
+  ]),
+);
+
 describe('the routes of the plan (§3 to §5)', () => {
   it.each(PLAN)('routes %s, guarded for %s', (path, who) => {
-    const r = route(path);
-    expect(r, path).toBeDefined();
-    const guards = r?.canActivate ?? [];
+    const guards = pages.get(path) ?? [];
+    expect(pages.has(path), path).toBe(true);
     expect(guards.includes(companyAdminGuard)).toBe(who === 'admin');
     expect(guards.includes(companyMemberGuard)).toBe(who === 'member');
     expect(guards.includes(companyWorkerGuard)).toBe(who === 'worker');
@@ -59,12 +72,10 @@ describe('the routes of the plan (§3 to §5)', () => {
   it('opens a conversation inside the list, which stays while it is open (ADR-0145)', () => {
     const list = route('conversations');
     expect(list?.data?.['screen']).toBe('list');
-    expect(list?.children?.map((r) => r.path)).toEqual([':conversationId']);
-    expect(list?.children?.[0].data?.['screen']).toBe('page');
-    expect(list?.children?.[0].canActivate).toBeUndefined();
-    // "New conversation" is a page of its own, before the list takes what follows it.
-    const paths = companyRoutes.map((r) => r.path);
-    expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
+    // A new one and a run are read over the list too, the new one before the list takes its word for an id.
+    expect(list?.children?.map((r) => r.path)).toEqual(['new', ':conversationId']);
+    for (const page of list?.children ?? []) expect(page.data?.['screen']).toBe('page');
+    expect(list?.children?.[1].canActivate).toBeUndefined();
   });
 
   it('builds the trigger pages (W5)', () => {

@@ -77,13 +77,20 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
   }, testInfo) => {
     await page.goto(appPath(`/conversations/new?agentId=${seed.agent.id}`));
     await expect(page.getByRole('heading', { level: 1, name: 'New conversation' })).toBeVisible();
-    await expect(page.getByTestId('agent-select').locator('select')).toHaveValue(seed.agent.id);
-    const panel = page.getByTestId('readiness').getByTestId('who-acts-who-pays');
+    await expect(page.getByTestId('agent-select')).toHaveAttribute('data-agent', seed.agent.id);
+    await page.getByTestId('who-open').click();
+    const readiness = page.getByTestId('readiness');
+    const panel = readiness.getByTestId('who-acts-who-pays');
     await expect(panel.locator('[data-part=acts]')).toContainText('GitHub: your own account');
     await expect(panel.locator('[data-part=acts]')).toContainText('Jira: via Analysts, read-only');
     await expect(panel.locator('[data-part=pays]')).toContainText('Your budget');
     await expect(panel.locator('[data-part=runs]')).toContainText('A company host');
+    await page.keyboard.press('Escape');
+    await expect(readiness).toHaveCount(0);
+    await page.getByTestId('repositories-open').click();
     await expect(page.locator(`[data-repository="${seed.repository.id}"] input`)).toBeChecked();
+    await page.getByTestId('repositories-done').click();
+    await expect(page.getByTestId('repositories')).toHaveCount(0);
     await expect(page.getByTestId('start-conversation')).toBeDisabled();
 
     const message = unique('Summarise SHOP-1 for the release notes', testInfo);

@@ -14,10 +14,13 @@ test.use({ video: 'on' });
 /** Starts a conversation from the new conversation page; answers its id once the page opened it. */
 async function startFromThePage(page: Page, path: string, message: string): Promise<string> {
   await page.goto(path);
-  const panel = page.getByTestId('readiness').getByTestId('who-acts-who-pays');
   // Who acts and who pays, before the first message goes.
+  await page.getByTestId('who-open').click();
+  const panel = page.getByTestId('readiness').getByTestId('who-acts-who-pays');
   await expect(panel.locator('[data-part=acts]')).toContainText('GitHub: your own account');
   await expect(panel.locator('[data-part=pays]')).toContainText('Your budget');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
   await page.getByTestId('first-message').fill(message);
   await page.getByTestId('start-conversation').click();
   await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}$/);
