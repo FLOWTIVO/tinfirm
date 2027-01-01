@@ -128,7 +128,7 @@ export const PLACES: readonly Place[] = [
     icon: 'lucideBrainCircuit',
     note: 'Spend, budgets, models',
     group: 'company',
-    pages: [setup('spend', 'Spend'), setup('model-access', 'Budgets and models')],
+    pages: [setup('spend', 'Spend'), setup('budgets', 'Budgets'), setup('models', 'Models')],
   },
   {
     id: 'people',
@@ -136,7 +136,7 @@ export const PLACES: readonly Place[] = [
     icon: 'lucideUsers',
     note: 'Members, groups, who left',
     group: 'company',
-    pages: [setup('members', 'Members')],
+    pages: [setup('members', 'Members'), setup('groups', 'Groups'), setup('left', 'Left')],
   },
   {
     id: 'security',

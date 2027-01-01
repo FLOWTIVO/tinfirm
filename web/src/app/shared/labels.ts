@@ -99,6 +99,11 @@ export function formatUsd(value: number | null | undefined): string {
   return value === null || value === undefined || !Number.isFinite(value) ? '—' : usd.format(value);
 }
 
+/** "$50", "$12.50": an amount as short as it reads, for a line that sums something up. */
+export function shortUsd(amount: number): string {
+  return Number.isInteger(amount) ? `$${amount.toLocaleString('en-US')}` : formatUsd(amount);
+}
+
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
 /** "1 Nov": the day a budget resets or a wait ends. */

@@ -7,14 +7,9 @@ import {
   aGrantChoice,
   aGroup,
   aGroupRef,
-  aGroupSummary,
-  aGroupUsage,
   aHold,
   aJiraSystem,
-  aMember,
-  aMemberAccount,
   aModelAccess,
-  aModelSettings,
   aMyAccount,
   anAgent,
   anAgentSummary,
@@ -43,6 +38,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { type Answer, answersPath, setupAnswers } from './mock-setup';
 
 /**
  * The API the screenshots run against: the fixtures of the component specs, answered by
@@ -58,25 +54,8 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
   const role = user.memberships[0]?.role;
   const company = `/api/companies/${IDS.company}`;
   const unknown: string[] = [];
-  const members = [
-    aMember({
-      userId: IDS.ownerUser,
-      displayName: 'Olga Owner',
-      email: 'olga@acme.test',
-      role: 'OWNER',
-    }),
-    aMember({
-      userId: IDS.bobUser,
-      displayName: 'Bob Svoboda',
-      email: 'bob@acme.test',
-      role: 'ADMIN',
-    }),
-    aMember(),
-    aMember({ userId: IDS.carolUser, displayName: 'Carol Dvořák', email: 'carol@acme.test' }),
-    aMember({ userId: IDS.daveUser, displayName: 'Dave Malý', email: 'dave@acme.test' }),
-  ];
-
-  const answers: [RegExp, () => unknown][] = [
+  const answers: Answer[] = [
+    ...setupAnswers(company),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],
     [/^\/api\/me\/tokens$/, () => []],
@@ -89,8 +68,6 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     [new RegExp(`^${company}/inbox/dismissals/[^/]+$`), () => null],
     // Nothing switched off: the company runs, no one is suspended, nothing is paused.
     [new RegExp(`^${company}/kill-switches$`), () => noSwitches()],
-    [new RegExp(`^${company}/members$`), () => ({ items: members })],
-    [new RegExp(`^${company}/groups$`), () => ({ items: [aGroupSummary()] })],
     [new RegExp(`^${company}/secrets$`), () => ({ items: [] })],
     [new RegExp(`^${company}/audit-events$`), () => ({ items: [] })],
     [new RegExp(`^${company}/runs/${IDS.run}$`), () => aRun()],
@@ -152,12 +129,6 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     [
       new RegExp(`^${company}/runner-hosts$`),
       () => ({ items: [aRunnerHost(), aPersonalRunnerHost()] }),
-    ],
-    // Model access (W2b).
-    [new RegExp(`^${company}/model-settings$`), () => aModelSettings()],
-    [
-      new RegExp(`^${company}/model-settings/models$`),
-      () => ({ models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'gpt-5.4'] }),
     ],
     // The company's own key (ADR-0065), with its own budget, and the model that tidies memories.
     [
@@ -242,17 +213,8 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
           }),
         ]),
     ],
-    [
-      new RegExp(`^${company}/principals/[^/]+/model-access$`),
-      () => aModelAccess({ principalId: IDS.svcReader }),
-    ],
-    // Members and its Groups tab: each member's accounts, the members who left, each group's
-    // members and what it may use; the agents, shared with the groups, for the agents' pages.
-    [new RegExp(`^${company}/departures$`), () => ({ items: [] })],
-    [new RegExp(`^${company}/members/[^/]+/accounts$`), () => ({ items: [aMemberAccount()] })],
-    [new RegExp(`^${company}/groups/[^/]+$`), () => aGroup()],
     [new RegExp(`^${company}/groups/[^/]+/members/[^/]+$`), () => aGroup()],
-    [new RegExp(`^${company}/groups/[^/]+/usage$`), () => aGroupUsage()],
+    // The agents, shared with the groups, for the agents' pages.
     [new RegExp(`^${company}/agents$`), () => ({ items: [anAgentSummary()] })],
     [new RegExp(`^${company}/agents/[^/]+$`), () => anAgent({ shares: [aGroupRef()] })],
     // Retention (W7): the periods, what the next sweep removes, a hold, and the previews of a
@@ -316,9 +278,9 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
 
   await page.route('**/api/**', async (route: Route) => {
     const url = new URL(route.request().url());
-    const answer = answers.find(([pattern]) => pattern.test(url.pathname));
+    const answer = answers.find(([path]) => answersPath(path, url.pathname));
     if (answer) {
-      await route.fulfill({ json: answer[1]() });
+      await route.fulfill({ json: answer[1](url) });
       return;
     }
     unknown.push(`${route.request().method()} ${url.pathname}`);

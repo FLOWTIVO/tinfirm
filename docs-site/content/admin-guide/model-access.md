@@ -1,6 +1,10 @@
 # Model access and budgets
 
-This page is for a company's Owners and Admins. Every turn of an agent calls a model through the company's model gateway, and someone pays for it. On **Models and spend**, **Budgets and models**, you choose the gateway, set the budgets that pay for turns, and see what they spent. The page has five sections: **Gateway**, **Default budget**, **Members' budgets**, **Where models run**, which says which models may read Confidential and Restricted systems ([Keep sensitive data on your own models](security-levels.md)), and **Spend**.
+This page is for a company's Owners and Admins. Every turn of an agent calls a model through the company's model gateway, and someone pays for it. **Models and spend** in the menu has three tabs:
+
+- **Spend**: what the agents' turns cost, by person, agent, trigger, model or day.
+- **Budgets**: what everyone may spend, the alerts, and each member's, each service account's and the [company key's](#the-company-key) own budget.
+- **Models**: the model gateway, and each of its models: whether it has a price, and where it runs, which says whether it may read Confidential and Restricted systems ([Keep sensitive data on your own models](security-levels.md)).
 
 The operator installs the gateway, adds its providers and models, and connects the company's other services to it: [Run the model gateway](../operator-guide/model-gateway.md).
 
@@ -16,61 +20,67 @@ Each member and each service account has one key at the gateway, with a **budget
 
 ## Set up the gateway
 
-A new company can pay for nothing until its gateway passes a test. Until then, the **Gateway** section says **Model access is not set up**, and every new conversation on a budget is refused: members see **An admin must set up model access first**.
+A new company can pay for nothing until its gateway passes a test. Until then **Models** says **No model gateway yet**, and every new conversation on a budget is refused: members see **An admin must set up model access first**.
 
-1. Open **Model access**. **Gateway** shows where the gateway stands, with three steps: **Choose the model gateway**, **Set it up**, **Test it**.
-2. Under **Which model gateway**, choose the **Gateway**:
-    - **Bundled**: the LiteLLM that comes with this Tinfirm deployment. Nothing to enter. When the deployment bundles none, the page says **This deployment bundles none.** and you cannot choose it.
-    - **Your own LiteLLM**: a LiteLLM your company already runs. Enter its **Admin URL**, where Tinfirm reaches LiteLLM's admin API, and a **Master or admin key**. The key is **Write-only**: it is kept in the company's vault and never shown again, and a new URL needs the key again.
-3. Check the **Default budget** ([below](#default-budget)): setting up saves it with the gateway.
-4. Choose **Set up model access** in the bar at the bottom.
-5. Choose **Test**. The test reaches LiteLLM's admin API, makes sure the company exists there, and lists the models the gateway serves. When it passes, the page says **The gateway answered and serves** so many models, **Turns paid by a budget may start**, and every member and service account gets a key. When it fails, it gives LiteLLM's reason; fix it with the operator, then choose **Test again**.
+1. Open **Models and spend**, **Models**.
+2. Choose where the keys come from:
+    - **The LiteLLM of this deployment**: nothing to enter. When the deployment comes with none, you cannot choose it.
+    - **Your own LiteLLM**: a LiteLLM your company already runs. Enter its **Admin address**, where Tinfirm reaches LiteLLM's admin API, and a **Master or admin key**. The key is kept in the company's vault and never shown again, and a new address needs the key again.
+    - **Keys from your gateway**: [below](#a-gateway-whose-team-makes-the-keys).
+3. Choose **Save and test**. The test reaches LiteLLM's admin API, makes sure the company exists there, and lists the models the gateway serves. When it passes, the gateway is **Ready** and every member and service account gets a key. When it fails, the page gives LiteLLM's reason; fix it with the operator, then choose **Test again**.
+4. Check what everyone may spend, on [Budgets](#default-budget): $50 per 30 days at first.
 
-Once the gateway is **Ready**, the card lists under **Serves** the models people can pick. The **Relay** row shows the address through which runner hosts reach the models; they never see a key.
+From then on **Model gateway** stands first on **Models**, with its state. Its page tests the gateway, changes it, and shows the **Relay address** through which runner hosts reach the models; they never see a key.
+
+A change of the gateway, its address or its key needs a new test, which **Save and test** makes: until it passes, nothing is paid by a budget. A change of the gateway or its address also deletes every key of the company at the former gateway; the new gateway's test makes them again, with the same budgets and models.
+
+The operator decides which addresses your own LiteLLM may have: by default an `https` address on the internet, not inside your network. Ask them when the test refuses the address.
+
+### The models
+
+**Models** lists what the gateway serves, in two groups: **Need you**, which an admin should decide about, and **In use**. Each row says where the model runs and whether it has a price. Choose a row to open the model:
+
+- **Where it runs**: **Cloud**, **Private cloud** or **Self-hosted**. Nobody's answer counts as cloud, and the gateway's own words are there to help you: [Keep sensitive data on your own models](security-levels.md).
+- **Use it without a price**, for a model the gateway has no price for.
+
+**Add a model** says the same of a model the gateway does not list, or of every model that starts with a name: end it with `*`, such as `ollama/*`.
 
 ### Models without a price
 
 A budget is an amount in USD, and the gateway counts what each answer costs. For a model it has no price for, it counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**.
 
-When the gateway serves such models, the **Gateway** section says how many, the section **Models without a price** lists them, and wherever people choose a model it is marked **no price, so no budget pays for it**. Ask the operator to [give them a price](../operator-guide/model-gateway.md#prices-and-provider-keys): 0 is a price, for a model you host yourself. The model leaves the list within two minutes. A subscription may use any model.
+Such a model stands under **Need you** with **No price, so agents can't use it**, and wherever people choose a model it is marked **no price, so no budget pays for it**. Ask the operator to [give it a price](../operator-guide/model-gateway.md#prices-and-provider-keys): 0 is a price, for a model you host yourself. The page follows within two minutes. A subscription may use any model.
 
-If you cannot wait for a price, allow the model by its name:
+If you cannot wait for a price, open the model, turn on **Use it without a price** and choose **Save**. A model that the gateway serves only through a wildcard, such as `openrouter/*`, is not in the list: choose **Add a model** and enter its whole name.
 
-1. Open **Model access**, **Models without a price**.
-2. Turn on the switch of the model. A model that the gateway serves only through a wildcard, such as `openrouter/*`, is not in the list: type its whole name under **Allow a model that is not listed**, then choose **Allow**.
-
-Agents can then use that model, and **no budget limits it**: the provider bills what they use, and **Spend** shows no cost for it. The model pickers then say **no price, so no budget limits it**, and the list shows who allowed it and when. Every other model without a price stays refused, a new one too. Once an allowed model has a price, budgets limit it again. Each change counts from the next request and is in the [audit log](audit-log.md) as `model_without_price.changed`.
+Agents can then use that model, and **no budget limits it**: the provider bills what they use, and **Spend** shows no cost for it. The model pickers then say **no price, so no budget limits it**, and the model's panel says who allowed it and when. Every other model without a price stays refused, a new one too. Once an allowed model has a price, budgets limit it again. Each change counts from the next request and is in the [audit log](audit-log.md) as `model_without_price.changed`.
 
 At a [gateway whose team makes the keys](#a-gateway-whose-team-makes-the-keys), Tinfirm does not see the prices, and the gateway's own budgets decide.
-
-A change of the gateway, its URL or its key needs a new test, and the card says **Test the gateway again**: until it passes, nothing is paid by a budget. A change of the gateway or its URL also deletes every key of the company at the former gateway; the new gateway's test makes them again, with the same budgets and models.
-
-The operator decides which addresses your own LiteLLM may have: by default an `https` address on the internet, not inside your network. Ask them when the test refuses the address.
 
 ## A gateway whose team makes the keys
 
 Some companies run their own model gateway and do not give Tinfirm its admin API. Its team makes a key for each member and service account, with the budget and models it allows, and the gateway enforces them. Tinfirm makes, rotates and deletes no key there: you enter the keys the team made.
 
-1. Under **Which model gateway**, choose **Keys from your gateway** as the **Gateway**.
-2. Enter the **Model URL**, where the relay sends the model requests, each with the key of whoever pays.
-3. Under **Gateway product**, choose **LiteLLM** or **Another gateway**. Tinfirm reads a spent budget in the gateway's own words: LiteLLM's, or another gateway's `402`, or a `429` that speaks of a budget, a quota, a spend limit, credit or billing and not of a rate limit.
-4. Turn on **Members' own keys** when members may enter the key the gateway team gave them themselves, under **Accounts**, **Budget**. Admins always may. A member replaces or removes only a key they entered; one an admin entered is the admin's to change.
-5. Choose **Set up model access**, then **Test**. The test asks the gateway for its model list with a key no gateway issues: a refusal of that key shows the gateway answers. When it passes, the page says **The gateway answered. Turns may start for whoever has a key entered.**, and **Serves** says that each key serves the models its gateway team allows.
-6. Enter each key: **Change budget** on a row of **Members' budgets** opens **Key of** the name. Paste the key and choose **Save key**. Tinfirm asks the gateway whether it knows the key before it keeps it: **The gateway refused this key** means it does not. A key is one payer's: a key already entered for another member, service account or the company is refused. The key is kept in the company's vault and never shown again, only its last four characters. The [company key](#the-company-key) is entered the same way, on its row.
+1. On **Models**, **Model gateway**, choose **Keys from your gateway**.
+2. Enter the **Address of the models**, where the relay sends the model requests, each with the key of whoever pays.
+3. Under **Gateway**, choose **LiteLLM** or **Another gateway**. Tinfirm reads a spent budget in the gateway's own words: LiteLLM's, or another gateway's `402`, or a `429` that speaks of a budget, a quota, a spend limit, credit or billing and not of a rate limit.
+4. Turn on **Members may paste their own key** when members may enter the key the gateway team gave them themselves, under **Accounts**, **Budget**. Admins always may. A member replaces or removes only a key they entered; one an admin entered is the admin's to change.
+5. Choose **Save and test**. The test asks the gateway for its model list with a key no gateway issues: a refusal of that key shows the gateway answers. When it passes, turns may start for whoever has a key entered.
+6. Enter each key: on **Budgets**, choose a row, paste the key into **Key of** the name and choose **Save the key**. Tinfirm asks the gateway whether it knows the key before it keeps it: **The gateway refused this key** means it does not. A key is one payer's: a key already entered for another member, service account or the company is refused. The key is kept in the company's vault and never shown again, only its last four characters. The [company key](#the-company-key) is entered the same way, on its row.
 
 Until a payer has a key, their turns wait with **You have no key at the company's model gateway yet**, and go on once one is entered. Budgets and models are set at the gateway, not here, and the gateway team rotates the keys. When a member or service account is suspended or leaves, Tinfirm stops using their key and records **model_key.revoke_requested** in the audit log: ask the gateway team to revoke it there. Spend is what the relay counted from each turn's answers.
 
-A change of the model URL, or a change to another kind of gateway, forgets every key entered and records **model_key.revoke_requested** for each; a change of the product or of **Members' own keys** keeps them.
+A change of the address, or a change to another kind of gateway, forgets every key entered and records **model_key.revoke_requested** for each; a change of the product or of **Members may paste their own key** keeps them.
 
 ## Default budget
 
-**Default budget** holds the budget and models of every member and service account without their own. A change reaches their keys at once, and a line under the fields says which keys saving reaches.
+**Everyone gets**, first on **Budgets**, is the budget and the models of every member and service account without their own. Choose it to change it; the change reaches their keys at once, and the panel says which keys that are.
 
 | Field | What it sets |
 |---|---|
-| **Budget** | What each key may spend in a period: from $0 to $1,000,000, in dollars and cents |
-| **Period** | How often every key's budget resets: a number from 1 to 9999 and **hours**, **days**, **weeks** or **months**. 30 days at first. |
-| **Models** | **Every model the gateway serves**, or **Only these**, picked from what the gateway serves. A model it no longer serves stays listed, marked **not served now**. |
+| **Amount** | What each key may spend in a period: from $0 to $1,000,000, in dollars and cents |
+| **Every** | How often every key's budget resets: a number from 1 to 9999 and **hours**, **days**, **weeks** or **months**. 30 days at first. |
+| **Models** | **Every model**, or **Only these**, picked from what the gateway serves. A model it no longer serves stays listed, marked **Not served by the gateway now**. |
 
 The period is the company's, for every key, also those with a budget of their own. LiteLLM sets each key's reset from the period and the calendar: 30 days and 1 month reset on the 1st of the month, 7 days on Mondays, 1 day at midnight, hours on the hour, and other numbers of days from midnight of the day the key was made. A new period restarts every key's period. Each budget shows when it resets next.
 
@@ -78,25 +88,23 @@ Limit the models with care. A runtime asks for models on its own, such as Claude
 
 ### Alerts
 
-**Alerts** tell people in their inbox as budgets are spent. They apply to every budget, a key's own or the default, and cap nothing.
+**Alerts at**, beside it, tells people in their inbox as budgets are spent. Alerts apply to every budget, a key's own or the default, and cap nothing.
 
 | Field | What it does |
 |---|---|
-| **Tell people at** | One to three percentages of a budget, 80 and 100 at first. A member is told of their own budget, the Owners and Admins of a service account's, and of everyone's once it is spent. Each percentage is told once per period. |
-| **Tell the admins when a month passes** | An amount of the company's spend in a calendar month (UTC). The Owners and Admins are told once that month when the spend passes it. Leave it empty for no alert. **This month so far** shows the month's spend. |
-
-**Save** in the bar at the bottom saves the gateway, the defaults and the alerts together; **Discard** drops your changes.
+| **Tell a person when they have spent** | One to three percentages of a budget, 80 and 100 at first. A member is told of their own budget, the Owners and Admins of a service account's, and of everyone's once it is spent. Each percentage is told once per period. |
+| **Tell admins when the company passes** | An amount of the company's spend in a calendar month (UTC). The Owners and Admins are told once that month when the spend passes it. Leave it empty for no alert. The line under it shows the month's spend so far. |
 
 ## Members' budgets
 
-**Members' budgets** lists every member, every service account and the **Company key**, with what each spent in the current period. Those near or past the limit come first, then those with their own budget, then those on the default. **Show** filters the list: **All**, **Their own budget**, **Near the limit**, **Spent**; the search finds a name or a member's email.
+**Budgets** lists every member, every service account and the **Company key**, with what each spent of its budget in the current period. Those near or past the limit come first, then those with their own budget, then those on the default. **Near or spent** and **Own budget** narrow the list; the search finds a name or a member's email.
 
-Each row shows its badge, **Own budget** or **The default**, its models, and a bar of what is spent: neutral, from 80 % **Near the limit**, and **Spent** once the budget is used up. Under the bar, when the budget resets, or what is wrong with the key:
+The bar of what is spent is neutral, amber from 80 %, and red once the budget is used up. Beside or under it stands when the budget resets, or what is wrong with the key:
 
 | Note | Meaning |
 |---|---|
-| **Resets** and a day | The key works |
-| **New turns refused until** a day | The budget is spent: LiteLLM refuses the key until the reset |
+| **resets** and a day | The key works |
+| **Spent** | LiteLLM refuses the key until the reset |
 | **Blocked while suspended** | The member or service account is suspended: [Kill switches](kill-switches.md) |
 | **Key error** and a reason | LiteLLM refused the key or did not answer. Tinfirm tries again every 5 minutes. |
 | **No key yet**, **No key until the gateway passes its test** | The key is not made yet |
@@ -105,23 +113,23 @@ The spend is what LiteLLM said at its last reading, every few minutes and after 
 
 ### Change one budget
 
-1. Choose **Change budget** on the row. The dialog **Budget of** the name shows what is **Spent now** and when it **Resets**.
-2. Under **Budget**, choose **The company's default**, or **Their own** (a member) or **Its own** (a service account) and an amount per period.
-3. Under **Models**, choose **The company's default**, or **Only these** and the models.
+1. Choose the row. **Budget of** the name shows what is spent and when it resets.
+2. Choose **The default**, or **Their own** (a member) or **Its own** (a service account) and an **Amount** per period.
+3. Under **Models**, choose **The default**, or **Only these** and the models.
 4. Choose **Save**. The key in LiteLLM follows at once. A raised budget frees a spent key.
 
 A member's own subscription pays for their own work and shows no budget here.
 
 ## The company key
 
-The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: the tidying of agents' memories, whose model is chosen in **Settings**, **Memory** ([Company settings](settings.md)), and the [checks of tool calls](findings.md#check-tool-calls), whose models are chosen under **Findings** (Pro and Enterprise). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Members' budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
+The company has one more key, nobody's. It pays for Tinfirm's own model requests, never for a turn: the tidying of agents' memories, whose model is chosen in **Settings**, **Memory** ([Company settings](settings.md)), and the [checks of tool calls](findings.md#check-tool-calls), whose models are chosen under **Findings** (Pro and Enterprise). Tinfirm makes it once the gateway passed its test. Set its budget and models on its row of **Budgets**, **Company key**, like a member's. Tinfirm replaces it like the other keys; it is never blocked and raises no budget alert.
 
 ## When a budget is spent
 
 1. LiteLLM refuses the key's next model request. The turn that made it fails with **Usage limit reached**.
 2. The payer's next turns wait, each with **Budget spent**: **The budget that pays for this conversation is spent; the turn goes on once it resets.**, and the time of the reset. A new conversation can start, and its first turn waits.
 3. The alert at 100 % tells the member, or the Owners and Admins for a service account.
-4. The turns go on by themselves at the reset, or as soon as you raise the budget: their own on **Members' budgets**, or the default.
+4. The turns go on by themselves at the reset, or as soon as you raise the budget on **Budgets**: their own, or the default.
 
 ## Keys for the company's own services
 
@@ -129,18 +137,18 @@ The bundled gateway also serves the company's own services, such as a script or 
 
 ## Spend
 
-**Spend** shows what the agents' turns cost in this company, by person, agent, trigger and model.
+**Spend** shows what the agents' turns cost in this company. The total of the days you look at stands first, this month at first, with a column for each day.
 
-1. Under **Group the spend by**, choose **Person**, **Agent**, **Trigger**, **Model** or **Time**, and optionally **Then by** a second grouping: **Who paid**, **Who acted**, **Agent**, **Trigger**, **Conversation**, **Model** or **Period**. With a time grouping, **Per** chooses **Days**, **Weeks** or **Months**.
-2. Set **From** and **Until (not included)**: the current month at first, 366 days at most. Days are in your browser's time zone, and a turn counts on the day it ended.
-3. Under **Only some**, filter by **Who paid**, **Who acted**, **Agent**, **Trigger**, **Model** or **Counted from**.
+1. Choose **Person**, **Agent**, **Trigger**, **Model** or **Time**. Each row shows its **Turns**, **Tokens** and **Cost**, with a bar of its share. With **Time**, choose **Days**, **Weeks** or **Months**.
+2. Choose a row to see its own spend by something else: a person's by agent, for example. What you look at stands as a chip; choose the chip to see everything again.
+3. **Filter** sets the rest: **From** and **Until**, both days included, 366 days at most; a second grouping, **Then by**; and only some turns, by **Who paid**, **Who acted**, **Agent**, **Trigger**, **Model** or **Counted from**. Days are in your browser's time zone, and a turn counts on the day it ended.
 
-The table shows each row's **Turns**, **Tokens** and **Cost**, and the **Total**. **Who paid** is the budget that paid; **Who acted** is whose accounts the agent used, which can differ for a trigger.
+**Who paid** is the budget that paid; **Who acted** is whose accounts the agent used, which can differ for a trigger.
 
 | Counted from | What it is |
 |---|---|
 | **The gateway's records** | LiteLLM's record of each request: the cost the budgets count |
 | **Tinfirm's own count** | Where the gateway kept no record, Tinfirm's own count of the turn's tokens, priced at the gateway's prices |
-| **Subscriptions (reported, not metered)** | The tokens a subscription's runner reported, with no cost |
+| **Subscriptions (reported, not metered)** | The tokens a subscription's runner reported, with no cost. They have a row of their own, **On members' subscriptions** |
 
-What you see depends on your role. An Admin sees every turn, with other people's personal conversations summed in one row per person, **Their personal conversations**. An Owner sees each of them by its key, without its title; opening one is a read of that conversation, recorded and shown to its owner. Turns of triggers' conversations show with their titles. **CSV** downloads the rows as shown, and is recorded in the audit log.
+What you see depends on your role. An Admin sees every turn, with other people's personal conversations summed in one row per person, **Their personal conversations**. An Owner sees each of them by its key, without its title; opening one is a read of that conversation, recorded and shown to its owner. Turns of triggers' conversations show with their titles. **Download** saves the rows as shown, as a CSV file, and is recorded in the audit log.

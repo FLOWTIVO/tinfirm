@@ -58,8 +58,8 @@ export class RowGroup {
  * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of
  * 42rem and wider the line of kind moves under the name, and state and time have columns; before the
  * time stands `rowMeta` (whose it is), which shows only there; `rowEnd` stands at the end of a narrow
- * row's first line instead. A short word may follow the name (`rowTag`: a version). A time that is
- * not said as how long ago comes as `rowTime`.
+ * row's first line instead. A short word may follow the name (`rowTag`: a version, "(you)"). A time
+ * that is not said as how long ago comes as `rowTime`.
  *
  * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
  *
@@ -104,6 +104,7 @@ export class RowGroup {
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"
       [class.text-muted-foreground]="off()"
+      [class]="mono() ? 'font-mono text-sm font-medium!' : ''"
       >{{ heading()
       }}<span class="text-muted-foreground ms-1.5 text-[0.8125rem] font-normal empty:hidden"
         ><ng-content select="[rowTag]" /></span
@@ -119,13 +120,15 @@ export class Row {
   /** When it happened last. */
   readonly time = input<string | null>();
   readonly selected = input(false);
+  /** A name that is machine text: a model, an address. */
+  readonly mono = input(false, { transform: booleanAttribute });
   /** Of something that is off, paused or ended. */
   readonly off = input(false, { transform: booleanAttribute });
   /** The note says what the thing is, rather than how it stands: it stays under the name. */
   readonly stacked = input(false, { transform: booleanAttribute });
 
   protected readonly COLUMNS =
-    '@2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]';
+    '@2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:grid-rows-[1fr_auto] @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]';
   protected readonly STACKED =
     '@2xl:grid-cols-[auto_minmax(0,1fr)_auto] @2xl:[grid-template-areas:"lead_title_time"_"lead_note_time"]';
 }

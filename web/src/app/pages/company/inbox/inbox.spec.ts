@@ -268,11 +268,11 @@ describe('Inbox (plan §5)', () => {
       APPROVAL_GIVEN: null,
       RETENTION_OPEN: null,
       BUDGET: '/c/c1/accounts?tab=budget',
-      COMPANY_SPEND: '/c/c1/model-access',
+      COMPANY_SPEND: '/c/c1/spend',
       SPEND_SYNC: null,
       // A new version is accepted here.
       TRIGGER: null,
-      DEPARTURE: '/c/c1/members',
+      DEPARTURE: '/c/c1/left/p-dave',
       CHAT_LINKED: null,
       CHAT_SUBSCRIPTION_SILENT: null,
       SEAT_FALLBACK: null,

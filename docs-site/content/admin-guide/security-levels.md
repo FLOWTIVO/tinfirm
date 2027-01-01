@@ -6,7 +6,7 @@ Everything an agent reads from a system goes to its model: a tool's answer is pa
 
 | Step | What happens |
 |---|---|
-| Confirm where models run | Under **Model access**, **Where models run**, you confirm for each of the gateway's models whether it is **Cloud**, **Private cloud** or **Self-hosted**. A model nobody confirmed counts as **Cloud** |
+| Confirm where models run | Under **Models and spend**, **Models**, you say of each of the gateway's models whether it runs in a **Cloud**, **Private cloud** or **Self-hosted**. A model nobody confirmed counts as **Cloud** |
 | Give systems a level | Each system is **Standard**, **Confidential** or **Restricted**. **Standard** unless you choose another |
 | Conversations keep the level | A conversation takes the highest level of the systems it reads, and keeps it |
 | The model must meet it | At every turn and at every request to the gateway, a model that does not meet the conversation's level is refused, and Tinfirm says why |
@@ -31,14 +31,14 @@ A member's subscription, or a provider key on their own runner host, always coun
 
 ### Confirm where a model runs
 
-1. Open **Model access** and choose **Where models run**.
-2. Each model the gateway serves is listed with what counts now and what Tinfirm suggests, for example *Counts as Cloud · suggested Self-hosted (hosted_vllm at 10.0.4.2)*.
-3. Choose its hosting in the list beside it. **Not confirmed** forgets it, and the model counts as **Cloud** again.
-4. To confirm many models at once, add a prefix that ends in `*`, such as `ollama/*`, with its hosting, and choose **Confirm**. A model's own row wins over a prefix, and a longer prefix over a shorter one.
+1. Open **Models and spend**, **Models**. A model that may run with you asks **Where does it run?** under **Need you**; until you say, it counts as **Cloud**.
+2. Choose the model. Under **Where it runs** stand the three places, and what the gateway says of it, for example *hosted_vllm at 10.0.4.2*.
+3. Choose the place, then **Save**. **No answer of its own** takes yours back.
+4. To say it of many models at once, choose **Add a model** and end its name with `*`, such as `ollama/*`. A model's own answer wins over a prefix, and a longer prefix over a shorter one.
 
 A change counts at once, for the next request of every running turn too. Each change is in the [audit log](audit-log.md) as `model_hosting.changed`.
 
-**Tinfirm suggests, you confirm.** Tinfirm reads the gateway's deployments behind each name (LiteLLM's model list): a provider such as `hosted_vllm` or `ollama`, or an OpenAI-compatible endpoint on a private address, suggests **Self-hosted**; `bedrock`, `azure` or `vertex_ai` suggest **Private cloud**; any other vendor's provider suggests **Cloud**. A name with several deployments gets the weakest of them. Your gateway's operator can also declare a deployment's hosting with `model_info: {tinfirm_hosting: SELF_HOSTED}` in LiteLLM's configuration. A suggestion is only a hint, and never applies by itself: a public address can be your own server, and a private one a proxy in front of a vendor. A gateway whose team makes the keys ([A gateway whose team makes the keys](model-access.md#a-gateway-whose-team-makes-the-keys)) shows no deployments, so you confirm each model yourself.
+**Tinfirm suggests, you confirm.** Tinfirm reads the gateway's deployments behind each name (LiteLLM's model list): a provider such as `hosted_vllm` or `ollama`, or an OpenAI-compatible endpoint on a private address, suggests **Self-hosted**; `bedrock`, `azure` or `vertex_ai` suggest **Private cloud**; any other vendor's provider suggests **Cloud**. A name with several deployments gets the weakest of them. Your gateway's operator can also declare a deployment's hosting with `model_info: {tinfirm_hosting: SELF_HOSTED}` in LiteLLM's configuration. A suggestion is only a hint, and never applies by itself: a public address can be your own server, and a private one a proxy in front of a vendor. A gateway whose team makes the keys ([A gateway whose team makes the keys](model-access.md#a-gateway-whose-team-makes-the-keys)) shows no deployments, so you say it of each model yourself.
 
 !!! warning "Fallbacks at the gateway"
     Tinfirm checks the model each request names. If LiteLLM's router falls back from a self-hosted model to a cloud one, that request goes to the cloud. Confirm a name as **Self-hosted** only when every deployment and fallback behind it is.

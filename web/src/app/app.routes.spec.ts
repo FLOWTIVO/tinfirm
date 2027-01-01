@@ -9,7 +9,12 @@ import {
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { CurrentUser, Role } from './api/generated/models';
 import { agentMatcher, companyRoutes, routes, skillMatcher } from './app.routes';
-import { companyAdminGuard, companyMemberGuard, companyWorkerGuard } from './core/company-guards';
+import {
+  companyAdminGuard,
+  companyMemberGuard,
+  companySpendGuard,
+  companyWorkerGuard,
+} from './core/company-guards';
 import { Session } from './core/session';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { aCurrentUser, aMembership } from './testing/fixtures';
@@ -17,9 +22,10 @@ import { provideTestHttp } from './testing/test-helpers';
 
 /**
  * The pages of the plan's §3 to §5 under `/c/:companyId`, and who reaches each: every member
- * (`member`), every member but a Viewer, who never works (`worker`, ADR-0077), or OWNER and ADMIN.
+ * (`member`), every member but a Viewer, who never works (`worker`, ADR-0077), or OWNER and ADMIN
+ * (`spend` sends everyone else to a page of their own).
  */
-const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'admin'][] = [
+const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'admin' | 'spend'][] = [
   ['inbox', 'everyone'],
   ['conversations', 'everyone'],
   ['conversations/new', 'worker'],
@@ -35,13 +41,18 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['triggers/:triggerId', 'everyone'],
   ['triggers/:triggerId/edit', 'everyone'],
   ['accounts', 'worker'],
+  ['accounts/spend', 'everyone'],
   ['systems', 'admin'],
   ['systems/:systemId', 'everyone'],
   ['service-identities', 'admin'],
   ['service-identities/:principalId', 'admin'],
-  ['model-access', 'admin'],
+  ['spend', 'spend'],
+  ['budgets', 'admin'],
+  ['models', 'admin'],
   ['runner-hosts', 'admin'],
   ['members', 'admin'],
+  ['groups', 'admin'],
+  ['left', 'admin'],
   ['audit', 'admin'],
   ['findings', 'admin'],
   ['findings/:findingId', 'admin'],
@@ -78,20 +89,26 @@ describe('the routes of the plan (§3 to §5)', () => {
     expect(guards.includes(companyAdminGuard)).toBe(who === 'admin');
     expect(guards.includes(companyMemberGuard)).toBe(who === 'member');
     expect(guards.includes(companyWorkerGuard)).toBe(who === 'worker');
+    expect(guards.includes(companySpendGuard)).toBe(who === 'spend');
   });
 
-  it('opens a conversation inside the list, which stays while it is open (ADR-0145)', () => {
-    const list = route('conversations');
-    expect(list?.data?.['screen']).toBe('list');
+  it.each([
     // A new one and a run are read over the list too, the new one before the list takes its word for an id.
-    expect(list?.children?.map((r) => r.path)).toEqual([
-      'new',
-      ':conversationId',
-      ':conversationId/runs/:runId',
-    ]);
-    for (const page of list?.children ?? []) expect(page.data?.['screen']).toBe('page');
-    expect(list?.children?.[1].canActivate).toBeUndefined();
-  });
+    ['conversations', ['new', ':conversationId', ':conversationId/runs/:runId']],
+    ['models', ['gateway']],
+    ['members', [':userId']],
+    ['groups', [':groupId']],
+    ['left', [':principalId']],
+  ])(
+    'opens what is of %s inside the list, which stays while it is open (ADR-0145)',
+    (path, children) => {
+      const list = route(path);
+      expect(list?.data?.['screen']).toBe('list');
+      expect(list?.children?.map((r) => r.path)).toEqual(children);
+      for (const page of list?.children ?? []) expect(page.data?.['screen']).toBe('page');
+      expect(list?.children?.find((r) => r.path === children.at(-1))?.canActivate).toBeUndefined();
+    },
+  );
 
   it('opens an agent and each of its parts inside the list, in one route (ADR-0146)', () => {
     const list = route('agents');
@@ -183,7 +200,7 @@ describe('the routes of the plan (§3 to §5)', () => {
   });
 
   it('keeps no page of the removed domain', () => {
-    for (const path of ['work', 'connections', 'credentials', 'runners', 'groups', 'secrets']) {
+    for (const path of ['work', 'connections', 'credentials', 'runners', 'secrets']) {
       expect(route(path)?.loadComponent, path).toBeUndefined();
       expect(route(path)?.redirectTo, path).toBeDefined();
     }
@@ -248,15 +265,27 @@ describe('navigating the company', () => {
     expect(TestBed.inject(Router).url).toBe('/c/c1/inbox');
   });
 
-  it('sends the paths of before to their pages of now', async () => {
+  it.each([
+    ['secrets', 'settings/secrets'],
+    ['credentials', 'models'],
+    ['members?tab=groups', 'groups'],
+    ['members/departures/p1', 'left/p1'],
+    ['model-access', 'models/gateway'],
+    ['model-access?tab=gateway', 'models/gateway'],
+    ['model-access?tab=budgets', 'budgets'],
+    ['model-access?tab=defaults', 'budgets?open=default'],
+    ['model-access?tab=prices', 'models'],
+    ['model-access?tab=hosting', 'models'],
+    ['model-access?tab=spend', 'spend'],
+  ])('sends %s of before to %s', async (before, now) => {
     const h = await harness('OWNER');
-    await h.navigateByUrl('/c/c1/groups');
-    expect(TestBed.inject(Router).url).toBe('/c/c1/members?tab=groups');
+    await h.navigateByUrl(`/c/c1/${before}`);
+    expect(TestBed.inject(Router).url).toBe(`/c/c1/${now}`);
   });
 
-  it('sends the secrets of before to the settings’ Secrets section', async () => {
-    const h = await harness('OWNER');
-    await h.navigateByUrl('/c/c1/secrets');
-    expect(TestBed.inject(Router).url).toBe('/c/c1/settings/secrets');
+  it('sends a member from the company’s spend to their own', async () => {
+    const h = await harness('MEMBER');
+    await h.navigateByUrl('/c/c1/spend');
+    expect(TestBed.inject(Router).url).toBe('/c/c1/accounts/spend');
   });
 });

@@ -215,8 +215,8 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
           pays, from its
           <a
             class="text-primary font-semibold underline underline-offset-4"
-            [routerLink]="['/c', companyId(), 'model-access']"
-            [queryParams]="{ tab: 'budgets' }"
+            [routerLink]="['/c', companyId(), 'budgets']"
+            [queryParams]="{ open: 'company' }"
             >own budget</a
           >.
         </p>

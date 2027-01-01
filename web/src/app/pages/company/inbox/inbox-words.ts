@@ -551,7 +551,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
                 label: `Open ${b.principalName ?? 'it'}`,
                 commands: ['service-identities', b.principalId],
               }
-            : { label: 'Model access', commands: ['model-access'] }
+            : { label: 'Budgets', commands: ['budgets'], queryParams: { open: b.principalId } }
           : null;
       return {
         kind: 'Budget',
@@ -574,7 +574,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         title: 'The company’s spend crossed its alert amount',
         body: `${formatUsd(s.totalUsd)} this month (${s.month}), over the alert of ${formatUsd(s.alertUsd)}. Nothing is capped.`,
         tone: 'muted',
-        link: { label: 'Model access', commands: ['model-access'] },
+        link: { label: 'Spend', commands: ['spend'] },
         action: null,
       };
     }
@@ -590,7 +590,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
           .filter(Boolean)
           .join(' '),
         tone: 'muted',
-        link: { label: 'Model access', commands: ['model-access'] },
+        link: { label: 'Model gateway', commands: ['models', 'gateway'] },
         action: null,
       };
     }
@@ -674,7 +674,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         title: `${d.name} left the company`,
         body: 'Their checklist is not closed: hand over their triggers and agents, and check their accounts.',
         tone: 'human',
-        link: { label: 'Members', commands: ['members'] },
+        link: { label: 'What they left', commands: ['left', d.principalId] },
         action: null,
       };
     }

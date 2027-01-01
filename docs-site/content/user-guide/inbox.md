@@ -161,10 +161,10 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *{service account} is suspended* | The credentials it borrows act for nothing through it until you resume it (**Open {service account}**) |
 | *{system} stopped sending events* | Slack disabled the app's event subscriptions; re-enable them at Slack |
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
-| *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Model access** |
+| *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Models and spend** |
 | *{server} changed 2 of its tools* (marked **Tools changed**) | An MCP server changed tools somebody had confirmed, so they count as writes: agents ask before they call them, and a read-only credential never does. **Review** opens them; read what each does now and confirm it again ([Confirm what each tool does](../admin-guide/mcp-servers.md#confirm-what-each-tool-does)) |
 | *A serious security finding waits for you* (marked **Security**; Pro and Enterprise) | The review of runs found a run that wrote, without an approval, to a system where its agent had not written for 90 days. **Review** opens the finding; look at what the run did and set its status. It leaves once each serious finding has one ([Findings](../admin-guide/findings.md)) |
-| *{name} left the company* | Their checklist is not closed: hand over their triggers and agents, and check their accounts, under **Members** |
+| *{name} left the company* | The list of what they left is not closed: hand over their triggers and agents, and check their accounts, under **People**, **Left** |
 | *Review what {agent} can reach* | The agent's owner cannot review it: they left, are suspended, or are a Viewer. Review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
 | *{name} joined as a Viewer: every seat was taken* | Free a seat or add seats, then change their role under **Members** |
 | *The licence ends on …* (marked **Licence**) | Ask for the renewal's key; an instance admin enters it |
