@@ -172,6 +172,7 @@ export class AgentEditing {
   readonly adding = signal<string | null>(null);
 
   private readonly tools = signal<Readonly<Record<string, Loaded<SystemTool>>>>({});
+  private readonly toolsAsked = new Map<string, Promise<readonly SystemTool[]>>();
   private readonly repositories = signal<Readonly<Record<string, Loaded<SystemRepository>>>>({});
 
   /** Reads what the systems of the draft serve, each once. */
@@ -184,11 +185,12 @@ export class AgentEditing {
     }
   }
 
+  /** Who asks while they are read gets the same answer: a system added then would have no tool. */
   private ensureTools(companyId: string, systemId: string): Promise<readonly SystemTool[]> {
-    const known = this.tools()[systemId];
-    if (known && known.state !== 'error') return Promise.resolve(known.items);
+    const asked = this.toolsAsked.get(systemId);
+    if (asked && this.tools()[systemId]?.state !== 'error') return asked;
     this.tools.update((t) => ({ ...t, [systemId]: LOADING }));
-    return this.api.invoke(listSystemTools, { companyId, systemId }).then(
+    const read = this.api.invoke(listSystemTools, { companyId, systemId }).then(
       (list) => {
         this.tools.update((t) => ({ ...t, [systemId]: { state: 'ok', items: list.items } }));
         return list.items;
@@ -198,6 +200,8 @@ export class AgentEditing {
         throw error;
       },
     );
+    this.toolsAsked.set(systemId, read);
+    return read;
   }
 
   private ensureRepositories(companyId: string, systemId: string): void {
