@@ -10,7 +10,8 @@
  * {@link com.flowtivo.tinfirm.account.AccountEvents}. It implements the ports
  * {@link com.flowtivo.tinfirm.system.SystemAccounts}, {@link com.flowtivo.tinfirm.principal.PrincipalDependents} and
  * {@link com.flowtivo.tinfirm.company.GroupDependents}: accounts and grants go with their system, their service
- * identity, their leaving member and their group; {@link com.flowtivo.tinfirm.company.MemberAccounts} (a member's
+ * identity, their leaving member and their group; {@link com.flowtivo.tinfirm.principal.BorrowedSystems} (the systems a
+ * service identity acts in); {@link com.flowtivo.tinfirm.company.MemberAccounts} (a member's
  * accounts and their status for admins, I4); and {@link com.flowtivo.tinfirm.vault.SecretKeeper} (a service identity's
  * account secret is not deleted on the Secrets page).
  */

@@ -230,6 +230,16 @@ class AccountIntegrationTest extends IntegrationTest {
             });
         assertThat(admin.get(credentials).json().get("items").get(0).get("serviceAccounts")).singleElement()
             .satisfies(lending -> assertThat(lending.get("name").asString()).isEqualTo("Support agent"));
+        // The list says where each acts, to whoever manages them.
+        assertThat(admin.get(company.path("/service-identities")).json().get("items")).singleElement()
+            .satisfies(identity -> assertThat(identity.get("actsIn")).singleElement().satisfies(system -> {
+                assertThat(system.get("systemId").asString()).isEqualTo(systemId.toString());
+                assertThat(system.get("systemName").asString()).isEqualTo("Jira");
+                assertThat(system.get("bot").asBoolean()).isFalse();
+                assertThat(system.get("status").asString()).isEqualTo("OK");
+                assertThat(system.get("enabled").asBoolean()).isTrue();
+            }));
+        assertThat(member.get(company.path("/service-identities/" + bot)).json().has("actsIn")).isFalse();
         assertThat(auditEvents(owner, company, "credential.lent")).hasSize(1);
 
         // I2 says whom to ask: a member whose own user is the shared credential learns its name; an admin storing a

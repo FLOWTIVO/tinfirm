@@ -1501,7 +1501,7 @@ Whom work acts for (module `principal`): a member of the company, or a service a
 
   | Endpoint (tag `ServiceIdentities`) | Permission | Does |
   |---|---|---|
-  | `GET /service-identities`, `GET /service-identities/{id}` | `VIEW_SERVICE_IDENTITIES` (every member) | Names, descriptions, status and `usableByMe`, by name |
+  | `GET /service-identities`, `GET /service-identities/{id}` | `VIEW_SERVICE_IDENTITIES` (every member) | Names, descriptions, status and `usableByMe`, by name; for OWNER and ADMIN also the groups that may use each and the systems it acts in, each with whether what it borrows there works (`actsIn`) |
   | `POST /service-identities`, `PATCH …/{id}`, `DELETE …/{id}` | `MANAGE_SERVICE_IDENTITIES` (OWNER, ADMIN) | Create; rename and describe (a blank description clears it); delete |
   | `PUT …/{id}/users` | `MANAGE_SERVICE_IDENTITIES` | The groups that may use it, as a whole (at most 100, each the company's: else `400 VALIDATION_FAILED`) |
   | `POST …/{id}/suspend`, `…/resume` | `MANAGE_SERVICE_IDENTITIES` | The kill switch; idempotent |

@@ -9672,6 +9672,12 @@ components:
           nullable: true
           items: { $ref: '#/components/schemas/GroupRef' }
           description: The groups that may use it, by name; OWNER and ADMIN only (null for others)
+        actsIn:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/ServiceIdentitySystem' }
+          description: |
+            The systems it acts in with a credential lent to it there, by name; OWNER and ADMIN only (null for others)
         suspendedAt:
           type: string
           format: date-time
@@ -9685,6 +9691,16 @@ components:
             and when none was typed). Never in the audit chain
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    ServiceIdentitySystem:
+      type: object
+      required: [systemId, systemName, bot, status, enabled]
+      description: A system a service identity acts in, and whether what it borrows there works
+      properties:
+        systemId: { type: string, format: uuid }
+        systemName: { type: string }
+        bot: { type: boolean, description: "It borrows the chat system's bot" }
+        status: { type: string, enum: [OK, RECONNECT, ERROR], description: The credential's }
+        enabled: { type: boolean, description: Whether the credential acts for anyone now }
     ServiceIdentityPage:
       type: object
       required: [items]
