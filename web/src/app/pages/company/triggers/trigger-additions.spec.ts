@@ -5,7 +5,6 @@ import type { InboxTrigger } from '../../../api/generated/models';
 import {
   anInboxItem,
   anInboxTrigger,
-  aTrigger,
   aTriggerPoll,
   aTriggerSummary,
   IDS,
@@ -13,8 +12,8 @@ import {
 import { serve } from '../../../testing/serve';
 import { provideTestHttp, settle } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
+import { InboxRow } from '../inbox/inbox-row';
 import { IdentityTriggers } from './identity-triggers';
-import { InboxTriggerItem } from './inbox-trigger-item';
 import { SystemTriggers } from './system-triggers';
 
 const API = '/api/companies/c1';
@@ -28,15 +27,10 @@ describe('the trigger additions to other pages', () => {
   });
   afterEach(() => http.verify());
 
-  describe('InboxTriggerItem', () => {
-    it.each<[Partial<InboxTrigger>, string, boolean]>([
-      [{ reason: 'PAUSED', detail: 'ACCOUNT_BROKEN' }, 'Paused: an account it acts with', true],
-      [{ reason: 'WAITING', detail: 'COMPANY_STOPPED' }, 'stopped the company’s runs', false],
-      [{ reason: 'WIDENING', detail: null }, 'may do more', true],
-      [{ reason: 'TO_REASSIGN', detail: null }, 'until an admin reassigns it', true],
-      [{ reason: 'WRITE_BACK_DROPPED', count: 1 }, 'A result could not', false],
-    ])('%o', async (trigger, says, orange) => {
-      const fixture = TestBed.createComponent(InboxTriggerItem);
+  describe('a trigger in the inbox', () => {
+    /** Its row, as the inbox shows it. */
+    async function row(trigger: Partial<InboxTrigger>) {
+      const fixture = TestBed.createComponent(InboxRow);
       fixture.componentRef.setInput(
         'item',
         anInboxItem({
@@ -47,65 +41,55 @@ describe('the trigger additions to other pages', () => {
       );
       fixture.componentRef.setInput('companyId', 'c1');
       await settle();
-      // A new version to accept reads the trigger for its versions.
-      for (const req of http.match(`${API}/triggers/t-prepare`)) req.flush(aTrigger());
       await fixture.whenStable();
       const el = fixture.nativeElement as HTMLElement;
-      const link = el.querySelector('[data-testid=inbox-row-link]')!;
-      expect(link.getAttribute('href')).toBe('/c/c1/triggers/t-prepare');
-      expect(words(link)).toBe('Open trigger');
+      return {
+        el,
+        link: el.querySelector('[data-testid=inbox-row-link]')?.getAttribute('href') ?? null,
+        tone: el.getAttribute('data-tone'),
+      };
+    }
+
+    it.each<[Partial<InboxTrigger>, string, boolean]>([
+      [{ reason: 'PAUSED', detail: 'ACCOUNT_BROKEN' }, 'Paused: an account it acts with', true],
+      [{ reason: 'WAITING', detail: 'COMPANY_STOPPED' }, 'stopped the company’s runs', false],
+      [{ reason: 'TO_REASSIGN', detail: null }, 'until an admin reassigns it', true],
+      [{ reason: 'WRITE_BACK_DROPPED', count: 1 }, 'A result could not', false],
+    ])('%o', async (trigger, says, orange) => {
+      const { el, link, tone } = await row(trigger);
+      expect(link).toBe('/c/c1/triggers/t-prepare');
       expect(words(el)).toContain('Prepare assigned issues');
       expect(words(el)).toContain(says);
-      expect(el.querySelector('[data-testid=inbox-notice]')?.getAttribute('data-tone')).toBe(
-        orange ? 'human' : 'muted',
-      );
+      expect(tone).toBe(orange ? 'human' : 'muted');
+    });
+
+    it('opens a new version to accept in the inbox', async () => {
+      const { el, link, tone } = await row({ reason: 'WIDENING' });
+      expect(link).toBeNull();
+      expect(el.querySelector('[data-testid=inbox-row-open]')).not.toBeNull();
+      expect(words(el)).toContain('may do more');
+      expect(tone).toBe('human');
     });
 
     it('takes the notes to review straight to the trigger’s memory', async () => {
-      const fixture = TestBed.createComponent(InboxTriggerItem);
-      fixture.componentRef.setInput(
-        'item',
-        anInboxItem({
-          kind: 'TRIGGER',
-          decision: null,
-          trigger: anInboxTrigger({ reason: 'MEMORY_REVIEW', detail: null, count: 2 }),
-        }),
-      );
-      fixture.componentRef.setInput('companyId', 'c1');
-      await settle();
-      await fixture.whenStable();
-      const el = fixture.nativeElement as HTMLElement;
-      const link = el.querySelector('[data-testid=inbox-row-link]')!;
-      expect(link.getAttribute('href')).toBe('/c/c1/triggers/t-prepare#memory');
-      expect(words(link)).toBe('Review notes');
+      const { el, link, tone } = await row({ reason: 'MEMORY_REVIEW', count: 2 });
+      expect(link).toBe('/c/c1/triggers/t-prepare#memory');
       expect(words(el)).toContain('2 notes for its memory wait for your review');
-      expect(el.querySelector('[data-testid=inbox-notice]')?.getAttribute('data-tone')).toBe(
-        'human',
-      );
+      expect(tone).toBe('human');
     });
-  });
 
-  it('takes rounds that wait for a person to the trigger’s firings (ADR-0140)', async () => {
-    const fixture = TestBed.createComponent(InboxTriggerItem);
-    fixture.componentRef.setInput(
-      'item',
-      anInboxItem({
-        kind: 'TRIGGER',
-        decision: null,
-        trigger: anInboxTrigger({ reason: 'ROUNDS_ENDED', detail: 'acme/shop#2', count: 3 }),
-      }),
-    );
-    fixture.componentRef.setInput('companyId', 'c1');
-    await settle();
-    await fixture.whenStable();
-    const el = fixture.nativeElement as HTMLElement;
-    const link = el.querySelector('[data-testid=inbox-row-link]')!;
-    expect(link.getAttribute('href')).toBe('/c/c1/triggers/t-prepare#firings');
-    expect(words(link)).toBe('Open its firings');
-    expect(words(el)).toContain(
-      'Other agents woke it 3 times on acme/shop#2: it waits until a person lets it go on',
-    );
-    expect(el.querySelector('[data-testid=inbox-notice]')?.getAttribute('data-tone')).toBe('human');
+    it('takes rounds that wait for a person to the trigger’s firings (ADR-0140)', async () => {
+      const { el, link, tone } = await row({
+        reason: 'ROUNDS_ENDED',
+        detail: 'acme/shop#2',
+        count: 3,
+      });
+      expect(link).toBe('/c/c1/triggers/t-prepare#firings');
+      expect(words(el)).toContain(
+        'Other agents woke it 3 times on acme/shop#2: it waits until a person lets it go on',
+      );
+      expect(tone).toBe('human');
+    });
   });
 
   describe('IdentityTriggers', () => {

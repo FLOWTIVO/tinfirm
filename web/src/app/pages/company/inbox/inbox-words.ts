@@ -24,6 +24,7 @@ import type { QueuedRun } from '../../../shared/queue-reason';
 import { failureClassLabel, stoppedAtTimeLimit } from '../../../shared/run-status';
 import { formatDay, formatUsd } from '../../../shared/labels';
 import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
+import { formatRelative } from '../../../shared/time';
 import { joinWords, plural } from '../../../shared/words';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
@@ -65,8 +66,6 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
 export interface InboxGroupView {
   readonly key: InboxGroup;
   readonly title: string;
-  /** What the group holds, beside its title. */
-  readonly hint: string;
   /** What the group says while its pill shows it alone, empty. */
   readonly empty: string;
   /** Its pill's value in the URL (`?show=`). */
@@ -79,14 +78,12 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
   {
     key: 'needs',
     title: 'Needs you',
-    hint: 'Longest waiting first. Answer in the row, or open an item for the whole card.',
     empty: 'Nothing needs you now.',
     param: 'needs',
   },
   {
     key: 'turns',
     title: 'Stopped',
-    hint: 'Turns that failed or wait. Nothing here needs a decision.',
     empty: 'No turn stopped.',
     param: 'stopped',
   },
@@ -95,7 +92,6 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
     // its second approver. None needs the reader; each is where they take their approval back.
     key: 'given',
     title: 'You approved',
-    hint: 'Waiting for a second approver. Nothing here needs you; open one to take your approval back.',
     empty: 'No approval of yours waits for a second approver.',
     param: 'approved',
     rare: true,
@@ -103,7 +99,6 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
   {
     key: 'notices',
     title: 'Notices',
-    hint: 'For your information. Dismiss one you have read: it comes back if it changes.',
     empty: 'No notices.',
     param: 'notices',
   },
@@ -805,6 +800,15 @@ export function waitedText(since: string, now = Date.now()): string {
 export function approvedText(since: string, now = Date.now()): string {
   const waited = waitedText(since, now);
   return waited === 'waiting' ? 'approved' : `${waited.replace(/^waiting/, 'approved')} ago`;
+}
+
+/** Since when an item is there, in words: what waits for the reader, what they approved, what was told. */
+export function sinceText(item: InboxItem): string {
+  if (item.kind === 'APPROVAL_GIVEN') return approvedText(item.since);
+  if (INBOX_KIND_GROUPS[item.kind] === 'needs') return waitedText(item.since);
+  const at = new Date(item.since);
+  const ago = Number.isNaN(at.getTime()) ? '' : formatRelative(at);
+  return item.kind === 'NOTIFICATION' ? `wrote to you ${ago}`.trim() : ago;
 }
 
 /** What a row collapses to once the reader acted on it: "Answered · 2.4 · Analyst goes on". */

@@ -324,7 +324,13 @@ let nextId = 0;
                          while this button is enabled, and a [disabled] that followed the token
                          would lag behind a token pasted just before Enter by one change detection:
                          the Enter would be lost. An empty token is ignored on submit. -->
-                    <button hlmBtn size="sm" type="submit" class="h-9" [disabled]="busy()">
+                    <button
+                      hlmBtn
+                      size="sm"
+                      type="submit"
+                      class="h-9 max-md:h-11"
+                      [disabled]="busy()"
+                    >
                       @if (busy()) {
                         <hlm-spinner aria-hidden="true" />
                       }

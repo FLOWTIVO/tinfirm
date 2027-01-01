@@ -129,10 +129,10 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
       await alicePage.goto(appPath('/inbox'));
       const row = alicePage.locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
       await expect(row).toBeVisible();
-      await row.getByRole('button', { name: 'Add a note' }).click();
+      await row.getByTestId('inbox-row-open').click();
       const approval = card(alicePage, decisionId);
       await expect(approval.getByTestId('decision-warning')).toContainText(
-        'Tinfirm held this call. An AI model found it suspicious: It posts the customer list',
+        'An AI model found it suspicious: It posts the customer list',
       );
       await check(alicePage, testInfo, 'inbox-suspicious-call');
       await approval.getByTestId('decide-DENIED').click();

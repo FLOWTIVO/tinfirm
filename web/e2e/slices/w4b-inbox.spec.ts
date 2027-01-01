@@ -11,9 +11,9 @@ import {
 
 /**
  * W4b, decisions and the inbox (the plan §4.1, §5 and §8), against the real server: the scripted runner raises an
- * approval and a question in Alice's conversations, and Alice decides them from the inbox: the approval opened in
- * place with the keyboard, the question in its whole card. Each row of what needs her collapses to what she did. At
- * a glance, the inbox also shows a paused trigger of hers (W5) and her Slack link (W6). Her inbox also holds what
+ * approval and a question in Alice's conversations, and Alice decides them from the inbox: each opens from its row
+ * (ADR-0146), beside the list on a computer and over it on a phone, the approval with the keyboard alone. Each row
+ * of what needs her collapses to what she did. At a glance, the inbox also shows a paused trigger of hers (W5) and her Slack link (W6). Her inbox also holds what
  * other specs left, so each test finds its own row by its decision or its conversation.
  */
 
@@ -24,14 +24,22 @@ function decisionOf(ack: { payload?: unknown }): string {
   return id!;
 }
 
-/** A decision's row of what needs the reader, folded or open in place. */
+/** A decision's row of what needs the reader. */
 function need(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
 }
 
-/** A decision's whole card, once its row is open. */
+/** A decision, once it is open. */
 function card(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=decision][data-decision-id="${decisionId}"]`);
+}
+
+/** Opens a decision from its row: beside the list, or over it on a phone. */
+async function open(page: Page, decisionId: string): Promise<Locator> {
+  await need(page, decisionId).getByTestId('inbox-row-open').click();
+  const opened = card(page, decisionId);
+  await expect(opened).toBeVisible();
+  return opened;
 }
 
 /** A review screenshot of the whole page at its full height. */
@@ -58,27 +66,33 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
 
     await page.goto(appPath('/inbox'));
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-    await expect(page.getByTestId('inbox-filters').locator('[data-filter=needs]')).toBeVisible();
+    await expect(page.getByTestId('inbox-filters').getByText('Needs you')).toBeVisible();
     const row = need(page, decisionId);
     await expect(row).toBeVisible();
     await expect(row.getByTestId('inbox-row-conversation')).toContainText(conversation.key);
-    await expect(row.getByTestId('inbox-quick-APPROVED')).toBeVisible();
+    await expect(row).toContainText('Wants to comment on acme/shop#1');
     await expectNoAxeViolations(page, testInfo);
     await expectNoHorizontalOverflow(page);
 
-    // The keyboard alone: open it in place, the note, then Approve.
-    await row.getByRole('button', { name: 'Add a note' }).focus();
+    // The keyboard alone: open it, the note, then Approve, past what only leaves it.
+    await row.getByTestId('inbox-row-open').focus();
     await page.keyboard.press('Enter');
     const approval = card(page, decisionId);
     await expect(approval).toBeVisible();
     await expect(approval).toHaveAttribute('data-subject', 'TOOL_CALL');
-    await expect(approval.getByTestId('decision-what')).toContainText('on GitHub');
+    await expect(approval.getByTestId('decision-what')).toHaveText('Comment on acme/shop#1?');
+    await expect(approval.getByTestId('decision-system')).toHaveText('GitHub');
     await expect(approval.getByTestId('decision-arguments')).toBeHidden();
+    await expectNoAxeViolations(page, testInfo);
+    await approval.getByRole('button', { name: /^Add a note for/ }).focus();
+    await page.keyboard.press('Enter');
     await expect(approval.getByRole('textbox', { name: /^Note for/ })).toBeFocused();
     await expectNoAxeViolations(page, testInfo);
     await page.keyboard.type('Go ahead.');
-    await page.keyboard.press('Tab');
-    await expect(approval.getByTestId('decide-APPROVED')).toBeFocused();
+    await expect(async () => {
+      await page.keyboard.press('Tab');
+      await expect(approval.getByTestId('decide-APPROVED')).toBeFocused({ timeout: 100 });
+    }).toPass();
     await stubs.clearCalls();
     await page.keyboard.press('Enter');
 
@@ -89,7 +103,14 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
         hasText: conversation.key,
       });
     await expect(done.getByTestId('inbox-done')).toContainText('Approved');
-    await expect(done.getByTestId('inbox-done')).toBeFocused();
+    // Beside the list the item says it too, and the next one waits for her to ask for it.
+    const settled = page.getByTestId('inbox-settled');
+    if (testInfo.project.name === 'phone') {
+      await expect(done.getByTestId('inbox-done')).toBeFocused();
+    } else {
+      await expect(settled).toContainText('Approved');
+      await expect(page.getByTestId('inbox-head')).toBeFocused();
+    }
     await expect(approval).toBeHidden();
     await expect
       .poll(async () => (await stubs.calls('github')).filter((call) => call.method === 'POST'))
@@ -125,10 +146,7 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
     await page.goto(appPath('/inbox'));
     const row = need(page, decisionId);
     await expect(row).toHaveAttribute('data-kind', 'DECISION');
-    // Its options answer in one click; Reply… opens the whole card.
-    await expect(row.getByRole('button', { name: 'Answer No, the web shop only' })).toBeVisible();
-    await row.getByRole('button', { name: 'Reply…' }).click();
-    const question = card(page, decisionId);
+    const question = await open(page, decisionId);
     await expect(question).toHaveAttribute('data-kind', 'QUESTION');
     await expect(question.locator('strong')).toHaveText('mobile app');
     const send = question.getByTestId('decide-ANSWERED');
@@ -142,7 +160,10 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
       'aria-pressed',
       'true',
     );
-    await question.getByLabel('Add an answer').fill('The app follows next quarter.');
+    await question.getByRole('button', { name: 'Add to the answer' }).click();
+    await question
+      .getByRole('textbox', { name: /^Add to the answer/ })
+      .fill('The app follows next quarter.');
     await send.click();
 
     await expect(
@@ -179,7 +200,7 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
       .locator('[data-testid=inbox-row][data-kind=FAILED]')
       .filter({ hasText: conversation.key });
     await expect(row).toBeVisible();
-    await expect(row.getByTestId('inbox-row-body')).toContainText('lost its workspace');
+    await expect(row).toContainText('lost its workspace');
     await row.getByTestId('inbox-retry').click();
     await expect(row).toBeHidden();
     await expect(
@@ -265,17 +286,25 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
       await expect(page.getByTestId('inbox-turns')).toBeVisible();
       const notices = page.getByTestId('inbox-notices');
       await expect(
-        notices.getByTestId('inbox-trigger').filter({ hasText: trigger.name }),
+        notices.locator('[data-kind=TRIGGER]').filter({ hasText: trigger.name }),
       ).toBeVisible();
       // The notice; once dismissed, its Undo line keeps the kind (inbox.ts) but is not the notice.
       const chat = notices
         .locator('[data-kind=CHAT_LINKED]:not([data-testid=inbox-dismissed])')
         .filter({ hasText: link.systemName });
       await expect(chat).toBeVisible();
-      await expect(chat.getByTestId('inbox-chat-unlink')).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await expectNoAxeViolations(page, testInfo);
       await capture(page, testInfo, 'inbox');
+      // It opens with what it says whole, and the way out of a link that is not hers.
+      await chat.getByTestId('inbox-row-open').click();
+      const opened = page.getByTestId('inbox-item');
+      await expect(opened.getByTestId('inbox-chat-unlink')).toBeVisible();
+      await expectNoAxeViolations(page, testInfo);
+      if (testInfo.project.name === 'phone') {
+        await page.keyboard.press('Escape');
+        await expect(opened).toBeHidden();
+      }
       // A notice that only informs is dismissed for Alice alone, at once, and Undo brings it back.
       await chat.getByTestId('inbox-notice-dismiss').click();
       const dismissed = notices

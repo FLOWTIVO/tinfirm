@@ -1,0 +1,322 @@
+@let companyId = current.id() ?? '';
+<app-place-page id="inbox" [beside]="beside()">
+  @if (!viewer()) {
+    <a
+      pageActions
+      hlmBtn
+      variant="ghost"
+      size="icon"
+      class="shrink-0 text-xl md:text-lg"
+      aria-label="All drafts"
+      title="All drafts"
+      data-testid="inbox-drafts"
+      [routerLink]="['/c', companyId, 'drafts']"
+    >
+      <ng-icon name="lucideListChecks" aria-hidden="true" />
+    </a>
+  }
+  <a
+    pageActions
+    hlmBtn
+    variant="ghost"
+    size="icon"
+    class="shrink-0 text-xl md:text-lg"
+    aria-label="Where agents may reach you"
+    title="Where agents may reach you"
+    data-testid="inbox-notifications"
+    [routerLink]="['/c', companyId, 'notifications']"
+  >
+    <ng-icon name="lucideBell" aria-hidden="true" />
+  </a>
+  @if (!empty() && inbox.hasValue()) {
+    <app-segmented
+      pageBar
+      inputId="inbox-show"
+      label="Show"
+      data-testid="inbox-filters"
+      scroll
+      [options]="pills()"
+      [value]="filter() ?? 'all'"
+      (valueChange)="pick($event)"
+    />
+  }
+
+  @if (viewer()) {
+    <app-viewer-notice class="max-md:p-4" place="inbox" />
+  }
+  @if (returned(); as r) {
+    <div
+      class="flex items-center gap-2.5 border-b py-1.5 ps-4 pe-2 text-sm md:rounded-[14px] md:border md:bg-card"
+      role="status"
+      data-testid="inbox-sign-in-result"
+      [class.border-destructive]="!r.connected"
+    >
+      <ng-icon
+        class="shrink-0"
+        aria-hidden="true"
+        [name]="r.connected ? 'lucideCheck' : 'lucideCircleAlert'"
+        [class]="r.connected ? 'text-success' : 'text-destructive'"
+      />
+      <p class="min-w-0 flex-1">{{ r.message }}</p>
+      <button
+        hlmBtn
+        variant="ghost"
+        size="icon-sm"
+        type="button"
+        class="text-muted-foreground max-md:size-11"
+        aria-label="Dismiss"
+        (click)="signIn.dismiss()"
+      >
+        <ng-icon name="lucideX" aria-hidden="true" />
+      </button>
+    </div>
+  }
+
+  @if (inbox.isLoading() && !inbox.hasValue()) {
+    <app-list-skeleton class="max-md:p-4" [rows]="4" />
+  } @else if (inbox.error() && !inbox.hasValue()) {
+    <app-error-state
+      class="max-md:p-4"
+      [error]="inbox.error()"
+      heading="Couldn't load the inbox"
+      (retry)="inbox.reload()"
+    />
+  } @else if (empty()) {
+    <app-sheet>
+      <div hlmEmpty data-testid="inbox-empty">
+        <div hlmEmptyHeader>
+          <div hlmEmptyMedia variant="icon">
+            <ng-icon name="lucideInbox" aria-hidden="true" />
+          </div>
+          <h2 hlmEmptyTitle>Nothing needs you</h2>
+          <p hlmEmptyDescription>
+            When an agent asks you something, wants your approval or needs an account of yours, it
+            shows up here, and so do the turns that stop.
+          </p>
+        </div>
+        @if (works()) {
+          <div hlmEmptyContent>
+            <a
+              hlmBtn
+              data-testid="inbox-empty-start"
+              [routerLink]="['/c', companyId, 'conversations', 'new']"
+              >Start a conversation</a
+            >
+          </div>
+        }
+      </div>
+    </app-sheet>
+  } @else if (inbox.hasValue()) {
+    <app-sheet>
+      @for (group of sections(); track group.key) {
+        <app-row-group
+          [heading]="group.title"
+          [count]="counts()[group.key]"
+          [attr.data-testid]="'inbox-' + group.key"
+        >
+          @for (entry of entries()[group.key]; track entry.key) {
+            <li [attr.data-entry]="entry.key">
+              @if (entry.done; as done) {
+                <div
+                  class="text-muted-foreground focus-visible:ring-ring/50 flex min-h-14 items-center gap-3 px-4 py-2 text-[0.8125rem] leading-[1.125rem] outline-none focus-visible:ring-3 focus-visible:ring-inset @2xl:px-4.5"
+                  role="status"
+                  tabindex="-1"
+                  data-testid="inbox-done"
+                  [attr.data-kind]="entry.item.kind"
+                >
+                  <ng-icon
+                    name="lucideCheck"
+                    class="text-success mx-2 shrink-0 text-xl"
+                    aria-hidden="true"
+                  />
+                  <span class="min-w-0 flex-1 wrap-anywhere">
+                    <b class="font-semibold">{{ done.label }}</b>{{
+                      done.detail ? ': ' + done.detail : ''
+                    }}. {{ done.after }}.
+                  </span>
+                  @if (entry.item.conversation; as c) {
+                    <a
+                      class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm font-mono text-xs underline underline-offset-2 outline-none focus-visible:ring-3 max-md:py-3"
+                      [routerLink]="['/c', companyId, 'conversations', c.id]"
+                      >{{ c.key }}</a
+                    >
+                  }
+                </div>
+              } @else if (entry.dismissed; as d) {
+                <div
+                  class="text-muted-foreground flex min-h-14 items-center gap-3 px-4 py-1 text-[0.8125rem] leading-[1.125rem] @2xl:px-4.5"
+                  role="status"
+                  data-testid="inbox-dismissed"
+                  [attr.data-kind]="entry.item.kind"
+                >
+                  <ng-icon name="lucideEyeOff" class="mx-2 shrink-0 text-xl" aria-hidden="true" />
+                  <span class="min-w-0 flex-1 wrap-anywhere">
+                    <b class="font-semibold">Dismissed:</b> {{ d.title }}. It comes back if it
+                    changes.
+                    @if (d.error; as message) {
+                      <span
+                        class="text-destructive block"
+                        role="alert"
+                        data-testid="inbox-dismissed-error"
+                        >{{ message }}</span
+                      >
+                    }
+                  </span>
+                  <button
+                    hlmBtn
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    class="text-primary shrink-0 max-md:h-11"
+                    data-testid="inbox-dismissed-undo"
+                    [attr.aria-label]="'Undo dismissing ' + d.title"
+                    [attr.aria-disabled]="d.state === 'dismissing' || null"
+                    (click)="restore(entry)"
+                  >
+                    Undo
+                  </button>
+                </div>
+              } @else {
+                <app-inbox-row
+                  [item]="entry.item"
+                  [companyId]="companyId"
+                  [reader]="reader()"
+                  [selected]="beside() && shown()?.key === entry.key"
+                  [beside]="roomy()"
+                  [dismissError]="dismissErrors().get(entry.key) ?? null"
+                  (opened)="open(entry)"
+                  (done)="settle(entry, $event)"
+                  (dismiss)="dismiss(entry)"
+                />
+              }
+            </li>
+          } @empty {
+            <li class="text-muted-foreground px-4 py-3.5 text-sm @2xl:px-4.5">{{ group.empty }}</li>
+          }
+        </app-row-group>
+      }
+      @if (filter() === 'notices' && entries().notices.length > 0) {
+        <p class="text-muted-foreground border-t px-4 py-3.5 text-[0.8125rem] @2xl:px-4.5">
+          A notice you dismiss comes back if it changes.
+        </p>
+      }
+      @if (truncated()) {
+        <p
+          class="text-muted-foreground border-t px-4 py-3.5 text-[0.8125rem] @2xl:px-4.5"
+          data-testid="inbox-truncated"
+        >
+          The inbox shows at most 100 of each kind, longest waiting first; the rest follow.
+        </p>
+      }
+    </app-sheet>
+  }
+</app-place-page>
+
+<ng-template #item>
+  <!-- One component for each item: nothing written for one is sent with another. -->
+  @for (entry of shownAlone(); track entry.key) {
+    <app-inbox-open
+      [item]="entry.item"
+      [companyId]="companyId"
+      [reader]="reader()"
+      [beside]="roomy()"
+      [later]="!!next()"
+      [agentEditable]="agentEditable(entry.item.decision)"
+      [binding]="bindingOf(entry.item)"
+      [signInAvailable]="signInAvailable(entry.item)"
+      (done)="settle(entry, $event)"
+      (changed)="refresh()"
+      (dismiss)="dismiss(entry)"
+      (skipped)="open(next()!)"
+    />
+  }
+</ng-template>
+
+@if (beside() && head(); as h) {
+  <section
+    class="bg-card @container my-3 me-3 flex min-h-0 min-w-0 flex-col overflow-clip rounded-[20px] border"
+    aria-labelledby="inbox-head"
+    data-testid="inbox-item"
+  >
+    <header class="flex min-h-16 shrink-0 items-center gap-3 border-b px-5 py-2">
+      <div class="min-w-0 flex-1">
+        <h2
+          id="inbox-head"
+          class="focus-visible:ring-ring/50 truncate rounded-sm text-[1.0625rem] leading-6 font-bold tracking-tight outline-none focus-visible:ring-3"
+          tabindex="-1"
+          data-testid="inbox-head"
+          [title]="h.heading"
+        >
+          {{ h.heading }}
+        </h2>
+        <p
+          class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-[1.125rem] whitespace-nowrap"
+        >
+          @if (h.state; as s) {
+            <app-state [tone]="s.tone">{{ s.label }}</app-state> ·
+          }
+          @if (!h.state || h.agent) {
+            <span class="truncate">{{ h.agent ?? h.over }}</span> ·
+          }
+          @if (h.conversation; as c) {
+            <span class="font-mono text-xs">{{ c.key }}</span> ·
+          }
+          <span>{{ h.since }}</span>
+          @if (h.conversation?.shadow) {
+            <app-shadow-badge />
+          }
+        </p>
+      </div>
+      @if (h.conversation; as c) {
+        <a
+          hlmBtn
+          variant="outline"
+          size="sm"
+          class="shrink-0"
+          data-testid="inbox-open-conversation"
+          [routerLink]="['/c', companyId, 'conversations', c.id]"
+          >Open the conversation</a
+        >
+      }
+    </header>
+    <div class="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-5">
+      @if (shown()?.done; as done) {
+        <div
+          class="flex flex-1 flex-col items-center justify-center gap-4 px-6 pb-16 text-center"
+          role="status"
+          data-testid="inbox-settled"
+        >
+          <span
+            class="bg-success/10 text-success flex size-12 items-center justify-center rounded-full"
+          >
+            <ng-icon name="lucideCheck" class="text-2xl" aria-hidden="true" />
+          </span>
+          <div class="flex max-w-md flex-col gap-1">
+            <p class="text-lg font-bold wrap-anywhere">
+              {{ done.label }}{{ done.detail ? ': ' + done.detail : '' }}
+            </p>
+            <p class="text-muted-foreground text-sm">{{ done.after }}.</p>
+          </div>
+          @if (next(); as n) {
+            <button hlmBtn type="button" data-testid="inbox-next" (click)="open(n)">
+              Next in the inbox
+            </button>
+          }
+        </div>
+      } @else {
+        <ng-container [ngTemplateOutlet]="item" />
+      }
+    </div>
+  </section>
+}
+@if (!roomy()) {
+  <app-panel
+    bare
+    testId="inbox-item"
+    [open]="!!shown() && !shown()!.done"
+    [heading]="head()?.kind ?? ''"
+    (closed)="close()"
+  >
+    <ng-container [ngTemplateOutlet]="item" />
+  </app-panel>
+}

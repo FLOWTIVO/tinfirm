@@ -149,7 +149,7 @@ test.describe('W12: a review and its fixes', { tag: ['@app', '@phone'] }, () => 
         `Other agents woke it once on ${issue}: it waits until a person lets it go on`,
       );
       await checked(page, testInfo, 'inbox');
-      await item.getByRole('link', { name: 'Open its firings' }).click();
+      await item.getByRole('link').click();
       await expect(page).toHaveURL(new RegExp(`/triggers/${review.id}#firings$`));
       const waits = page.locator('[data-outcome="SKIPPED_ROUNDS"]');
       await expect(waits).toContainText('Waits for a person');

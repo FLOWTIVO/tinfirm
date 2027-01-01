@@ -334,9 +334,7 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await check(page, testInfo, 'mcp-changed');
     await page.goto(appPath('/inbox?show=notices'));
     const notice = page.locator('[data-kind=TOOLS_CHANGED]').filter({ hasText: name });
-    await expect(notice.getByTestId('inbox-notice-title')).toHaveText(
-      `${name} changed 2 of its tools`,
-    );
+    await expect(notice).toContainText(`${name} changed 2 of its tools`);
     await expect(notice).toContainText('create_note and search_notes count as writes until');
     await expect(notice.getByTestId('inbox-notice-dismiss')).toHaveCount(0);
     await check(page, testInfo, 'inbox-tools-changed');

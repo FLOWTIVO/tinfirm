@@ -35,6 +35,8 @@ import { Notify } from '../core/notify';
 import { SubmissionKey } from '../core/submission-key';
 import { Markdown } from './markdown';
 import { OwnAnswer } from './own-answer';
+import { Notice } from './place/notice';
+import { Fact } from './place/rows';
 import { Segmented, type SegmentedOption } from './segmented';
 import { ShadowBadge } from './shadow-badge';
 import { Time } from './time';
@@ -193,6 +195,38 @@ export function toolCallWhat(s: {
   return capitalised(what);
 }
 
+/** What an approval asks, as the start of a sentence: "Comment on SHOP-241". Null for a question. */
+function askText({ kind, subject: s }: Decision): string | null {
+  if (kind === 'QUESTION') return null;
+  switch (s?.type) {
+    case 'TOOL_CALL':
+      return toolCallWhat(s);
+    case 'REPOSITORY':
+      return `Use the repository ${s.repositoryName ?? ''}`.trimEnd();
+    case 'HOST':
+      return `Reach the network host ${s.host ?? ''}`.trimEnd();
+    case 'CHANGE_REQUEST':
+      return `Open a change request on ${s.repositoryName ?? 'a repository'}`;
+    case 'RESULT':
+      return 'Write this result to the issue';
+    default:
+      return 'Go on';
+  }
+}
+
+/** The arguments tools take the text they write in. */
+const WRITTEN = ['body', 'comment', 'text', 'message', 'description', 'content'];
+
+/** The text a tool call would write, when one of its arguments is that; the whole call says the rest. */
+export function writtenText(args: unknown): string | null {
+  if (!args || typeof args !== 'object') return null;
+  for (const name of WRITTEN) {
+    const value = (args as Record<string, unknown>)[name];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return null;
+}
+
 /** A tool call's arguments as the card shows them: pretty JSON. */
 export function prettyArguments(args: unknown): string | null {
   if (args === null || args === undefined) return null;
@@ -270,10 +304,10 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
  * with a note or none. Decided, it loses its orange and shows the outcome and an approved call's
  * result. Each submission carries one `Idempotency-Key`, kept when the same one is sent again.
  *
- * `appearance="inline"` draws the body alone, without the frame and the title line, for a host
- * that draws them (the inbox's open row): the request in one sentence with its arguments folded,
- * visible labels, Cancel (`dismissed`), and Send that says what it lacks instead of waiting
- * disabled.
+ * `appearance="inline"` is the whole of an open item, for a host that draws only its head (the
+ * inbox, ADR-0146): what is asked in a line, the facts, what it would write as it is sent, and at the
+ * foot, in reach of a thumb, the actions with the host's own before them (`decisionFoot`). Send says
+ * what it lacks instead of waiting disabled.
  *
  * In a conversation with a message box (`OwnAnswer`, ADR-0145) a question's card has no box of its
  * own: "My own answer" hands the page's over, and what is written there is sent from here.
@@ -287,7 +321,9 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
     HlmButton,
     HlmSpinner,
     HlmTextarea,
+    Fact,
     Markdown,
+    Notice,
     Segmented,
     ShadowBadge,
     Time,
@@ -397,7 +433,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
     </ng-template>
     @if (inline()) {
       <div
-        class="flex min-w-0 flex-col gap-3.5 text-sm"
+        class="flex min-w-0 flex-auto flex-col"
         data-testid="decision"
         data-appearance="inline"
         [attr.data-decision-id]="d.id"
@@ -405,227 +441,282 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
         [attr.data-subject]="s?.type ?? null"
         [attr.data-status]="d.status"
       >
-        @if (d.purgedAt) {
-          <p class="text-muted-foreground text-xs" data-testid="decision-purged">
-            Its texts were removed <app-time [value]="d.purgedAt" /> by the company’s retention;
-            what was decided stays.
-          </p>
-        }
-        @if (d.question && showQuestion()) {
-          <div>
-            <p class="sr-only">Question:</p>
-            <app-markdown class="text-sm" [text]="d.question" />
-          </div>
-        }
-        @if (s) {
-          <div class="flex min-w-0 flex-col gap-1.5" data-testid="decision-request">
-            @switch (s.type) {
-              @case ('TOOL_CALL') {
-                <p class="leading-normal text-pretty" data-testid="decision-what">
-                  <strong class="font-semibold">{{ what() }}</strong>{{ toolCallTail() }}
-                </p>
+        <div
+          class="mx-auto flex w-full max-w-[42.5rem] flex-auto flex-col gap-3.5 px-4 pb-5 text-[0.9375rem] leading-[1.45] md:px-5"
+        >
+          @if (d.purgedAt) {
+            <p class="text-muted-foreground text-sm" data-testid="decision-purged">
+              Its texts were removed <app-time [value]="d.purgedAt" /> by the company’s retention;
+              what was decided stays.
+            </p>
+          }
+          @if (d.question) {
+            <div>
+              <p class="sr-only">Question:</p>
+              <app-markdown
+                [class]="oneLine() ? 'block text-[1.0625rem] leading-6 font-bold text-pretty' : ''"
+                [text]="d.question"
+              />
+            </div>
+          } @else if (wants(); as ask) {
+            <h2
+              class="text-[1.0625rem] leading-6 font-bold text-pretty wrap-anywhere"
+              data-testid="decision-what"
+            >
+              {{ ask }}
+            </h2>
+          }
+          @if (s) {
+            <div class="flex min-w-0 flex-col gap-3.5" data-testid="decision-request">
+              @if (d.warning) {
+                <app-notice
+                  tone="warn"
+                  heading="Tinfirm held this call."
+                  data-testid="decision-warning"
+                  >{{ d.warning }}</app-notice
+                >
               }
-              @case ('REPOSITORY') {
-                <p class="leading-normal text-pretty">
-                  Use the repository
-                  <code [class]="inlineCode" data-testid="decision-repository">{{
-                    s.repositoryName
-                  }}</code>
-                </p>
+              @if (s.type === 'TOOL_CALL' || d.reason || everySubdomainOf()) {
+                <dl class="rounded-[14px] border px-3.5 py-1.5">
+                  @if (s.type === 'TOOL_CALL') {
+                    <div app-fact name="Tool">
+                      <code class="font-mono text-[0.8125rem]">{{ s.name ?? s.tool }}</code>
+                    </div>
+                    <div app-fact name="System">
+                      <span data-testid="decision-system">{{ s.systemName ?? 'Its system' }}</span>,
+                      as
+                      <span data-testid="decision-account">{{
+                        bindingText() ?? s.accountText ?? 'the account this conversation uses there'
+                      }}</span>
+                    </div>
+                  }
+                  @if (everySubdomainOf(); as domain) {
+                    <div app-fact name="Which">Every subdomain of {{ domain }}</div>
+                  }
+                  @if (d.reason) {
+                    <div app-fact name="Why">
+                      <span class="whitespace-pre-line" data-testid="decision-reason"
+                        >“{{ d.reason }}”</span
+                      >
+                    </div>
+                  }
+                </dl>
               }
-              @case ('HOST') {
-                <p class="leading-normal text-pretty">
-                  Reach the network host
-                  <code [class]="inlineCode" data-testid="decision-host">{{ s.host }}</code>{{
-                    s.host?.startsWith('*.') ? ', every subdomain of ' + s.host!.slice(2) : ''
-                  }}
-                </p>
-              }
-              @case ('CHANGE_REQUEST') {
-                <p class="leading-normal text-pretty">
-                  Open a change request on
-                  <code [class]="inlineCode" data-testid="decision-repository">{{
-                    s.repositoryName
-                  }}</code>
-                </p>
-              }
-              @case ('RESULT') {
+              @if (s.type === 'RESULT') {
                 @if (s.summary) {
-                  <div class="flex flex-col gap-0.5">
-                    <p class="text-muted-foreground text-xs font-semibold">Its result</p>
+                  <section class="rounded-[14px] border px-3.5 py-3">
+                    <h3 [class]="boxHeading">Its result</h3>
                     <app-markdown
-                      class="text-[0.8125rem]"
+                      class="text-sm"
                       data-testid="decision-summary"
                       [text]="s.summary"
                     />
-                  </div>
+                  </section>
                 }
-                <div class="flex flex-col gap-1">
-                  <p class="text-muted-foreground text-xs font-semibold">
+                <section class="rounded-[14px] border px-3.5 py-3">
+                  <h3 [class]="boxHeading">
                     {{ open ? 'Would be written to the issue' : 'To be written to the issue' }}
-                  </p>
+                  </h3>
                   @if (writes().length > 0) {
-                    <ol class="flex flex-col gap-1.5" data-testid="decision-writes">
+                    <ol class="flex flex-col divide-y" data-testid="decision-writes">
                       @for (write of writes(); track $index) {
-                        <li class="bg-muted/50 rounded px-2 py-1.5">
-                          <app-markdown class="text-[0.8125rem]" [text]="write" />
+                        <li class="py-2 first:pt-0 last:pb-0">
+                          <app-markdown class="text-sm" [text]="write" />
                         </li>
                       }
                     </ol>
                   } @else {
-                    <p class="text-muted-foreground text-[0.8125rem]">Nothing</p>
+                    <p class="text-muted-foreground text-sm">Nothing</p>
                   }
-                </div>
+                </section>
               }
-            }
-            @if (d.warning) {
-              <div
-                class="border-warning/40 bg-warning/10 flex items-start gap-2 rounded-md border px-3 py-2 text-[0.8125rem]"
-                data-testid="decision-warning"
-              >
-                <ng-icon
-                  name="lucideTriangleAlert"
-                  class="text-warning mt-0.5 shrink-0 text-sm"
-                  aria-hidden="true"
-                />
-                <p class="min-w-0 break-words">
-                  <strong class="font-semibold">Tinfirm held this call.</strong>
-                  {{ d.warning }}
-                </p>
-              </div>
-            }
-            @if (d.reason) {
-              <p
-                class="text-muted-foreground text-[0.8125rem] break-words whitespace-pre-line"
-                data-testid="decision-reason"
-              >
-                Why, in {{ agent }}’s words: “{{ d.reason }}”
-              </p>
-            }
-            @if (toolArguments(); as args) {
-              <div>
-                <button
-                  type="button"
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -ms-1 inline-flex min-h-6 items-center gap-1.5 rounded-md px-1 text-xs font-semibold outline-none focus-visible:ring-3 max-md:min-h-11"
-                  data-testid="decision-arguments-toggle"
-                  [attr.aria-expanded]="argumentsOpen()"
-                  [attr.aria-controls]="argumentsId()"
-                  (click)="argumentsOpen.set(!argumentsOpen())"
-                >
-                  <ng-icon
-                    name="lucideChevronRight"
-                    size="14"
-                    class="transition-transform motion-reduce:transition-none"
-                    [class.rotate-90]="argumentsOpen()"
-                    aria-hidden="true"
-                  />
-                  {{ argumentsOpen() ? 'Hide' : 'Show' }} the arguments
-                  <code class="font-mono font-medium">{{ s?.name ?? s?.tool }}</code>
-                </button>
-                @if (argumentsOpen()) {
-                  <pre
-                    class="bg-code m-0 mt-1.5 max-h-60 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs break-all whitespace-pre-wrap"
-                    data-testid="decision-arguments"
-                    [id]="argumentsId()"
-                    >{{ args }}</pre>
-                }
-              </div>
-            }
-          </div>
-        }
-
-        @if (approvals(); as given) {
-          <p class="text-xs font-semibold" data-testid="decision-approvals">{{ given }}</p>
-        }
-
-        @if (!open) {
-          @if (d.answer || d.note) {
-            <p class="text-[0.8125rem]" data-testid="decision-answer">
-              <span class="text-muted-foreground">{{ d.decidedByName ?? 'Someone' }}:</span>
-              {{ d.answer ?? d.note }}
-            </p>
-          }
-          @if (d.result) {
-            <div class="text-[0.8125rem]" data-testid="decision-result">
-              <p class="text-muted-foreground m-0 text-xs font-semibold">
-                The call ran; its result:
-              </p>
-              <app-markdown class="text-[0.8125rem]" [text]="d.result" />
+              @if (toolArguments(); as args) {
+                <section class="rounded-[14px] border px-3.5 py-3">
+                  @if (written(); as text) {
+                    <h3 [class]="boxHeading">What it would write</h3>
+                    <!-- As it is sent, never as markup: nothing in it may hide from who approves it. -->
+                    <p
+                      class="max-h-72 overflow-y-auto pb-2 text-sm break-words whitespace-pre-wrap"
+                      data-testid="decision-written"
+                      [textContent]="text"
+                    ></p>
+                  }
+                  <button
+                    type="button"
+                    class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -ms-1 inline-flex min-h-7 items-center gap-1.5 rounded-md px-1 text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 max-md:min-h-11"
+                    data-testid="decision-arguments-toggle"
+                    [attr.aria-expanded]="argumentsOpen()"
+                    [attr.aria-controls]="argumentsId()"
+                    (click)="argumentsOpen.set(!argumentsOpen())"
+                  >
+                    <ng-icon
+                      name="lucideChevronRight"
+                      size="14"
+                      class="transition-transform motion-reduce:transition-none"
+                      [class.rotate-90]="argumentsOpen()"
+                      aria-hidden="true"
+                    />
+                    {{ argumentsOpen() ? 'Hide' : 'Show' }}
+                    {{ written() ? 'the whole call' : 'the arguments' }}
+                  </button>
+                  @if (argumentsOpen()) {
+                    <pre
+                      class="bg-code m-0 mt-1.5 max-h-60 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs break-all whitespace-pre-wrap"
+                      data-testid="decision-arguments"
+                      [id]="argumentsId()"
+                      >{{ args }}</pre>
+                  }
+                </section>
+              }
             </div>
           }
-          @if (d.status === 'CANCELLED' && d.cancelCause) {
-            <p class="text-muted-foreground text-xs" data-testid="decision-cancelled">
-              {{ cancelled() }}
-            </p>
+
+          @if (approvals(); as given) {
+            <p class="text-sm font-semibold" data-testid="decision-approvals">{{ given }}</p>
           }
-        } @else if (d.mayDecide) {
-          @if (d.kind === 'QUESTION' && options().length > 0) {
-            <div class="flex flex-col gap-1.5">
-              <span class="text-muted-foreground text-xs font-semibold" [id]="optionsLabelId()"
-                >Answers {{ agent }} offers: pick one</span
-              >
+
+          @if (!open) {
+            @if (d.answer || d.note) {
+              <p data-testid="decision-answer">
+                <span class="text-muted-foreground">{{ d.decidedByName ?? 'Someone' }}:</span>
+                {{ d.answer ?? d.note }}
+              </p>
+            }
+            @if (d.result) {
+              <div data-testid="decision-result">
+                <p class="text-muted-foreground m-0 text-[0.8125rem] font-semibold">
+                  The call ran; its result:
+                </p>
+                <app-markdown class="text-sm" [text]="d.result" />
+              </div>
+            }
+            @if (d.status === 'CANCELLED' && d.cancelCause) {
+              <p class="text-muted-foreground text-sm" data-testid="decision-cancelled">
+                {{ cancelled() }}
+              </p>
+            }
+          } @else if (d.mayDecide) {
+            @if (options().length > 0) {
               <div
-                class="flex flex-wrap gap-2"
+                class="flex flex-col gap-2"
                 role="group"
                 data-testid="decision-options"
-                [attr.aria-labelledby]="optionsLabelId()"
+                [attr.aria-label]="'Answers ' + agent + ' offers: pick one'"
               >
                 @for (option of options(); track option) {
                   <button
                     type="button"
-                    class="hover:bg-accent focus-visible:ring-ring/50 aria-pressed:border-human aria-pressed:bg-human-soft aria-pressed:text-human border-input bg-card inline-flex min-h-8 max-w-full items-center rounded-full border px-3.5 py-1 text-start text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 disabled:opacity-50 max-md:min-h-11"
+                    [class]="optionRow"
                     [attr.aria-pressed]="selected() === option"
                     [disabled]="busy()"
                     (click)="pick(option)"
                   >
-                    {{ option }}
+                    <span [class]="optionMark" aria-hidden="true"></span>
+                    <span class="min-w-0 break-words">{{ option }}</span>
                   </button>
                 }
+                <button
+                  type="button"
+                  data-testid="own-answer"
+                  [class]="optionRow"
+                  [attr.aria-pressed]="ownWords()"
+                  [disabled]="busy()"
+                  (click)="openText(true)"
+                >
+                  <span [class]="optionMark" aria-hidden="true"></span>
+                  My own answer
+                </button>
               </div>
-            </div>
-          }
-          @if (s?.type === 'REPOSITORY') {
-            <div class="flex flex-col gap-1.5">
-              <span class="text-muted-foreground text-xs font-semibold" [id]="accessLabelId()"
-                >Access</span
+            }
+            @if (s?.type === 'REPOSITORY') {
+              <div class="flex flex-col gap-1.5">
+                <span
+                  class="text-muted-foreground text-[0.8125rem] font-semibold"
+                  [id]="accessLabelId()"
+                  >Access</span
+                >
+                <app-segmented
+                  [inputId]="'decision-access-' + d.id"
+                  [labelledBy]="accessLabelId()"
+                  [options]="accessOptions"
+                  [value]="access()"
+                  [disabled]="busy()"
+                  (valueChange)="setAccess($event)"
+                />
+              </div>
+            }
+            @if (textOpen()) {
+              <div class="flex flex-col gap-1.5">
+                <label
+                  class="text-muted-foreground text-[0.8125rem] font-semibold"
+                  [for]="textId()"
+                >
+                  {{ inlineTextLabel() }}
+                  @if (textOptional() && !ownWords()) {
+                    <span class="font-normal">(optional)</span>
+                  }
+                </label>
+                <textarea
+                  #inlineText
+                  hlmTextarea
+                  rows="2"
+                  class="max-h-60 min-h-20 [field-sizing:content]"
+                  [id]="textId()"
+                  [attr.maxlength]="maxText"
+                  [attr.aria-describedby]="missing() ? missingId() : null"
+                  [value]="text()"
+                  [disabled]="busy()"
+                  (input)="setText(inlineText.value)"
+                ></textarea>
+              </div>
+            } @else if (d.kind !== 'QUESTION' || selected() !== null) {
+              <button
+                type="button"
+                class="text-primary focus-visible:ring-ring/50 -ms-1 inline-flex min-h-7 items-center self-start rounded-md px-1 text-sm font-semibold outline-none hover:underline focus-visible:ring-3 max-md:min-h-11"
+                data-testid="decision-add-text"
+                (click)="openText(false)"
               >
-              <app-segmented
-                [inputId]="'decision-access-' + d.id"
-                [labelledBy]="accessLabelId()"
-                [options]="accessOptions"
-                [value]="access()"
-                [disabled]="busy()"
-                (valueChange)="setAccess($event)"
-              />
-            </div>
-          }
-          <div class="flex flex-col gap-1.5">
-            <label class="text-muted-foreground text-xs font-semibold" [for]="textId()">
-              {{ inlineTextLabel() }}
-              @if (textOptional()) {
-                <span class="font-normal">(optional)</span>
+                {{ d.kind === 'QUESTION' ? 'Add to the answer' : 'Add a note for ' + agent }}
+              </button>
+            }
+            <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+              <span data-testid="decision-hint">{{ inlineHint() }}</span>
+              @if (d.approverGroupName && !d.twoApprovers) {
+                <span data-testid="decision-team">
+                  For the team {{ d.approverGroupName }}: whoever decides first decides for
+                  everyone. A team’s approval is decided here in Tinfirm, never through an AI
+                  client.</span
+                >
               }
-            </label>
-            <textarea
-              #inlineText
-              hlmTextarea
-              rows="2"
-              class="max-h-60 min-h-16 [field-sizing:content]"
-              [id]="textId()"
-              [attr.maxlength]="maxText"
-              [attr.aria-describedby]="missing() ? missingId() : null"
-              [value]="text()"
-              [disabled]="busy()"
-              (input)="setText(inlineText.value)"
-            ></textarea>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            @for (action of actions(); track action.id) {
+            </p>
+          } @else if (takesBack()) {
+            <ng-container [ngTemplateOutlet]="ownApprovalBlock" />
+          } @else {
+            <p class="text-muted-foreground text-sm" data-testid="decision-read-only">
+              Waiting for {{ approver() }}.
+            </p>
+          }
+        </div>
+        @if (open && d.mayDecide) {
+          <div
+            class="bg-card sticky bottom-0 mt-auto flex flex-wrap items-center gap-2.5 border-t px-4 pt-3 pb-4 max-md:[&_[hlmBtn]]:h-auto max-md:[&_[hlmBtn]]:min-h-[46px] max-md:[&_[hlmBtn]]:flex-auto max-md:[&_[hlmBtn]]:whitespace-normal md:justify-end md:px-5 md:py-3"
+            data-testid="decision-foot"
+          >
+            @if (missing(); as message) {
+              <p
+                class="text-destructive basis-full text-sm font-semibold md:flex-1 md:basis-auto"
+                role="alert"
+                data-testid="decision-missing"
+                [id]="missingId()"
+              >
+                {{ message }}
+              </p>
+            }
+            <ng-content select="[decisionFoot]" />
+            @for (action of footActions(); track action.id) {
               <button
                 hlmBtn
-                size="sm"
                 type="button"
-                class="h-auto min-h-8 whitespace-normal max-md:min-h-11"
                 [variant]="action.primary ? 'default' : 'outline'"
                 [attr.data-testid]="'decide-' + action.id"
                 [disabled]="busy()"
@@ -637,49 +728,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
                 {{ action.label }}
               </button>
             }
-            @if (d.kind === 'QUESTION') {
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                type="button"
-                class="max-md:h-11"
-                data-testid="decision-cancel"
-                [disabled]="busy()"
-                (click)="dismissed.emit()"
-              >
-                Cancel
-              </button>
-            }
-            @if (missing(); as message) {
-              <span
-                class="text-destructive text-xs font-semibold"
-                role="alert"
-                data-testid="decision-missing"
-                [id]="missingId()"
-                >{{ message }}</span
-              >
-            } @else if (d.kind !== 'QUESTION' && text().trim()) {
-              <span class="text-muted-foreground text-xs"
-                >Your note goes to {{ agent }} with the decision.</span
-              >
-            }
           </div>
-          <p class="text-muted-foreground -mt-1.5 text-xs" data-testid="decision-hint">
-            {{ inlineHint() }}
-          </p>
-          @if (d.approverGroupName && !d.twoApprovers) {
-            <p class="text-muted-foreground -mt-1.5 text-xs" data-testid="decision-team">
-              For the team {{ d.approverGroupName }}: whoever decides first decides for everyone. A
-              team’s approval is decided here in Tinfirm, never through an AI client.
-            </p>
-          }
-        } @else if (takesBack()) {
-          <ng-container [ngTemplateOutlet]="ownApprovalBlock" />
-        } @else {
-          <p class="text-muted-foreground text-xs" data-testid="decision-read-only">
-            Waiting for {{ approver() }}.
-          </p>
         }
       </div>
     } @else {
@@ -1096,14 +1145,10 @@ export class DecisionCard {
   readonly showConversation = input(false);
   /** `inline`: the body alone, for a host that draws the frame and the title (the inbox). */
   readonly appearance = input<'card' | 'inline'>('card');
-  /** Inline: whether the body repeats the question; a host whose title says it whole leaves it out. */
-  readonly showQuestion = input(true);
   /** Decided through the card; the parent re-reads what changed. */
   readonly decided = output<Decision>();
   /** Someone decided it first, or it was cancelled; the parent re-reads. */
   readonly outdated = output<void>();
-  /** Inline: Cancel was pressed; the host folds the card. */
-  readonly dismissed = output<void>();
 
   protected readonly maxText = MAX_TEXT;
   protected readonly accessOptions = ACCESS_OPTIONS;
@@ -1111,8 +1156,7 @@ export class DecisionCard {
     'group/option hover:bg-accent focus-visible:ring-ring/50 aria-pressed:border-primary flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2 text-start text-[0.9375rem] leading-snug outline-none focus-visible:ring-3 disabled:opacity-50';
   protected readonly optionMark =
     'border-input group-aria-pressed/option:border-primary size-[18px] shrink-0 rounded-full border-[1.5px] group-aria-pressed/option:border-[6px]';
-  protected readonly inlineCode =
-    'bg-code rounded px-1 font-mono text-[0.8125rem] font-medium break-all';
+  protected readonly boxHeading = 'text-muted-foreground pb-1 text-[0.8125rem] font-semibold';
   protected readonly inline = computed(() => this.appearance() === 'inline');
   /** Inline: whether the tool call's arguments are unfolded. */
   protected readonly argumentsOpen = signal(false);
@@ -1137,19 +1181,38 @@ export class DecisionCard {
   protected readonly optionsLabelId = computed(() => `decision-options-${this.decision().id}`);
   protected readonly argumentsId = computed(() => `decision-arguments-${this.decision().id}`);
   protected readonly missingId = computed(() => `decision-missing-${this.decision().id}`);
-  protected readonly what = computed(() => toolCallWhat(this.decision().subject ?? {}));
-  /** After the tool call's words: its system and the account it runs as, to the full stop. */
-  protected readonly toolCallTail = computed(() => {
-    const s = this.decision().subject;
-    const system = s?.systemName ? ` on ${s.systemName}` : '';
-    const account = this.bindingText() ?? s?.accountText;
-    return account
-      ? `${system}. Runs as ${account}.`
-      : `${system}, as the account this conversation uses there.`;
+  /** Inline: what is asked, as a question while it is open; null for a question of the agent's. */
+  protected readonly wants = computed(() => {
+    const d = this.decision();
+    const ask = askText(d);
+    return ask && d.status === 'OPEN' ? `${ask}?` : ask;
   });
+  /** Inline: a question of one line leads the card in bold. */
+  protected readonly oneLine = computed(() => !this.decision().question?.trim().includes('\n'));
+  /** The domain of a host that stands for every one under it. */
+  protected readonly everySubdomainOf = computed(() => {
+    const { subject } = this.decision();
+    return subject?.type === 'HOST' && subject.host?.startsWith('*.')
+      ? subject.host.slice(2)
+      : null;
+  });
+  /** Inline: the text a call would write, out of its arguments. */
+  protected readonly written = computed(() => writtenText(this.decision().subject?.arguments));
+  /** Inline: the reader answers a question in words of their own, rather than with an option. */
+  protected readonly ownWords = signal(false);
+  /** Inline: the reader adds words to an option, or a note to a decision. */
+  private readonly adding = signal(false);
+  protected readonly textOpen = computed(
+    () =>
+      this.adding() ||
+      this.ownWords() ||
+      (this.decision().kind === 'QUESTION' && this.options().length === 0),
+  );
   protected readonly inlineTextLabel = computed(() => {
     const d = this.decision();
-    if (d.kind === 'QUESTION') return this.options().length > 0 ? 'Add an answer' : 'Your answer';
+    if (d.kind === 'QUESTION') {
+      return this.options().length > 0 && !this.ownWords() ? 'Add to the answer' : 'Your answer';
+    }
     return d.twoApprovers
       ? `Note for ${d.agentName ?? 'the agent'}, with a denial`
       : `Note for ${d.agentName ?? 'the agent'}`;
@@ -1210,6 +1273,8 @@ export class DecisionCard {
   protected readonly actions = computed(() =>
     decisionActions(this.decision(), this.agentEditable()),
   );
+  /** Inline: the main action stands last, at the thumb. */
+  protected readonly footActions = computed(() => [...this.actions()].reverse());
   protected readonly textLabel = computed(() => {
     if (this.decision().twoApprovers) return 'Note for the agent, with a denial';
     if (this.decision().subject?.type === 'RESULT') return 'Note for the agent';
@@ -1262,6 +1327,9 @@ export class DecisionCard {
   protected pick(option: string): void {
     this.selected.set(this.selected() === option ? null : option);
     this.missing.set(null);
+    this.ownWords.set(false);
+    // What was written already stays in view: it is sent with the option.
+    if (this.text().trim()) this.adding.set(true);
     this.box?.release(this.decision().id);
   }
 
@@ -1287,6 +1355,17 @@ export class DecisionCard {
         this.text.set('');
         return sent;
       },
+    });
+  }
+
+  /** Inline: opens the field for words of the reader's own: the answer itself, or beside one. */
+  protected openText(own: boolean): void {
+    if (own) this.selected.set(null);
+    this.ownWords.set(own);
+    this.adding.set(!own);
+    this.missing.set(null);
+    afterNextRender(() => document.getElementById(this.textId())?.focus(), {
+      injector: this.injector,
     });
   }
 
@@ -1328,6 +1407,7 @@ export class DecisionCard {
       return false;
     }
     if (action.needsText && !text) {
+      if (this.inline()) this.openText(false);
       this.missing.set('Sending it back needs a note: what should change.');
       return false;
     }

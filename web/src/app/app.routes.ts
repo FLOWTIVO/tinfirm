@@ -23,6 +23,7 @@ export const companyRoutes: Routes = [
   {
     path: 'inbox',
     title: 'Inbox',
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/inbox/inbox').then((m) => m.Inbox),
   },
   // Where agents may reach the person outside Tinfirm (ADR-0133): from the inbox and the user menu.
@@ -36,6 +37,7 @@ export const companyRoutes: Routes = [
   {
     matcher: draftsMatcher,
     title: 'Drafts',
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/drafts/drafts-page').then((m) => m.DraftsPage),
   },
   {

@@ -26,7 +26,7 @@ function decisionOf(ack: { payload?: unknown }): string {
   return id!;
 }
 
-/** A decision's row of what needs the reader, folded or open in place. */
+/** A decision's row in the inbox. */
 function need(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
 }
@@ -34,6 +34,13 @@ function need(page: Page, decisionId: string): Locator {
 /** A decision's whole card. */
 function card(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=decision][data-decision-id="${decisionId}"]`);
+}
+
+/** Opens a decision the inbox keeps back from its row, and shows the call, which is recorded. */
+async function showCall(page: Page, decisionId: string): Promise<Locator> {
+  await need(page, decisionId).getByTestId('inbox-row-open').click();
+  await page.getByTestId('inbox-show-call').click();
+  return card(page, decisionId);
 }
 
 async function capture(page: Page, testInfo: TestInfo, name: string): Promise<void> {
@@ -128,13 +135,16 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expect(adminRow).toBeVisible();
       await expect(adminRow.getByTestId('inbox-row-conversation')).toHaveCount(0);
       await expect(adminRow).toContainText('Two approvers');
-      await expect(adminRow.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
-      await expect(adminRow).toContainText('Showing it is recorded');
+      await adminRow.getByTestId('inbox-row-open').click();
+      await expect(adminPage.getByTestId('inbox-unread-hint')).toContainText(
+        'Showing it is recorded',
+      );
+      await expect(adminPage.locator('[data-testid^=decide-]')).toHaveCount(0);
       const readers = async () =>
         (await alice.get<unknown[]>(apiPath(`/conversations/${conversation.id}/reads`))).length;
       expect(await readers(), 'the inbox itself is no read of the call').toBe(0);
       await capture(adminPage, testInfo, 'inbox-call-kept-back');
-      await adminRow.getByRole('button', { name: 'Show the call' }).click();
+      await adminPage.getByTestId('inbox-show-call').click();
       const first = card(adminPage, decisionId);
       await expect(first.getByTestId('decision-approvals')).toContainText('0 of 2');
       await expect(first.getByTestId('decision-hint')).toContainText('Your approval is one of two');
@@ -170,8 +180,7 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await ownerPage.goto(appPath('/inbox'));
       const ownerRow = need(ownerPage, decisionId);
       await expect(ownerRow).toBeVisible();
-      await ownerRow.getByRole('button', { name: 'Show the call' }).click();
-      await card(ownerPage, decisionId).getByTestId('decide-APPROVED').click();
+      await (await showCall(ownerPage, decisionId)).getByTestId('decide-APPROVED').click();
       await expect(
         ownerPage.getByTestId('inbox-done').filter({ hasText: 'Approved' }),
       ).toBeVisible();
@@ -235,8 +244,7 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
 
       // The Admin opens the call and approves it: one of two.
       await adminPage.goto(appPath('/inbox'));
-      await need(adminPage, decisionId).getByRole('button', { name: 'Show the call' }).click();
-      await card(adminPage, decisionId).getByTestId('decide-APPROVED').click();
+      await (await showCall(adminPage, decisionId)).getByTestId('decide-APPROVED').click();
       await expect(
         adminPage.getByTestId('inbox-done').filter({ hasText: 'Approved, 1 of 2' }),
       ).toBeVisible();
@@ -250,18 +258,15 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
       await expect(
         adminPage.getByTestId('inbox-needs').locator(`[data-decision-id="${decisionId}"]`),
       ).toHaveCount(0);
-      await expect(adminPage.getByTestId('inbox-given').getByRole('heading')).toHaveText(
+      await expect(adminPage.getByTestId('inbox-given').getByRole('heading')).toContainText(
         'You approved',
       );
       await expect(given).toContainText('1 of 2');
       await expect(given).toContainText('it waits for a second approver');
-      await expect(given).toContainText(/approved .* ago/);
-      await expect(given.locator('[data-testid^=inbox-quick-]')).toHaveCount(0);
-      // The inbox keeps the call back here too: opening it is another recorded read.
-      await given.getByRole('button', { name: 'Show the call' }).click();
+      // The inbox keeps the call back here too: showing it is another recorded read.
+      const own = await showCall(adminPage, decisionId);
 
       // The card says that they approved and when, what it waits for, and offers one action.
-      const own = card(adminPage, decisionId);
       await expect(own.getByTestId('decision-approvals')).toContainText('1 of 2: you approved');
       await expect(own.getByTestId('decision-own-approval')).toContainText(
         'You approved this call',

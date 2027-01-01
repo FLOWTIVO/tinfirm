@@ -105,21 +105,21 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
         const notice = page
           .locator('[data-testid=inbox-notice][data-kind=NOTIFICATION]')
           .filter({ hasText: agent.name });
-        await expect(notice).toContainText(`${agent.name}: The release notes are ready`);
+        await expect(notice).toContainText('The release notes are ready');
         await expect(notice).toContainText('Version 2.4 is out.');
         await expectNoAxeViolations(page, testInfo);
         if (phone) await expectNoHorizontalOverflow(page);
         await shoot(page, testInfo, 'w9', 'inbox');
-        const text = notice.getByTestId('inbox-notice-text');
-        const folded = (await text.boundingBox())!.height;
-        await notice.getByRole('button', { name: 'Show all' }).click();
-        await expect.poll(async () => (await text.boundingBox())!.height).toBeGreaterThan(folded);
-        await expect(notice).toContainText('- SHOP-2');
-        await expect(notice.getByRole('link', { name: 'Open' })).toHaveAttribute(
-          'href',
-          appPath(`/conversations/${conversation.id}`),
-        );
-        await notice.getByTestId('inbox-notice-dismiss').click();
+        // It opens whole, beside the list or over it, with the conversation it came from.
+        await notice.getByTestId('inbox-row-open').click();
+        const opened = page.getByTestId('inbox-item');
+        await expect(opened.getByTestId('inbox-open-text')).toContainText('- SHOP-2');
+        await expect(
+          opened.locator(`a[href$="${appPath(`/conversations/${conversation.id}`)}"]`).first(),
+        ).toBeVisible();
+        await expectNoAxeViolations(page, testInfo);
+        await shoot(page, testInfo, 'w9', 'inbox-message');
+        await opened.getByTestId('inbox-open-dismiss').click();
         await expect(notice).toHaveCount(0);
       } finally {
         await alice.delete(apiPath(`/agents/${agent.id}`));

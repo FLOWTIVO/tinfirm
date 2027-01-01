@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,13 +10,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleX,
-  lucideClock,
-  lucidePlay,
-  lucideRotateCw,
-  lucideTimer,
-} from '@ng-icons/lucide';
+import { lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -23,163 +18,156 @@ import { retryConversation } from '../../../api/generated/functions';
 import type { InboxItem } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { SubmissionKey, submitWithKey } from '../../../core/submission-key';
-import { initials } from '../../../shared/forms';
-import { queueReasonView } from '../../../shared/queue-reason';
-import { Time } from '../../../shared/time';
+import { ROWS } from '../../../shared/place/rows';
+import { ShadowBadge } from '../../../shared/shadow-badge';
+import { INBOX_ICONS, inboxLine, queuedOf } from './inbox-line';
 import {
-  CELL_ACTS,
-  CELL_ASIDE,
-  CELL_KIND,
-  CELL_TEXT,
-  CELL_TILE,
-  KIND_PILL,
-  KIND_TONES,
-  META,
-  META_LINK,
-  ROW_BUTTON,
-  ROW_GRID,
-  ROW_TITLE,
-  TILE,
-  TILE_AGENT,
-} from './inbox-styles';
-import {
-  agentOf,
+  INBOX_KIND_GROUPS,
   type InboxDoneView,
   type InboxReader,
   inboxRowView,
   retriedView,
-  waitingRun,
 } from './inbox-words';
 
+/** The test id of a row by its group: what needs the reader, a turn that stopped, a notice. */
+const TEST_IDS = {
+  needs: 'inbox-need',
+  given: 'inbox-need',
+  turns: 'inbox-row',
+  notices: 'inbox-notice',
+} as const;
+
 /**
- * A turn that stopped (plan §5), neutral: a failed turn with its cause and Retry; a turn stopped at
- * its time limit with Continue, which goes on from where it stopped; a turn that waits, with why,
- * when that ends (a budget's reset) and the link to its fix. Each opens its conversation. Retried,
- * it emits what its row collapses to.
+ * An item of the inbox as a row (plan §5, ADR-0146): who asks or what kind it is, what it is, its
+ * state and its conversation. It opens in the inbox itself (`opened`) where it is answered or read
+ * there, else it leads to the page that deals with it (`inboxLine`). At its end what settles it
+ * without opening it: Retry of a turn that failed, Continue of one stopped at its time limit, the
+ * fix of one that waits, and Dismiss of a notice that only informs.
  */
 @Component({
   selector: 'app-inbox-row',
-  imports: [RouterLink, NgIcon, HlmButton, HlmSpinner, Time],
-  providers: [
-    provideIcons({ lucideCircleX, lucideClock, lucidePlay, lucideRotateCw, lucideTimer }),
-  ],
+  imports: [HlmButton, HlmSpinner, NgIcon, NgTemplateOutlet, RouterLink, ROWS, ShadowBadge],
+  providers: [provideIcons({ ...INBOX_ICONS, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: {
+    class: 'block',
+    '[class.bg-accent]': 'selected()',
+    '[attr.data-testid]': 'testId()',
+    '[attr.data-kind]': 'item().kind',
+    '[attr.data-tone]': 'view().tone',
+    '[attr.data-decision-id]': 'item().decision?.id ?? null',
+    '[attr.data-reason]': 'item().trigger?.reason ?? item().binding?.reason ?? null',
+  },
   template: `
-    @let i = item();
-    @let v = view();
-    <div
-      class="px-4 py-3 md:min-h-17"
-      data-testid="inbox-row"
-      [class]="grid"
-      [attr.data-kind]="i.kind"
-      [attr.data-tone]="v.tone"
-    >
-      <span [class]="cellKind">
-        <span [class]="pill()"
-          ><ng-icon [name]="icon()" size="12" aria-hidden="true" /><span class="truncate">{{
-            v.kind
-          }}</span></span
+    @let l = line();
+    <ng-template #lead>
+      @if (l.agent; as name) {
+        <app-tile [agent]="name" />
+      } @else {
+        <app-tile [icon]="l.icon" />
+      }
+    </ng-template>
+    <ng-template #over>
+      {{ l.over }}
+      @if (l.conversation; as c) {
+        · <span class="font-mono text-xs" data-testid="inbox-row-conversation">{{ c.key }}</span>
+      }
+    </ng-template>
+    <ng-template #note>
+      @if (l.state; as s) {
+        <app-state [tone]="s.tone">{{ s.label }}</app-state>
+      }
+      @if (l.conversation?.shadow) {
+        <app-shadow-badge />
+      }
+      @if (l.note; as text) {
+        <span data-testid="inbox-row-note" [title]="text">{{ text }}</span>
+      }
+    </ng-template>
+    <div class="flex items-center">
+      @if (l.link; as link) {
+        <a
+          app-row
+          data-testid="inbox-row-link"
+          [heading]="l.title"
+          [time]="item().since"
+          [routerLink]="['/c', companyId()].concat(link.commands)"
+          [queryParams]="link.queryParams"
+          [fragment]="link.fragment"
         >
-      </span>
-      <span [class]="cellAside">{{ at() }} <app-time mode="clock" [value]="i.since" /></span>
-      <span [class]="tile" aria-hidden="true">{{ initials() }}</span>
-      <div [class]="cellText">
-        <p [class]="rowTitle" data-testid="inbox-row-title">
-          {{ title() }}
-          @if (sub(); as text) {
-            <span class="text-muted-foreground font-normal" data-testid="inbox-row-body"
-              >· {{ text }}</span
-            >
+          <ng-container rowLead [ngTemplateOutlet]="lead" />
+          <ng-container rowOver [ngTemplateOutlet]="over" />
+          <ng-container rowNote [ngTemplateOutlet]="note" />
+        </a>
+      } @else {
+        <button
+          app-row
+          type="button"
+          data-testid="inbox-row-open"
+          [attr.aria-haspopup]="beside() ? null : 'dialog'"
+          [heading]="l.title"
+          [time]="item().since"
+          [selected]="selected()"
+          (click)="opened.emit()"
+        >
+          <ng-container rowLead [ngTemplateOutlet]="lead" />
+          <ng-container rowOver [ngTemplateOutlet]="over" />
+          <ng-container rowNote [ngTemplateOutlet]="note" />
+        </button>
+      }
+      @if (fix(); as f) {
+        <a
+          hlmBtn
+          variant="outline"
+          size="sm"
+          class="me-4 shrink-0"
+          data-testid="queue-reason-fix"
+          [routerLink]="['/c', companyId()].concat(f.commands)"
+          [queryParams]="f.queryParams"
+          [fragment]="f.fragment"
+          >{{ f.label }}</a
+        >
+      } @else if (again(); as label) {
+        <button
+          hlmBtn
+          variant="outline"
+          size="sm"
+          type="button"
+          class="me-4 shrink-0"
+          data-testid="inbox-retry"
+          [disabled]="busy()"
+          (click)="retry()"
+        >
+          @if (busy()) {
+            <hlm-spinner class="size-3.5" aria-hidden="true" />
           }
-        </p>
-        <p [class]="meta">
-          @if (i.conversation; as c) {
-            <a
-              data-testid="inbox-row-conversation"
-              [class]="metaLink"
-              [routerLink]="['/c', companyId(), 'conversations', c.id]"
-              >{{ c.key }}</a
-            >
-            <span class="min-w-0 break-words">{{ c.title }}</span>
-          }
-          <span class="text-faint max-md:hidden" aria-hidden="true">·</span>
-          <span class="max-md:hidden">{{ at() }} <app-time mode="clock" [value]="i.since" /></span>
-        </p>
-        @if (error(); as message) {
-          <p class="text-destructive mt-1 text-xs" role="alert" data-testid="inbox-row-error">
-            {{ message }}
-          </p>
-        }
-      </div>
-      <div [class]="cellActs">
-        @switch (v.action) {
-          @case ('retry') {
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              data-testid="inbox-retry"
-              [class]="rowButton"
-              [disabled]="busy()"
-              (click)="retry()"
-            >
-              @if (busy()) {
-                <hlm-spinner class="size-3.5" aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideRotateCw" aria-hidden="true" />
-              }
-              Retry<span class="sr-only"> {{ i.conversation?.key }}</span>
-            </button>
-          }
-          @case ('continue') {
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              data-testid="inbox-retry"
-              [class]="rowButton"
-              [disabled]="busy()"
-              (click)="retry(true)"
-            >
-              @if (busy()) {
-                <hlm-spinner class="size-3.5" aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucidePlay" aria-hidden="true" />
-              }
-              Continue<span class="sr-only"> {{ i.conversation?.key }}</span>
-            </button>
-          }
-        }
-        @if (fix(); as f) {
-          <a
-            hlmBtn
-            variant="ghost"
-            size="sm"
-            data-testid="queue-reason-fix"
-            [class]="rowButton"
-            [routerLink]="['/c', companyId()].concat(f.commands)"
-            [queryParams]="f.queryParams"
-            [fragment]="f.fragment"
-            >{{ f.label }}</a
-          >
-        }
-        @if (v.link; as link) {
-          <a
-            hlmBtn
-            variant="ghost"
-            size="sm"
-            data-testid="inbox-row-link"
-            [class]="rowButton"
-            [routerLink]="['/c', companyId()].concat(link.commands)"
-            [queryParams]="link.queryParams"
-            >{{ link.label }}<span class="sr-only"> {{ i.conversation?.key }}</span></a
-          >
-        }
-      </div>
+          {{ label }}<span class="sr-only"> {{ item().conversation?.key }}</span>
+        </button>
+      } @else if (dismissible()) {
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          class="text-muted-foreground me-1 shrink-0 max-md:size-11 md:me-2"
+          data-testid="inbox-notice-dismiss"
+          title="Dismiss"
+          [attr.aria-label]="'Dismiss the notice: ' + view().title"
+          (click)="dismiss.emit()"
+        >
+          <ng-icon name="lucideX" size="17" aria-hidden="true" />
+        </button>
+      }
     </div>
+    @if (error() ?? dismissError(); as message) {
+      <p
+        class="text-destructive ps-16 pe-4 pb-3 text-[0.8125rem]"
+        role="alert"
+        data-testid="inbox-row-error"
+      >
+        {{ message }}
+      </p>
+    }
   `,
 })
 export class InboxRow {
@@ -188,55 +176,40 @@ export class InboxRow {
   readonly item = input.required<InboxItem>();
   readonly companyId = input.required<string>();
   readonly reader = input<InboxReader>({ admin: false, owner: false });
+  /** It is open beside the list. */
+  readonly selected = input(false);
+  /** What opens, opens beside the list rather than over it. */
+  readonly beside = input(false);
+  /** Why the page could not dismiss it. */
+  readonly dismissError = input<string | null>(null);
+  readonly opened = output<void>();
   /** Queued again, with what its row collapses to. */
   readonly done = output<InboxDoneView>();
-
-  protected readonly grid = ROW_GRID;
-  protected readonly cellKind = CELL_KIND;
-  protected readonly cellAside = CELL_ASIDE;
-  protected readonly cellText = CELL_TEXT;
-  protected readonly cellActs = CELL_ACTS;
-  protected readonly rowTitle = ROW_TITLE;
-  protected readonly rowButton = ROW_BUTTON;
-  protected readonly meta = META;
-  protected readonly metaLink = META_LINK;
-  protected readonly tile = `${TILE} ${TILE_AGENT} ${CELL_TILE}`;
+  /** The reader dismissed it: the page hides it, with an undo. */
+  readonly dismiss = output<void>();
 
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   private readonly submission = new SubmissionKey();
 
   protected readonly view = computed(() => inboxRowView(this.item(), this.reader()));
-  protected readonly pill = computed(() => `${KIND_PILL} ${KIND_TONES[this.view().tone]}`);
-  protected readonly icon = computed(() => {
-    if (this.item().kind === 'WAITING') return 'lucideClock';
-    return this.view().action === 'continue' ? 'lucideTimer' : 'lucideCircleX';
-  });
-  protected readonly initials = computed(() => initials(agentOf(this.item()) ?? '?'));
-  /** "failed at", "stopped at", "waiting since": before the clock of `since`. */
-  protected readonly at = computed(() => {
-    if (this.item().kind === 'WAITING') return 'waiting since';
-    return this.view().action === 'continue' ? 'stopped at' : 'failed at';
-  });
-
-  /** A waiting turn's reason, with the time that matters and the link to its fix. */
-  private readonly queued = computed(() =>
-    this.item().kind === 'WAITING'
-      ? queueReasonView(waitingRun(this.item()), { member: true, admin: this.reader().admin })
-      : null,
+  protected readonly line = computed(() => inboxLine(this.item(), this.reader()));
+  protected readonly testId = computed(
+    () => TEST_IDS[INBOX_KIND_GROUPS[this.item().kind] ?? 'notices'],
   );
-  protected readonly title = computed(() => this.queued()?.text ?? this.view().title);
-  protected readonly sub = computed(() => {
-    const time = this.queued()?.time;
-    return time ? `${time.prefix} ${time.text}` : this.view().body;
+  protected readonly fix = computed(() => queuedOf(this.item(), this.reader())?.fix ?? null);
+  /** Retry of a failed turn; Continue of one stopped at its time limit, whose work is kept. */
+  protected readonly again = computed(() => {
+    const action = this.view().action;
+    return action === 'continue' ? 'Continue' : action === 'retry' ? 'Retry' : null;
   });
-  protected readonly fix = computed(() => this.queued()?.fix ?? null);
+  /** Whether the reader may dismiss it: the server's word, and a key to dismiss it by. */
+  protected readonly dismissible = computed(
+    () => !!this.item().dismissible && !!this.item().noticeKey,
+  );
 
-  /**
-   * Runs the failed turn's request again, with one `Idempotency-Key` for this submission;
-   * `goesOn` for a turn stopped at its time limit, which the retry continues.
-   */
-  protected async retry(goesOn = false): Promise<void> {
+  /** Runs the turn's request again, with one `Idempotency-Key` for this submission. */
+  protected async retry(): Promise<void> {
     const conversation = this.item().conversation;
     if (!conversation || this.busy()) return;
     this.busy.set(true);
@@ -246,7 +219,7 @@ export class InboxRow {
       await submitWithKey(this.submission, params, (key) =>
         this.api.invoke(retryConversation, { ...params, 'Idempotency-Key': key }),
       );
-      this.done.emit(retriedView(this.item(), goesOn));
+      this.done.emit(retriedView(this.item(), this.view().action === 'continue'));
     } catch (error) {
       this.error.set(problemMessage(error));
     } finally {
